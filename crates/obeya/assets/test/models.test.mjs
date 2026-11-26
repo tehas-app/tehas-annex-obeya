@@ -13,9 +13,9 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 import { logOf, model as logbook } from "../obeya-log.model.js";
 import { fold, width } from "../obeya-columns.js";
-import { PULLS_UNREAD, closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
+import { DOWN, PULLS_UNREAD, closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
 import { rest } from "../obeya-fit.js";
-import { factory, plannedOf, viewOf } from "../obeya-answers.js";
+import { RELEASES, factory, plannedOf, viewOf } from "../obeya-answers.js";
 import { leftOutOf } from "../obeya-store.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
@@ -76,6 +76,22 @@ test("list: a stage, a release, and every chat by age", () => {
   const ch = list(state({ list: { kind: "chats" } }), {}, NOW);
   assert.equal(ch.title, "All chats");
   assert.equal(ch.sort, "at");
+});
+
+test("list: tickets by release whose releases cannot be read say so, never a placeholder or no release (OB-109)", () => {
+  const said = "The releases cannot be read now.", none = factory(null, RELEASES[503]({ error: "The releases cannot be read just now." }));
+  for (const release of ["all", "current"]) {
+    // The releases' read failed, and the tickets read beside them say so too.
+    for (const p of [{ releases: null, releasesError: none.releasesError }, { placesUnread: true }]) {
+      const m = list(state({ ...p, list: { kind: "release", release } }), {}, NOW);
+      assert.equal(m.down, said, release);
+      assert.deepEqual(m.rows, [], release);
+      assert.equal(m.sub, "", release);
+    }
+  }
+  // Read whole, it lists by release as before; unreadable tickets are the factory's words.
+  assert.equal(list(state({ list: { kind: "release", release: "all" } }), {}, NOW).down, "");
+  assert.equal(list(state({ tickets: null, readable: false, releases: null, releasesError: none.releasesError, list: { kind: "release", release: "all" } }), {}, NOW).down, DOWN);
 });
 
 test("search: marks the match, and names the release and the chat", () => {

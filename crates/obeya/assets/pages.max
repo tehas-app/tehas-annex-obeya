@@ -409,6 +409,12 @@
 # script over the base, 216756, which had none to spare (the page state's
 # placesUnread, read from the tickets answer and the live news). The list's
 # line and its words fit under their own lines.
+# Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
+# feature: OB-109: tickets by release whose releases cannot be read say so,
+# never a placeholder that waits for them, hard rule 4; the owner,
+# 2026-11-26. The list's model grows by 189 bytes over the base (15894 lazy,
+# 10437 island): lazy list is raised by 165 and island list by 106, the rest
+# in the room under each line. The first view holds.
 library solid 123689
 page obeya 216899 59699
 total obeya 409341 111409
@@ -422,7 +428,7 @@ lazy dock 10231
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 15918
+lazy list 16083
 lazy log 17889
 lazy mega 15456
 lazy preview 3639
@@ -438,7 +444,7 @@ island chat 33803
 island commands 3460
 island composer 10483
 island dock 3237
-island list 10520
+island list 10626
 island log 11527
 island mega 9626
 island search 5335

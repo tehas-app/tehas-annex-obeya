@@ -4967,10 +4967,12 @@ function boardCard(n, ri, rank, preview, firstUnit, lastUnit) {
   return li;
 }
 // The tickets of one release, or of every release, in the sortable list.
+// Releases that cannot be read place no ticket: it says so, and lists none
+// (hard rule 4, OB-109).
 function allReleaseTickets(only) {
   const rows = [];
   RELEASES.forEach(({ name: rel }, ri) => {
-    if (only != null && ri !== only) return;
+    if (RELEASES_UNREAD || (only != null && ri !== only)) return;
     for (const n of ORDER[ri]) {
       const [title, st] = TICKETS[n], id = stageKey(st), name = stageName(st);
       rows.push({ text: n + " " + title + " " + rel + " " + name, current: isCurrent(n, false), open: () => pick({ n, title }),
@@ -4978,7 +4980,7 @@ function allReleaseTickets(only) {
         sort: { n, title, rel: ri, stage: stageIndex(id), at: age(n) } });
     }
   });
-  showList({ kind: "release", release: only == null ? "all" : RELEASES[only].when }, { title: only == null ? "Tickets by release" : RELEASES[only].name, sub: rows.length + " tickets" + (only == null ? ", in release order" : ""),
+  showList({ kind: "release", release: only == null ? "all" : RELEASES[only].when }, { title: only == null ? "Tickets by release" : RELEASES[only].name, sub: RELEASES_UNREAD ? "" : rows.length + " tickets" + (only == null ? ", in release order" : ""), down: RELEASES_UNREAD ? PLACES_UNREAD : "",
     sort: only == null ? "rel" : "stage", rows,
     cols: [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "rel", label: "Release" }, { key: "stage", label: "Stage" }, { key: "at", label: "Since", cls: "obeya-n", dir: -1 }] });
 }

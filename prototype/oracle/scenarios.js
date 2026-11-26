@@ -1546,6 +1546,23 @@ scenario("tickets whose releases cannot be read say so, never in no release", as
   check("a list of chats does not", !p.byText("#obeya-list-body p", said));
 });
 
+// Tickets by release, with releases that cannot be read (OB-109): it says
+// so in place of its rows, never keeps its placeholder or lists a ticket
+// in no release (hard rule 4).
+scenario("tickets by release whose releases cannot be read say so, never a placeholder", async (p, check) => {
+  const said = "The releases cannot be read now.";
+  const none = () => p.until(() => p.all("#obeya-list-body p.obeya-list-none").find((x) => x.textContent === said));
+  await p.goto("/?list=release&release=all");
+  await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
+  check("read whole, it lists the tickets by release", p.all("#obeya-list-body tbody tr").length > 0 && !p.byText("#obeya-list-body p", said));
+  for (const release of ["all", "next"]) {
+    await p.goto("/?list=release&release=" + release, "releases-unread");
+    check("the releases of " + release + " cannot be read, and it says so", !!await none());
+    check("no placeholder is left waiting for them (" + release + ")", !p.all("#obeya-list-body .obeya-list-skel").length);
+    check("no ticket is listed in a release it cannot read (" + release + ")", !p.all("#obeya-list-body tbody tr").length && !p.byText("#obeya-list-body", "No release"));
+  }
+});
+
 // ---- Chats ----
 
 scenario("a ticket's actions sit under the message box", async (p, check) => {
