@@ -514,6 +514,12 @@ pub struct View {
     /// then offered as before, and industry refuses a repeat.
     #[serde(deserialize_with = "lenient")]
     pub pending: Option<Pending>,
+    /// Industry could not read the pull requests that close the ticket, so
+    /// it sends none: the page says they cannot be read, never that there
+    /// are none. Absent is false; one that is not a boolean fails the view,
+    /// as any other field does.
+    #[serde(default)]
+    pub changes_unread: bool,
 }
 
 impl View {

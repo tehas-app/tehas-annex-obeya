@@ -189,6 +189,11 @@ export type ChatModel = {
 // read. The frozen band is never among the presses (D5): it is a note over
 // the stream in a ticket's chat, and over the presses in the ticket view.
 type Pressed = NonNullable<ReturnType<typeof presses>>;
+// An epic's own presses (epicPresses), as its head on Milestones has them:
+// its release, the front of that release, and Prioritize; and Ask for a
+// blueprint, for each of its tickets not started (D9). An epic being worked
+// on moves where it is. Its release is never current, which takes patches
+// only, unless it is there already (D8). None for an epic in no release.
 export type EpicRow = Extract<Pressed, { epic: true }>;
 export type TicketRow = Omit<Exclude<Pressed, { epic: true }>, "actions"> & { actions: Act[]; epic?: undefined };
 export type Row = EpicRow | TicketRow;
@@ -210,8 +215,9 @@ export type Offered = { kind: string } & Record<string, unknown>;
 // What a ticket's view says of the planner's presses, to count them.
 export type Acts = { acts: string[] };
 
-// The note when the open view changed: a row, a view or the board, each
-// with its own before and after.
+// The open view changed under the person (obeya-acts.render.js, told): a
+// quiet note says what and who. From the ticket's row ("row"), its view
+// ("view"), or the board, each with its own before and after.
 export type Told = (P: Page, n: number, ...a: [Ticket | null, Ticket | null, "row"] | [Acts | null, Acts | null, "view"] | [null, null, "releases"]) => void;
 
 // The new chat's answer, a press as it is marked, and a choice in a line.
@@ -333,9 +339,11 @@ export type AnswerWord = { label: string; choice: string };
 export type ViewAction = { kind: string; text?: string; enabled?: boolean; why?: string | null; reasons?: unknown };
 export type Entry = { at: number; kind: string; who?: string; text?: string; reason?: unknown; of?: unknown };
 export type Sent = { kind: string; stale?: boolean; choice?: unknown };
+// `changes_unread`: industry could not read the ticket's pull requests, so
+// it sends none (crates/core/src/answers.rs, `View`).
 type ViewBase = {
   issue: number; title?: string; url?: string; stage?: string; frozen?: boolean; text?: string;
-  state?: { kind: string; says: string } | null; actions?: ViewAction[]; tryIt?: Tried;
+  state?: { kind: string; says: string } | null; actions?: ViewAction[]; tryIt?: Tried; changes_unread?: boolean;
 };
 export type ViewAnswer = Omit<ViewBase, "issue"> & {
   issue?: number; logbook?: Entry[];
@@ -422,7 +430,7 @@ export type TicketShown = {
   open: true; loading: false; draft?: undefined; n: number; epic: boolean; title: string; down: boolean;
   url: string; pill: string; says: string; author: string; html: string; stages: Stage[] | null;
   detail: { tone: string; rows: ProgressPart[][]; ticks: { at: number; total: number } | null } | null;
-  frozen: string | null; actions: Presses["actions"] | null; question: Presses["question"]; stale: string | null;
+  frozen: string | null; actions: Presses["actions"] | null; question: Presses["question"]; stale: string | null; pulls: string | null;
   ask: { question: string; options: string[] } | null; acts: string[]; pr: string | null | undefined;
   tryIt: { url: string; host: string } | null; release: string | null; inRelease: boolean; debug: boolean;
   ships: { epic: number; in: string } | null; releases: { slot: string; label: string }[]; moving: boolean;
@@ -470,6 +478,8 @@ export type LaterSays = {
 };
 export type FirstHeard = Heard<FirstSays>;
 export type Later = typeof import("./obeya-acts.render.js");
+// What the islands loaded later say, by event, as the page hears the first
+// view's: "<islands>:<verb>" (obeya-acts.render.js, events).
 export type LaterHeard = Heard<LaterSays>;
 
 // The live stream's events as the server writes them (src/live.rs, News),
