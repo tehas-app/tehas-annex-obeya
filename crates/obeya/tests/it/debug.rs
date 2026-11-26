@@ -160,14 +160,14 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
     let ats: Vec<&str> = out
         .events
         .iter()
-        .map(|e| e["at"].as_str().unwrap())
+        .map(|e| e.at().unwrap())
         .collect();
     let mut sorted = ats.clone();
     sorted.sort();
     assert_eq!(ats, sorted, "oldest first");
     // The person's message comes between the factory's first turn and the
     // press, as the clock had it.
-    let at = |kind: &str| out.events.iter().position(|e| e["kind"] == kind).unwrap();
+    let at = |kind: &str| out.events.iter().position(|e| e.kind() == Some(kind)).unwrap();
     assert!(
         at("factory") < at("message") && at("message") < at("given") && at("given") < at("press")
     );

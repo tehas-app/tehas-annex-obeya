@@ -1577,17 +1577,24 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
         .flow(on, fixture::BLUEPRINTED)
         .await
         .unwrap();
-    let presses: Vec<(&Value, &Value)> = flow
+    let presses: Vec<(String, String)> = flow
         .events
         .iter()
-        .filter(|e| e.kind == "press" && e.rest["refused"].is_null())
-        .map(|e| (&e.rest["words"], &e.rest["wrote"]))
+        .filter(|e| e.kind == "press" && !e.rest().present("refused"))
+        .map(|e| (e.rest().json_of("words"), e.rest().json_of("wrote")))
         .collect();
-    let (end, update) = (
-        json!("alice answered: end"),
-        json!("alice answered: update"),
+    let (end, update, none) = (
+        "\"alice answered: end\"".to_owned(),
+        "\"alice answered: update\"".to_owned(),
+        "null".to_owned(),
     );
-    assert_eq!(presses, [(&end, &Value::Null), (&update, &Value::Null)]);
+    assert_eq!(
+        presses,
+        [
+            (end.clone(), none.clone()),
+            (update, none)
+        ]
+    );
     assert!(flow.events.iter().all(|e| e.kind != "edit"));
 }
 

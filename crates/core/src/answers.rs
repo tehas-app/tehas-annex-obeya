@@ -829,6 +829,203 @@ pub struct Skill {
     pub sha256: String,
 }
 
+/// A JSON field or document in the order it came, read and written by
+/// name: what an industry event holds beyond its named fields, and what a
+/// debug event holds. Values stay inside it: a reader never takes one, and
+/// what a writer puts back keeps the place it came from, so the JSON the
+/// debug output writes is the bytes the answer was. Obeya's Rust reads the
+/// named fields beside it, never through here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fields {
+    val: Value,
+}
+
+impl Default for Fields {
+    fn default() -> Fields {
+        Fields {
+            val: Value::Object(Default::default()),
+        }
+    }
+}
+
+impl Fields {
+    /// The text under `name`, when the field is there and a string.
+    pub fn text(&self, name: &str) -> Option<&str> {
+        self.val.get(name).and_then(Value::as_str)
+    }
+
+    /// The field under `name` as the debug output says it: a string as it
+    /// is, none or missing as "none", anything else as its JSON.
+    pub fn plain(&self, name: &str) -> String {
+        match self.val.get(name) {
+            None | Some(Value::Null) => "none".to_owned(),
+            Some(Value::String(s)) => s.clone(),
+            Some(other) => other.to_string(),
+        }
+    }
+
+    /// This field itself, in the same words.
+    pub fn plain_it(&self) -> String {
+        match &self.val {
+            Value::Null => "none".to_owned(),
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        }
+    }
+
+    /// Whether `name` is there and not null.
+    pub fn present(&self, name: &str) -> bool {
+        self.val.get(name).is_some_and(|v| !v.is_null())
+    }
+
+    /// Whether `name` is the JSON `true`.
+    pub fn truthy(&self, name: &str) -> bool {
+        self.val.get(name) == Some(&Value::Bool(true))
+    }
+
+    /// Whether `name` holds an object.
+    pub fn is_object(&self, name: &str) -> bool {
+        self.val.get(name).is_some_and(Value::is_object)
+    }
+
+    /// The field under `name`, when it is there.
+    pub fn get(&self, name: &str) -> Option<Fields> {
+        self.val.get(name).cloned().map(|val| Fields { val })
+    }
+
+    /// The items of `name`, when it is an array.
+    pub fn array(&self, name: &str) -> Option<Vec<Fields>> {
+        self.val
+            .get(name)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().cloned().map(|val| Fields { val }).collect())
+    }
+
+    /// `name` as JSON text, `null` when it is not there.
+    pub fn json_of(&self, name: &str) -> String {
+        self.get(name)
+            .map_or_else(|| "null".to_owned(), |v| v.json())
+    }
+
+    /// `name` becomes `value`: in place when it was there, last when it
+    /// was not, as a set of fields writes.
+    pub fn set(&mut self, name: &str, value: &impl Serialize) {
+        let written = serde_json::to_value(value).unwrap_or(Value::Null);
+        if !self.val.is_object() {
+            self.val = Value::Object(Default::default());
+        }
+        if let Value::Object(map) = &mut self.val {
+            map.insert(name.to_owned(), written);
+        }
+    }
+
+    /// The fields of `other`, in their order: one that was there keeps its
+    /// place and takes the new value, a new one comes last.
+    pub fn extend(&mut self, other: &Fields) {
+        let Value::Object(theirs) = &other.val else {
+            return;
+        };
+        if !self.val.is_object() {
+            self.val = Value::Object(Default::default());
+        }
+        if let Value::Object(mine) = &mut self.val {
+            for (k, v) in theirs {
+                mine.insert(k.clone(), v.clone());
+            }
+        }
+    }
+
+    /// These fields out of it.
+    pub fn drop_keys(&mut self, names: &[&str]) {
+        if let Value::Object(map) = &mut self.val {
+            for k in names {
+                map.remove(*k);
+            }
+        }
+    }
+
+    /// This field as JSON: the bytes the debug output writes.
+    pub fn json(&self) -> String {
+        self.val.to_string()
+    }
+
+    /// The fields of a JSON text. Text that is not an object holds none,
+    /// as an answer that cannot be read holds none.
+    pub fn parse(text: &str) -> Fields {
+        match serde_json::from_str(text) {
+            Ok(val @ Value::Object(_)) => Fields { val },
+            _ => Fields::default(),
+        }
+    }
+
+    /// Every string in it masked by `mask_text`, and the value of a field
+    /// whose name `names` calls a secret hidden whole, with `hidden` in
+    /// its place, when it is a string, number or boolean: the rules the
+    /// debug output has always kept, the field names left as they are.
+    pub fn mask(
+        &mut self,
+        names: &dyn Fn(&str) -> bool,
+        hidden: &str,
+        mask_text: &dyn Fn(&str) -> String,
+    ) {
+        Marker { v:&mut self.val }.keep(names, hidden, mask_text);
+    }
+}
+
+/// A field of a document, one place deep at a time, while it is masked.
+struct Marker<'a> {
+    v: &'a mut Value,
+}
+
+impl Marker<'_> {
+    /// The rules the debug output has always kept, at every depth: every
+    /// string masked, the value of a field whose name `names` calls a
+    /// secret hidden whole with `hidden` when it is a string, number or
+    /// boolean, and its place otherwise gone deeper into.
+    fn keep(
+        self,
+        names: &dyn Fn(&str) -> bool,
+        hidden: &str,
+        mask_text: &dyn Fn(&str) -> String,
+    ) {
+        match self.v {
+            Value::String(s) => *s = mask_text(s),
+            Value::Array(items) => {
+                for it in items {
+                    Marker { v:it }.keep(names, hidden, mask_text);
+                }
+            }
+            Value::Object(fields) => {
+                for (k, f) in fields.iter_mut() {
+                    if names(k)
+                        && matches!(f, Value::String(_) | Value::Number(_) | Value::Bool(_))
+                    {
+                        *f = Value::String(hidden.to_owned());
+                    } else {
+                        Marker { v:f }.keep(names, hidden, mask_text);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Serialize for Fields {
+    fn serialize<S: serde::ser::Serializer>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        self.val.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Fields {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Value::deserialize(deserializer).map(|val| Fields { val })
+    }
+}
+
 /// `GET /obeya/f/<f>/ticket/<n>/debug` (D17): a ticket's flow, verbatim,
 /// oldest first, as industry read it from the tracker, its own records and
 /// the factory API. Each event is `{"at", "who", "kind", ...}`; a kind
@@ -852,7 +1049,14 @@ pub struct FlowEvent {
     pub who: Option<String>,
     pub kind: String,
     #[serde(flatten)]
-    pub rest: serde_json::Map<String, Value>,
+    rest: Fields,
+}
+
+impl FlowEvent {
+    /// The fields beyond the named ones, as industry gave them.
+    pub fn rest(&self) -> &Fields {
+        &self.rest
+    }
 }
 
 /// `GET /obeya/f/<f>/report`: whether the person may file a debug output in
