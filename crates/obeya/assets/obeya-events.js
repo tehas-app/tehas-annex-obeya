@@ -5,7 +5,7 @@
 /** The live stream's kinds, by what each says. */
 export const LIVE = Object.freeze({
   opened: "hello", chatChanged: "chat", lineAdded: "line", chatRemoved: "gone", needsChanged: "needs",
-  turnEnded: "done", ticketsChanged: "tickets", releasesChanged: "releases", ticketChanged: "ticket", sessionEnded: "signed_out",
+  turnEnded: "done", ticketsChanged: "tickets", releasesChanged: "releases", ticketChanged: "ticket", sessionEnded: "signed_out", reach: "reach",
 });
 
 /** What island `island` says with `verb`, as the kit names it (island.js, eventFor). @param {string} island @param {string} verb */
