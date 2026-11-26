@@ -93,6 +93,16 @@ test("mega and top bar: releases that cannot be read are said so, never waited f
   assert.equal(topbar(state()).tag, "0.8");
 });
 
+test("board: releases that cannot be read are said so, the factory only when it cannot be read (OB-117)", () => {
+  const said = "The releases cannot be read now.", sheet = { kind: "milestones" };
+  for (const releasesError of [factory(null, RELEASES[503]({})).releasesError, factory(null, RELEASES[502]({ error: "Busy." })).releasesError]) {
+    const b = board(state({ releases: null, releasesError, sheet }));
+    assert.deepEqual([b.error, b.loading, b.cols], [said, false, undefined]);
+  }
+  assert.equal(board(state({ readable: false, releases: null, releasesError: factory(null, RELEASES[503]({})).releasesError, sheet })).error, "Cannot read the factory now.");
+  assert.equal(board(state({ releases: null, releasesError: "", sheet })).loading, true);
+});
+
 test("list: tickets by release whose releases cannot be read say so, never a placeholder or no release (OB-109)", () => {
   const said = "The releases cannot be read now.", none = factory(null, RELEASES[503]({ error: "The releases cannot be read just now." }));
   for (const release of ["all", "current"]) {

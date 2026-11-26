@@ -426,9 +426,15 @@
 # by 60 each, raised by 34; the top bar's island by 105, raised by 56; the
 # dock, which reads the top bar's model, by 60, raised by 39. Each rest is
 # in the room under its line.
+# Raised, a correctness change under the owner's ruling of 2026-11-26:
+# OB-117: the board says the releases cannot be read when only they fail,
+# never that the factory cannot, hard rule 4; the owner, 2026-11-26. The
+# first view does not grow. The board (its part and its island) grows by
+# 26 bytes, inside its lines; the total by the same 26, 25 of them in the
+# room under its line, so it is raised by the 1 left.
 library solid 123689
 page obeya 217069 59699
-total obeya 409341 111409
+total obeya 409342 111409
 lazy account 4507
 lazy acts 41086
 lazy board 46344
