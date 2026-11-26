@@ -32,7 +32,7 @@ export const pinNumber = (pin) => pin.epic || pin.issue || 0;
 /** @template {{ pin: Pin }} U @param {U} u @returns {U & Work} */
 const workOf = (u) => { const e = u.pin.epic || null; return { ...u, key: e ? "e" + e : "t" + u.pin.issue, epic: e }; };
 /** @param {ReleasesAnswer} r @returns {Releases} */
-const releasesOf = (r) => ({ places: r.slots.map(({ units, ...x }) => ({ ...x, work: units.map(workOf) })), asOf: r.basis, release: r.release });
+const releasesOf = (r) => ({ places: r.slots.map(({ units, ...x }) => ({ ...x, work: units.map(workOf) })), asOf: r.basis, release: r.release, leftOut: r.left_out });
 /** @param {PlannedAnswer} p @returns {Planned} */
 export const plannedOf = (p) => ({ board: Object.fromEntries(Object.entries(p.plan.board).map(([k, us]) => [k, us.map(workOf)])), asOf: p.plan.basis, moved: p.moved, urgent: p.urgent });
 
@@ -42,6 +42,7 @@ export function factory(tickets, releases) {
   const r = releases || { none: "" }, s = Array.isArray(r.slots);
   return {
     tickets: t,
+    leftOut: tickets?.left_out,
     readable: !!t,
     releases: s ? releasesOf(/** @type {ReleasesAnswer} */ (r)) : null,
     releasesError: s || r.none ? "" : r.down || (releases && !r.error) ? DOWN : r.error || "The releases are not made yet.",
@@ -51,10 +52,12 @@ export function factory(tickets, releases) {
 
 /** @param {ViewAnswer} v @param {number} n @returns {TicketView} */
 function readView(v, n) {
-  const { millwright: w, logbook: l, pending: p, progress: g, question: q, ...rest } = v, k = w && w.ask;
+  const { millwright: w, logbook: l, pending: p, progress: g, question: q, ...rest } = v, k = w && w.ask, d = g && g.detail;
   return { ...rest, issue: v.issue || n, log: Array.isArray(l) ? l : [],
     ask: k ? { question: k.question, options: k.answers ? k.options || [] : [] } : null, acts: w && Array.isArray(w.acts) ? w.acts.map((a) => a.what) : [],
-    sent: p && typeof p.kind === "string" ? /** @type {Sent} */ (p) : null, stages: g && Array.isArray(g.stages) ? g.stages : null, detail: (g && g.detail) || null,
+    sent: p && typeof p.kind === "string" ? /** @type {Sent} */ (p) : null, stages: g && Array.isArray(g.stages) ? g.stages : null,
+    // With changes_unread no pull request is shown, even one industry sent.
+    detail: d ? (v.changes_unread ? { ...d, rows: (d.rows || []).map((r) => r.filter((x) => x.kind !== "link")).filter((r) => r.length) } : d) : null,
     answers: q ? q.answers || [] : null, answersWhy: (q && q.why) || null };
 }
 
