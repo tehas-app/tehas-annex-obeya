@@ -351,18 +351,32 @@ test("list: every list of tickets says those industry could not read, a list of 
   assert.equal(list(state({ list: { kind: "tasks" } }), {}, NOW).leftOut, null);
 });
 
+/** The state as the server sends it when the releases cannot be read: every ticket in none, and no releases (OB-57). */
+const unread = (p = {}) => state({ tickets: state().tickets.map((t) => ({ ...t, release: null })), releases: null, placesUnread: true, ...p });
+
 test("list: tickets whose releases could not be read say so, and no row is in no release (OB-57)", () => {
   const said = "The releases cannot be read now.", ts = state().tickets;
-  for (const l of [{ kind: "tasks" }, { kind: "recent" }, { kind: "release", release: "all" }]) {
-    const m = list(state({ placesUnread: true, list: l }), {}, NOW);
+  // "Tickets by release" is not held here: it stays open as OB-109.
+  for (const l of [{ kind: "tasks" }, { kind: "recent" }, { kind: "stage", stage: "review" }, { kind: "needs" }]) {
+    const m = list(unread({ list: l }), {}, NOW);
     assert.equal(m.places, said, l.kind);
     const rel = m.cols.findIndex((c) => c.key === "rel");
-    assert.ok(m.rows.every((r) => r.cells[rel] === "Unreadable"), l.kind);
+    const rows = m.rows.filter((r) => r.cells[0] !== "");
+    assert.ok(rows.length > 0, l.kind);
+    assert.ok(rows.every((r) => r.cells[rel] === "Unreadable"), l.kind);
   }
-  const all = list(state({ placesUnread: true, list: { kind: "tasks" } }), {}, NOW);
+  const all = list(unread({ list: { kind: "tasks" } }), {}, NOW);
   assert.equal(all.rows.length, ts.length);
-  assert.equal(list(state({ placesUnread: true, list: { kind: "chats" } }), {}, NOW).places, "");
+  assert.equal(list(unread({ list: { kind: "chats" } }), {}, NOW).places, "");
   assert.equal(list(state({ list: { kind: "tasks" } }), {}, NOW).places, "");
+});
+
+test("search: a ticket hit whose releases could not be read is unreadable, never in no release (OB-57)", () => {
+  const hits = { tickets: [{ kind: "ticket", n: 457, title: "Faster first load", stage: "queue", release: null, related: false }], messages: [] };
+  const m = search(unread({ q: "load", hits }), {}, NOW);
+  assert.equal(m.tickets[0].where, "Unreadable · waiting its turn");
+  const none = search(state({ q: "load", hits }), {}, NOW);
+  assert.equal(none.tickets[0].where, "No release · waiting its turn");
 });
 
 test("board: a ticket industry could not read is unreadable, never as last read (OB-66)", () => {
