@@ -1163,28 +1163,45 @@ decide, or read time, in the shell:
   read. The `Instant` stays: a duration is not the time a decision
   reads.
 
-#### Known gap: a ticket industry cannot read (industry #1736)
+#### Ended: a ticket industry could not read (industry #1736)
 
-Not a departure of Obeya's, but a gap another part causes, written here
-beside them.
+Ended by OB-66, with industry #1781 (57de3bf2) and #1780's reservation
+(931237ec). It was a gap another part caused, written here beside the
+departures. Obeya 1.0 reads the reserved row flags now, option (a) of
+A11, decided by the owner, 2026-11-25; the first view grew for it, as
+the owner's ruling of 2026-11-26 on pages.max allows a needed
+fail-closed feature.
 
-- Cause: industry #1736 (slice 18). Since it, a ticket whose read fails
-  is left out of industry's `/tickets`, `/queue` and `/releases`
-  answers. Obeya's board loses that ticket for the gap, until a later
-  read brings it back. A stage change made during the gap is not told
-  in its chat, as `decide::news` compares two reads.
-- End: industry 2.1's first Obeya item. The ticket stays in the list
-  with `"unread": true` and its last known fields, and Obeya shows it as
-  unreadable (hard rule 4).
+- Cause: industry #1736 (slice 18). A ticket whose read fails is left
+  out of industry's `/tickets`, `/queue` and `/releases` answers, so
+  Obeya's board lost that ticket, without a word, until a later read
+  brought it back.
+- End: since industry 2.0 (#1781), `/tickets` and `/releases` list such
+  a ticket in a top-level `left_out: [{issue, why}]`, absent when none
+  was. Obeya reads it (`answers::LeftOut`; a list or an entry that does
+  not read makes the answer unreadable), passes each `why` through
+  `plain::sentence`, and the board and every list of tickets say "N
+  tickets cannot be read now:" with each number linked to its ticket and
+  its why as the title, drawn as text (hard rule 4). And the row flags
+  industry reserves for 2.2 (`unread`, `changes_unread`, in the Contract
+  below) are read already: a row whose own read failed shows unreadable,
+  never its last-known state as current. The chat's status counts it as
+  neither finished nor urgent and says how many tickets cannot be read,
+  those left out among them, and the helper's list tool carries
+  `left_out`, so the helper never takes the list as whole.
+- What is not ended: a stage change made during the gap, while a ticket
+  is left out or unread, is still not told in its chat.
+  `decide::news::changes` compares two consecutive reads and passes over
+  a ticket missing or unread on either side, so the change against its
+  last readable stage goes untold.
+- `/queue` still leaves an unread ticket out, `held[].unread` with it,
+  but Obeya does not read `/queue`, so nothing of Obeya's shows it.
 
-The labels effect #1736 brought has ended: since industry #1746 (industry
-95f5c685) a ticket row's `labels` again lists every label shown, names
-that are not marks among them, so Obeya's board and ticket show them as
-before. `urgent` and the queue still read marks alone. Dropped on
-work-69's word, 2026-11-25.
-
-#1736 has landed in industry (f96d45dd9), so the gap above is live
-until its end.
+The labels effect #1736 brought ended earlier: since industry #1746
+(industry 95f5c685) a ticket row's `labels` again lists every label
+shown, names that are not marks among them, so Obeya's board and ticket
+show them as before. `urgent` and the queue still read marks alone.
+Dropped on work-69's word, 2026-11-25.
 
 #### Known gap: a millwright act told only on the next read (industry #1798)
 
@@ -1621,7 +1638,12 @@ in `tests/industry-samples/`. Obeya reads 401 as
 and matches the sentences `KEY_REFUSED`, `NOT_READER` and
 `NO_RELEASES`. The samples are copied again as industry moves, with
 `refresh.sh --at <commit>`, and their `MANIFEST` names the commit: last
-at industry e19c62cb (#1731); since e305947 `events.envelopes.sse` has industry 2.0's
+at industry e19c62cb (#1731), and at 931237ec (#1780) for
+`ticket.changes-unread.json`, a ticket view whose pull requests industry could not read
+(`changes_unread`: Obeya says they cannot be read, never that there are none),
+and at 57de3bf2 (#1781) for `tickets.left-out.json` and
+`releases.left-out.json`, answers that list the tickets the sync could not
+read in `left_out` (OB-66; every other sample the same blob); since e305947 `events.envelopes.sse` has industry 2.0's
 event envelopes (industry #1646). Obeya passes each envelope on to the
 page as it came (D30), and tests that the kit's `raise` accepts every
 one.
@@ -1652,6 +1674,22 @@ one.
 
 `/obeya/serves` is in the samples but Obeya does not call it, so it is
 not frozen here.
+
+What a `/tickets` or `/releases` answer may carry, as Obeya 1.0 reads it
+(OB-66; industry's contract, `docs/contract.md` at 57de3bf2, "What an
+answer left out", lines 190-223, and "Reserved for a later 2.x release",
+lines 538-590). All are add-only: absent reads as before.
+
+| Field | On | Sent by | Obeya 1.0 |
+| --- | --- | --- | --- |
+| `left_out: [{issue, why}]` | the top of `/tickets` and `/releases` | industry 2.0 (#1781) | the board and every list of tickets say the numbers, each linked, with `why` (through `plain::sentence`) as its title; absent is none; a list or an entry that does not read makes the answer unreadable |
+| `unread: true` | a `/tickets` row; a ticket of a unit, `slots[].units[].tickets[]`, in `/releases` | reserved, planned for 2.2 (#1780) | the ticket shows unreadable: who it is, none of its last-known state as current, and no stage change told (one across the gap goes untold, as above); absent is false; one that is not a boolean makes the answer unreadable |
+| `unread: true` | `view.loose[]` and `view.epics[].parts[]` in `/queue` | reserved, planned for 2.2 | not read: Obeya does not call `/queue` |
+| `changes_unread: true` | a `/tickets` row | reserved (#1780); 2.0 sends it on the ticket view | the pull requests read are kept, and the chat and the ticket view say the rest cannot be read (OB-80's sentence); absent is false; one that is not a boolean makes the answer unreadable |
+
+The tests: `tests/it/left_out.rs` on industry's samples, and
+`tests/it/row_flags.rs` on rows written from the reservation's example
+row, since industry 2.0 sends neither flag on a row.
 
 ### The gateway's wire
 

@@ -724,6 +724,165 @@ async fn an_epic_never_goes_into_the_current_release() {
     assert_eq!(status, 200, "{r}");
 }
 
+/// The sample news changes a ticket's state, which is in the releases
+/// basis: the Releases hint goes out with it, and a move made on the board
+/// read again goes through.
+#[tokio::test(start_paused = true)]
+async fn the_news_tells_the_releases_and_a_move_on_the_fresh_basis_goes_through() {
+    use obeya::web::Fixture as _;
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let (_, before) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    Arc::clone(&world).news_start();
+    // The first news changes #427 eight seconds on.
+    tokio::time::sleep(Duration::from_millis(8100)).await;
+    let mut heard = Vec::new();
+    while let Ok(h) = hints.try_recv() {
+        heard.push(h);
+    }
+    // As industry's sync pass sends it when it ends, and nothing more.
+    assert_eq!(heard, [a::Hint::Queue, a::Hint::Tickets, a::Hint::Releases]);
+    let mv =
+        |basis: &Value| json!({"pin": {"issue": 455}, "to": "current", "at": 0, "basis": basis});
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/move"),
+            Some(mv(&before["basis"])),
+        )
+        .await;
+    assert_eq!(status, 409, "{r}");
+    let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_ne!(after["basis"], before["basis"]);
+    let (status, r) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/releases/move"),
+            Some(mv(&after["basis"])),
+        )
+        .await;
+    assert_eq!(status, 200, "{r}");
+}
+
+/// A person's press sends the ticket's hint alone, and the releases basis
+/// stays as it was.
+#[tokio::test(start_paused = true)]
+async fn a_press_tells_the_ticket_alone_and_leaves_the_basis() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"blueprint": "on"})),
+    )
+    .await;
+    let (_, before) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    let (status, got) = press(
+        &fx,
+        json!({"kind": "answer", "choice": obeya_core::decide::blueprint::UPDATE_ISSUE}),
+    )
+    .await;
+    assert_eq!(status, 200, "{got}");
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let mut heard = Vec::new();
+    while let Ok(h) = hints.try_recv() {
+        heard.push(h);
+    }
+    assert_eq!(heard, [a::Hint::Ticket(Some(fixture::BLUEPRINTED))]);
+    let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_eq!(after["basis"], before["basis"]);
+}
+
+/// The state a press sets going changes at the end of a sync pass, as in
+/// industry: the press says nothing on the stream, and the change sends
+/// what the pass sends.
+#[tokio::test(start_paused = true)]
+async fn the_change_a_press_sets_going_tells_what_a_sync_pass_tells() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/425/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let mut heard = Vec::new();
+    while let Ok(h) = hints.try_recv() {
+        heard.push(h);
+    }
+    assert_eq!(heard, [a::Hint::Queue, a::Hint::Tickets, a::Hint::Releases]);
+}
+
+/// The factory takes up the blueprint sample's reply later, and the
+/// ticket's state changes then, at the end of a sync pass: the reply's
+/// press sends the ticket hint, and the take-up what the pass sends.
+#[tokio::test(start_paused = true)]
+async fn the_blueprint_take_up_tells_what_a_sync_pass_tells() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"blueprint": "on"})),
+    )
+    .await;
+    let (_, before) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    let (status, got) = press(&fx, json!({"kind": "reply", "text": "By eye."})).await;
+    assert_eq!(status, 200, "{got}");
+    // The reply is taken up eight seconds on.
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let mut heard = Vec::new();
+    while let Ok(h) = hints.try_recv() {
+        heard.push(h);
+    }
+    assert_eq!(
+        heard,
+        [
+            a::Hint::Ticket(Some(fixture::BLUEPRINTED)),
+            a::Hint::Queue,
+            a::Hint::Tickets,
+            a::Hint::Releases
+        ]
+    );
+    let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_ne!(after["basis"], before["basis"]);
+}
+
 #[tokio::test]
 async fn a_plan_is_asked_only_for_a_ticket_not_started() {
     let fx = Fx::new();
@@ -869,6 +1028,102 @@ async fn a_board_answer_without_the_release_presses_reads_as_unreadable() {
     // unreadable (D24).
     assert!(b.get("release").is_some_and(Value::is_null), "{b}");
     assert!(b["slots"].is_array());
+}
+
+/// The `left_out` sample (OB-66, hand-made until industry's recorded samples
+/// land): the tickets and releases answers leave the tickets out and list
+/// them, in issue order; the plain sample has no list.
+#[tokio::test]
+async fn the_left_out_sample_lists_the_tickets_it_leaves_out() {
+    use obeya::web::Fixture as _;
+    let world = Arc::new(Sample::new());
+    let fx = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "fixture",
+        factory: fixture::FACTORY,
+    };
+    let want: Vec<(u64, String)> = fixture::LEFT_OUT
+        .iter()
+        .map(|(n, w)| (*n, (*w).to_owned()))
+        .collect();
+    let listed = |u: &[a::LeftOut]| -> Vec<(u64, String)> {
+        u.iter().map(|x| (x.issue, x.why.clone())).collect()
+    };
+    let issues = |b: &a::Releases| -> Vec<u64> {
+        b.slots
+            .iter()
+            .flat_map(|s| &s.units)
+            .flat_map(|u| &u.tickets)
+            .map(|t| t.issue)
+            .collect()
+    };
+    let board = |r: a::Board| match r {
+        a::Board::Read(Answered {
+            read: a::ReleasesAnswer::Board(b),
+            ..
+        }) => b,
+        _ => panic!("the board reads"),
+    };
+    assert!(fx.tickets(on).await.unwrap().left_out.is_empty());
+    let plain = board(fx.releases(on).await.unwrap());
+    assert!(plain.left_out.is_empty());
+    for (n, _) in fixture::LEFT_OUT {
+        assert!(issues(&plain).contains(&n), "#{n} is on the plain board");
+    }
+    world.reset_from(br#"{"tickets": "left-out"}"#, 0);
+    let t = fx.tickets(on).await.unwrap();
+    assert_eq!(listed(&t.left_out), want);
+    let b = board(fx.releases(on).await.unwrap());
+    assert_eq!(listed(&b.left_out), want);
+    // A listed ticket is never also a row, nor on the board.
+    for (n, _) in fixture::LEFT_OUT {
+        assert!(t.tickets.iter().all(|r| r.issue != n), "#{n} is a row");
+        assert!(!issues(&b).contains(&n), "#{n} is on the board");
+    }
+    // The row flags, written from industry's reservation: one row unread,
+    // on both answers, and one whose pull requests read in part.
+    let flagged = |f: fn(&a::Row) -> bool| -> Vec<u64> {
+        t.tickets.iter().filter(|r| f(r)).map(|r| r.issue).collect()
+    };
+    assert_eq!(flagged(|r| r.unread), [fixture::ROW_UNREAD]);
+    assert_eq!(flagged(|r| r.changes_unread), [fixture::CHANGES_UNREAD]);
+    let unread: Vec<u64> = b
+        .slots
+        .iter()
+        .flat_map(|s| &s.units)
+        .flat_map(|u| &u.tickets)
+        .filter(|x| x.unread)
+        .map(|x| x.issue)
+        .collect();
+    assert_eq!(unread, [fixture::ROW_UNREAD]);
+}
+
+#[tokio::test]
+async fn a_ticket_whose_pull_requests_were_not_read_says_so_and_draws_none() {
+    let fx = Fx::new();
+    let link = |v: &Value| {
+        v["progress"]["detail"]["rows"]
+            .to_string()
+            .contains(r#""kind":"link""#)
+    };
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/424/view"), None).await;
+    assert_eq!(v["changes_unread"], false);
+    assert!(link(&v), "{v}");
+    let (status, _) = fx
+        .call(
+            Method::POST,
+            "/fixture/reset",
+            Some(json!({"changes": "unread"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    // The page is passed industry's flag, and no pull request is drawn.
+    let (status, v) = fx.call(Method::GET, &format!("{F}/t/424/view"), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["changes_unread"], true);
+    assert!(!link(&v), "{v}");
+    let (_, v) = fx.call(Method::GET, &format!("{F}/t/435/view"), None).await;
+    assert_eq!(v["changes_unread"], false);
 }
 
 #[tokio::test]
@@ -1549,4 +1804,57 @@ fn a_question_is_told_from_a_request() {
     ] {
         assert!(!fixture::asks(r), "{r}");
     }
+}
+
+/// Ticket `n`'s kind on the tickets list.
+async fn listed_kind(fx: &Fx, n: u64) -> Value {
+    let (status, list) = fx.call(Method::GET, &format!("{F}/tickets"), None).await;
+    assert_eq!(status, 200, "{list}");
+    list["tickets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["n"] == n)
+        .map(|t| t["kind"].clone())
+        .unwrap_or_default()
+}
+
+/// Industry's act answers with the ticket after the press, and the
+/// ticket's own view shows that at once, while the list and the releases
+/// move only at the end of the next sync pass (tehas-industry #1799).
+#[tokio::test(start_paused = true)]
+async fn a_press_shows_its_ticket_after_at_once_and_the_list_at_the_sync_pass() {
+    let fx = Fx::new();
+    assert_eq!(listed_kind(&fx, 425).await, "not_ready");
+    let (_, before) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/425/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(got["view"]["state"]["kind"], "queued", "{got}");
+    let (_, view) = fx.call(Method::GET, &format!("{F}/t/425/view"), None).await;
+    assert_eq!(view["state"]["kind"], "queued", "{view}");
+    // The next press reads the ticket's own state too, as industry's act
+    // does: Start, before the pass, does not fit a queued ticket.
+    let (status, again) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/425/act"),
+            Some(json!({"kind": "start"})),
+        )
+        .await;
+    assert_eq!(status, 409, "{again}");
+    assert_eq!(listed_kind(&fx, 425).await, "not_ready");
+    let (_, still) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_eq!(still["basis"], before["basis"]);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let (_, view) = fx.call(Method::GET, &format!("{F}/t/425/view"), None).await;
+    assert_eq!(view["state"]["kind"], "queued", "{view}");
+    assert_eq!(listed_kind(&fx, 425).await, "queued");
+    let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
+    assert_ne!(after["basis"], before["basis"]);
 }

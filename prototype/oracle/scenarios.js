@@ -34,7 +34,11 @@
 //                       "labels-only", of a factory kept by labels alone,
 //                       with no press on a ticket and no releases (D25); with
 //                       "search-unread", of a search of the person's chats
-//                       that cannot be read
+//                       that cannot be read; with "changes-unread", of
+//                       #424, whose pull requests industry could not read;
+//                       with "left-out", of answers that leave #455 and
+//                       #456 out, #444 unread and #424's pull requests read
+//                       in part (OB-66)
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1420,6 +1424,65 @@ scenario("a factory kept by labels alone offers no press on a ticket", async (p,
   await p.press("#obeya-sheet .obeya-close");
   await p.goto("/?view=milestones", "labels-only");
   check("its board says it plans no releases", !!await p.find("#obeya-sheet .obeya-board-none", "This factory plans no releases."));
+});
+
+// Industry could not read a ticket's pull requests (its view says
+// changes_unread) and sends none: its chat and its ticket view say they
+// cannot be read where they would be, never that it has none (hard rule 4).
+scenario("a ticket whose pull requests could not be read says so, never that it has none", async (p, check) => {
+  const said = "The pull requests cannot be read now.";
+  await p.goto("/t/424");
+  check("read, a ticket in review offers its pull request in its chat and says nothing of it",
+    !!await p.find("#obeya-presses a.obeya-btn", "Open the pull request") && !p.byText("#obeya-progress .obeya-pending", said));
+  await p.goto("/t/424?view=ticket");
+  check("and so does its ticket view",
+    !!await p.find("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Open the pull request") && !p.byText("#obeya-sheet .obeya-pending", said));
+  await p.goto("/t/424", "changes-unread");
+  const inChat = await p.find("#obeya-progress .obeya-pending", said);
+  check("not read, its chat says they cannot be read, under its progress", !!inChat && inChat.textContent === said && !inChat.closest("[hidden]"));
+  check("and its presses offer no pull request, the others standing",
+    !!await p.find("#obeya-presses .obeya-btn", "Open preview") && !p.byText("#obeya-presses a.obeya-btn", "Open the pull request"));
+  await p.goto("/t/424?view=ticket", "changes-unread");
+  const line = await p.find("#obeya-sheet .obeya-sheet-pin .obeya-pending", said);
+  check("its ticket view says so too, over its presses", !!line && line.textContent === said && !!line.nextElementSibling?.matches(".obeya-t-actions"));
+  const detail = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-detail");
+  check("and shows no pull request", !p.byText("#obeya-sheet .obeya-btn", "Open the pull request") && !!detail && !/pull request/i.test(detail.textContent));
+  check("its other presses stand", !!p.byText("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Open preview"));
+});
+
+// Industry left two tickets out of its answers, as it could not read them
+// (left_out, OB-66): the board and every list of tickets say them by
+// number, each linked to its ticket with industry's why as its title, never
+// leaving them out silently. #444's own read failed (a row's unread) and
+// it shows unreadable, never as it was last read; #424's pull requests read
+// in part (changes_unread) and it says so (hard rule 4).
+scenario("tickets industry could not read are said, never left out or shown as last read", async (p, check) => {
+  const line = "2 tickets cannot be read now: #455, #456";
+  const said = (sel) => p.until(() => p.all(sel + " p.obeya-no-comments").find((x) => x.textContent.startsWith("2 tickets cannot")));
+  const linked = (el) => [...el.querySelectorAll("a.obeya-ref-chip.obeya-ticket")].map((a) => [a.textContent, a.title, /\/t\/45[56]$/.test(a.getAttribute("href").replace(/^#/, ""))]);
+  const want = [["#455", "more than the read takes", true], ["#456", "the code host's answer could not be read", true]];
+  await p.goto("/?view=milestones");
+  await p.until(() => cols(p).length === 3);
+  check("read whole, the board says nothing of it", !p.byText("#obeya-sheet p", "cannot be read now:"));
+  await p.goto("/?view=milestones", "left-out");
+  const board = await said("#obeya-sheet .obeya-board-body");
+  check("the board says the tickets left out, by number", !!board && board.textContent === line);
+  check("each a link to its ticket, with industry's why as its title", !!board && JSON.stringify(linked(board)) === JSON.stringify(want));
+  check("and over the columns, which hold neither", !!board && !!board.nextElementSibling?.matches(".obeya-board-cols") && !p.all("#obeya-sheet .obeya-board-card .obeya-bc-title .obeya-id").some((c) => /^#45[56]$/.test(c.textContent)));
+  const card = await p.until(() => p.all("#obeya-sheet .obeya-board-card").find((c) => c.querySelector(".obeya-bc-title .obeya-id")?.textContent === "#444"));
+  check("a ticket whose own read failed is on the board, unreadable", !!card && card.querySelector(".obeya-bc-state")?.textContent === "unreadable");
+  await p.goto("/?list=tasks", "left-out");
+  const list = await said("#obeya-list-body");
+  check("every list of tickets says them too, over its rows", !!list && list.textContent === line && JSON.stringify(linked(list)) === JSON.stringify(want) && !!list.nextElementSibling?.matches("table"));
+  const row = await p.until(() => p.all("#obeya-list-body tbody tr").find((r) => r.cells[0]?.textContent === "#444"));
+  check("and lists the unreadable ticket as Unreadable", !!row && !!row.querySelector(".obeya-tag")?.textContent.includes("Unreadable"));
+  check("never the tickets left out", !p.all("#obeya-list-body tbody tr").some((r) => /^#45[56]$/.test(r.cells[0]?.textContent || "")));
+  await p.goto("/?list=chats", "left-out");
+  await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
+  check("a list of chats does not", !p.byText("#obeya-list-body p", "cannot be read now:"));
+  await p.goto("/t/424", "left-out");
+  const pulls = await p.find("#obeya-progress .obeya-pending", "The pull requests cannot be read now.");
+  check("a ticket whose pull requests read in part says the rest cannot be read", !!pulls && !pulls.closest("[hidden]"));
 });
 
 // ---- Chats ----

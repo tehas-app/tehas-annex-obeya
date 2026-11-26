@@ -1445,6 +1445,25 @@ TICKETS[407] = ["Newer browser for the checks", "ship"];
 TICKETS[455] = ["Undo for a sent message", "queue"];
 TICKETS[456] = ["Show who else is viewing a ticket", "queue"];
 TICKETS[457] = ["Faster first load of the console", "queue"];
+// The sample of tickets industry could not read (?sample=left-out, OB-66).
+// Two it left out of its answers are no row and on no board: the board and
+// every list of tickets say them by number, each linked with industry's why
+// as its title, never leaving them out silently (hard rule 4). #444's own
+// read failed, so it shows unreadable, never as it was last read; and #424's
+// pull requests read in part, so its chat and ticket view say so.
+const LEFT_OUT_SAMPLE = new URLSearchParams(location.search).get("sample") === "left-out";
+const LEFT_OUT = LEFT_OUT_SAMPLE ? [[455, "more than the read takes"], [456, "the code host's answer could not be read"]] : [];
+for (const [n] of LEFT_OUT) delete TICKETS[n];
+if (LEFT_OUT_SAMPLE) TICKETS[444][1] = "unread";
+function leftOutLine() {
+  if (!LEFT_OUT.length) return null;
+  const p = el("p", "obeya-no-comments", LEFT_OUT.length + " ticket" + (LEFT_OUT.length > 1 ? "s" : "") + " cannot be read now: ");
+  LEFT_OUT.forEach(([n, why], i) => {
+    if (i) p.append(", ");
+    const a = refLink("obeya-ref-chip obeya-ticket", "#" + n, { chat: { n } }, () => pick({ n, title: "" })); a.title = why; p.append(a);
+  });
+  return p;
+}
 const RELEASES = EPICS.map(([name, when]) => ({ name, when }));
 // When the current release was made. Sample.
 const RELEASED_AT = "12 November";
@@ -1565,7 +1584,7 @@ const STAGES = [
 const OTHER = ["other", "obeya-s-other", "Other"];
 const knownStage = (id) => STAGES.some(([k]) => k === id);
 const stageKey = (st) => (knownStage(stageOf(st)) ? stageOf(st) : "other");
-const stageName = (st) => (knownStage(stageOf(st)) ? STAGES.find(([k]) => k === stageOf(st))[2] : st);
+const stageName = (st) => (knownStage(stageOf(st)) ? STAGES.find(([k]) => k === stageOf(st))[2] : st === "unread" ? "Unreadable" : st);
 const stageIndex = (id) => STAGES.concat([OTHER]).findIndex(([k]) => k === id);
 const stagesShown = () => (inStage("other").length ? STAGES.concat([OTHER]) : STAGES);
 let attention = [
@@ -1733,7 +1752,7 @@ function face(cls) {
   s.append(u); return s;
 }
 const stageOf = (s) => ({ ask: "stop", approve: "idea" }[s] || s);
-const words = (s) => ({ ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s] || "at " + s);
+const words = (s) => ({ unread: "unreadable", ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s] || "at " + s);
 const isBug = (k) => k.startsWith("Something isn");
 
 // Chats. Each keeps its own conversation, so leaving one and coming back
@@ -2057,6 +2076,13 @@ function toast(text, action) {
 // The progress panel. Stages and words are the ticket page's
 // (progress.rs STAGES), said the console's way. Sample states only.
 const PSTAGES = [["idea", "Idea"], ["line", "In line"], ["plan", "Blueprint"], ["prod", "Production"], ["review", "Review"], ["ship", "Shipped"]];
+// A ticket whose pull requests industry could not read (its view says
+// changes_unread) draws none, and its chat and its ticket view say so
+// where they would be, never that it has none. The sample
+// (?sample=changes-unread) is #424's.
+const CHANGES_UNREAD_SAMPLE = new URLSearchParams(location.search).get("sample") === "changes-unread";
+const changesUnread = (n) => (CHANGES_UNREAD_SAMPLE || LEFT_OUT_SAMPLE) && +n === 424;
+const PULLS_UNREAD = "The pull requests cannot be read now.";
 function progressOf(n, st) {
   // A stage Obeya does not know (D28): none of its own is current or ticked.
   if (stageKey(st) === "other") return { marks: [], smalls: [], kind: "other", lines: [] };
@@ -2074,7 +2100,7 @@ function progressOf(n, st) {
     case "build": return { marks: ["done", "done", "done", "now"], smalls: ["", "", "3 turns", "step 6 of 11"], kind: "prod", ticks: [11, 6],
       lines: [["<span class=obeya-what>Writing the code</span>", "step <b>6 of 11</b>", "this step <b>18 min</b>"]] };
     case "review": return { marks: ["done", "done", "done", "done", "wait"], smalls: ["", "", "2 turns", "11 steps", "waits on a person"], kind: "review",
-      lines: [["<span class=obeya-what>Ready for review</span>", "a person reviews and merges it", "pull request <b>#461</b>"]] };
+      lines: [["<span class=obeya-what>Ready for review</span>", "a person reviews and merges it", ...(changesUnread(n) ? [] : ["pull request <b>#461</b>"])]] };
     case "stop": return { marks: ["done", "done", "done", "stop"], smalls: ["", "", "3 turns", "paused at step 10 of 11"], kind: "stop",
       lines: [["<span class=obeya-what>Paused while checking the work</span>", "<b>1 h</b> ago"], ["one check took longer than allowed. Nothing is broken; try again from the chat."]] };
     default: return { marks: ["done", "done", "done", "done", "done", "done"], smalls: ["", "", "2 turns", "11 steps", "merged", "today 14:05"], kind: "ship",
@@ -2311,6 +2337,7 @@ function chatExtras(n) {
   const row = el("div", "obeya-t-actions");
   if (isFrozen(n)) row.append(frozenBand(n));
   if (BP && n === BP_N && BP.pending && BP.pending.stale) row.append(el("p", "obeya-pending", staleSaid(BP.pending)));
+  if (changesUnread(n)) row.append(el("p", "obeya-pending", PULLS_UNREAD));
   row.hidden = !row.children.length;
   return row;
 }
@@ -2488,7 +2515,7 @@ function ticketActions(n, c, row, inSheet) {
   }
   // The preview is offered whenever it serves, at any stage (D40).
   if (st !== "ship" && tryUrl(n)) row.append(previewPress(n));
-  if (st === "review") {
+  if (st === "review" && !changesUnread(n)) {
     const pr = el("a", "obeya-btn", "Open the pull request"); pr.href = REPO.replace("/issues/", "/pull/") + (n + 30); pr.target = "_blank"; pr.rel = "noopener"; row.append(pr);
   }
   // The decisive presses are industry's, and a factory kept by labels
@@ -3413,6 +3440,7 @@ function renderTicket(c) {
     // The frozen band is a note about the ticket, over its presses.
     if (isFrozen(t.n)) pin.append(frozenBand(t.n, "in its chat"));
     if (BP && t.n === BP_N && BP.pending && BP.pending.stale) pin.append(el("p", "obeya-pending", staleSaid(BP.pending)));
+    if (changesUnread(t.n)) pin.append(el("p", "obeya-pending", PULLS_UNREAD));
     if (row.children.length) { pin.append(row); fitRow(row); }
   }
   const body = el("div", "obeya-sheet-body");
@@ -4028,6 +4056,8 @@ function drawList() {
   });
   const body = $("obeya-list-body"); body.replaceChildren();
   if (spec.down) { body.append(el("p", "obeya-list-none", spec.down)); return; }
+  const lo = listRoute.kind !== "chats" && listRoute.in !== "chats" && leftOutLine();
+  if (lo) body.append(lo);
   if (!rows.length) { body.append(el("p", "obeya-list-none", "Nothing matches that filter.")); return; }
   const table = el("table"), head = el("tr");
   for (const c of spec.cols) {
@@ -4486,6 +4516,8 @@ function drawBoard() {
   });
   const body = el("div", "obeya-sheet-body obeya-board-body");
   if (banner) body.append(banner);
+  const lo = leftOutLine();
+  if (lo) body.append(lo);
   body.append(cols);
   const foot = el("div", "obeya-sheet-foot");
   const save = el("span", "obeya-off obeya-save-state"); save.id = "obeya-board-save"; drawSave(save);
