@@ -3753,6 +3753,29 @@ async fn industrys_stream_that_was_steady_and_then_opens_and_drops_is_told() {
     assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
 }
 
+/// Opens that drop at once, each after a slow read of the tickets, are
+/// told as out of reach all the same: the time open is counted from when
+/// the steady time starts, after the read, not from before it (OB-98).
+#[tokio::test(start_paused = true)]
+async fn industrys_stream_that_opens_and_drops_after_a_slow_read_is_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    assert!(reaches(&said).is_empty(), "{said:?}");
+    // Each read takes 6 s: the one as the stream opens and the one for the
+    // queue it sends, 12 s in all, more than `STEADY`, while the time from
+    // the steady time's start to the drop is 6 s, less than it.
+    w.industry.tickets_take(std::time::Duration::from_secs(6));
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    said.extend(told(&mut live, |e| e.event == "reach").await);
+    w.industry.tickets_take(std::time::Duration::ZERO);
+    w.industry.hints_flap(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
 /// One open that drops at once, then a stream that stays, is not told.
 #[tokio::test(start_paused = true)]
 async fn one_drop_of_industrys_stream_then_a_steady_one_is_not_told() {

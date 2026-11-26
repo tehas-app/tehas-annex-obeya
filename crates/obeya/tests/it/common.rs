@@ -238,6 +238,8 @@ pub struct FakeIndustry {
     /// Set, each ask for the stream opens it, sends the queue, as industry
     /// does on each open, and drops it at once.
     hints_flap: std::sync::atomic::AtomicBool,
+    /// How long each read of the tickets takes, as industry slow to answer.
+    tickets_wait: Mutex<std::time::Duration>,
 }
 
 impl FakeIndustry {
@@ -320,6 +322,12 @@ impl FakeIndustry {
         self.hints_flap.store(flapping, Ordering::SeqCst);
     }
 
+    /// Each read of the tickets takes `wait` from now on, as industry slow
+    /// to answer; zero answers at once.
+    pub fn tickets_take(&self, wait: std::time::Duration) {
+        *self.tickets_wait.lock().unwrap() = wait;
+    }
+
     /// Industry ends every stream it has open, as a connection that drops.
     pub fn hints_end(&self) {
         self.hints.lock().unwrap().clear();
@@ -393,7 +401,11 @@ impl Industry for FakeIndustry {
     }
 
     fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
-        Box::pin(async move { answer(self.hear_on(Ask::Tickets, on, Sent::Nothing), doc) })
+        Box::pin(async move {
+            let wait = *self.tickets_wait.lock().unwrap();
+            tokio::time::sleep(wait).await;
+            answer(self.hear_on(Ask::Tickets, on, Sent::Nothing), doc)
+        })
     }
 
     fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {

@@ -1547,12 +1547,16 @@ second.
   each drop before `STEADY`, one after another, are told as out of reach
   once `HANG` has passed since the first dropped, during the wait before
   the next ask, as an unanswered ask is; a single one followed by a
-  steady one is not told. The decision is `decide::reach::Drops`
-  (`crates/core/src/decide/reach.rs`, its tests in
+  steady one is not told. The time open counts from the moment the
+  steady time starts, after the read as the stream opens, and the steady
+  time is checked before a drop, so a slow read cannot make one
+  connection steady to the run and short to "back". The decision is
+  `decide::reach::Drops` (`crates/core/src/decide/reach.rs`, its tests in
   `tests/it/decide/reach.rs`), with the times and both constants passed
   in by `upstream`. The tests through the app:
-  `industrys_stream_that_was_steady_and_then_opens_and_drops_is_told` and
-  `one_drop_of_industrys_stream_then_a_steady_one_is_not_told`
+  `industrys_stream_that_was_steady_and_then_opens_and_drops_is_told`,
+  `one_drop_of_industrys_stream_then_a_steady_one_is_not_told` and
+  `industrys_stream_that_opens_and_drops_after_a_slow_read_is_told`
   (`tests/it/web.rs`). The fixture plays it with `{"lost": ms, "flap":
   true}` (`the_stream_lost_sample_refuses_and_its_flapping_variant_drops_at_once`,
   `tests/it/fixture.rs`). Nothing on the page differs from the sample

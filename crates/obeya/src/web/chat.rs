@@ -1877,13 +1877,24 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }
             Ok(mut rx) => {
-                let opened = start.elapsed();
                 let _ = app.refresh(factory, &session).await;
+                // One moment for both the steady time and the run of short
+                // ones, so a slow read cannot make a short one steady to
+                // one and not the other.
+                let opened = start.elapsed();
                 let steady = tokio::time::sleep(STEADY);
                 tokio::pin!(steady);
                 let mut settled = false;
                 loop {
                     tokio::select! {
+                        // The steady time first: once it has passed, as
+                        // while a hint was read, it is told before a drop.
+                        biased;
+                        () = &mut steady, if !settled => {
+                            settled = true;
+                            backoff = FIRST_WAIT;
+                            app.reach(factory, login, true);
+                        }
                         h = rx.recv() => match h {
                             None => break,
                             Some(h) => {
@@ -1894,11 +1905,6 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
                                 }
                             }
                         },
-                        () = &mut steady, if !settled => {
-                            settled = true;
-                            backoff = FIRST_WAIT;
-                            app.reach(factory, login, true);
-                        }
                         () = tokio::time::sleep(Duration::from_secs(15)) => {
                             if app.hub.listening(login) == 0 {
                                 return Ended::Idle;
