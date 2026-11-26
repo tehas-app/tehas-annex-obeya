@@ -228,17 +228,22 @@ only that way.
   so a retry works. With `LocalMemory` nothing changes, as its removal is
   one statement. With `VipuneMemory` a refusal of its refill comes after
   the local index has forgotten the lines, so the chat stays but its
-  words may no longer be found. If memory forgets and the store then fails, the store's
-  failure is answered, saying the lines are gone from search. Forgetting
-  first is the safe side of hard rule 3. `ChatRemoved` goes out only once
-  the store has removed. The store says a removal it committed apart from
-  a step after the commit (the watch rows, the checkpoint, the vacuum):
-  it answers `Removal { done, after }`, and a failure only for a removal
-  that did not happen. An `after` failure is logged, and the chat or the
-  history counts as removed, so the pages hear it is gone. The clearing still reads the
-  chat list first, so the pages can be told, and chats that cannot be
-  read stop it before anything is removed. Decided by work-69 as chief,
-  2026-11-25, for the owner's review.
+  words may no longer be found. If memory forgets and the store then
+  fails, the store's failure is answered, saying the lines are gone from
+  search. Forgetting first is the safe side of hard rule 3. `ChatRemoved`
+  goes out only once the store has removed. The store says a removal it
+  committed apart from a step after the commit (the watch rows, the
+  checkpoint, the vacuum): it answers `Removal { done, after }`, and a
+  failure only for a removal that did not happen. Where more than one
+  step fails, `after` is the watch rows' failure. An `after` failure is
+  logged, and the chat or the history counts as removed, so the pages
+  hear it is gone. After a failed checkpoint or vacuum, the removed
+  words may stay on disk, in the write-ahead log or in freed pages,
+  until the next checkpoint that succeeds. Search and memory are still
+  clear of them in the same step. The clearing still reads the chat list
+  first, so the pages can be told, and chats that cannot be read stop it
+  before anything is removed. Decided by work-69 as chief, 2026-11-25,
+  for the owner's review.
 
 ### 8. The look
 
@@ -858,6 +863,34 @@ R6's no-retry has a cause and an end:
   `HttpIndustry`. Writes are never retried either way. It is on the
   owner's list.
 
+R6's writes-once rule has one gap, a removal with a logbook entry
+(`remove`, `crates/obeya/src/web/api.rs`, OB-82):
+
+- Cause: the entry is posted to the ticket before memory and the store
+  remove the chat, and industry's `POST .../ticket/<n>/comment` takes no
+  entry id, so it cannot dedup. A removal retried after the post went
+  through and memory or the store then failed posts one more logbook
+  entry. That is a visible duplicate comment, not a privacy leak or a
+  wrong state: hard rule 3 holds, as memory forgets before the store
+  removes (OB-69).
+- Why the order stays: posting first keeps A15's choice. Industry's 409
+  for an open millwright ask posts nothing and comes back while the chat
+  is still there, so the person can choose and press again
+  (`the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer`,
+  `tests/it/fixture.rs`: "Still there: nothing is removed while the
+  person chooses"). It also leaves everything as it was
+  when industry is down or refuses, so a retry is clean. Posting last
+  would remove the chat before either answer, and lose the entry.
+  `a_logged_removal_retried_after_the_store_failed_posts_the_entry_twice`
+  (`tests/it/memory.rs`) holds today's order, so that changing it is
+  deliberate. Ruled by tehas-obeya-02, 2026-11-25: no memory of posted
+  entries in the process.
+- End: industry's optional client entry id on the comment route,
+  industry proposal IND-P1 (tehas-5b, 2026-11-25), reserved in industry's
+  contract with IND-B77 for a 2.x release of industry. Obeya 1.0 does
+  not send it, since a 2.0 that refuses unknown keys would break; it
+  comes in with the industry version that lists it.
+
 #### Departures (R4, in obeya-core)
 
 R4 asks that industry's JSON be parsed at the edge and that no `Value`
@@ -916,33 +949,34 @@ serves a page, with exit 78.
   second answer changes a frozen contract, so it is made in parallel
   steps with industry (R9).
 
-#### Departures (R1: press words in the shell)
+#### Ended: press words in the shell (R1)
 
-A press's kind has one owner, `asks::PressKind`
-(`crates/core/src/asks.rs:51`, its words at `:79`). The pages compare
-the words only in `assets/obeya-text.js` since DRY-R1 item 1, but some
-places in Rust still compare the raw word:
+Ended by OB-14, before the beta. A press's kind has one owner,
+`asks::PressKind` (its words in `PressKind::WORDS`), and a close's word
+is `asks::Close::WORD`. Each word is parsed into `PressKind` where it
+enters, and everyone after matches the type:
 
-| Where | What compares the word |
+| Where it enters | Read as |
 | --- | --- |
-| `crates/obeya/src/tools.rs:705-810` (`propose_press`) | the model's `kind` argument against `"top"`, `"hold"`, `"answer"` and `"reply"`; the view's `actions` by `x["kind"] == json!(kind)` and `json!("reply")`; the `"hold"` and `"reply"` arms that pick the press's text |
-| `crates/core/src/decide/presses.rs:25-36` (`press_words`) | each kind's words in a note, matched on the raw word |
-| `crates/core/src/decide/presses.rs:83` (`same_press`), `:137` (`frozen_refuses`) | `"answer"`; `"hold"` and `"release"` |
-| `crates/core/src/decide/blueprint.rs:86` (`own_turn`) | `"reply"` and `"answer"` |
-| `crates/obeya/src/web/chat.rs:741-742` (`press_sent`) | `"answer"` and `"reply"`, for what the line says |
-| `crates/obeya/src/web/requests.rs` (`TicketAct`, since OB-10a; `web/api.rs:325` before) | the `kind` `"close"` (`CLOSE`), to read a close as its own request |
+| the model's `kind` argument (`tools.rs` `propose_press`) | `args.text("kind").and_then(PressKind::of)`; any other word is refused as no press |
+| a ticket view's `actions` (`tools.rs` `propose_press`) | each action's `kind` by `PressKind::of`, then compared as a `PressKind` |
+| the page's `act` body and a stored offer (`web/requests.rs` `PressAsk`) | `PressAsk.kind` is `Option<PressKind>`; a word that names no press is none, which `web/chat.rs` `press_sent` refuses as before ("That is not a press."), with its debug record kept |
+| a press the person made, as stored (`web/chat.rs` `newest_press`) | the newest press note's kind by `PressKind::of`; one that names no press is no press |
+| industry's pending press (`answers::View::waiting`) | its kind by `PressKind::of`; one that names no press is none, as a pending that does not read is |
 
-- Cause: the words arrive as text that is read by key. The tools get
-  the model's arguments (`Args`), the page sends `act` bodies, and the
-  view's `actions` come in as a `Verbatim`. Parsing each into
-  `PressKind` at the edge is R4's work on the same signatures, which
-  collides with the crate moves (the floors under "Ports").
-- No check counts these words, so the count can rise without the test
-  failing.
-- End: R4's pass, before the beta. The tool's `kind`, the page's
-  `act.kind` and the view's actions are parsed into `PressKind` where
-  they enter, and `decide::presses` takes `PressKind`. A check on the
-  raw press words, with `asks.rs` allowed, holds it at 0.
+`decide::presses` (`press_words`, `press_label`, `Waiting`,
+`same_press`, `waits_already`, `pending_said`, `stale_said`,
+`frozen_refuses`) and `decide::blueprint::own_turn` take `PressKind`, so
+their matches are exhaustive and no fallback word is guessed. The
+adapter writes a reply's and a close's body from `PressKind::word` and
+`Close::WORD` (`industry/http.rs`), and the fixture writes and reads
+them the same way (its `Acted`). The stored JSON is unchanged: a
+stored offer's and a stored press's kind stay the word, written from
+`PressKind::word`. The request bytes to industry are unchanged
+(`tests/it/industry_samples.rs`).
+
+The check `press-words` (R1) counts the raw words outside `asks.rs` and
+holds them at 0 (63 lines on OB-14's base, 4213cb4).
 
 #### Departures (R7: recorded answers for vipune, and none against a live model)
 
@@ -1002,7 +1036,7 @@ and ends before the beta.
 | --- | --- | --- |
 | Logbook entry kinds (`opened`, `closed`, `reopened`, `question`) | `crates/obeya/src/tools.rs:669-670`; the page's half ended with OB-13a | a kind type beside `answers`' logbook entry in obeya-core (OB-13b). Ended on the page by OB-13a: `obeya-text.js` alone compares them, in `opened`, `closed` and `closedOf`, as the stage words are; `log-kinds-pages` at 0 (3 at 8eae06c: log.model 2, ticket.model 1) |
 | Industry's statuses, written twice: read into a `Why` and written back from one | `crates/adapters/src/industry/read.rs:54-61` and `crates/core/src/outcomes.rs:92-101` (`Refusal::new`) | one table in `outcomes`, `Why` and its status both ways, which read.rs reads; `industry-statuses` then counts `.status` too |
-| Press kinds in the adapter's bodies | `crates/adapters/src/industry/http.rs:398` (`{"kind": "reply"}`), `:410` (`{"kind": "close"}`) | `asks::PressKind::word` and `CloseReason`'s words, written by the adapter (with the other press words, above) |
+| Press kinds in the adapter's bodies | ended by OB-14; at O7.8 `crates/adapters/src/industry/http.rs:398` (`{"kind": "reply"}`), `:410` (`{"kind": "close"}`) | Ended by OB-14: the adapter writes a reply's kind from `asks::PressKind::word` and a close's from `asks::Close::WORD`, beside `CloseReason`'s words; `press-words` at 0 (with "Ended: press words in the shell (R1)", above) |
 | A line's speaker words | `crates/obeya/src/web/api.rs:1232-1233`, `:1552-1553` | `obeya_store::Speaker`, matched there in place of the word |
 | Use kinds (`message`, `tokens`) | `crates/obeya/src/turn.rs:417,437,449`; `crates/obeya/src/web/api.rs:713,745` | an enum in obeya-store that `used` and `uses_since` take |
 | Debug record kinds (`given`, `sent`) | `crates/obeya/src/turn.rs:361`; `crates/obeya/src/web/chat.rs:662`; `crates/obeya/src/debug.rs:86,269,279` | an enum in obeya-store that `record` takes and `Record` carries |
@@ -1917,6 +1951,7 @@ as the table gives it.
 | `decide-root` | R5 | 163 | 0 | 0 |
 | `state-words` | R1 | 54 | 0 | 0 |
 | `slot-words` | R1 | 22 | 0 | 0 |
+| `press-words` | R1 | 58 | 0 | 0 |
 | `page-api-routes` | R1 | 30 | 0 | 0 |
 | `page-addresses` | R1 | 4 | 0 | 0 |
 | `chat-kinds` | R1 | 18 | 0 | 0 |
@@ -1988,6 +2023,11 @@ the fork: 53 and 3, read with their own patterns on a38547a3's pages
 8, text 5, topbar.model 3, mega.model 2, dock.model 1, log.model 1,
 progress 1, search.model 1; and log.model 2, ticket.model 1). Their whys
 give 50 and 3 on OB-13a's base, 8eae06c.
+
+`press-words` (OB-14, after alpha.1) at the fork: 58, read with its own
+pattern on a38547a3's code (fixture.rs 26, decide.rs 13, tools.rs 11,
+web/chat.rs 5, turn.rs 2, web/api.rs 1). Its why gives 63 on OB-14's
+base, 4213cb4.
 
 The checks O7.1 (#182) added, at the fork. `types-inward` 0: the answer
 types reached nothing then. `adapters-inward-lists` 0.

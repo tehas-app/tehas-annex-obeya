@@ -2013,7 +2013,7 @@ async fn each_named_method_reads_industrys_samples() {
         let w = a.read.waiting().unwrap();
         assert_eq!(
             (w.kind, w.label, w.stale),
-            ("answer", label, false),
+            (PressKind::Answer, label, false),
             "{name}"
         );
         assert_eq!(
