@@ -1,5 +1,6 @@
 //! The tests of decide's blueprint: the blueprint's question and session (D16).
 
+use obeya_core::asks::PressKind;
 use obeya_core::decide::blueprint::{self, Pressed};
 
 #[test]
@@ -8,39 +9,39 @@ fn the_turn_the_persons_own_press_started_is_theirs() {
     let s = Some(now / 1000 + 60);
     assert!(blueprint::own_turn(
         "planning",
-        Some(("reply", None, now)),
+        Some((PressKind::Reply, None, now)),
         s,
         &[]
     ));
     assert!(blueprint::own_turn(
         "planning",
-        Some(("answer", Some(blueprint::UPDATE_ISSUE), now)),
+        Some((PressKind::Answer, Some(blueprint::UPDATE_ISSUE), now)),
         s,
         &[]
     ));
     // When the turn began is not known, it is not said to be theirs.
     assert!(!blueprint::own_turn(
         "planning",
-        Some(("reply", None, now)),
+        Some((PressKind::Reply, None, now)),
         None,
         &[]
     ));
     // The end of the session runs no turn, and a turn is only while planning.
     assert!(!blueprint::own_turn(
         "planning",
-        Some(("answer", Some(blueprint::END_SESSION), now)),
+        Some((PressKind::Answer, Some(blueprint::END_SESSION), now)),
         s,
         &[]
     ));
     assert!(!blueprint::own_turn(
         "question",
-        Some(("reply", None, now)),
+        Some((PressKind::Reply, None, now)),
         s,
         &[]
     ));
     assert!(!blueprint::own_turn(
         "planning",
-        Some(("retry", None, now)),
+        Some((PressKind::Retry, None, now)),
         s,
         &[]
     ));
@@ -48,13 +49,13 @@ fn the_turn_the_persons_own_press_started_is_theirs() {
     // A turn that began before the press, or long after it, is not its.
     assert!(!blueprint::own_turn(
         "planning",
-        Some(("reply", None, now)),
+        Some((PressKind::Reply, None, now)),
         Some(now / 1000 - 300),
         &[]
     ));
     assert!(!blueprint::own_turn(
         "planning",
-        Some(("reply", None, now)),
+        Some((PressKind::Reply, None, now)),
         Some(now / 1000 + 3600),
         &[]
     ));
@@ -63,13 +64,13 @@ fn the_turn_the_persons_own_press_started_is_theirs() {
     // after the turn began, does not count.
     assert!(!blueprint::own_turn(
         "planning",
-        Some(("reply", None, now)),
+        Some((PressKind::Reply, None, now)),
         s,
         &[now / 1000 + 30]
     ));
     assert!(blueprint::own_turn(
         "planning",
-        Some(("reply", None, now)),
+        Some((PressKind::Reply, None, now)),
         s,
         &[now / 1000 - 600, now / 1000 + 600]
     ));

@@ -1,6 +1,8 @@
 //! Presses on a ticket: their words and labels, a press that waits
 //! (D16), the helper's names for them.
 
+use crate::asks::PressKind;
+
 /// Whether an answer speaks of a button for the person to press: the word
 /// "button", or "press", "tap" or "click" before a capitalised name or a
 /// quoted one, as in `Press "Lift the hold"` or `press Refine`. An answer
@@ -22,18 +24,17 @@ pub fn speaks_of_press(text: &str) -> bool {
 }
 
 /// How a note names a press: "@alice pressed try again on #431".
-pub fn press_words(kind: &str) -> &'static str {
+pub fn press_words(kind: PressKind) -> &'static str {
     match kind {
-        "start" => "approve",
-        "retry" => "try again",
-        "top" => "move to the front",
-        "hold" => "hold",
-        "release" => "release",
-        "plan" => "ask for a blueprint",
-        "refine" => "refine",
-        "answer" => "answer",
-        "reply" => "reply to the planner",
-        _ => "a press",
+        PressKind::Start => "approve",
+        PressKind::Retry => "try again",
+        PressKind::Top => "move to the front",
+        PressKind::Hold => "hold",
+        PressKind::Release => "release",
+        PressKind::Plan => "ask for a blueprint",
+        PressKind::Refine => "refine",
+        PressKind::Answer => "answer",
+        PressKind::Reply => "reply to the planner",
     }
 }
 
@@ -41,20 +42,20 @@ pub fn press_words(kind: &str) -> &'static str {
 /// on the ticket: an answer's choice or a hold's reason. A hold's reason
 /// is on the button, so the person sees every word that goes out before
 /// they press (AGENTS rule 3; the helper may have been led by ticket text).
-pub fn press_label(kind: &str, said: Option<&str>) -> String {
+pub fn press_label(kind: PressKind, said: Option<&str>) -> String {
     match (kind, said) {
-        ("answer", Some(c)) => c.to_owned(),
-        ("hold", Some(r)) => format!("Hold, saying: {r}"),
-        ("reply", Some(w)) => format!("{REPLY}: {w}"),
-        ("reply", None) => REPLY.to_owned(),
-        ("start", _) => "Approve".to_owned(),
-        ("retry", _) => "Try again".to_owned(),
-        ("top", _) => "Move to the front".to_owned(),
-        ("hold", _) => "Hold".to_owned(),
-        ("release", _) => "Lift the hold".to_owned(),
-        ("plan", _) => "Ask for a blueprint".to_owned(),
-        ("refine", _) => "Refine".to_owned(),
-        _ => "Answer".to_owned(),
+        (PressKind::Answer, Some(c)) => c.to_owned(),
+        (PressKind::Hold, Some(r)) => format!("Hold, saying: {r}"),
+        (PressKind::Reply, Some(w)) => format!("{REPLY}: {w}"),
+        (PressKind::Reply, None) => REPLY.to_owned(),
+        (PressKind::Start, _) => "Approve".to_owned(),
+        (PressKind::Retry, _) => "Try again".to_owned(),
+        (PressKind::Top, _) => "Move to the front".to_owned(),
+        (PressKind::Hold, _) => "Hold".to_owned(),
+        (PressKind::Release, _) => "Lift the hold".to_owned(),
+        (PressKind::Plan, _) => "Ask for a blueprint".to_owned(),
+        (PressKind::Refine, _) => "Refine".to_owned(),
+        (PressKind::Answer, None) => "Answer".to_owned(),
     }
 }
 
@@ -71,7 +72,7 @@ pub const SENT_ALREADY: &str = "That is sent already. The factory acts on it at 
 /// made again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Waiting<'a> {
-    pub kind: &'a str,
+    pub kind: PressKind,
     pub label: Option<&'a str>,
     pub stale: bool,
 }
@@ -80,30 +81,30 @@ pub struct Waiting<'a> {
 /// the same kind, and for an answer the same label. Another answer is not
 /// the same press: it replaces the one that waits. A second reply is the
 /// same press, since the factory reads only the newest one.
-pub fn same_press(waiting: &Waiting<'_>, kind: &str, choice: Option<&str>) -> bool {
+pub fn same_press(waiting: &Waiting<'_>, kind: PressKind, choice: Option<&str>) -> bool {
     waiting.kind == kind
-        && (kind != "answer" || (waiting.label.is_some() && waiting.label == choice))
+        && (kind != PressKind::Answer || (waiting.label.is_some() && waiting.label == choice))
 }
 
 /// Whether the press `kind` with `choice` waits for the factory now, so it
 /// is not offered or made again. A stale one may be made again.
-pub fn waits_already(waiting: Option<&Waiting<'_>>, kind: &str, choice: Option<&str>) -> bool {
+pub fn waits_already(waiting: Option<&Waiting<'_>>, kind: PressKind, choice: Option<&str>) -> bool {
     waiting.is_some_and(|w| !w.stale && same_press(w, kind, choice))
 }
 
 /// What a press names when it says what was sent: an answer's label, the
 /// reply, or the press by its button.
-fn sent_what(kind: &str, choice: Option<&str>) -> String {
+fn sent_what(kind: PressKind, choice: Option<&str>) -> String {
     match (kind, choice) {
-        ("answer", Some(c)) => format!("the answer \u{201c}{c}\u{201d}"),
-        ("answer", None) => "your answer".to_owned(),
-        ("reply", _) => "your reply to the planner".to_owned(),
+        (PressKind::Answer, Some(c)) => format!("the answer \u{201c}{c}\u{201d}"),
+        (PressKind::Answer, None) => "your answer".to_owned(),
+        (PressKind::Reply, _) => "your reply to the planner".to_owned(),
         _ => press_label(kind, None),
     }
 }
 
 /// The quiet line a press leaves once it is sent and waits for the factory.
-pub fn pending_said(kind: &str, choice: Option<&str>) -> String {
+pub fn pending_said(kind: PressKind, choice: Option<&str>) -> String {
     let what = sent_what(kind, choice);
     let mut c = what.chars();
     let what = c
@@ -115,7 +116,7 @@ pub fn pending_said(kind: &str, choice: Option<&str>) -> String {
 
 /// What a press that waited long says: the factory has not acted on it
 /// yet, and it may be made again.
-pub fn stale_said(kind: &str, choice: Option<&str>) -> String {
+pub fn stale_said(kind: PressKind, choice: Option<&str>) -> String {
     format!(
         "The factory has not acted on {} yet. It can be sent again.",
         sent_what(kind, choice)
@@ -134,6 +135,6 @@ pub fn own_names(text: &str) -> String {
 
 /// Presses Obeya never offers on a frozen ticket: a hold and its lifting.
 /// Its place in line stays the person's to change (D5).
-pub fn frozen_refuses(kind: &str) -> bool {
-    matches!(kind, "hold" | "release")
+pub fn frozen_refuses(kind: PressKind) -> bool {
+    matches!(kind, PressKind::Hold | PressKind::Release)
 }
