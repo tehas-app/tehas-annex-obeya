@@ -1160,6 +1160,26 @@ scenario("Hold asks why in a dialog", async (p, check) => {
   check("and the chat notes the hold", !!await p.find(".obeya-note", "pressed hold on #455"));
 });
 
+scenario("a press in a filed draft keeps the person in the draft", async (p, check) => {
+  await p.drawn();
+  await p.say("Add a print button to each ticket");
+  await p.press(".obeya-draft .obeya-btn.obeya-primary", "File the ticket");
+  const filed = await p.find(".obeya-note", "filed #");
+  const n = filed ? (/#(\d+)/.exec(filed.textContent) || [])[1] : null;
+  const there = p.route();
+  check("the draft has its own address", /^\/c\//.test(there));
+  const dlg = p.d.getElementById("obeya-confirm");
+  await p.press("#obeya-presses .obeya-btn", "Hold");
+  const box = await p.until(() => dlg.open && dlg.querySelector("input.obeya-hold-why"));
+  box.value = "Waiting on the design review";
+  box.dispatchEvent(new p.w.Event("input", { bubbles: true }));
+  [...dlg.querySelectorAll("button[type=submit]")].find((b) => b.textContent === "Hold")?.click();
+  // The dialog closes once the hold is made, after the press has opened
+  // whatever chat it opens.
+  check("the hold on the ticket it filed is made", !!n && await p.until(() => !dlg.open));
+  check("and the person is still in the draft", p.route() === there);
+});
+
 scenario("frozen work is the person's to move and prioritize; its hold stays off", async (p, check) => {
   // On the board a frozen card lifts and moves as any other (D5). A board
   // drawn again during the hold, as when other news comes, ends it; then

@@ -403,11 +403,16 @@
 # on it; the wait for the save ends when the view is closed or changed. The
 # presses (acts) by 439 bytes; OB-83 costs 676 in all, the rest in the room
 # under the line.
+# Raised for OB-88, a correctness fix under the owner's ruling of
+# 2026-11-26 (hard rule 1; the owner, 2026-11-26): a press made, a reply
+# sent or a close made in a filed draft's chat keeps the person in the
+# draft, as the prototype does, since the press compares the chat's own
+# ticket, not cur.n. The presses (acts) by 311 bytes.
 library solid 123689
 page obeya 216756 59699
 total obeya 409341 111409
 lazy account 4507
-lazy acts 40938
+lazy acts 41249
 lazy board 46344
 lazy columns 8761
 lazy commands 5053
