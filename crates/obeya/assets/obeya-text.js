@@ -52,6 +52,7 @@ export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.nam
 
 /** What shows in place of tickets and releases industry cannot give now. */
 export const DOWN = "Cannot read the factory now.";
+export const PULLS_UNREAD = "The pull requests cannot be read now.";
 
 /** @param {string} stage */
 export const stageName = (stage) => (stage === "other" ? "Other" : (STAGES.find(([k]) => k === stage) || ["", stage])[1]);
@@ -99,8 +100,9 @@ const reopened = kind("reopened");
 /** A press that asks for words first. @param {{ kind: string }} a */
 export const asks = (a) => holding(a) || replying(a) || closing(a);
 
-/** How a ticket stands, in a few words. @param {{ stage: string | null, kind?: string }} t */
+/** How a ticket stands, in a few words. @param {{ stage: string | null, kind?: string, unread?: boolean }} t */
 export function words(t) {
+  if (t.unread) return "unreadable";
   if (t.kind === "not_ready") return "waiting for your go-ahead";
   if (t.kind === "question") return "waiting on you";
   const w = otherWord(t);
@@ -229,7 +231,7 @@ export function planOf(epic, of) {
   const parts = [];
   for (const k of all) {
     const t = of(k);
-    if (!t) c.unread++;
+    if (!t || t.unread) c.unread++;
     else if (shipped(t.stage)) c.finished++;
     else if (t.stage !== "queue") c.further++;
     else if (t.hold) c.held++;

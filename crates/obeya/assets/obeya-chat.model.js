@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, ticketPresses, tryIt, working } from "./obeya-text.js";
+import { CHANGE, DOWN, PULLS_UNREAD, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, ticketPresses, tryIt, working } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { ChatModel, LineView, Local, State, TicketView } from "./obeya-types" */
@@ -36,7 +36,7 @@ export function progress(s, v) {
   // The view's own word on frozen, read with its state, before an older row's.
   const fz = mine && "frozen" in mine ? !!mine.frozen : tk.frozen, stage = (mine && mine.stage) || tk.stage;
   return { n: tk.n, stages: stages(mine, tk.stage), frozen: fz ? frozenAs(stage) : null,
-    stale: mine ? ticketPresses(mine, tk.n, fz, s.busy).stale : null,
+    stale: mine ? ticketPresses(mine, tk.n, fz, s.busy).stale : null, pulls: (mine ? mine.changes_unread : tk.changesUnread) && PULLS_UNREAD,
     // Options only where the comment would count (B10).
     ask: k ? { question: k.question, options: k.options.map((o) => ({ text: o, busy: !!s.busy["answer:" + tk.n], off: !s.readable })) } : null };
 }
@@ -72,14 +72,7 @@ export function presses(s) {
 /** The releases a ticket or an epic can be moved to. @param {State} s */
 const releaseChoices = (s) => places(s).filter((x) => x.title).map((x) => ({ slot: x.slot, label: minor(x.title) + " (" + x.slot + ")" }));
 
-/**
- * An epic's own presses, as its head on Milestones has them: its release,
- * the front of that release, and Prioritize; and Ask for a blueprint, for each
- * of its tickets not started (D9). An epic being worked on moves where it
- * is. Its release is never current, which takes patches only, unless it
- * is there already (D8). None for an epic in no release.
- * @param {State} s @param {number} n
- */
+/** An epic's presses (obeya-types.d.ts, EpicRow). @param {State} s @param {number} n */
 function epicPresses(s, n) {
   const col = places(s).find((x) => x.work.some((u) => u.epic === n));
   if (!col) return null;

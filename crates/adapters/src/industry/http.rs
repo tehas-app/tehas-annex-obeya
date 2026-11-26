@@ -27,7 +27,8 @@ use obeya_core::answers::{
     Ticket, Tickets, View,
 };
 use obeya_core::asks::{
-    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, ReleaseKind, ReportAsk,
+    ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, PressKind, ReleaseKind,
+    ReportAsk,
 };
 use obeya_core::outcomes::{Down, Fail};
 use obeya_port::industry::{Industry, On};
@@ -41,6 +42,12 @@ pub const SESSION_HEADER: &str = "x-industry-session";
 /// Filing and presses wait on the tracker through industry.
 const TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// TCP keepalive on industry's connections: a connection dropped with no
+/// word, as by a router between, ends after about KEEPALIVE plus three
+/// probes, so industry's stream ends and is asked again rather than staying
+/// open with nothing coming.
+const KEEPALIVE: Duration = Duration::from_secs(15);
+const KEEPALIVE_PROBE: Duration = Duration::from_secs(5);
 const ANSWER_MAX: usize = 4 << 20;
 /// The longest one event of industry's stream may be.
 const EVENT_MAX: usize = 256 << 10;
@@ -69,6 +76,9 @@ impl HttpIndustry {
             .ok_or("the landing site is not an origin")?;
         let mut http = HttpConnector::new();
         http.set_connect_timeout(Some(CONNECT_TIMEOUT));
+        http.set_keepalive(Some(KEEPALIVE));
+        http.set_keepalive_interval(Some(KEEPALIVE_PROBE));
+        http.set_keepalive_retries(Some(3));
         Ok(HttpIndustry {
             client: Client::builder(TokioExecutor::new()).build(http),
             base: base.trim_end_matches('/').to_owned(),
@@ -395,7 +405,7 @@ impl Industry for HttpIndustry {
         Box::pin(async move {
             let path = at(on, &format!("ticket/{n}/act"));
             let body = match press {
-                Press::Reply { text } => json!({"kind": "reply", "text": text}),
+                Press::Reply { text } => json!({"kind": PressKind::Reply.word(), "text": text}),
                 Press::Answer(a) => json!({"issue": n, "choice": a.choice.word(), "by": a.by}),
                 Press::AsCame { act, .. } => act.as_json().clone(),
             };
@@ -407,7 +417,7 @@ impl Industry for HttpIndustry {
     fn close<'a>(&'a self, on: On<'a>, n: u64, close: &'a Close) -> Fut<'a, Result<Closed, Fail>> {
         Box::pin(async move {
             let path = at(on, &format!("ticket/{n}/act"));
-            let mut body = json!({"kind": "close", "reason": close.reason.word()});
+            let mut body = json!({"kind": Close::WORD, "reason": close.reason.word()});
             if let Some(m) = close.of {
                 body["of"] = json!(m);
             }

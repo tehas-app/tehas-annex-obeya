@@ -24,14 +24,16 @@ use hyper::{Method, Request, Response, StatusCode};
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use obeya_core::plain::SIGN_IN;
+
 use crate::assets;
 use crate::config::Config;
-use crate::live::{Hub, News};
+use crate::live::{Event, Hub, News};
 use crate::session::{Sessions, Standing};
 use obeya_core::answers::{
     self, Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint,
-    Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
-    Tickets, View,
+    LeftOut, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
+    TextAdded, Tickets, View,
 };
 use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
@@ -123,15 +125,11 @@ pub trait Fixture: Send + Sync {
     ) -> Result<(), String>;
 }
 
-const BODY_MAX: usize = 64 << 10;
-/// An attachment of 10 MB, as base64, with room for the JSON around it.
-const UPLOAD_MAX: usize = 14 << 20;
-/// A debug output of 2 MiB, escaped as JSON, with the person's words (D17).
-const REPORT_MAX: usize = (4 << 20) + (64 << 10);
 const COOKIE: &str = "obeya_session";
 const SECURE_COOKIE: &str = "__Host-obeya_session";
 
-const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
+/// What a page shows while industry's stream cannot be reached.
+const UNREACHABLE: &str = "Live updates cannot be reached; trying again.";
 
 const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
@@ -153,6 +151,8 @@ const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
 struct Cache {
     pub list: Vec<Ticket>,
     pub generated: Option<String>,
+    /// The tickets industry could not read (OB-66), each why plain.
+    pub left_out: Vec<LeftOut>,
     pub at: i64,
 }
 
@@ -199,6 +199,9 @@ pub struct App {
     took: Mutex<HashMap<(String, u64), Option<i64>>>,
     filing: Mutex<HashSet<String>>,
     upstreams: Mutex<HashSet<(String, String)>>,
+    /// Whether industry's stream is out of reach, by factory and person,
+    /// once it has been: what a page opened since is told after its hello.
+    reach: Mutex<HashMap<(String, String), bool>>,
     tasks: Arc<AtomicUsize>,
     key: Option<Secret>,
     /// The header industry's calls to the bridge carry the key in. Without
@@ -550,6 +553,7 @@ impl App {
             took: Mutex::new(HashMap::new()),
             filing: Mutex::new(HashSet::new()),
             upstreams: Mutex::new(HashSet::new()),
+            reach: Mutex::new(HashMap::new()),
             tasks: Arc::new(AtomicUsize::new(0)),
             key,
             bridge_header: None,
@@ -734,12 +738,10 @@ impl App {
         let headers = req.headers().clone();
         let segs: Vec<String> = segments(&path).into_iter().map(str::to_owned).collect();
         let s: Vec<&str> = segs.iter().map(String::as_str).collect();
-        let limit = match s.last() {
-            Some(&"files") => UPLOAD_MAX,
-            Some(&"report") => REPORT_MAX,
-            _ => BODY_MAX,
-        };
-        let raw = match Limited::new(req.into_body(), limit).collect().await {
+        let raw = match Limited::new(req.into_body(), api::body_max(s.last().copied()))
+            .collect()
+            .await
+        {
             Ok(b) => b.to_bytes(),
             Err(_) => {
                 return kit(error(
@@ -1005,6 +1007,16 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// The tickets industry could not read at the last read (OB-66).
+    pub(crate) fn left_out_of(&self, factory: &str) -> Vec<LeftOut> {
+        self.tickets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(factory)
+            .map(|c| c.left_out.clone())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn ticket(&self, factory: &str, n: u64) -> Option<Ticket> {
         self.tickets
             .lock()
@@ -1090,9 +1102,10 @@ impl App {
         let fresh = Cache {
             list,
             generated,
+            left_out: a.left_out,
             at: self.now(),
         };
-        let (changes, previews, changed) = {
+        let (changes, previews, moved, changed) = {
             let mut cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
             let old = cache.get(factory);
             let changes = old
@@ -1101,9 +1114,12 @@ impl App {
             let previews = old
                 .map(|o| decide::news::previews_up(&o.list, &fresh.list))
                 .unwrap_or_default();
-            let changed = old.is_none_or(|o| o.list != fresh.list);
+            let moved = old
+                .map(|o| decide::news::moved(&o.list, &fresh.list))
+                .unwrap_or_default();
+            let changed = old.is_none_or(|o| o.list != fresh.list || o.left_out != fresh.left_out);
             cache.insert(factory.to_owned(), fresh.clone());
-            (changes, previews, changed)
+            (changes, previews, moved, changed)
         };
         if changed {
             self.hub.to_factory(
@@ -1111,8 +1127,16 @@ impl App {
                 News::TicketsChanged {
                     tickets: fresh.list.clone(),
                     generated_at: fresh.generated.clone(),
+                    left_out: fresh.left_out.clone(),
                 },
             );
+        }
+        // Industry's sync pass sends no hint of a ticket, only of the list:
+        // an open view reads its ticket again on this news. After a ticket
+        // hint it is said twice, and the second is needed: the view's freeze
+        // is read from this list, which the first read saw before it moved.
+        for n in moved {
+            self.hub.to_factory(factory, News::TicketChanged { n });
         }
         for (n, from, to) in changes {
             let pressed = self.pressed_lately(factory, n);
@@ -1452,7 +1476,15 @@ impl App {
 
     /// Keeps one upstream stream from industry for `factory` and `login`
     /// while the person has a page open, and turns its hints into reads.
-    fn upstream(self: &Arc<Self>, factory: &str, login: &str) {
+    /// Called by `listen` with the reach lock held (`_held`), as its end
+    /// takes the same lock: a page that opens as an upstream ends either
+    /// finds it still running or starts the next one.
+    fn upstream(
+        self: &Arc<Self>,
+        _held: &HashMap<(String, String), bool>,
+        factory: &str,
+        login: &str,
+    ) {
         let k = (factory.to_owned(), login.to_owned());
         {
             let mut ups = self.upstreams.lock().unwrap_or_else(|e| e.into_inner());
@@ -1462,12 +1494,92 @@ impl App {
         }
         let app = Arc::clone(self);
         tokio::spawn(async move {
-            chat::upstream(&app, &k.0, &k.1).await;
-            app.upstreams
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&k);
+            loop {
+                let ended = chat::upstream(&app, &k.0, &k.1).await;
+                // Its key goes first, under the reach lock, and no page is
+                // told "back": nothing has reached industry. A page opened
+                // meanwhile keeps it running. One that ends for good drops
+                // the state, so a page opened later is told nothing of it;
+                // one that ends with no page open keeps it, as it stands.
+                let mut map = app.reach.lock().unwrap_or_else(|e| e.into_inner());
+                let idle = ended == chat::Ended::Idle;
+                if idle && app.hub.listening(&k.1) > 0 {
+                    continue;
+                }
+                app.upstreams
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&k);
+                if !idle {
+                    map.remove(&k);
+                }
+                // Signed out, the pages were told so and their streams
+                // ended. No longer a reader, they are woken once by the end
+                // itself, so each ends now, not at its next keep-alive.
+                if ended == chat::Ended::NotReader {
+                    app.hub.to_person(&k.1, &k.0, News::Refused);
+                }
+                break;
+            }
         });
+    }
+
+    /// Tells `login`'s pages on `factory` that industry's stream went out of
+    /// reach, or came back, once on each change and not on every retry. The
+    /// pages are told under the lock that `listen` takes, so a page opening
+    /// meanwhile hears the change once: in its hello's wake or as it happens.
+    /// The state is kept once the stream has been out of reach, so a page
+    /// that reconnected and missed the change hears it after its hello; an
+    /// empty reason takes only the standing note away, never a passing one.
+    fn reach(&self, factory: &str, login: &str, up: bool) {
+        let mut map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
+        let k = (factory.to_owned(), login.to_owned());
+        let away = map.get(&k).copied().unwrap_or(false);
+        if away == up {
+            map.insert(k, !up);
+            // Once on each change, with no person in the line.
+            eprintln!(
+                "tehas-obeya: live updates for {factory}: {}",
+                if up { "back" } else { "out of reach" }
+            );
+            let error = if up { "" } else { UNREACHABLE };
+            self.hub.to_person(login, factory, News::Reach { error });
+        }
+    }
+
+    /// The person's events from now, and what a page opening now is told of
+    /// industry's stream after its hello: nothing if it has never been out
+    /// of reach, else whether it is now. The person's upstream for the
+    /// factory runs from here on.
+    fn listen(
+        self: &Arc<Self>,
+        factory: &str,
+        login: &str,
+    ) -> (tokio::sync::broadcast::Receiver<Event>, Option<News>) {
+        let map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = self.hub.listen_person(login);
+        let told = Self::reach_told(&map, factory, login);
+        self.upstream(&map, factory, login);
+        (mine, told)
+    }
+
+    /// What the page is told of industry's stream now, if it has ever been
+    /// out of reach.
+    fn reach_told(
+        map: &HashMap<(String, String), bool>,
+        factory: &str,
+        login: &str,
+    ) -> Option<News> {
+        map.get(&(factory.to_owned(), login.to_owned()))
+            .map(|&away| News::Reach {
+                error: if away { UNREACHABLE } else { "" },
+            })
+    }
+
+    /// The same, for a page's stream that missed an event.
+    fn reach_now(&self, factory: &str, login: &str) -> Option<News> {
+        let map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
+        Self::reach_told(&map, factory, login)
     }
 
     fn filing_start(&self, key: &str) -> bool {
