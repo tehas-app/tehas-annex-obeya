@@ -383,11 +383,16 @@
 # failed to answer may have been kept, so the chat is read again before the
 # person sends it twice, and a search hit with no word for who said it shows
 # as unreadable. The presses (acts) by 94 bytes, search and its island by 110.
+# Raised for OB-83, a correctness change under the owner's ruling of
+# 2026-11-26: a release chosen in the ticket view closes the view once the
+# move is saved, as the prototype does, and only while the person is still
+# on it. The presses (acts) by 113 bytes; OB-83 costs 434 in all, the rest
+# in the room OB-87 made.
 library solid 123689
 page obeya 215884 59699
 total obeya 409341 111409
 lazy account 4507
-lazy acts 40499
+lazy acts 40612
 lazy board 46344
 lazy columns 8761
 lazy commands 5053

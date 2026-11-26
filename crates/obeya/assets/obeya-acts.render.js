@@ -9,7 +9,7 @@
 // or stale press reads its view again and says why in industry's words.
 import { action } from "./kit/vendor/solid.js";
 import { button, css, el } from "./obeya-kit.js";
-import { again, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
+import { again, follow, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
 import { pinNumber, plannedOf, why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
 import { CLOSE_AS, DOWN, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
@@ -278,23 +278,30 @@ export async function move(P, pin, to, at) {
   pressed(P, "releases", "t:" + n);
   saving(P, "saving");
   const a = await sent(() => P.ask.moveUnit(pin, to, at < 0 ? (slot ? slot.work.length : 0) : at, P.releasesNow()?.asOf));
-  if (!a.ok) { saving(P, "idle"); P.toast(a.said); return P.loadReleases(); }
+  if (!a.ok) { saving(P, "idle"); P.toast(a.said); await P.loadReleases(); return false; }
   await Promise.all([again(releases()), again(tickets())]);
   saving(P, "saved");
   P.toast(a.body.said);
+  return true;
 }
 
 /**
  * A move pressed under the chat's box or in the ticket view: the release
- * there shows it busy until the move ends. Once saved, its view closes if
- * the person is still on it.
+ * there shows it busy until the move ends. Once it is saved, which can be
+ * after its action returns, its view closes if the person is still on it.
  * @type {typeof move}
  */
 export const shift = async (P, pin, to, at) => {
-  const cid = P.S().cur.cid;
-  await action(function* () { mark("move:" + pinNumber(pin)); yield move(P, pin, to, at); })();
-  const s = P.S();
-  if (s.sheet?.kind === "ticket" && s.sheet.save === "saved" && s.cur.cid === cid) P.closeSheet();
+  const { sheet, cur } = P.S();
+  const ok = await action(function* () { mark("move:" + pinNumber(pin)); return yield move(P, pin, to, at); })();
+  if (ok && sheet?.kind === "ticket") {
+    const stop = follow(() => P.S().sheet?.save, (v) => {
+      if (v !== "saved") return;
+      if (P.S().sheet?.kind === "ticket" && P.S().cur.cid === cur.cid) P.closeSheet();
+      queueMicrotask(() => stop());
+    });
+  }
+  return ok;
 };
 
 /** A press on a ticket, as industry's ticket page makes it. */
