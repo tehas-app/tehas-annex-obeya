@@ -144,7 +144,7 @@ owner, 2026-11-25). OB-66 builds both of these (item 12):
   rows, on `/queue`'s `view.loose[]` and `view.epics[].parts[]`, and on
   `/releases`' `slots[].units[].tickets[]`, and a `/tickets` row's
   `changes_unread` beside its `pulls` (industry #1780's reserved
-  section, `docs/contract.md:499-514` at 931237ec). A row sent with
+  section, `docs/contract.md:538-590` at 57de3bf2). A row sent with
   `unread` shows unreadable, never current; a row sent with
   `changes_unread` shows its pulls list as not whole. A reserved name
   1.0 does not read would fail open the day industry sends it, so 1.0
@@ -288,10 +288,11 @@ tell a failed read from none, while the ticket view can, by its own
 `changes_unread`. work-6c ruled this needs no departure (plan 1117):
 the case is closed by industry #1781's `left_out` (item 10) plus OB-66
 reading it (item 12). A row's `changes_unread` stays reserved for a
-later 2.x (industry `docs/contract.md:514`); the reserved `unread` (the
-same section) stays reserved too. The gap ends when #1781 lands and
-OB-66 reads the list: the board then says which tickets cannot be read,
-instead of leaving them out.
+later 2.x (industry `docs/contract.md:553` at 57de3bf2); the reserved `unread` (the
+same section) stays reserved too. The gap ended with #1781 (merged at
+57de3bf2) and OB-66, which reads the list: the board and every list of
+tickets say which tickets cannot be read, instead of leaving them out,
+and 1.0 reads both reserved flags already.
 
 ---
 
