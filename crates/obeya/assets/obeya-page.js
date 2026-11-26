@@ -21,7 +21,7 @@ import "./obeya-chat.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-route.js").Route} Route */
-/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Open, Opened } from "./obeya-types" */
+/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Note, Open, Opened } from "./obeya-types" */
 
 /** The islands loaded on first use, by the part of the state that shows them. */
 const LATER = {
@@ -64,8 +64,8 @@ function start({ window: w, document: d }) {
   /** A ticket as /tickets last said it. @param {number | null | undefined} n */
   const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((t) => t.n === n) || null;
   const toastEl = /** @type {import("./obeya-types").Toast | null} */ (d.querySelector("obeya-toast"));
-  /** @param {string} text @param {{ label: string, fn: () => void }} [act] */
-  const toast = (text, act) => { if (toastEl) toastEl.say(text, act); };
+  /** @param {string} text @param {Note} [act] */
+  const toast = (text, act) => toastEl?.say(text, act);
   /** @param {string} id */
   const $ = (id) => /** @type {HTMLElement} */ (d.getElementById(id));
   const sheetDlg = /** @type {HTMLDialogElement} */ ($("obeya-sheet")), listDlg = /** @type {HTMLDialogElement} */ ($("obeya-list"));
@@ -287,10 +287,12 @@ function start({ window: w, document: d }) {
       await again(view(e.n));
       if (alive) (await acts()).told(P, e.n, was, seen(), "view");
     } else if (e.kind === LIVE.sessionEnded) signedOut(e.error || "");
+    else if (e.kind === LIVE.opened) toast("", null);
+    else if (e.kind === LIVE.reach) toast(e.error, null);
   }
   function startLive() {
     endLive();
-    endLive = live([page.actions.live, news], (why, text) => { if (why === "sign-in") signedOut(text); else if (text) toast(text); });
+    endLive = live([page.actions.live, news], (why, text) => { toast("", null); if (why === "sign-in") signedOut(text); else if (text) toast(text); });
   }
 
   // ---- Showing what an address names ----
@@ -570,15 +572,17 @@ function start({ window: w, document: d }) {
 function defineToast(w) {
   if (w.customElements.get("obeya-toast")) return;
   w.customElements.define("obeya-toast", class extends w.HTMLElement {
-    /** @type {number | undefined} */ timer;
-    /** @param {string} text @param {{ label: string, fn: () => void }} [act] */
+    timer = 0; rest = "";
+    /** @param {string} text @param {Note} [act] */
     say(text, act) {
+      if (act === null && (this.rest = text, this.timer)) return;
       this.replaceChildren(text);
-      this.hidden = false;
-      if (act) this.append(button("obeya-toast-act", act.label, () => { this.hidden = true; act.fn(); }));
+      this.hidden = !text;
+      if (act) this.append(button("obeya-toast-act", act.label, () => { this.end(); act.fn(); }));
       w.clearTimeout(this.timer);
-      this.timer = w.setTimeout(() => { this.hidden = true; }, act ? 6000 : 3500);
+      this.timer = act === null ? 0 : w.setTimeout(() => this.end(), act ? 6000 : 3500);
     }
+    end() { w.clearTimeout(this.timer); this.timer = 0; this.say(this.rest, null); }
   });
 }
 

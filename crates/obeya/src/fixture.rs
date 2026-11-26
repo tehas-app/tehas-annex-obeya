@@ -6,13 +6,13 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::tools::Tool;
 use crate::turn;
@@ -1656,6 +1656,10 @@ pub struct World {
     /// Whether the person's chats cannot be searched in this world, as when
     /// memory fails (`{"search": "unread"}`).
     search_down: AtomicBool,
+    /// Until when, in the world's milliseconds, industry's stream cannot be
+    /// reached (`{"lost": ms}`); and what ends the stream open at the time.
+    lost_until: AtomicI64,
+    cut: watch::Sender<u64>,
     /// Whether industry's releases cannot be read in this world, though its
     /// tickets can (`{"releases": "unread"}`, OB-57).
     releases_down: AtomicBool,
@@ -1678,6 +1682,8 @@ impl World {
             generation: AtomicU64::new(0),
             last: Mutex::new(None),
             search_down: AtomicBool::new(false),
+            lost_until: AtomicI64::new(0),
+            cut: watch::Sender::new(0),
             releases_down: AtomicBool::new(false),
             clock: Box::new(crate::clock::now_ms),
         }
@@ -1701,6 +1707,17 @@ impl World {
     /// Whether industry's releases cannot be read in this world.
     pub fn set_releases_down(&self, down: bool) {
         self.releases_down.store(down, Ordering::Relaxed);
+    }
+
+    /// Industry's stream out of reach for `ms` from now, by the world's
+    /// clock: the stream open now ends, and every ask of it until then is
+    /// refused. Zero is never.
+    fn lose_stream(&self, ms: i64) {
+        let until = if ms > 0 { self.now() + ms } else { 0 };
+        self.lost_until.store(until, Ordering::Relaxed);
+        if ms > 0 {
+            self.cut.send_modify(|n| *n += 1);
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -2030,7 +2047,8 @@ impl World {
 /// `{"tickets": "left-out"}`, answers that leave tickets out, listed (OB-66);
 /// `{"experimental": "on"}`, the debug output and its filing (D17), with
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
-/// a search of the person's chats that cannot be read; `{"releases":
+/// a search of the person's chats that cannot be read; `{"lost": ms}`,
+/// industry's stream out of reach for that many milliseconds; `{"releases":
 /// "unread"}`, releases that cannot be read beside tickets that can
 /// (OB-57). A body that cannot be read is the plain sample.
 struct ResetAsk {
@@ -2039,6 +2057,7 @@ struct ResetAsk {
     debug: bool,
     reporter: bool,
     search_down: bool,
+    lost: i64,
     releases_down: bool,
 }
 
@@ -2075,6 +2094,7 @@ impl ResetAsk {
             debug: b["experimental"] == "on",
             reporter: b["report"] != "none",
             search_down: b["search"] == "unread",
+            lost: b["lost"].as_i64().unwrap_or(0),
             releases_down: b["releases"] == "unread",
         }
     }
@@ -2120,6 +2140,7 @@ impl Fixture for World {
         self.reset(a.sample, now);
         self.set_debug(a.debug, a.reporter);
         self.set_search_down(a.search_down);
+        self.lose_stream(a.lost);
         self.set_releases_down(a.releases_down);
         a.first
     }
@@ -2939,14 +2960,19 @@ impl Industry for FixtureIndustry {
 
     fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
-            if on.factory != FACTORY {
+            if on.factory != FACTORY || self.0.now() < self.0.lost_until.load(Ordering::Relaxed) {
                 return Err(Down::Unreachable);
             }
             let mut rx = self.0.events.subscribe();
+            let mut cut = self.0.cut.subscribe();
             let (tx, out) = mpsc::channel(64);
             tokio::spawn(async move {
                 loop {
-                    match rx.recv().await {
+                    let h = tokio::select! {
+                        h = rx.recv() => h,
+                        _ = cut.changed() => return,
+                    };
+                    match h {
                         Ok(h) => {
                             if tx.send(h).await.is_err() {
                                 return;

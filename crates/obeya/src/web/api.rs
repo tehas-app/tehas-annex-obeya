@@ -1812,9 +1812,8 @@ fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
 /// it open, and an end after ten minutes, when the page connects again.
 fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let (tx, rx) = mpsc::channel::<Bytes>(64);
-    let mut mine = app.hub.listen_person(&who.login);
+    let (mut mine, reach) = app.listen(f, &who.login);
     let mut facts = app.hub.listen_factory(f);
-    app.upstream(f, &who.login);
     if let Some(w) = app.fixture() {
         Arc::clone(w).news_start();
     }
@@ -1825,6 +1824,11 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
             .send(News::Opened { at: app2.now() }.frame())
             .await
             .is_err()
+        {
+            return;
+        }
+        if let Some(r) = reach
+            && tx.send(r.frame()).await.is_err()
         {
             return;
         }
@@ -1855,6 +1859,9 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                 () = tokio::time::sleep_until(end) => break,
                 _ = keep.tick() => Bytes::from_static(KEEP_OPEN),
                 e = mine.recv() => match e {
+                    // The person may no longer read the factory: this
+                    // stream ends now, and the page is refused on its next.
+                    Ok(e) if e.factory == f2 && e.news == News::Refused => break,
                     Ok(e) if e.factory == f2 => {
                         if let News::SessionEnded { .. } = e.news {
                             let _ = tx.send(e.news.frame()).await;
@@ -1863,7 +1870,14 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                         e.news.frame()
                     }
                     Ok(_) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    // What was missed may be the change of industry's reach,
+                    // so the page is told how it stands now.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        match app2.reach_now(&f2, &who2.login) {
+                            Some(n) => n.frame(),
+                            None => continue,
+                        }
+                    }
                     Err(_) => break,
                 },
                 v = facts.recv() => match v {

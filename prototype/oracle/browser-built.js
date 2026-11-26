@@ -930,6 +930,25 @@ for (const vp of VIEWPORTS) {
     const closed = async () => (await count(p, "dialog[open]")) === 0 && p.url() === t;
     check(`${vp.name}: back closes the ticket view`, await till(closed));
   });
+
+  // A release chosen in the ticket view closes it, and the browser gives the
+  // focus back to what opened it, as the prototype's dialog does. On a phone
+  // the release is under More actions, so it is chosen on the wide screen.
+  if (vp.width >= 700) await part(`${vp.name}: a release moved from the ticket view`, async () => {
+    const { p, settle } = await open(vp);
+    await p.goto(base + "/t/455"); await settle();
+    await p.click(".obeya-topic-open");
+    const sel = '#obeya-sheet .obeya-sheet-pin select[aria-label="Release of #455"]';
+    await till(async () => (await count(p, sel)) === 1);
+    await settle();
+    const to = await p.evaluate((s) => [...(document.querySelector(s)?.options || [])].find((o) => !o.selected)?.value, sel);
+    await p.selectOption(sel, to);
+    const closed = async () => (await count(p, "dialog#obeya-sheet[open]")) === 0 && !p.url().includes("view=");
+    check(`${vp.name}: a release chosen in the ticket view closes it`, await till(closed));
+    const at = await p.evaluate(() => { const e = document.activeElement; return { inside: !!e?.closest("#obeya-sheet"), opener: !!e?.matches(".obeya-topic-open"), what: e ? e.tagName + "." + e.className : "none" }; });
+    check(`${vp.name}: the focus is not left in the closed view (${at.what})`, !at.inside);
+    check(`${vp.name}: the focus goes back to what opened the view (${at.what})`, at.opener);
+  });
 }
 
 await browser.close();

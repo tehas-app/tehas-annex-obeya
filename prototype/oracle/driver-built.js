@@ -10,6 +10,7 @@
 import { JSDOM, VirtualConsole } from "jsdom";
 import { waits } from "./poll.js";
 import { fetchHere, pageFor, shut } from "./page.js";
+import { REACH } from "./product.js";
 
 const SERVER = process.env.OBEYA_BASE_URL.replace(/\/$/, "");
 const BASE = "/f/acme-web";
@@ -33,8 +34,9 @@ export const name = "built";
  * person's chats that cannot be read; with "changes-unread", of #424,
  * whose pull requests industry could not read; with "left-out", of answers
  * that leave #455 and #456 out, #444 unread and #424's pull requests read
- * in part (OB-66); with "releases-unread", of releases that cannot be
- * read beside tickets that can (OB-57).
+ * in part (OB-66); with "stream-lost", of industry's stream out of reach
+ * for REACH.out (OB-68); with "releases-unread", of releases that cannot
+ * be read beside tickets that can (OB-57).
  * @param {string} [sample]
  */
 async function fresh(sample) {
@@ -52,6 +54,7 @@ async function fresh(sample) {
     : sample === "search-unread" ? JSON.stringify({ search: "unread" })
     : sample === "changes-unread" ? JSON.stringify({ changes: "unread" })
     : sample === "left-out" ? JSON.stringify({ tickets: "left-out" })
+    : sample === "stream-lost" ? JSON.stringify({ lost: REACH.out })
     : sample === "releases-unread" ? JSON.stringify({ releases: "unread" }) : undefined;
   const reset = await fetchHere(SERVER + "/fixture/reset", { method: "POST", headers: { origin: SERVER }, body });
   if (!reset.ok) throw new Error("the fixture would not reset: " + reset.status);
