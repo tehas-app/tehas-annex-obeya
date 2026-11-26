@@ -156,8 +156,9 @@ export type EditCard = { n: number; titleWas: string; title: string; was: string
 // the zone's offset in minutes at an instant, as getTimezoneOffset gives it,
 // an instant's date in words, the hour on the page's clock, and a stamp
 // industry wrote (RFC 3339, which it always ends with Z) in milliseconds,
-// or null when it is missing, does not parse, or names no zone, so a stamp
-// is never read in the browser's own zone (hard rule 4).
+// or null when it is missing, names no zone, is in another form, or names a
+// date or time that does not exist, so a stamp is never read in the
+// browser's own zone or rolled over (hard rule 4).
 export type Local = { zone: (t: number) => number; date: (t: number) => string; hour: number; stamp: (at: string | null) => number | null };
 // An island's model, as useModel hands it what it reads.
 export type Model<M> = (s: State, props: Props, now: number, z: Local) => M;

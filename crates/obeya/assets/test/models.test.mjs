@@ -5,7 +5,7 @@ import { model as list } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
 import { model as chat, presses, progress, stages } from "../obeya-chat.model.js";
-import { PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, rollSays, soundOffer, soundRoll } from "../obeya-board.model.js";
+import { PRESSES_UNREAD, approveOf, dropOf, landing, model as boardOf, pressOf, refuses, rollSays, soundOffer, soundRoll } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
@@ -21,6 +21,8 @@ import { leftOutOf } from "../obeya-store.js";
 const NOW = 1_800_000_000_000, H = 3600e3;
 /** The person's zone, day and hour, fixed: UTC, a date in its own words, nine in the morning, and no stamp parsed. @type {import("../obeya-types").Local} */
 const Z = { zone: () => 0, date: (t) => "the day of " + t, hour: 9, stamp: () => null };
+/** The board's model as the page calls it, at the page's clock and with Local, here 0 and Z unless a test gives its own. @param {any} s @param {unknown} [p] @param {number} [now] @param {import("../obeya-types").Local} [z] */
+const board = (s, p = {}, now = 0, z = Z) => boardOf(s, p, now, z);
 const T = (n, title, stage, more = {}) => ({ n, title, url: "https://t.test/" + n, author: "bea", stage, kind: "", says: "", urgent: false, frozen: stage === "plan" || stage === "build", pinned: false, epic: null, isEpic: false, parts: [], release: "next", hold: null, asked: false, ...more });
 const tickets = [T(421, "Dark mode for the dashboard", "queue", { isEpic: true, parts: [424, 425] }), T(424, "Charts read in dark", "review", { epic: 421 }), T(425, "Remove the old wizard route", "review", { kind: "not_ready", epic: 421 }),
   T(431, "Index ticket titles", "stop", { release: "next" }), T(440, "Footer overlaps the chat", "build", { release: "current" }), T(409, "Labels", "ship"), T(457, "Faster first load", "queue", { release: "backlog" })];

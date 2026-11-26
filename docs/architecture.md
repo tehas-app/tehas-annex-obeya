@@ -715,8 +715,8 @@ timer or randomness, and import no outer module (`page-models-inward`,
 `assets/obeya-types.d.ts`, which `useModel` (`assets/obeya-parts.render.js`)
 reads from the browser and hands every model with the clock (OB-72).
 Since OB-105 `Local` also carries `stamp`, which parses a stamp industry
-wrote (RFC 3339, always with Z) and gives null for one missing, unreadable
-or without a zone, so the board's model reads a release roll's time as a
+wrote (RFC 3339, always with Z) and gives null for one missing, without
+a zone, in another form or naming a date or time that does not exist, so the board's model reads a release roll's time as a
 number and never parses one.
 
 The pages' types' written floor, with its reason (`pages-untyped`,

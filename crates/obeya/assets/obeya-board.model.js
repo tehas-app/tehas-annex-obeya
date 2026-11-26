@@ -129,8 +129,8 @@ export function approveOf(o, kind, name, now = 0, z) {
     can: o.release.can, why: o.release.can ? null : o.release.why, rolls: kind === "minor", auto };
 }
 
-/** @param {import("./obeya-store.js").State} s @param {unknown} [_props] @param {number} [now] @param {Local} [z] */
-export function model(s, _props, now = 0, z) {
+/** @param {import("./obeya-store.js").State} s @param {unknown} _props @param {number} now @param {Local} z */
+export function model(s, _props, now, z) {
   if (!s.sheet || s.sheet.kind !== "milestones") return { open: false };
   const r = s.releases, plan = s.sheet.plan;
   if (!s.readable) return { open: true, loading: false, error: DOWN };

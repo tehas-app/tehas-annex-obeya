@@ -49,8 +49,13 @@ export function useModel(model, props) {
     { zone: (x) => new Date(x).getTimezoneOffset(), date: (x) => new Date(x).toLocaleDateString("en-GB", { day: "numeric", month: "long" }), hour: new Date(t).getHours(), stamp }); });
 }
 
-/** @type {Local["stamp"]} */
-export const stamp = (at) => (at && /(Z|[+-]\d\d:\d\d)$/i.test(at) && Date.parse(at)) || null;
+/** @type {Local["stamp"]} An RFC 3339 stamp whose date and time exist, else null. */
+export const stamp = (at) => {
+  const m = /^(\d{4}-\d\d-\d\d)[Tt ](\d\d:\d\d:\d\d)(\.\d+)?([Zz]|([+-])(\d\d):(\d\d))$/.exec(at || "");
+  if (!m || +m[6] > 23 || +m[7] > 59) return null;
+  const t = Date.parse(m[1] + "T" + m[2] + (m[3] || "") + "Z");
+  return Number.isNaN(t) || new Date(t).toISOString().slice(0, 19) !== m[1] + "T" + m[2] ? null : m[5] ? t - (m[5] === "-" ? -1 : 1) * (+m[6] * 60 + +m[7]) * 60000 : t;
+};
 
 /** A part of a model, changed only when what it holds changes. @template T @param {(prev: T | undefined) => T} fn @returns {() => T} */
 export const part = (fn) => createMemo(fn, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
