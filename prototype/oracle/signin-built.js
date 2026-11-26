@@ -138,6 +138,10 @@ async function open(url) {
       w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
       w.matchMedia = () => ({ matches: false, addEventListener() {} });
       w.Element.prototype.scrollIntoView = function () {};
+      // No layout here, so nothing to observe.
+      w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+      w.Element.prototype.animate = function () { const a = { onfinish: null, cancel() {} }; setTimeout(() => a.onfinish && a.onfinish(), 10); return a; };
+      w.document.execCommand = (cmd) => cmd === "copy";
       w.open = (u, name) => { opened = { url: u, name }; return popup; };
     },
   });
