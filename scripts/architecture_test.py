@@ -1240,11 +1240,37 @@ class PageModelsPure(unittest.TestCase):
     def test_date_without_new_is_caught(self):
         self.assertTrue(self.caught("const today = Date();"))
         self.assertTrue(self.caught("return String(Date());"))
+        self.assertTrue(self.caught("return Date ();"))
         self.assertFalse(self.caught("const d = new Date(at);"))
-        self.assertFalse(self.caught("const day = toDate(at) + getDate;"))
+        self.assertFalse(self.caught("const day = toDate(at) + getDate + $Date(at) + a.Date(at);"))
 
-    def test_new_date_without_an_argument_is_still_caught(self):
-        self.assertTrue(self.caught("const d = new Date();"))
+    def test_any_spacing_after_new_is_new(self):
+        for sp in ("  ", "\t", " \t "):
+            self.assertFalse(self.caught(f"const d = new{sp}Date(at);"), repr(sp))
+        self.assertTrue(self.caught("const d = renew Date(at);"))
+
+    def test_new_date_without_an_argument_is_caught(self):
+        for line in ("const d = new Date();", "const d = new Date( );", "const d = new  Date(\t);",
+                     "const d = new Date;", "return new Date.prototype.constructor;"):
+            self.assertTrue(self.caught(line), line)
+        self.assertFalse(self.caught("const d = new Date(at); const e = new Date (at);"))
+
+    def test_new_date_with_more_than_one_argument_is_caught(self):
+        self.assertTrue(self.caught("const d = new Date(y, m, 1);"))
+        self.assertTrue(self.caught("const d = new Date(f(y), m);"))
+        self.assertFalse(self.caught("const d = new Date(Date.UTC(y, m, 1));"))
+        self.assertFalse(self.caught("const d = new Date(at), e = new Date(f(a, b));"))
+
+    def test_a_date_as_a_string_is_caught(self):
+        for line in ("return new Date(at).toString();", "return new Date(Date.UTC(y, m)) . toString ();",
+                     "return d.toDateString();", "return d.toTimeString();",
+                     "return String(new Date(at));", "return String( new  Date(at));",
+                     "return `at ${new Date(at)}`;", "return `at ${ new Date(at)}`;"):
+            self.assertTrue(self.caught(line), line)
+        for line in ("return new Date(at).toISOString();", "return d.toUTCString() + n.toString();",
+                     "return (n + 1).toString(); const s = x.toString();", "return String(n);",
+                     "return `at ${n}`;", "return `${fmt(at)}`;"):
+            self.assertFalse(self.caught(line), line)
 
     def test_date_parse_is_caught(self):
         self.assertTrue(self.caught('const t = Date.parse(r.at || "");'))
@@ -1259,6 +1285,16 @@ class PageModelsPure(unittest.TestCase):
         for g in ("getUTCMonth", "getUTCFullYear", "getUTCMinutes", "getUTCHours", "getTime"):
             self.assertFalse(self.caught(f"const x = d.{g}();"), g)
         self.assertFalse(self.caught("const m = local.month; const y = local.fullYear;"))
+
+    def test_the_local_setters_are_caught(self):
+        for s in ("setHours", "setDate", "setMonth", "setFullYear", "setYear", "setMinutes", "setSeconds",
+                  "setMilliseconds"):
+            self.assertTrue(self.caught(f"d.{s}(1);"), s)
+
+    def test_the_utc_setters_and_set_time_are_not(self):
+        for s in ("setUTCHours", "setUTCDate", "setUTCMonth", "setUTCFullYear", "setUTCMinutes", "setTime"):
+            self.assertFalse(self.caught(f"d.{s}(1);"), s)
+        self.assertFalse(self.caught("store.set(k, v); const setHours = 1; m.setDated = true;"))
 
 
 if __name__ == "__main__":
