@@ -4,6 +4,7 @@
 //! click through. `tehas-obeya serve --fixture` only; nothing here is
 //! reachable in a real Obeya.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -579,6 +580,11 @@ struct State {
     labels_only: bool,
     /// The tickets a person closed: the prototype's `CLOSED`.
     closed: BTreeMap<u64, Closed>,
+    /// Each ticket's state as its own cache holds it after a press, ahead
+    /// of the sync pass that moves the list and the releases. Industry's
+    /// act answers with the ticket after it, and its view shows that at
+    /// once (tehas-industry #1799).
+    acted: BTreeMap<u64, String>,
 }
 
 /// A ticket a person closed (D15): as what, the ticket a duplicate names,
@@ -709,14 +715,28 @@ impl State {
             filed: Vec::new(),
             labels_only: false,
             closed: BTreeMap::new(),
+            acted: BTreeMap::new(),
         }
+    }
+
+    /// Ticket `n` as its own cache holds it: the state a press moved it to
+    /// before the sync pass, or the state the list has.
+    fn own(&self, n: u64) -> Option<Cow<'_, Item>> {
+        let i = self.items.get(&n)?;
+        Some(match self.acted.get(&n) {
+            Some(state) => Cow::Owned(Item {
+                state: state.clone(),
+                ..i.clone()
+            }),
+            None => Cow::Borrowed(i),
+        })
     }
 
     /// Why industry lists Close off on ticket `n`, or refuses it, in its
     /// words, or None: work under way is closed once it ends, an epic once
     /// its tickets are. The prototype's `closeRefused`.
     fn close_refused(&self, n: u64) -> Option<String> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
         if self.closed.contains_key(&n) || (!i.epic && i.state == "ship") {
             return Some("It is closed already.".to_owned());
         }
@@ -744,7 +764,7 @@ impl State {
     /// factory's turn while it plans or builds, and the state it is in now.
     /// Oldest first.
     fn flow(&self, n: u64, now_ms: i64) -> Option<Value> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
         let v = self.view(n, now_ms)?;
         let secs = |at: i64| obeya_core::bridge::rfc3339(at * 1000);
         let now = now_ms / 1000;
@@ -1330,7 +1350,8 @@ impl State {
     }
 
     fn view(&self, n: u64, now_ms: i64) -> Option<Value> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
+        let i = &*i;
         let kind = kind_of(&i.state);
         let frozen = decide::state::own_frozen(&obeya_kind(&i.state));
         let mut actions = Vec::new();
@@ -1694,6 +1715,8 @@ impl World {
     fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
+            // The pass brings the list up to the ticket's own cache.
+            s.acted.remove(&n);
             let changed = match s.items.get_mut(&n) {
                 Some(i) if i.state != state => {
                     i.state = state.to_owned();
@@ -1880,7 +1903,7 @@ impl World {
     }
 
     fn state_of(&self, n: u64) -> Option<String> {
-        self.lock().items.get(&n).map(|i| i.state.clone())
+        self.lock().own(n).map(|i| i.state.clone())
     }
 
     fn parts(&self, n: u64) -> Vec<u64> {
@@ -2514,6 +2537,7 @@ impl World {
                 }
             }
             if let Some(next) = next {
+                w.lock().acted.insert(n, next.to_owned());
                 w.later(n, next);
             }
             let mut v = w.lock().view(n, w.now()).unwrap_or_else(|| json!({}));
