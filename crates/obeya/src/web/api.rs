@@ -20,7 +20,7 @@ use super::requests::{
     MoveBody, PinBody, PressAsk, PressLineBody, ReleaseBody, RemoveBody, ReportBody, SayBody,
     SessionAsk, ShareBody, TicketAct, UploadBody, Versioned,
 };
-use super::{App, Out, Who, error, json_reply, ok, sign_in};
+use super::{App, Out, Who, error, json_reply, ok, sign_in, store_failed};
 use crate::config::Limits;
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::turn::{self, Mode};
@@ -57,10 +57,6 @@ fn stale(version: u32) -> R {
         StatusCode::CONFLICT,
         &json!({"error": super::STALE, "stale": true, "version": version}),
     )
-}
-
-fn store_failed() -> R {
-    error(StatusCode::INTERNAL_SERVER_ERROR, super::WENT_WRONG)
 }
 
 /// What a request whose body does not read as its route's says, where the
@@ -231,13 +227,7 @@ fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::HISTORY_FORGOTTEN),
     };
     for (f, cid) in &gone {
-        app.hub.to_person(
-            &who.login,
-            f,
-            News::ChatRemoved {
-                cid: cid.to_owned(),
-            },
-        );
+        chat_gone(app, who, f, cid);
     }
     for f in app.config.factories.keys() {
         app.send_needs(&who.login, f);
@@ -1377,6 +1367,14 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
         Ok(_) => return not_here(),
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::CHAT_FORGOTTEN),
     }
+    chat_gone(app, who, f, cid);
+    app.send_needs(&who.login, f);
+    ok(&json!({"removed": true, "logged": logged}))
+}
+
+/// Tells the person's pages that a chat is gone; only once the store has
+/// removed it (hard rule 3).
+fn chat_gone(app: &App, who: &Who, f: &str, cid: &str) {
     app.hub.to_person(
         &who.login,
         f,
@@ -1384,8 +1382,6 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
             cid: cid.to_owned(),
         },
     );
-    app.send_needs(&who.login, f);
-    ok(&json!({"removed": true, "logged": logged}))
 }
 
 async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
@@ -1811,9 +1807,8 @@ fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
 /// it open, and an end after ten minutes, when the page connects again.
 fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let (tx, rx) = mpsc::channel::<Bytes>(64);
-    let mut mine = app.hub.listen_person(&who.login);
+    let (mut mine, reach) = app.listen(f, &who.login);
     let mut facts = app.hub.listen_factory(f);
-    app.upstream(f, &who.login);
     if let Some(w) = app.fixture() {
         Arc::clone(w).news_start();
     }
@@ -1824,6 +1819,11 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
             .send(News::Opened { at: app2.now() }.frame())
             .await
             .is_err()
+        {
+            return;
+        }
+        if let Some(r) = reach
+            && tx.send(r.frame()).await.is_err()
         {
             return;
         }
@@ -1854,6 +1854,9 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                 () = tokio::time::sleep_until(end) => break,
                 _ = keep.tick() => Bytes::from_static(KEEP_OPEN),
                 e = mine.recv() => match e {
+                    // The person may no longer read the factory: this
+                    // stream ends now, and the page is refused on its next.
+                    Ok(e) if e.factory == f2 && e.news == News::Refused => break,
                     Ok(e) if e.factory == f2 => {
                         if let News::SessionEnded { .. } = e.news {
                             let _ = tx.send(e.news.frame()).await;
@@ -1862,7 +1865,14 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                         e.news.frame()
                     }
                     Ok(_) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    // What was missed may be the change of industry's reach,
+                    // so the page is told how it stands now.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        match app2.reach_now(&f2, &who2.login) {
+                            Some(n) => n.frame(),
+                            None => continue,
+                        }
+                    }
                     Err(_) => break,
                 },
                 v = facts.recv() => match v {

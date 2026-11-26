@@ -25,7 +25,7 @@ use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::web::App;
 use obeya_adapters::industry::{self, http::HttpIndustry, read};
 use obeya_adapters::memory::LocalMemory;
-use obeya_core::answers::{self, Access, Board, Comment, Console, Hint, ReleasesAnswer};
+use obeya_core::answers::{self, Access, Board, Comment, Console, EntryKind, Hint, ReleasesAnswer};
 use obeya_core::asks::{
     AnswerAsk, ApplyAsk, AsCame, ChangeAsk, Choice, Close, CloseReason, CommentAsk, FileAsk,
     MoveAsk, Place, Press, PressKind, ReleaseKind, ReportAsk, SubAsk,
@@ -57,7 +57,7 @@ fn json_of(name: &str) -> Value {
 }
 
 /// A route's sample: its status and its body.
-fn sample(name: &str) -> (u16, Value) {
+pub(crate) fn sample(name: &str) -> (u16, Value) {
     let v = json_of(name);
     let status = u16::try_from(v["status"].as_u64().expect("a status")).unwrap();
     (status, v["body"].clone())
@@ -1815,6 +1815,53 @@ fn a_refusal_as_the_fakes_play_it() {
     );
     assert!(r.reads_as::<answers::Refused>().is_none());
     assert_eq!(Fail::from(Down::SignIn), Fail::Down(Down::SignIn));
+}
+
+/// The logbook kinds Obeya names, as industry writes them, so a renamed
+/// word fails here.
+#[test]
+fn the_logbook_kinds_are_industrys_words() {
+    assert_eq!(
+        [
+            EntryKind::Opened,
+            EntryKind::Closed,
+            EntryKind::Reopened,
+            EntryKind::Question
+        ]
+        .map(EntryKind::word),
+        ["opened", "closed", "reopened", "question"]
+    );
+}
+
+/// The status a fake's refusal writes reads back as the same kind of no:
+/// one table, both ways. `take` is the call made with no session, the one
+/// where a 401 is a `Denied` and not a sign-in.
+#[test]
+fn a_fakes_status_reads_back_as_its_why() {
+    for why in [
+        Why::Invalid,
+        Why::Denied,
+        Why::Forbidden,
+        Why::Missing,
+        Why::Conflict,
+        Why::TooLarge,
+        Why::Failed,
+        Why::Late,
+        Why::Other,
+    ] {
+        let written = Refusal::new(why, None).to_string();
+        let status: u16 = written
+            .strip_prefix("answered ")
+            .and_then(|s| s.parse().ok())
+            .expect("a status");
+        match read::take(status, b"{}") {
+            Err(Fail::Refused(r)) => {
+                assert_eq!(r.why, why, "{written}");
+                assert_eq!(r.to_string(), written);
+            }
+            other => panic!("{why:?} at {status}: {other:?}"),
+        }
+    }
 }
 
 /// Each named method on industry's own answers, over HTTP: what each reads
