@@ -55,19 +55,8 @@ fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
     if status == 200 || status == 201 {
         return doc;
     }
-    let why = match status {
-        400 => Why::Invalid,
-        401 => Why::Denied,
-        403 => Why::Forbidden,
-        404 => Why::Missing,
-        409 => Why::Conflict,
-        413 => Why::TooLarge,
-        504 => Why::Late,
-        s if s >= 500 => Why::Failed,
-        _ => Why::Other,
-    };
     let body = doc.unwrap_or_else(|_| Verbatim::of_no(None));
-    Err(Fail::Refused(Refusal::answered(why, said, status, body)))
+    Err(Fail::Refused(Refusal::answered(said, status, body)))
 }
 
 /// A yes read as `T`, or unreadable: never guessed.
