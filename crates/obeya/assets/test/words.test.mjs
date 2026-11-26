@@ -126,8 +126,22 @@ test("a ticket number in an address is decide::refs::ticket_number's", () => {
 test("a command's name is as long as decide::commands takes", () => {
   const most = rustConst(commands, "NAME_CHARS");
   assert.match(commands, /s\.len\(\) <= NAME_CHARS/, "is_command_name reads NAME_CHARS");
-  assert.equal(+one(page("obeya-commands.render.js"), /aria-label="Command name" pattern="\[a-z\]\[a-z0-9-\]\*" maxlength="(\d+)"/, "the Commands form's name")[1], most);
+  assert.equal(+one(page("obeya-commands.render.js"), /aria-label="Command name" pattern="\[a-z\]\(\[a-z0-9\]\|-\)\*" maxlength="(\d+)"/, "the Commands form's name")[1], most);
   assert.equal(+one(page("obeya-acts.render.js"), /!\/\^\[a-z\]\[a-z0-9-\]\{0,(\d+)\}\$\/\.test\(x\.name\)/, "saveCommand's check")[1] + 1, most);
+});
+
+test("the Commands form's name rule holds in a browser, as the save's does", () => {
+  // A browser reads pattern with the v flag and drops one that does not compile,
+  // and under v a bare dash in a class does not.
+  const p = one(page("obeya-commands.render.js"), /aria-label="Command name" pattern="([^"]+)"/, "the Commands form's name")[1];
+  const form = new RegExp(`^(?:${p})$`, "v");
+  const save = new RegExp(one(page("obeya-acts.render.js"), /!\/(\^\[a-z\][^/]*)\/\.test\(x\.name\)/, "saveCommand's check")[1]);
+  for (const name of ["weekly", "a", "stand-up", "q4-plan2", "a--b", "a-"]) {
+    assert.ok(form.test(name) && save.test(name), `${name} is taken`);
+  }
+  for (const name of ["Weekly", "1x", "-a", "stand up", "weekly!", "ä"]) {
+    assert.ok(!form.test(name) && !save.test(name), `${name} is refused`);
+  }
 });
 
 test("a command in a message chips as decide::commands::command_of reads it", () => {
