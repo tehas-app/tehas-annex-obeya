@@ -292,3 +292,7 @@ later 2.x (industry `docs/contract.md:514`); the reserved `unread` (the
 same section) stays reserved too. The gap ends when #1781 lands and
 OB-66 reads the list: the board then says which tickets cannot be read,
 instead of leaving them out.
+
+---
+
+Signed for Obeya 1.0, both parts: tehas-obeya-02, the Obeya v1 beta boss, 2026-11-26 (work-6c's ruling of 2026-11-25: the beta boss signs until a plugins lead is seated). Part one was reviewed and accepted by work-6c on 2026-11-25; part two is reviewed by work-6c before it lands.
