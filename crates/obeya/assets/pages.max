@@ -388,11 +388,11 @@
 # the owner, 2026-11-26. The first view grows by 917 bytes of script on its
 # stacked base (the line obeya-store.js's leftOut draws from, its render
 # part in obeya-parts.render.js, words() saying unreadable, and the reads of
-# left_out and a row's changes_unread, and the page state's leftOut); 484
-# of them fit under the line, so it is raised by the 433 left. Every part
+# left_out and a row's changes_unread, and the page state's leftOut); 270
+# of them fit under the line, so it is raised by the 647 left. Every part
 # line holds.
 library solid 123689
-page obeya 216317 59699
+page obeya 216531 59699
 total obeya 409341 111409
 lazy account 4507
 lazy acts 40499
