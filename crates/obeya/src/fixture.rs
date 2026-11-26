@@ -1921,7 +1921,6 @@ impl State {
             asked: n == ASKED && self.asking,
             pulls: Self::pulls(n, i),
             preview: Self::preview(n, i),
-        }
             unread: self.row_unread(n),
             changes_unread: self.left_out && n == CHANGES_UNREAD,
         }
@@ -2111,7 +2110,6 @@ impl State {
             }),
             left_out: self.left_out_list(),
         }
-
     }
 
     /// What release `kind` makes now: `X.Y.Z`.
