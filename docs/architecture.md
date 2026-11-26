@@ -228,17 +228,22 @@ only that way.
   so a retry works. With `LocalMemory` nothing changes, as its removal is
   one statement. With `VipuneMemory` a refusal of its refill comes after
   the local index has forgotten the lines, so the chat stays but its
-  words may no longer be found. If memory forgets and the store then fails, the store's
-  failure is answered, saying the lines are gone from search. Forgetting
-  first is the safe side of hard rule 3. `ChatRemoved` goes out only once
-  the store has removed. The store says a removal it committed apart from
-  a step after the commit (the watch rows, the checkpoint, the vacuum):
-  it answers `Removal { done, after }`, and a failure only for a removal
-  that did not happen. An `after` failure is logged, and the chat or the
-  history counts as removed, so the pages hear it is gone. The clearing still reads the
-  chat list first, so the pages can be told, and chats that cannot be
-  read stop it before anything is removed. Decided by work-69 as chief,
-  2026-11-25, for the owner's review.
+  words may no longer be found. If memory forgets and the store then
+  fails, the store's failure is answered, saying the lines are gone from
+  search. Forgetting first is the safe side of hard rule 3. `ChatRemoved`
+  goes out only once the store has removed. The store says a removal it
+  committed apart from a step after the commit (the watch rows, the
+  checkpoint, the vacuum): it answers `Removal { done, after }`, and a
+  failure only for a removal that did not happen. Where more than one
+  step fails, `after` is the watch rows' failure. An `after` failure is
+  logged, and the chat or the history counts as removed, so the pages
+  hear it is gone. After a failed checkpoint or vacuum, the removed
+  words may stay on disk, in the write-ahead log or in freed pages,
+  until the next checkpoint that succeeds. Search and memory are still
+  clear of them in the same step. The clearing still reads the chat list
+  first, so the pages can be told, and chats that cannot be read stop it
+  before anything is removed. Decided by work-69 as chief, 2026-11-25,
+  for the owner's review.
 
 ### 8. The look
 
@@ -857,6 +862,34 @@ R6's no-retry has a cause and an end:
   that stays, or asks for retries of the idempotent reads (`GET`s) in
   `HttpIndustry`. Writes are never retried either way. It is on the
   owner's list.
+
+R6's writes-once rule has one gap, a removal with a logbook entry
+(`remove`, `crates/obeya/src/web/api.rs`, OB-82):
+
+- Cause: the entry is posted to the ticket before memory and the store
+  remove the chat, and industry's `POST .../ticket/<n>/comment` takes no
+  entry id, so it cannot dedup. A removal retried after the post went
+  through and memory or the store then failed posts one more logbook
+  entry. That is a visible duplicate comment, not a privacy leak or a
+  wrong state: hard rule 3 holds, as memory forgets before the store
+  removes (OB-69).
+- Why the order stays: posting first keeps A15's choice. Industry's 409
+  for an open millwright ask posts nothing and comes back while the chat
+  is still there, so the person can choose and press again
+  (`the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer`,
+  `tests/it/fixture.rs`: "Still there: nothing is removed while the
+  person chooses"). It also leaves everything as it was
+  when industry is down or refuses, so a retry is clean. Posting last
+  would remove the chat before either answer, and lose the entry.
+  `a_logged_removal_retried_after_the_store_failed_posts_the_entry_twice`
+  (`tests/it/memory.rs`) holds today's order, so that changing it is
+  deliberate. Ruled by tehas-obeya-02, 2026-11-25: no memory of posted
+  entries in the process.
+- End: industry's optional client entry id on the comment route,
+  industry proposal IND-P1 (tehas-5b, 2026-11-25), reserved in industry's
+  contract with IND-B77 for a 2.x release of industry. Obeya 1.0 does
+  not send it, since a 2.0 that refuses unknown keys would break; it
+  comes in with the industry version that lists it.
 
 #### Departures (R4, in obeya-core)
 
@@ -2255,3 +2288,4 @@ can be cut for a grader.
 | 2026-11-21 | 3853a8df (end of O1) | three fresh graders, each on an export with no history or plan | mostly | partial | mostly | partial | partial | partial | partial | mostly | mostly | met | below adopting | Split, lower band where no two agreed. R1 p/m/m, R2 p/m/p, R4 p/m/p, R6 p/m/p, R7 p/m/p, R8 p/m/m, R9 p/m/m; R3 and R5 agreed. R10 met 3 of 3, from the diffs of #42 and #44 and their CI. Pass line 2 of 3 below adopting, 1 adopting: CI skips the test at `v1`, so "the test in CI" did not hold. CI now runs it with `--force` on pull requests into the branch. |
 | 2026-11-23 | f8f681a9 (end of O4, after NC-A) | three fresh graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract) | partial | mostly | mostly | partial | partial | partial | mostly | mostly | mostly | not graded | adopting | Two of three agreed on every rule: R1 m/p/p, R3 m/m/met, R6 p/p/m; the rest agreed. Up from O1: R2 and R7 to mostly (the industry and model ports with fakes and sample tests). R1 down a band, read more strictly: industry's state and slot words as String across modules, config keys in web::Site, press kinds and limits again in the pages, store-sql 7. Still partial: R4 (untyped-signatures 100, pages-untyped 223), R5 (decide.rs 165 public items, store.rs 101; O6), R6 (memory and the store have no named outcomes or failure fakes). R8 waits on O7's crates. R9's note on the answer press (D26) and the tool filter (D22) changed in place: both land before 1.0.0, the first release of this contract. R10 not graded: an export has no pull requests. Pass line adopting 3 of 3. |
 | 2026-11-24 | 03641eb1 (alpha.1 candidate, after O7 and F2 to F4) | three fresh graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract), run by the overseer (tehas-docs-1e) with the grade kit | mostly | mostly | mostly | partial | mostly | mostly | mostly | met | mostly | met | adopting | Combined per rule as two of three, else the lower: R1 p/m/m, R8 met/m/met, R9 met/m/m; the rest agreed. Tests 428, pages 125; the architecture test holds (above 0: untyped-signatures 87, untyped-fields 8, page-models-pure 3, facade 5); the Fork values equal the graders' measurement for all 68 checks. Against the dry run at b1b4008: R3 and R9 one band down (the apply and move status decisions, the open facade rise, three Contract terms), R10 one up. The gaps below met are written as departures and floors with an end before the beta (#227). The PM ruled that v1.0.0-alpha.1 may tag at adopting; conformant applies from the beta. The grade is in the grade kit's final-03641eb.md. |
+| 2026-11-26 | f8af134 (v1.0.0-beta.1, the API freeze) | three fresh Opus graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract), run by the final boss (work-6c) with the grade kit | partial | mostly | mostly | partial | partial | mostly | mostly | met | mostly | mostly | adopting | Lower band per rule; no verifier pass, which the grade file says; confirmed honest by the final boss. The one fail, from all three: the facade rise is open past its "before the beta" end. beta.1 is the API freeze, not a grade gate (the owner's early-beta rule, 2026-11-25); beta.2 ends the facade rise (OB-19), re-dates or ends the expired "before the beta" ends, and brings R1 and R4 to at least mostly. The grade file: work-6c's export at obeya-grade-b1-f8af134. |
