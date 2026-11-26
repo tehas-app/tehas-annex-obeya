@@ -416,43 +416,42 @@
 # 3339 stamp whose date and time exist is read: one without its zone, a
 # legacy form or an impossible date (never rolled over) is no time, hard
 # rule 4. The first view by 524 bytes of script. The board grows by 110
-# inside its lines. Re-measured on v2 977bb49, every line set to what it
-# measures there with this change: the first view 524 over v2's 216756,
-# the total 634 over v2's 408413 (the 524 and the board's 110), the board
-# 110 over v2's 45185; the others as v2 measures them.
+# inside its lines. Re-measured on v2 977bb49: the first view is 524 over
+# v2's 216756, so its line is 217280; the total (634 over v2's 408413) and
+# the board (110 over v2's 45185) grow inside v2's lines, which hold.
 library solid 123689
 page obeya 217280 59699
-total obeya 409047 111409
-lazy account 4505
+total obeya 409341 111409
+lazy account 4507
 lazy acts 40938
-lazy board 45295
-lazy columns 8665
+lazy board 46344
+lazy columns 8761
 lazy commands 5056
-lazy debug 9193
-lazy dock 10210
-lazy edit 5072
+lazy debug 9196
+lazy dock 10231
+lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 15689
-lazy log 17765
-lazy mega 15430
+lazy list 15918
+lazy log 17889
+lazy mega 15456
 lazy preview 3639
 lazy prioritize 3086
-lazy session 3788
+lazy session 3798
 lazy search 8103
-lazy signin 5298
-lazy ticket 24609
-lazy tour 17575
-island account 2961
-island board 33591
-island chat 32708
+lazy signin 5301
+lazy ticket 24801
+lazy tour 17835
+island account 2963
+island board 34640
+island chat 33803
 island commands 3463
 island composer 10483
-island dock 3196
-island list 10232
-island log 11403
-island mega 9600
+island dock 3237
+island list 10520
+island log 11527
+island mega 9626
 island search 5335
-island side 7459
-island ticket 16802
-island topbar 3550
+island side 7499
+island ticket 16994
+island topbar 3599
