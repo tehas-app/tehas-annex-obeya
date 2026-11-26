@@ -75,12 +75,8 @@ export const press = (fn) => (e) => { e.stopPropagation(); fn(e); };
 /** A press that greys out and turns at once, then `fn`. @param {(e: MouseEvent) => void} fn */
 export const pressing = (fn) => press((e) => { busy(/** @type {HTMLElement} */ (e.currentTarget), true); fn(e); });
 
-/**
- * A press button, greyed and busy while its press is on its way: the same
- * `aria-busy` the kit's `busy()` sets, written once here for the chat's and
- * the ticket view's rows (D13).
- * @param {string} cls @param {string} text @param {(e: MouseEvent) => void} fn @param {{ disabled?: boolean, busy?: boolean, title?: string | null }} [o]
- */
+/** The chat's and the ticket view's press row, busy the way the kit's `busy()` is (D13).
+ * @param {string} cls @param {string} text @param {(e: MouseEvent) => void} fn @param {{ disabled?: boolean, busy?: boolean, title?: string | null }} [o] */
 export const btn = (cls, text, fn, o = {}) => html`<button class=${cls} type="button" disabled=${!!(o.disabled || o.busy)} aria-busy=${o.busy ? "true" : null} title=${o.title || null} onClick=${fn}>${text}</button>`;
 
 /** Icons, drawn with currentColor; trusted constants. */

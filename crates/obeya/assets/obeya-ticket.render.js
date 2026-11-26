@@ -3,8 +3,7 @@ import { Errored, Loading, createEffect, html, isPending, latest, untrack } from
 import { usePage } from "./obeya-page.state.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
-import { btn, debugPress, epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
-import { PRIO } from "./obeya-prioritize.js";
+import { ICON, btn, debugPress, epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { DOWN, asks, closing, isWizard } from "./obeya-text.js";
 import { model } from "./obeya-ticket.model.js";
 import { FIRST, fitRow, ofKinds, rest } from "./obeya-fit.js";
@@ -70,7 +69,7 @@ export const mount = viewOn((props, ctx, host) => {
       /** @param {TicketAct} a */
       const act = (a) => btn("obeya-btn" + (a.primary ? " obeya-primary" : ""), a.label, (asks(a) ? press : pressing)(() => emit("act", { n: x.n, action: closing(a) ? { kind: a.kind, reasons: a.reasons } : { kind: a.kind } })), { disabled: !a.enabled, busy: a.busy, title: a.why });
       const row = [
-        x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => emit("prioritize", { n: x.n, epic: !!x.epic }))}>${icon(PRIO)}Prioritize</button>` : null,
+        x.inRelease ? html`<button class="obeya-btn obeya-prio-btn" type="button" onClick=${press(() => emit("prioritize", { n: x.n, epic: !!x.epic }))}>${icon(ICON.prio)}Prioritize</button>` : null,
         ofKinds(x.actions, FIRST).map(act),
         x.release && x.ships ? html`<span class="obeya-t-rel-l">Ships with epic ${epicId(x.ships.epic)}${" in " + x.ships.in}</span>` : x.release ? html`<label class="obeya-t-rel-l">Release <select class="obeya-t-rel" aria-label=${"Release of #" + x.n} disabled=${x.moving} aria-busy=${x.moving ? "true" : null}
           onChange=${(/** @type {Event} */ e) => emit("move", { n: x.n, epic: !!x.epic, to: /** @type {HTMLSelectElement} */ (e.currentTarget).value, at: -1 })}>${x.releases.map((r) =>
