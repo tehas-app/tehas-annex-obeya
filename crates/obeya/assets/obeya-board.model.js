@@ -13,38 +13,21 @@ const autoSays = (urgent) => (urgent ? urgent + " urgent ticket" + (urgent === 1
   + " rest follow in their order, into the next release while it has room for ten. The current release stays as it is, and so does work under way. Nothing is saved until you apply.";
 const AUTO_TITLE = "Propose a plan for the next release: urgent tickets first, then the rest in their order, up to ten open tickets";
 
-/**
- * Where a unit let go lands: its place in the column it was dropped on, or
- * null when that is where it already was. `before` is the unit it was let
- * go above, or the column's length for its end.
- * @param {{ slot: string, at: number }} from @param {string} slot @param {number} before
- * @returns {number | null}
- */
+/** @param {{ slot: string, at: number }} from @param {string} slot @param {number} before @returns {number | null} */
 export function landing(from, slot, before) {
   if (before < 0) return null;
   const at = from.slot === slot && from.at < before ? before - 1 : before;
   return from.slot === slot && from.at === at ? null : at;
 }
 
-/**
- * Whether the column `slot` refuses the unit of pin key `key`: an epic
- * never goes into the current release, which takes patches only, unless it
- * is there already and moves within it (D8).
- * @param {Board} x @param {string} key @param {string} slot
- */
+/** @param {Board} x @param {string} key @param {string} slot */
 export function refuses(x, key, slot) {
   if (!isCurrent(slot) || !key.startsWith("e") || !x.cols) return false;
   const cur = x.cols.find((c) => isCurrent(c.slot));
   return !(cur && cur.work.some((u) => u.key === key));
 }
 
-/**
- * What letting go of a lifted unit asks for, read from the board as it is
- * at the drop: the move, or null when the unit is let go where it is, is
- * gone, a plan is shown, or the column refuses it. Frozen work moves too (D5). The unit is found by its pin's key.
- * @param {Board} x @param {string} key
- * @param {{ slot: string, before: number }} aim the column it was let go on and the unit it went before
- */
+/** @param {Board} x @param {string} key @param {{ slot: string, before: number }} aim */
 export function dropOf(x, key, aim) {
   if (!x.cols || x.preview || refuses(x, key, aim.slot)) return null;
   for (const c of x.cols) {
