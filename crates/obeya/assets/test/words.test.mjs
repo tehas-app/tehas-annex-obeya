@@ -94,6 +94,18 @@ test("the input limits are the server's", () => {
   assert.equal(+one(acts, /const NOTE_MAX = (\d+);/, "the note's limit")[1], note);
   assert.equal(+one(acts, /placeholder: "Why hold it\?", required: true, maxLength: (\d+)/, "the hold reason's limit")[1], hold);
   assert.equal(+one(page("obeya-mega.render.js"), /" of (\d+) pinned\./, "the pin cap")[1], pins);
+  // The toast for a file too big names the limit in MB, as the server's
+  // refusal does (web/api.rs `upload`, from FILE_BYTES).
+  assert.equal(+one(page("obeya-page.js"), /" is larger than (\d+) MB, so it was not added\."/, "the file toast")[1], file / 2 ** 20);
+});
+
+test("the debug form's limits are ReportAsk's", () => {
+  const debug = page("obeya-debug.js");
+  /** A field's maxLength, by its name. @param {string} name */
+  const field = (name) => +one(debug, new RegExp("\\(" + name + ", \\{ name: \"" + name + "\",[^}]*maxLength: (\\d+)"), name)[1];
+  assert.equal(field("title"), rustConst(asks, "TITLE_MAX"));
+  assert.equal(field("expected"), rustConst(asks, "SAID_MAX"));
+  assert.equal(field("instead"), rustConst(asks, "SAID_MAX"));
 });
 
 test("the chat id form is decide::refs's", () => {
