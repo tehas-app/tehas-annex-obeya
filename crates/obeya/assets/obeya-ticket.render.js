@@ -85,7 +85,7 @@ export const mount = viewOn((props, ctx, host) => {
       ];
       const empty = !x.actions.length && !(x.question || []).length && !x.pr && !x.tryIt && !x.inRelease && !x.release && !x.debug;
       return [x.frozen ? frozen(x.n, x.frozen, "in its chat", () => emit("session", { n: x.n })) : null, x.stale ? html`<p class="obeya-pending">${x.stale}</p>` : null,
-        empty ? null : html`<div class="obeya-t-actions obeya-in-sheet" role="group" aria-label="Actions" ref=${fitRow}>${row}</div>`];
+        x.pulls ? html`<p class="obeya-pending">${x.pulls}</p>` : null, empty ? null : html`<div class="obeya-t-actions obeya-in-sheet" role="group" aria-label="Actions" ref=${fitRow}>${row}</div>`];
     })();
     const gh = out(x.url, "obeya-gh", [icon(OUT), "Open issue #" + x.n]);
     // The progress and the presses belong to the view's head, which never
