@@ -670,20 +670,48 @@ struct SentChoice {
 }
 
 /// An entry of a ticket's logbook: the issue as opened, a comment, a
-/// plugin's answer, the closing.
-#[derive(Serialize)]
+/// plugin's answer, the closing. Written by hand so the keys come in the
+/// order the untyped `json!` literals wrote them: `Serialize` puts
+/// flattened fields last, and the sample's bytes must not move (D34's
+/// fields exist to be unread; a reader could not tell the difference,
+/// but the byte snapshot holds the fixture's answers key for key).
 struct SentEntry {
     id: String,
     at: i64,
     who: &'static str,
     kind: &'static str,
-    #[serde(flatten)]
     answered: Option<SentAnswered>,
     text: String,
     more: u64,
-    #[serde(flatten)]
     closing: Option<SentClosing>,
     url: String,
+}
+
+impl Serialize for SentEntry {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap as _;
+        let n = 7
+            + usize::from(self.answered.is_some()) * 3
+            + usize::from(self.closing.is_some()) * 2;
+        let mut m = s.serialize_map(Some(n))?;
+        m.serialize_entry("id", &self.id)?;
+        m.serialize_entry("at", &self.at)?;
+        m.serialize_entry("who", &self.who)?;
+        m.serialize_entry("kind", &self.kind)?;
+        if let Some(a) = &self.answered {
+            m.serialize_entry("how", &a.how)?;
+            m.serialize_entry("by", &a.by)?;
+            m.serialize_entry("plugin", &a.plugin)?;
+        }
+        m.serialize_entry("text", &self.text)?;
+        m.serialize_entry("more", &self.more)?;
+        if let Some(c) = &self.closing {
+            m.serialize_entry("reason", &c.reason)?;
+            m.serialize_entry("of", &c.of)?;
+        }
+        m.serialize_entry("url", &self.url)?;
+        m.end()
+    }
 }
 
 /// How a plugin's answer came (D34): fields Obeya does not read.

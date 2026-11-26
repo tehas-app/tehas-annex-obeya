@@ -1336,7 +1336,7 @@ Every end is before the beta.
   name `obeya::secrets::*`. lib.rs holds module lines and the face's two
   lines (`:30-31`) alone, no helper. tehas-e2e named none of what moved
   (`tests/it/e2e_seam.rs`).
-- `crates/obeya/src/fixture.rs` is 3991 lines in one file. Cause: it is
+- `crates/obeya/src/fixture.rs` is 5118 lines in one file. Cause: it is
   one sample world for the oracle and the tests, and O2.1 typed it to
   the ports without splitting it. End: before the beta, it splits by
   what it holds: the world's tickets and views, the releases, the
