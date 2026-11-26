@@ -619,16 +619,17 @@ The two counts now stand at their written floors, not at the alpha
 floor: the PM's ruling (work-a8, 2026-11-24) held the alpha-era counts
 for v1.0.0-alpha.1, and the ratchet has since lowered them file by
 file, each step in the whys of `architecture.toml`. After #316
-(2026-11-26) the floors are `untyped-signatures` 3: `answers::read`
-(the parse, table above), `crates/adapters/src/gateway.rs`'s `call`
-(the model port's floor, table above), and `crates/store/src/lib.rs`'s
-`kept_as_null` (#271's fix of 2026-11-26, the beta boss's instruction
-that a refused press keeps its error verbatim: a deserializer whose
-`Result` carries `Option<Option<Value>>`); and `untyped-fields` 2:
+(2026-11-26) the floors are `untyped-signatures` 2: `answers::read`
+(the parse, table above) and `crates/adapters/src/gateway.rs`'s `call`
+(the model port's floor, table above); and `untyped-fields` 2:
 `AsCame`'s private field and `Sent`'s `refused` in
-`crates/store/src/lib.rs`. Each is an item of the per-item floor list
-below, whose yes sits with the beta boss, item by item, since ruling
-Q15 of 2026-11-26. Nothing else is counted: the fixture, the page
+`crates/store/src/lib.rs`. #271's fix of 2026-11-26, the beta boss's
+instruction that a refused press keeps its error verbatim, is
+`kept_as_null`, generic now over what it keeps: the refusal's JSON
+sits in the body of the store's own read, so its name counts nowhere.
+The counted remains are items of the per-item floor list below, whose
+yes sits with the beta boss, item by item, since ruling Q15 of
+2026-11-26. Nothing else is counted: the fixture, the page
 API's bodies, the helper tools and the turn, the store's lines and
 records, the debug events, the answer's readers and the passed-on
 requests were all typed by OB-10a to OB-10e, #271's fix and #316, the
@@ -933,7 +934,7 @@ that holds `Value`. With the answer types in `obeya-core` (see
 | `AsCame`'s private field | `crates/core/src/asks.rs:15` | `untyped-fields` | Requests passed on as they came (the floor under "Ports"). Its signatures are gone since #316: `of` takes what serialises, and the adapter embeds an `AsCame` whole, being the JSON it holds |
 | `Refusal::new`'s body | `crates/core/src/outcomes.rs:104-105` | none | `json!` builds the body of a refusal the fixture and the fakes play; it is kept as a `Verbatim` |
 
-That is 1 of `untyped-signatures` and 1 of `untyped-fields` here; the floors' three signatures and two fields are completed by `gateway.rs`'s `call` and `store/lib.rs`'s `kept_as_null`, and by `Sent`'s `refused` (the floors under "Ports"). A
+That is 1 of `untyped-signatures` and 1 of `untyped-fields` here; the floors' two signatures and two fields are completed by `gateway.rs`'s `call` and by `Sent`'s `refused` (the floors under "Ports"); `store/lib.rs`'s `kept_as_null` names what it keeps, its refusal's JSON in the body of the store's own read. A
 grep, not the compiler, keeps `Value` out of the rest of the core:
 `core-untyped` 0 over `decide`, `plain`, `bridge` and `related`, and
 `types-inward` 0. The decisions take and give types. `AsCame` goes with its cause (the floor under

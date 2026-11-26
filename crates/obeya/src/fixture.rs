@@ -1383,9 +1383,7 @@ impl ActBody {
                 ..ActBody::default()
             },
             // A body that is not an object says nothing.
-            Act::Press(Press::AsCame { act, .. }) => {
-                serde_json::from_value(wire(act)).unwrap_or_default()
-            }
+            Act::Press(Press::AsCame { act, .. }) => wire::<ActBody>(act).unwrap_or_default(),
             Act::Close(close) => ActBody {
                 kind: text(Close::WORD),
                 reason: text(close.reason.word()),
@@ -3315,13 +3313,20 @@ impl Said {
     }
 }
 
-/// What an `AsCame` holds, as the wire sees it. Obeya keeps only JSON of
-/// its own making this way, so this cannot fail; were it ever to, null
+/// The pin of a move: the issue or the epic it names.
+#[derive(serde::Deserialize)]
+struct PinCame {
+    issue: Option<u64>,
+    epic: Option<u64>,
+}
+
+/// What an `AsCame` holds, read as `T`, the type the stand-in acts on.
+/// Obeya keeps only JSON of its own making this way, so what does not read
 /// says there was nothing to act on. The stand-in reads a pass-on the way
 /// industry would, and this is the one place the fixture names a wire
 /// value for one.
-fn wire(v: &obeya_core::asks::AsCame) -> Value {
-    serde_json::to_value(v).unwrap_or(Value::Null)
+fn wire<T: serde::de::DeserializeOwned>(v: &obeya_core::asks::AsCame) -> Option<T> {
+    serde_json::from_value(serde_json::to_value(v).ok()?).ok()
 }
 
 /// Industry's answer `body`, with `status`.
@@ -3584,7 +3589,7 @@ impl World {
         tokio::time::sleep(PRESS).await;
         let moved = {
             let mut s = self.lock();
-            if wire(&ask.basis).as_str() != Some(s.basis().as_str()) {
+            if wire::<String>(&ask.basis).as_deref() != Some(s.basis().as_str()) {
                 return refused(
                     409,
                     "The releases changed since the plan was made. Look at the new plan.",
@@ -3621,14 +3626,10 @@ impl World {
                     "The releases changed since you last looked. Look at them again, and move it once more.",
                 );
             }
-            let pin = wire(&ask.pin);
-            let n = pin["issue"]
-                .as_u64()
-                .or_else(|| pin["epic"].as_u64())
-                .unwrap_or(0);
+            let n = wire::<PinCame>(&ask.pin).map_or(0, |p| p.issue.or(p.epic).unwrap_or(0));
             let slot = match &ask.to {
                 Place::Slot(s) => Some(*s),
-                Place::AsCame(v) => wire(v).as_str().and_then(Slot::of),
+                Place::AsCame(v) => wire::<String>(v).and_then(|s| Slot::of(&s)),
             };
             let to = match slot {
                 Some(Slot::Current) => 0,

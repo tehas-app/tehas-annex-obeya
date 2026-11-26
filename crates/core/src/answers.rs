@@ -843,17 +843,6 @@ impl Default for Fields {
     }
 }
 
-/// How the debug output words one value: a string as it is, null as
-/// "none", anything else as its JSON. `Fields::plain` and `plain_it`
-/// share these words.
-fn said(v: &Value) -> String {
-    match v {
-        Value::Null => "none".to_owned(),
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
 impl Fields {
     /// The text under `name`, when the field is there and a string.
     pub fn text(&self, name: &str) -> Option<&str> {
@@ -863,12 +852,17 @@ impl Fields {
     /// The field under `name` as the debug output says it: a string as it
     /// is, none or missing as "none", anything else as its JSON.
     pub fn plain(&self, name: &str) -> String {
-        self.val.get(name).map_or_else(|| "none".to_owned(), said)
+        self.at(name).plain_it()
     }
 
-    /// This field itself, in the same words.
+    /// This field itself, in the same words: a string as it is, null as
+    /// "none", anything else as its JSON.
     pub fn plain_it(&self) -> String {
-        said(&self.val)
+        match &self.val {
+            Value::Null => "none".to_owned(),
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        }
     }
 
     /// Whether `name` is there and not null.
