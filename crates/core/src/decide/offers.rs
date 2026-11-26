@@ -12,9 +12,9 @@ use super::filing::Shape;
 use super::releases::Slot;
 
 /// The most proposals one answer makes.
-pub const PROPOSALS_MAX: usize = 3;
+const PROPOSALS_MAX: usize = 3;
 /// The most choices one answer offers.
-pub const CHOICES_MAX: usize = 3;
+const CHOICES_MAX: usize = 3;
 /// The longest choice, in characters.
 pub const CHOICE_CHARS: usize = 60;
 /// What the helper does instead of a point or a change while a blueprint
@@ -166,15 +166,9 @@ pub fn press_checked(
     choice: Option<&str>,
     got: Option<&answers::Ticket>,
 ) -> Result<Pressable, No> {
-    let view = got.map(|t| t.doc.as_json());
-    // A press as the view lists it among its actions, each read by its word
-    // as a PressKind.
-    let action_of = |k: PressKind| {
-        view.and_then(|v| v["actions"].as_array()).and_then(|l| {
-            l.iter()
-                .find(|x| x["kind"].as_str().and_then(PressKind::of) == Some(k))
-        })
-    };
+    let listed = got.map(|t| t.doc.listed()).unwrap_or_default();
+    // A press as the document lists it among its actions.
+    let action_of = |k: PressKind| listed.iter().find(|a| a.kind == k);
     if kind == PressKind::Reply && action_of(PressKind::Reply).is_none() {
         return Err(No::why("no question of the planner waits for a reply"));
     }
@@ -190,7 +184,7 @@ pub fn press_checked(
         });
     }
     if kind == PressKind::Answer {
-        let asked = view.and_then(|v| answers::read::<Question>(&v["question"]));
+        let asked: Option<Question> = got.and_then(|t| t.doc.question());
         if !asked.is_some_and(|q| choice.is_some_and(|c| q.choice_of(c).is_some())) {
             return Err(No::why("give one of the question's choices word for word"));
         }
@@ -200,8 +194,8 @@ pub fn press_checked(
         why: None,
     };
     if let Some(rule) = action_of(kind) {
-        out.enabled = rule["enabled"].as_bool().unwrap_or(false);
-        out.why = rule["why"].as_str().map(crate::plain::sentence);
+        out.enabled = rule.enabled;
+        out.why = rule.why.as_deref().map(crate::plain::sentence);
     }
     Ok(out)
 }
