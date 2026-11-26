@@ -3568,6 +3568,53 @@ async fn industrys_stream_given_up_after_an_outage_takes_the_reason_away() {
     assert!(reaches(&after).is_empty(), "{after:?}");
 }
 
+/// No longer a reader, the person's pages from every session are refused
+/// on their next connect, not let in from a kept standing, so no upstream
+/// starts again and industry's stream is not asked again.
+#[tokio::test(start_paused = true)]
+async fn a_person_no_longer_a_reader_is_refused_on_every_session_and_industry_is_not_asked_again() {
+    let (w, one) = signed_in().await;
+    // A second sign-in, with an industry session of its own.
+    w.industry
+        .set(Ask::Take, json!({"session": "frame-alice-two"}));
+    let r = w
+        .call(
+            Method::POST,
+            "/api/session",
+            Some(json!({"code": "abc", "verifier": "v".repeat(43)})),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let two = r.headers["set-cookie"].to_str().unwrap();
+    let two = two.split(';').next().unwrap().to_owned();
+    w.industry.hints_answer(Some(Down::Unreachable));
+    let mut first = stream(&w, &one).await;
+    let mut second = stream(&w, &two).await;
+    told(&mut first, |e| e.event == "reach").await;
+    told(&mut second, |e| e.event == "reach").await;
+    let before = w.industry.streams.load(std::sync::atomic::Ordering::SeqCst);
+    w.industry.hidden("acme");
+    w.industry.hints_answer(Some(Down::NotReader));
+    asked(&w, before + 1).await;
+    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+    assert_eq!(read_to(&mut first, end, |_| false).await.1, Stop::Ended);
+    assert_eq!(read_to(&mut second, end, |_| false).await.1, Stop::Ended);
+    for c in [&one, &two] {
+        let r = w
+            .call(Method::GET, &format!("{F}/live"), None, Some(c))
+            .await;
+        assert_eq!(r.status, 403, "{}", r.text);
+    }
+    let asks = w.industry.streams.load(std::sync::atomic::Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    assert_eq!(
+        w.industry.streams.load(std::sync::atomic::Ordering::SeqCst),
+        asks,
+        "industry's stream was asked again"
+    );
+}
+
 /// An upstream that ends never tells "back": nothing has reached industry.
 /// It ends with no page open, and a page opened after it, while industry
 /// is still out of reach, is told so after its hello, not that it is back,

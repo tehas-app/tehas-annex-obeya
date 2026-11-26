@@ -287,6 +287,7 @@ function start({ window: w, document: d }) {
       await again(view(e.n));
       if (alive) (await acts()).told(P, e.n, was, seen(), "view");
     } else if (e.kind === LIVE.sessionEnded) signedOut(e.error || "");
+    else if (e.kind === LIVE.opened) toast("", null);
     else if (e.kind === LIVE.reach) toast(e.error, null);
   }
   function startLive() {

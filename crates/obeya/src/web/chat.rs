@@ -1848,7 +1848,13 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
             }
             // The person may no longer read the factory: nothing more of it
             // is passed on, and their pages find out on their next read.
-            Err(Down::NotReader) => return Ended::NotReader,
+            // Each page of theirs asks industry again on its next connect,
+            // and is refused there, rather than let in from a kept standing
+            // to start the next upstream and be refused again.
+            Err(Down::NotReader) => {
+                app.sessions.forget_standing_of(login, factory);
+                return Ended::NotReader;
+            }
             Err(Down::Unreachable | Down::Unheard) => {
                 app.reach(factory, login, false);
                 tokio::time::sleep(backoff).await;

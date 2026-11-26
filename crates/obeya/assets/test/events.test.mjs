@@ -80,6 +80,15 @@ test("a press told to the person's other windows is heard there by its key", asy
   assert.deepEqual([made[0].name, made[0].sent, heard, made[0].closed], ["obeya-presses:acme-web", ["t:431"], ["releases"], true]);
 });
 
+// A page that reconnects keeps its standing note unless told otherwise, so
+// each hello takes it away and the server tells the reach again after the
+// hello while it is out (OB-68, hard rule 4): a note left from a stream that
+// ended would say "trying again" while a healthy one runs.
+test("each hello takes the standing reach note away", () => {
+  const page = read("obeya-page.js");
+  assert.match(page, /else if \(e\.kind === LIVE\.opened\) toast\("", null\);/);
+});
+
 test("the live stream's kinds are the ones the server writes, reach among them", async () => {
   const { LIVE } = await import("../obeya-events.js");
   const live = readFileSync(join(HERE, "..", "src", "live.rs"), "utf8");

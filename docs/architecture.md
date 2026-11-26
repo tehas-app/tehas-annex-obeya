@@ -1451,7 +1451,12 @@ second.
   Signed out, the pages were told so and their streams ended; no longer a
   reader, the end wakes the person's streams on the factory once with
   `News::Refused`, an internal kind that is never written, and each ends
-  at once, so the page is refused on its next and drops the reason. The state is kept by factory and person
+  at once; the standing is forgotten for every session of the login
+  (`Sessions::forget_standing_of`), so each page asks industry again on
+  its next connect, is refused there and drops the reason, and no upstream
+  starts again. Each hello takes the page's standing note away, as the
+  state is told again right after it while industry is out of reach, so a
+  page whose stream ended and came back never keeps a stale note. The state is kept by factory and person
   once the stream has been out of reach, and a page opened since is told
   it right after its hello (`App::listen`, under the same lock as the
   telling), so a second window, or a page that reconnected and missed the
@@ -1474,7 +1479,8 @@ second.
   `industrys_stream_unheard_tells_the_page_as_out_of_reach`,
   `industrys_stream_unanswered_tells_the_page_once_the_hang_has_passed`,
   `industrys_stream_given_up_after_an_outage_takes_the_reason_away`,
-  `an_upstream_that_ends_never_tells_the_page_it_is_back` and
+  `an_upstream_that_ends_never_tells_the_page_it_is_back`,
+  `a_person_no_longer_a_reader_is_refused_on_every_session_and_industry_is_not_asked_again` and
   `a_page_opened_after_industrys_stream_went_out_of_reach_is_told_after_its_hello`
   (`tests/it/web.rs`); the fixture plays it with `{"lost": ms}`, and the
   oracle's "industry's stream out of reach shows the page is not live,
