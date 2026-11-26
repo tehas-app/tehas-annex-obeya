@@ -156,13 +156,16 @@ test("a duplicate's number is read kindly from what is typed", () => {
 });
 
 // OB-75c (survey items D14 and D20): the page's two copies of the command
-// name rule, and its two "Unreadable" words, are each one now. This pins
-// the shared rule to both its users, so neither drifts back.
+// name rule, and its two "Unreadable" words, are each one now. The pins on
+// the two users sit in the length test above; this one holds what the rule
+// takes and refuses, and the form's cap equal to the rule's own bound.
 test("a command's name is one rule, held by the save and the form", () => {
   assert.ok(CMD_NAME.test("weekly") && CMD_NAME.test("a-1"), "the rule refuses what the page allows");
   assert.ok(!CMD_NAME.test("Weekly") && !CMD_NAME.test("1x") && !CMD_NAME.test("a".repeat(33)) && !CMD_NAME.test(""), "the rule takes what the page refuses");
-  assert.match(page("obeya-acts.render.js"), /if \(!CMD_NAME\.test\(x\.name\)/, "the save no longer tests the shared rule");
-  assert.match(page("obeya-commands.render.js"), /pattern=\$\{CMD_NAME\.source\}/, "the form no longer holds the shared rule");
+  // One rule, one length: the form's literal cap equals the rule's bound,
+  // so the two cannot drift apart.
+  assert.equal(+page("obeya-commands.render.js").match(/pattern=\$\{CMD_NAME\.source\} maxlength="(\d+)"/)[1],
+    +CMD_NAME.source.match(/\{0,(\d+)\}/)[1] + 1, "the form's cap is the rule's bound");
   assert.equal(whoOf({}), UNREADABLE);
   assert.equal(whoOf({ who: "Aino" }), "Aino");
 });
