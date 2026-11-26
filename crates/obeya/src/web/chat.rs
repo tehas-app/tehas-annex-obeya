@@ -28,7 +28,7 @@ use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::On;
 use obeya_store::{
     Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
-    Queued, Speaker, Status,
+    Queued, RecordData, Sent, Speaker, Status,
 };
 
 /// What the helper says when the person's own store cannot be read: never
@@ -695,8 +695,8 @@ pub(super) async fn press(
         return r;
     }
     // The press as sent and what came of it, for the debug output (D17).
-    let (answer, back) = match r {
-        Ok(ok) => (json!({"answer": "accepted"}), Ok(ok)),
+    let (answer, refused, back) = match r {
+        Ok(ok) => ("accepted".to_owned(), None, Ok(ok)),
         Err(refused) => {
             let (parts, body) = refused.into_parts();
             let bytes = body
@@ -706,21 +706,24 @@ pub(super) async fn press(
                 .unwrap_or_default();
             let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
             (
-                json!({"answer": format!("refused ({})", parts.status.as_u16()), "refused": said["error"]}),
+                format!("refused ({})", parts.status.as_u16()),
+                said.get("error").cloned().map(Some),
                 Err(Response::from_parts(parts, super::body(bytes))),
             )
         }
     };
     let about = ticket_chat(app, &who.login, factory, n);
     if let Some(cid) = here.map(str::to_owned).or(about) {
-        let mut data = json!({"n": n, "press": act.whole});
-        if let (Some(d), Value::Object(a)) = (data.as_object_mut(), answer) {
-            d.extend(a);
-        }
+        let sent = RecordData::Sent(Sent {
+            n,
+            press: act.whole.clone(),
+            answer,
+            refused,
+        });
         let kept = app
             .stores
             .person(&who.login)
-            .and_then(|p| p.record(&cid, app.now(), "sent", &data));
+            .and_then(|p| p.record(&cid, app.now(), &sent));
         app.unkept(&cid, "the record of a press sent", kept);
     }
     back

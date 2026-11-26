@@ -12,7 +12,8 @@ use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::web::App;
 use obeya_adapters::memory::LocalMemory;
 use obeya_core::answers::{self, Flow};
-use obeya_store::{Line, Speaker, SqliteStore, Store};
+use obeya_core::asks::AsCame;
+use obeya_store::{Given, Line, Record, RecordData, RecordKind, Sent, Speaker, SqliteStore, Store};
 use serde_json::{Value, json};
 
 use crate::common::{TestDir, site};
@@ -59,6 +60,15 @@ fn ms(at: &str) -> i64 {
     let m: i64 = at[14..16].parse().unwrap();
     let s: i64 = at[17..19].parse().unwrap();
     base + (m * 60 + s) * 1000
+}
+
+/// A record of what a turn gave the helper of #431, its brief `state`.
+fn given(at: i64, state: &str) -> Record {
+    Record {
+        at,
+        kind: RecordKind::Given,
+        data: Some(RecordData::Given(Given::new(431, None, Some(state)))),
+    }
 }
 
 /// A line as the store reads it, its data as stored.
@@ -127,16 +137,17 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
         ),
     ];
     let records = vec![
-        (
-            ms("2026-11-20T10:04:31Z"),
-            "given".to_owned(),
-            json!({"n": 431, "state": {"says": "Waits on you"}}),
-        ),
-        (
-            ms("2026-11-20T10:06:00Z"),
-            "sent".to_owned(),
-            json!({"n": 431, "press": {"kind": "answer", "choice": "Per address"}, "answer": "accepted"}),
-        ),
+        given(ms("2026-11-20T10:04:31Z"), r#"{"says": "Waits on you"}"#),
+        Record {
+            at: ms("2026-11-20T10:06:00Z"),
+            kind: RecordKind::Sent,
+            data: Some(RecordData::Sent(Sent {
+                n: 431,
+                press: AsCame::of(&json!({"kind": "answer", "choice": "Per address"})),
+                answer: "accepted".to_owned(),
+                refused: None,
+            })),
+        },
     ];
     let chats = [debug::Chat {
         name: "Mustikka#s6jm98q59".into(),
@@ -241,10 +252,9 @@ fn a_field_named_as_a_secret_is_hidden_whatever_its_value_looks_like() {
     v["events"][0]["token"] = json!("abc123def");
     v["events"][0]["meta"] = json!({"apiKey": 4242, "plain": "kept"});
     let flow: Flow = answers::read(&v).unwrap();
-    let records = vec![(
+    let records = vec![given(
         ms("2026-11-20T10:04:31Z"),
-        "given".to_owned(),
-        json!({"n": 431, "state": {"says": "Waits on you", "password": "hunter2xyz"}}),
+        r#"{"says": "Waits on you", "password": "hunter2xyz"}"#,
     )];
     let chats = [debug::Chat {
         name: "Mustikka#s6jm98q59".into(),
@@ -267,11 +277,11 @@ fn a_field_named_as_a_secret_is_hidden_whatever_its_value_looks_like() {
 fn a_record_that_cannot_be_read_says_so() {
     let flow: Flow = answers::read(&industry_sample()).unwrap();
     // The store keeps a row that does not parse as unread.
-    let records = vec![(
-        ms("2026-11-20T10:04:31Z"),
-        "given".to_owned(),
-        json!({"unread": true}),
-    )];
+    let records = vec![Record {
+        at: ms("2026-11-20T10:04:31Z"),
+        kind: RecordKind::Given,
+        data: None,
+    }];
     let chats = [debug::Chat {
         name: "Mustikka#s6jm98q59".into(),
         helper: "Mustikka",
@@ -414,7 +424,8 @@ async fn the_output_holds_the_viewers_own_chat_and_never_anothers_or_a_secret() 
     let p = fx.app.stores.person("alice").unwrap();
     let kept = p.records(&cid).unwrap();
     assert!(
-        kept.iter().any(|(_, k, d)| k == "given" && d["n"] == 431),
+        kept.iter()
+            .any(|r| matches!(&r.data, Some(RecordData::Given(g)) if g.n == 431)),
         "{kept:?}"
     );
     let (status, out) = fx
@@ -481,17 +492,26 @@ async fn a_press_is_kept_with_its_answer_or_its_refusal() {
         .await;
     assert_eq!((s1, s2), (200, 409));
     let p = fx.app.stores.person("alice").unwrap();
-    let sent: Vec<Value> = p
+    let sent: Vec<Sent> = p
         .records(&cid)
         .unwrap()
         .into_iter()
-        .filter(|(_, k, _)| k == "sent")
-        .map(|(_, _, d)| d)
+        .filter_map(|r| match r.data {
+            Some(RecordData::Sent(s)) => Some(s),
+            _ => None,
+        })
         .collect();
     assert_eq!(sent.len(), 2, "{sent:?}");
-    assert_eq!(sent[0]["answer"], "accepted");
-    assert_eq!(sent[1]["answer"], "refused (409)");
-    assert!(sent[1]["refused"].as_str().is_some_and(|r| !r.is_empty()));
+    assert_eq!(sent[0].answer, "accepted");
+    assert_eq!(sent[0].refused, None);
+    assert_eq!(sent[1].answer, "refused (409)");
+    assert!(
+        sent[1]
+            .refused
+            .clone()
+            .flatten()
+            .is_some_and(|r| matches!(&r, serde_json::Value::String(s) if !s.is_empty()))
+    );
     let (_, out) = fx
         .call(Method::GET, &format!("{F}/t/431/debug"), None)
         .await;
@@ -580,8 +600,12 @@ fn clearing_ones_history_clears_the_records() {
         version: 1,
     };
     p.add_chat(&c).unwrap();
-    p.record("s6jm98q59", 5, "given", &json!({"n": 431}))
-        .unwrap();
+    p.record(
+        "s6jm98q59",
+        5,
+        &RecordData::Given(Given::new(431, None, Some("{}"))),
+    )
+    .unwrap();
     assert_eq!(p.records("s6jm98q59").unwrap().len(), 1);
     stores.clear("alice").unwrap();
     assert_eq!(p.records("s6jm98q59").unwrap(), Vec::new());
