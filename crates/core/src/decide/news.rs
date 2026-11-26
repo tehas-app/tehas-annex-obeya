@@ -20,6 +20,21 @@ pub fn changes(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, String, String)> 
         .collect()
 }
 
+/// Tickets whose view, as the list shows it, changed between two reads:
+/// its title, kind, words or freeze. Wider than [`changes`], which is only
+/// of stage names. The first read changes nothing.
+pub fn moved(before: &[Ticket], now: &[Ticket]) -> Vec<u64> {
+    let was: BTreeMap<u64, &Ticket> = before.iter().map(|t| (t.n, t)).collect();
+    now.iter()
+        .filter(|t| {
+            was.get(&t.n).is_some_and(|o| {
+                (&o.title, &o.kind, &o.says, o.frozen) != (&t.title, &t.kind, &t.says, t.frozen)
+            })
+        })
+        .map(|t| t.n)
+        .collect()
+}
+
 /// What a chat is told when ticket `n` is ready to merge: the stage line,
 /// and where to try it when its preview is up.
 pub fn ready_said(n: u64, try_it: Option<&TryIt>) -> String {

@@ -1,5 +1,5 @@
 # What industry hands Obeya, copied by refresh.sh. Do not edit.
-industry e19c62cb52c4f047b3c3e937846d37933f83b88b
+industry 931237ec7d69e60cbf843a1737ad239dbdd12f4a
 b724dfc36312cf60eb3852b2275ecb256636ccb83337554069628b2a59bedf70  act.answer.not-allowed.json
 215deb9fad7dd8c50f52fbf82de5fb306d4f9ca12e015942da48c391d2542ae5  act.answer.nothing-waits.json
 ddeb9e4f104902448c2b4afee9c840c21709643cb9156f841da786a0cdfeedab  act.answer.not-yours.json
@@ -54,6 +54,7 @@ c36d1294412c250b3ec2e3ffce19a769eabf1a604cbfc79341f689972bb16eec  take.json
 efa2d6722cff9490c4baf694f8b15db4d9a6befc05da91cc7b625dfdbe82855e  take.refused.json
 9212450dafb916897e505f7a55c9cc2ed15a5c7af3124cd61f52bf99e58fff6e  text.frozen.json
 a46b2bfeae8e218ac12dc08137c10c364f5823fbde2078b35a22035d3cabdcb2  text.json
+6bd293ca0b163baeaec5d4119bcb2e7aa4381217619e8e3d2ddf6ed1a45d6c32  ticket.changes-unread.json
 0194902697d14479b5de0fa35dcd174b14b233469304a2f056b75aa0bcb7fd0f  ticket.json
 9ff42e0ca41e52b107e376e9b671b72960ee52153112dad1128a544caa6f9bbf  ticket.missing.json
 e07f50ad38b02d99c05d9ed03be4bdb4c88d38b721080fec0e68b0df1027a7e5  ticket.phase.json
