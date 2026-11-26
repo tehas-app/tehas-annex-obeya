@@ -4,6 +4,7 @@
 //! click through. `tehas-obeya serve --fixture` only; nothing here is
 //! reachable in a real Obeya.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -400,7 +401,8 @@ const MOVED_ON: u64 = 440;
 /// plugin also adds the phase #457 is in, D28); `blueprint`, the sample of
 /// a drafted blueprint whose question waits (D16); without `changes`,
 /// industry could not read [`CHANGES_UNREAD`]'s pull requests and its view
-/// says so, with none drawn.
+/// says so, with none drawn; `left_out`, tickets and releases answers that
+/// leave out the tickets of [`LEFT_OUT`] and list them in `left_out` (OB-66).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
@@ -410,6 +412,27 @@ pub struct Sample {
     pub rolling: Rolling,
     pub plugins: Plugins,
     pub blueprint: Blueprint,
+    pub left_out: bool,
+}
+
+/// The tickets the `left_out` sample's answers leave out, and why, in the
+/// words of industry's samples (tickets.left-out.json). In issue order, as
+/// industry sends them. The prototype's `LEFT_OUT`.
+pub const LEFT_OUT: [(u64, &str); 2] = [
+    (455, "more than the read takes"),
+    (456, "the code host's answer could not be read"),
+];
+/// In the same sample, the ticket whose own read failed, so its row and its
+/// ticket on the board say `unread` (industry's reservation, written from
+/// it). [`CHANGES_UNREAD`]'s pull requests read in part there, on its row
+/// and its view (`changes_unread`).
+pub const ROW_UNREAD: u64 = 444;
+
+/// One of [`LEFT_OUT`] as industry lists it.
+#[derive(Serialize)]
+struct LeftOutRow {
+    issue: u64,
+    why: &'static str,
 }
 
 /// The samples of a ticket whose blueprint is drafted and whose question
@@ -557,6 +580,8 @@ struct State {
     unplanned: bool,
     /// A board answer that leaves the release presses out (D24).
     presses_left_out: bool,
+    /// Answers that leave out [`LEFT_OUT`] and list it in `left_out` (OB-66).
+    left_out: bool,
     /// The kind of release whose version bump is open: "minor" or "patch".
     pending: Option<&'static str>,
     /// The patches released since the sample's 0.8.0.
@@ -588,6 +613,11 @@ struct State {
     changes_unread: bool,
     /// The tickets a person closed: the prototype's `CLOSED`.
     closed: BTreeMap<u64, Closed>,
+    /// Each ticket's state as its own cache holds it after a press, ahead
+    /// of the sync pass that moves the list and the releases. Industry's
+    /// act answers with the ticket after it, and its view shows that at
+    /// once (tehas-industry #1799).
+    acted: BTreeMap<u64, String>,
 }
 
 /// A ticket a person closed (D15): as what, the ticket a duplicate names,
@@ -864,6 +894,8 @@ struct SentTickets {
     generated_at: &'static str,
     age: u64,
     tickets: Vec<SentRow>,
+    #[serde(rename = "left_out", skip_serializing_if = "Option::is_none")]
+    left_out: Option<Vec<LeftOutRow>>,
 }
 
 /// A ticket's row in the open list.
@@ -890,6 +922,10 @@ struct SentRow {
     asked: bool,
     pulls: Vec<u64>,
     preview: Option<SentPreview>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unread: bool,
+    #[serde(rename = "changes_unread", skip_serializing_if = "std::ops::Not::not")]
+    changes_unread: bool,
 }
 
 #[derive(Serialize)]
@@ -921,6 +957,8 @@ struct SentBoard {
     generated_at: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     release: Option<SentOffers>,
+    #[serde(rename = "left_out", skip_serializing_if = "Option::is_none")]
+    left_out: Option<Vec<LeftOutRow>>,
 }
 
 #[derive(Serialize)]
@@ -952,6 +990,8 @@ struct SentUnitTicket {
     stage: &'static str,
     urgent: bool,
     chosen: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unread: bool,
 }
 
 /// The release presses on the board (D24).
@@ -1527,6 +1567,7 @@ impl State {
             bodies: BTreeMap::new(),
             unplanned: false,
             presses_left_out: false,
+            left_out: false,
             pending: None,
             patches: 0,
             rolls: false,
@@ -1542,14 +1583,28 @@ impl State {
             labels_only: false,
             changes_unread: false,
             closed: BTreeMap::new(),
+            acted: BTreeMap::new(),
         }
+    }
+
+    /// Ticket `n` as its own cache holds it: the state a press moved it to
+    /// before the sync pass, or the state the list has.
+    fn own(&self, n: u64) -> Option<Cow<'_, Item>> {
+        let i = self.items.get(&n)?;
+        Some(match self.acted.get(&n) {
+            Some(state) => Cow::Owned(Item {
+                state: state.clone(),
+                ..i.clone()
+            }),
+            None => Cow::Borrowed(i),
+        })
     }
 
     /// Why industry lists Close off on ticket `n`, or refuses it, in its
     /// words, or None: work under way is closed once it ends, an epic once
     /// its tickets are. The prototype's `closeRefused`.
     fn close_refused(&self, n: u64) -> Option<String> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
         if self.closed.contains_key(&n) || (!i.epic && i.state == "ship") {
             return Some("It is closed already.".to_owned());
         }
@@ -1577,7 +1632,8 @@ impl State {
     /// factory's turn while it plans or builds, and the state it is in now.
     /// Oldest first.
     fn flow(&self, n: u64, now_ms: i64) -> Option<SentFlow> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
+        let i = &*i;
         let v = self.view(n, now_ms)?;
         let secs = |at: i64| obeya_core::bridge::rfc3339(at * 1000);
         let now = now_ms / 1000;
@@ -1866,6 +1922,14 @@ impl State {
             pulls: Self::pulls(n, i),
             preview: Self::preview(n, i),
         }
+            unread: self.row_unread(n),
+            changes_unread: self.left_out && n == CHANGES_UNREAD,
+        }
+    }
+
+    /// Whether ticket `n`'s row says `unread`, in the `left_out` sample.
+    fn row_unread(&self, n: u64) -> bool {
+        self.left_out && n == ROW_UNREAD
     }
 
     /// The open pull requests of ticket `n`: those with a preview, as the
@@ -1883,7 +1947,7 @@ impl State {
         let tickets = self
             .items
             .iter()
-            .filter(|(n, _)| !self.closed.contains_key(n))
+            .filter(|(n, _)| !self.closed.contains_key(n) && !self.leaves_out(**n))
             .map(|(n, i)| self.row(*n, i))
             .collect();
         SentTickets {
@@ -1892,7 +1956,24 @@ impl State {
             generated_at: "2026-11-18T12:00:00Z",
             age: 0,
             tickets,
+            left_out: self.left_out_list(),
         }
+    }
+
+    /// Whether the answers leave ticket `n` out, as one industry could not read.
+    fn leaves_out(&self, n: u64) -> bool {
+        self.left_out && LEFT_OUT.iter().any(|(k, _)| *k == n)
+    }
+
+    /// An answer's `left_out` list, when the sample leaves tickets out: the
+    /// key is absent otherwise, as industry sends it.
+    fn left_out_list(&self) -> Option<Vec<LeftOutRow>> {
+        self.left_out.then(|| {
+            LEFT_OUT
+                .iter()
+                .map(|&(issue, why)| LeftOutRow { issue, why })
+                .collect()
+        })
     }
 
     /// The stage as industry's releases name it.
@@ -1961,6 +2042,7 @@ impl State {
                         stage: self.stage_of(*m),
                         urgent: self.urgent(*m),
                         chosen: false,
+                        unread: self.row_unread(*m),
                     })
                     .collect();
                 let pin = if g == *n && self.items.get(n).is_some_and(|i| i.parent.is_none()) {
@@ -1995,12 +2077,16 @@ impl State {
     }
 
     fn board(&self) -> SentBoard {
+        let order = self
+            .order
+            .clone()
+            .map(|list| list.into_iter().filter(|n| !self.leaves_out(*n)).collect());
         let slots = RELEASES
             .iter()
-            .zip(self.units(&self.order))
+            .zip(self.units(&order))
             .enumerate()
             .map(|(k, ((slot, title, version, number), units))| {
-                let open = self.order[k]
+                let open = order[k]
                     .iter()
                     .filter(|n| self.stage_of(**n) != "finished")
                     .count();
@@ -2023,7 +2109,9 @@ impl State {
                 minor: self.offer("minor"),
                 patch: self.offer("patch"),
             }),
+            left_out: self.left_out_list(),
         }
+
     }
 
     /// What release `kind` makes now: `X.Y.Z`.
@@ -2314,7 +2402,8 @@ impl State {
     }
 
     fn view(&self, n: u64, now_ms: i64) -> Option<SentView> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
+        let i = &*i;
         let kind = kind_of(&i.state);
         let frozen = decide::state::own_frozen(&obeya_kind(&i.state));
         let mut actions = Vec::new();
@@ -2761,6 +2850,7 @@ impl World {
             rolling,
             plugins,
             blueprint,
+            left_out,
         } = sample;
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
@@ -2770,7 +2860,10 @@ impl World {
         // no releases (D25).
         s.unplanned = unplanned || !managed;
         s.presses_left_out = !presses;
-        s.changes_unread = !changes;
+        s.left_out = left_out;
+        // Its view says so too: the row and the view read the same pull
+        // requests.
+        s.changes_unread = !changes || left_out;
         s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
@@ -2808,6 +2901,8 @@ impl World {
     fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
+            // The pass brings the list up to the ticket's own cache.
+            s.acted.remove(&n);
             let changed = match s.items.get_mut(&n) {
                 Some(i) if i.state != state => {
                     i.state = state.to_owned();
@@ -2986,7 +3081,7 @@ impl World {
     }
 
     fn state_of(&self, n: u64) -> Option<String> {
-        self.lock().items.get(&n).map(|i| i.state.clone())
+        self.lock().own(n).map(|i| i.state.clone())
     }
 
     fn parts(&self, n: u64) -> Vec<u64> {
@@ -3009,6 +3104,7 @@ impl World {
 /// plugins cannot be read (D14); `{"kept": "labels"}`, a factory kept by
 /// labels alone, with no press on a ticket and no releases (D25); `{"blueprint":
 /// "on"}` and `"stale"`, the planner's question (D16);
+/// `{"tickets": "left-out"}`, answers that leave tickets out, listed (OB-66);
 /// `{"experimental": "on"}`, the debug output and its filing (D17), with
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
 /// a search of the person's chats that cannot be read. A body that cannot
@@ -3048,6 +3144,7 @@ impl ResetAsk {
                 rolling,
                 plugins,
                 blueprint,
+                left_out: b["tickets"] == "left-out",
             },
             first: b["person"] == "first-sign-in",
             debug: b["experimental"] == "on",
@@ -3651,6 +3748,7 @@ impl World {
                 }
             }
             if let Some(next) = next {
+                w.lock().acted.insert(n, next.to_owned());
                 w.later(n, next);
             }
             let said = (kind == Some(PressKind::Answer)).then(|| ANSWER_SENT.to_owned());

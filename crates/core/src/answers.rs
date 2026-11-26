@@ -92,6 +92,26 @@ pub struct Tickets {
     #[serde(deserialize_with = "present")]
     pub generated_at: Option<String>,
     pub tickets: Vec<Row>,
+    /// Industry writes this key in snake case, as R1 does.
+    #[serde(default, rename = "left_out")]
+    pub left_out: Vec<LeftOut>,
+}
+
+/// A ticket industry left out of an answer, as it could not read it: its
+/// number, and `why` in industry's short words, in the answers' top-level
+/// `left_out` (a row's own `unread` is reserved, not read). Absent is
+/// none; a list or an entry that does not read makes the answer unreadable,
+/// never one with fewer tickets (rule 4). A listed ticket is never a row.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftOut {
+    pub issue: u64,
+    /// In Obeya's words as it is read, so the tracker is never named.
+    #[serde(deserialize_with = "plain_sentence")]
+    pub why: String,
+}
+
+fn plain_sentence<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(crate::plain::sentence(&String::deserialize(d)?))
 }
 
 /// One open ticket in N3.
@@ -116,8 +136,16 @@ pub struct Row {
     #[serde(deserialize_with = "present")]
     pub release: Option<String>,
     pub labels: Vec<String>,
-    /// Its open pull requests.
+    /// Its open pull requests: those read, when `changes_unread`.
     pub pulls: Vec<u64>,
+    /// Reserved by industry for 2.2 (its contract, "Reserved for a later
+    /// 2.x release"), read now: the row's other fields are last known, not
+    /// current. Absent is false; one that is not a boolean fails the answer.
+    #[serde(default)]
+    pub unread: bool,
+    /// Reserved as `unread` is: `pulls` is not the whole list.
+    #[serde(default, rename = "changes_unread")]
+    pub changes_unread: bool,
     pub urgent: bool,
     pub pinned: bool,
     pub asked: bool,
@@ -203,6 +231,8 @@ pub enum ReleasesAnswer {
 pub struct Releases {
     pub slots: Vec<BoardSlot>,
     pub basis: String,
+    #[serde(default)]
+    pub left_out: Vec<LeftOut>,
 }
 
 /// A release slot as industry's answer names it: one a person plans with,
@@ -267,6 +297,9 @@ pub struct BoardTicket {
     pub stage: String,
     pub urgent: bool,
     pub chosen: bool,
+    /// Reserved as a row's `unread` is (Row): last known, not current.
+    #[serde(default)]
+    pub unread: bool,
 }
 
 /// R2 `POST /obeya/f/<f>/releases/plan`.
@@ -955,6 +988,17 @@ impl Verbatim {
                         Value::String(crate::plain::sentence(why));
                 }
             }
+        }
+    }
+
+    /// An answer's `left_out` as the page may read it: each why in Obeya's
+    /// words, as `LeftOut` reads it. A list that does not read is left as
+    /// it came, for the answer is unreadable then and never passed on.
+    pub fn plain_left_out(&mut self) {
+        if let Some(l) = self.0.get("left_out").and_then(read::<Vec<LeftOut>>)
+            && let Ok(v) = serde_json::to_value(l)
+        {
+            self.0["left_out"] = v;
         }
     }
 
