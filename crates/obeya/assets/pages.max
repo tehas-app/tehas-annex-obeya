@@ -384,7 +384,14 @@
 # person sends it twice, and a search hit with no word for who said it shows
 # as unreadable. The presses (acts) by 94 bytes, search and its island by 110.
 library solid 123689
-page obeya 215884 59699
+# Raised again, for the owner to confirm, for OB-75c with OB-75b: a
+# command's name is one rule now, the save's CMD_NAME in obeya-text.js, which
+# the Commands form imports and holds its maxlength equal to by test, and the
+# press row's JSDoc names its third home. The first view by 332 bytes over
+# the v2 base, 214 of them this rule's import and 20 the JSDoc, the owner's
+# ruling of 2026-11-26: a fail-closed or correctness feature may raise the
+# line by its cost, with a why. The total is untouched, 2253 under its line.
+page obeya 215891 59699
 total obeya 409341 111409
 lazy account 4507
 lazy acts 40499
