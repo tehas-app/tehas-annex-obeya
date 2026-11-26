@@ -13,7 +13,7 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 import { logOf, model as logbook } from "../obeya-log.model.js";
 import { fold, width } from "../obeya-columns.js";
-import { closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
+import { PULLS_UNREAD, closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
 import { rest } from "../obeya-fit.js";
 import { factory, plannedOf, viewOf } from "../obeya-answers.js";
 
@@ -523,6 +523,23 @@ test("chat and ticket: a ticket ready to merge offers where to try it, only at a
   assert.equal(presses({ ...s, view: read({ ...view, stage: "ship" }) }).tryIt, null);
   assert.equal(presses({ ...s, view: read({ ...view, tryIt: { url: "data:text/html,x", host: "x" } }) }).tryIt, null);
   assert.equal(presses({ ...s, view: read({ ...view, tryIt: null }) }).tryIt, null);
+});
+
+test("chat and ticket: pull requests industry could not read are said to be unreadable, never none", () => {
+  const view = { issue: 424, title: "Charts read in dark", text: "", stage: "review", frozen: false, actions: [], logbook: [] };
+  const s = state({ sheet: { kind: "ticket" }, cur: { cid: "c1", n: 424, chat: C("c1", "Charts", "ticket", 424), lines: [], missing: false, loading: false, found: null } });
+  const said = (v) => [progress(s, read(v))?.pulls || null, /** @type {any} */ (ticket({ ...s, view: read(v) }, {}, NOW)).pulls];
+  assert.deepEqual(said({ ...view, changes_unread: true }), [PULLS_UNREAD, PULLS_UNREAD]);
+  assert.equal(PULLS_UNREAD, "The pull requests cannot be read now.");
+  for (const v of [view, { ...view, changes_unread: false }]) assert.deepEqual(said(v), [null, null]);
+  // A pull request sent with the flag is never shown: not as a press in the
+  // chat or the ticket view, nor in the view's details (hard rule 4).
+  const link = { kind: "link", href: "https://t.test/pull/454", text: "Pull request #454" };
+  const both = { ...view, progress: { detail: { tone: "review", rows: [[{ kind: "what", text: "Waiting" }], [link]] } } };
+  const shown = (v) => { const t = /** @type {any} */ (ticket({ ...s, view: read(v) }, {}, NOW)); return [presses({ ...s, view: read(v) }).pr, t.pr, t.detail.rows.flat().some((x) => x.kind === "link")]; };
+  assert.deepEqual(shown(both), ["https://t.test/pull/454", "https://t.test/pull/454", true]);
+  assert.deepEqual(shown({ ...both, changes_unread: true }), [null, null, false]);
+  assert.deepEqual(/** @type {any} */ (ticket({ ...s, view: read({ ...both, changes_unread: true }) }, {}, NOW)).detail.rows, [[{ kind: "what", text: "Waiting" }]]);
 });
 
 test("ticket: the list's place to try it stands in until the view is read again (A22)", () => {

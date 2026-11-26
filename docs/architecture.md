@@ -1600,7 +1600,9 @@ in `tests/industry-samples/`. Obeya reads 401 as
 and matches the sentences `KEY_REFUSED`, `NOT_READER` and
 `NO_RELEASES`. The samples are copied again as industry moves, with
 `refresh.sh --at <commit>`, and their `MANIFEST` names the commit: last
-at industry e19c62cb (#1731); since e305947 `events.envelopes.sse` has industry 2.0's
+at industry e19c62cb (#1731), and at 931237ec (#1780) for
+`ticket.changes-unread.json`, a ticket view whose pull requests industry could not read
+(`changes_unread`: Obeya says they cannot be read, never that there are none); since e305947 `events.envelopes.sse` has industry 2.0's
 event envelopes (industry #1646). Obeya passes each envelope on to the
 page as it came (D30), and tests that the kit's `raise` accepts every
 one.
