@@ -96,7 +96,7 @@ fn the_crates_themselves_keep_the_paths_tehas_e2e_reads() {
         obeya_adapters::industry::read::ticket;
     let _: fn(&serde_json::Value) -> Option<Tickets> = obeya_core::answers::read::<Tickets>;
     let _: fn(&serde_json::Value) -> Option<View> = obeya_core::answers::read::<View>;
-    let _: fn(&Tickets, &Places) -> (Vec<Ticket>, Option<String>) = tickets::tickets_from;
+    let _: TicketsFrom = tickets::tickets_from;
     let _ = Places::default();
     let _: fn(&str) -> Cow<'_, str> = state::stage_name;
     let _: fn(&str) -> Option<&str> = state::other_stage;
