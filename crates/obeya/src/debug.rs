@@ -273,10 +273,10 @@ fn line(e: &Event) -> String {
                 }
             }
             more.push(e.plain("words"));
-            if e.is_object("wrote") {
-                if let Some(w) = e.f.get("wrote") {
-                    more.push(format!("wrote {} {}", w.plain("what"), w.plain("url")));
-                }
+            if e.is_object("wrote")
+                && let Some(w) = e.f.get("wrote")
+            {
+                more.push(format!("wrote {} {}", w.plain("what"), w.plain("url")));
             }
             if e.present("refused") {
                 more.push(format!("refused: {}", e.plain("refused")));
