@@ -24,7 +24,7 @@ export const mount = viewOn((props, ctx) => {
         html`<button class="obeya-btn" type="button" disabled=${c.busy} aria-busy=${c.busy ? "true" : null} onClick=${pressing(() => emit("share", { name: c.name, shared: !c.shared }))}>${c.shared ? "Stop sharing" : "Share"}</button>`,
         html`<button class="obeya-btn" type="button" disabled=${c.busy} aria-busy=${c.busy ? "true" : null} onClick=${pressing(() => emit("delete", { name: c.name }))}>Delete</button>`,
       ] : null}</div>`)}</div>
-      <form class="obeya-cmd-form" onSubmit=${save}><h3>New command</h3><input placeholder="name, like weekly" aria-label="Command name" pattern="[a-z][a-z0-9-]*" maxlength="32" required />
+      <form class="obeya-cmd-form" onSubmit=${save}><h3>New command</h3><input placeholder="name, like weekly" aria-label="Command name" pattern="[a-z]([a-z0-9]|-)*" maxlength="32" required />
         <textarea placeholder="What it does, as you would ask it in a chat" aria-label="What the command does" required rows="2"></textarea>
         <label class="obeya-cmd-share"><input type="checkbox" /> Share with the team</label>
         <button class="obeya-btn obeya-primary" type="submit" disabled=${x.saving} aria-busy=${x.saving ? "true" : null}>${x.saving ? "Saving…" : "Save command"}</button></form></div>`,

@@ -575,8 +575,8 @@ async fn filing_shows_only_to_who_may_and_sends_the_output_masked() {
     );
     let sent = fx.world.filed();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0]["body"], "line\nTOKEN=[hidden]");
-    assert_eq!(sent[0]["expected"], "It goes on");
+    assert_eq!(sent[0].body, "line\nTOKEN=[hidden]");
+    assert_eq!(sent[0].expected, "It goes on");
 }
 
 #[test]
