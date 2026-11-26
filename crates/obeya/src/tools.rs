@@ -9,10 +9,10 @@
 use std::collections::BTreeSet;
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::web::App;
-use obeya_core::answers::Verbatim;
+use obeya_core::answers::{EntryKind, Verbatim};
 use obeya_core::asks::PressKind;
 use obeya_core::decide::blueprint::Pressed;
 use obeya_core::decide::offers::{self, No};
@@ -946,8 +946,12 @@ pub(crate) fn blueprint(view: &Verbatim) -> Option<Blueprint> {
     let draft = view["logbook"].as_array().and_then(|l| {
         l.iter()
             .rev()
-            .find(|e| e["kind"] == json!("question"))
-            .or_else(|| l.iter().rev().find(|e| e["kind"] != json!("opened")))
+            .find(|e| e["kind"] == EntryKind::Question.word())
+            .or_else(|| {
+                l.iter()
+                    .rev()
+                    .find(|e| e["kind"] != EntryKind::Opened.word())
+            })
     });
     Some(Blueprint {
         drafted: draft.map(|e| e["text"].clone()),
@@ -1363,6 +1367,7 @@ pub(crate) fn known_refs(app: &App, factory: &str, text: &str) -> Vec<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn each_tool_is_read_back_from_its_name() {
