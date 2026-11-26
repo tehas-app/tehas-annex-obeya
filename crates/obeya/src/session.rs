@@ -152,6 +152,16 @@ impl Sessions {
         }
     }
 
+    /// Forgets what industry said about `factory` for every session of
+    /// `login`, whichever industry session it holds: industry has refused
+    /// the person a read of it, so each of their pages asks again and is
+    /// refused, rather than let in from what was kept.
+    pub(crate) fn forget_standing_of(&self, login: &str, factory: &str) {
+        for s in self.lock().values_mut().filter(|s| s.login == login) {
+            s.standing.remove(factory);
+        }
+    }
+
     pub fn keep_standing(&self, id: &str, factory: &str, st: Standing, now: i64) {
         if let Some(s) = self.lock().get_mut(id) {
             s.standing.insert(factory.to_owned(), (now, st));

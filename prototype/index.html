@@ -1445,6 +1445,25 @@ TICKETS[407] = ["Newer browser for the checks", "ship"];
 TICKETS[455] = ["Undo for a sent message", "queue"];
 TICKETS[456] = ["Show who else is viewing a ticket", "queue"];
 TICKETS[457] = ["Faster first load of the console", "queue"];
+// The sample of tickets industry could not read (?sample=left-out, OB-66).
+// Two it left out of its answers are no row and on no board: the board and
+// every list of tickets say them by number, each linked with industry's why
+// as its title, never leaving them out silently (hard rule 4). #444's own
+// read failed, so it shows unreadable, never as it was last read; and #424's
+// pull requests read in part, so its chat and ticket view say so.
+const LEFT_OUT_SAMPLE = new URLSearchParams(location.search).get("sample") === "left-out";
+const LEFT_OUT = LEFT_OUT_SAMPLE ? [[455, "more than the read takes"], [456, "the code host's answer could not be read"]] : [];
+for (const [n] of LEFT_OUT) delete TICKETS[n];
+if (LEFT_OUT_SAMPLE) TICKETS[444][1] = "unread";
+function leftOutLine() {
+  if (!LEFT_OUT.length) return null;
+  const p = el("p", "obeya-no-comments", LEFT_OUT.length + " ticket" + (LEFT_OUT.length > 1 ? "s" : "") + " cannot be read now: ");
+  LEFT_OUT.forEach(([n, why], i) => {
+    if (i) p.append(", ");
+    const a = refLink("obeya-ref-chip obeya-ticket", "#" + n, { chat: { n } }, () => pick({ n, title: "" })); a.title = why; p.append(a);
+  });
+  return p;
+}
 const RELEASES = EPICS.map(([name, when]) => ({ name, when }));
 // When the current release was made. Sample.
 const RELEASED_AT = "12 November";
@@ -1565,7 +1584,7 @@ const STAGES = [
 const OTHER = ["other", "obeya-s-other", "Other"];
 const knownStage = (id) => STAGES.some(([k]) => k === id);
 const stageKey = (st) => (knownStage(stageOf(st)) ? stageOf(st) : "other");
-const stageName = (st) => (knownStage(stageOf(st)) ? STAGES.find(([k]) => k === stageOf(st))[2] : st);
+const stageName = (st) => (knownStage(stageOf(st)) ? STAGES.find(([k]) => k === stageOf(st))[2] : st === "unread" ? "Unreadable" : st);
 const stageIndex = (id) => STAGES.concat([OTHER]).findIndex(([k]) => k === id);
 const stagesShown = () => (inStage("other").length ? STAGES.concat([OTHER]) : STAGES);
 let attention = [
@@ -1733,7 +1752,7 @@ function face(cls) {
   s.append(u); return s;
 }
 const stageOf = (s) => ({ ask: "stop", approve: "idea" }[s] || s);
-const words = (s) => ({ ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s] || "at " + s);
+const words = (s) => ({ unread: "unreadable", ship: "finished", build: "in progress", plan: "being blueprinted", queue: "waiting its turn", review: "being reviewed", stop: "paused", ask: "waiting on you", approve: "waiting for your go-ahead" }[s] || "at " + s);
 const isBug = (k) => k.startsWith("Something isn");
 
 // Chats. Each keeps its own conversation, so leaving one and coming back
@@ -2043,16 +2062,23 @@ function removeChat(c, logged) {
   if (current === c) { current = null; startChat("replace"); } else drawSide();
   toast(logged ? "Added to the logbook of #" + logged + ", and the chat is removed." : "The chat is removed.");
 }
-let toastTimer = null;
+let toastTimer = null, toastRest = "";
+// A note with an action of null stands, as the live stream's reason while
+// industry is out of reach; an empty one takes it away. A passing note
+// shows over it, and when it ends the standing note shows again, so the
+// reason stays until the stream is back.
 function toast(text, action) {
-  const t = $("obeya-toast"); t.replaceChildren(document.createTextNode(text)); t.hidden = false;
+  if (action === null && (toastRest = text, toastTimer)) return;
+  const t = $("obeya-toast"); t.replaceChildren(document.createTextNode(text)); t.hidden = !text;
   if (action) {
     const b = el("button", "obeya-toast-act", action.label); b.type = "button";
-    b.addEventListener("click", () => { t.hidden = true; action.fn(); });
+    b.addEventListener("click", () => { toastEnd(); action.fn(); });
     t.append(b);
   }
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 6000 : 3500);
+  clearTimeout(toastTimer);
+  toastTimer = action === null ? null : setTimeout(toastEnd, action ? 6000 : 3500);
 }
+function toastEnd() { clearTimeout(toastTimer); toastTimer = null; toast(toastRest, null); }
 
 // The progress panel. Stages and words are the ticket page's
 // (progress.rs STAGES), said the console's way. Sample states only.
@@ -2062,7 +2088,7 @@ const PSTAGES = [["idea", "Idea"], ["line", "In line"], ["plan", "Blueprint"], [
 // where they would be, never that it has none. The sample
 // (?sample=changes-unread) is #424's.
 const CHANGES_UNREAD_SAMPLE = new URLSearchParams(location.search).get("sample") === "changes-unread";
-const changesUnread = (n) => CHANGES_UNREAD_SAMPLE && +n === 424;
+const changesUnread = (n) => (CHANGES_UNREAD_SAMPLE || LEFT_OUT_SAMPLE) && +n === 424;
 const PULLS_UNREAD = "The pull requests cannot be read now.";
 function progressOf(n, st) {
   // A stage Obeya does not know (D28): none of its own is current or ticked.
@@ -2485,8 +2511,10 @@ function ticketActions(n, c, row, inSheet) {
     } else {
       const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of #" + n);
       RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
+      // Once moved, the ticket view closes, as after a press, but only if the
+      // person is still on it: one who went elsewhere stays there.
       sel.addEventListener("change", () => choose(sel, () => {
-        const k = +sel.value; closeSheet(); if (current !== c) open(c);
+        const k = +sel.value; if (sheetView === "ticket" && current === c) closeSheet();
         moveTicket(n, k, null);
         note(AT + " moved #" + n + " to " + RELEASES[k].name.split(" ")[0], c);
         drawPresses();
@@ -4037,6 +4065,8 @@ function drawList() {
   });
   const body = $("obeya-list-body"); body.replaceChildren();
   if (spec.down) { body.append(el("p", "obeya-list-none", spec.down)); return; }
+  const lo = listRoute.kind !== "chats" && listRoute.in !== "chats" && leftOutLine();
+  if (lo) body.append(lo);
   if (!rows.length) { body.append(el("p", "obeya-list-none", "Nothing matches that filter.")); return; }
   const table = el("table"), head = el("tr");
   for (const c of spec.cols) {
@@ -4495,6 +4525,8 @@ function drawBoard() {
   });
   const body = el("div", "obeya-sheet-body obeya-board-body");
   if (banner) body.append(banner);
+  const lo = leftOutLine();
+  if (lo) body.append(lo);
   body.append(cols);
   const foot = el("div", "obeya-sheet-foot");
   const save = el("span", "obeya-off obeya-save-state"); save.id = "obeya-board-save"; drawSave(save);
@@ -5827,6 +5859,16 @@ function setState(n, st) {
 // Sample news, a step every little while, so the mockup shows it.
 const NEWS = [[8000, 427, "review"], [16000, 429, "build"], [26000, 424, "ship"], [36000, 440, "review"], [48000, 427, "ship"]];
 for (const [at, n, st] of NEWS) setTimeout(() => setState(n, st), at);
+// Industry's stream out of reach (?sample=stream-lost, OB-68). The server
+// tells the page once when it goes out of reach, before its first wait of
+// REACH.backoff, and once when it is back. Until then the page shows the
+// note a refused stream shows, with the reason, and the note does not fade.
+// The sample stays out of reach for REACH.out, past a passing note's time.
+const REACH = { backoff: 1000, out: 10000 };
+if (new URLSearchParams(location.search).get("sample") === "stream-lost") {
+  toast("Live updates cannot be reached; trying again.", null);
+  setTimeout(() => toast("", null), REACH.out);
+}
 
 // ---- Rooms ----
 // A room is a chat shared by everyone in the factory, where the helpers of

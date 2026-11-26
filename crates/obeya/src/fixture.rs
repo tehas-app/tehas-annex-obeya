@@ -4,14 +4,15 @@
 //! click through. `tehas-obeya serve --fixture` only; nothing here is
 //! reachable in a real Obeya.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::tools::Tool;
 use crate::turn;
@@ -330,6 +331,17 @@ fn busy(state: &str) -> bool {
     matches!(state, "plan" | "build" | PHASE)
 }
 
+/// Why industry's `/change` refuses a ticket by its own state, in its
+/// words (its wizard's `change`).
+const OWN_RUNS: &str =
+    "a cycle, a blueprint turn or a refresh runs on it. Change it when that stops.";
+
+/// Why ticket `n`'s own text is not changed while it is planned or built,
+/// in industry's words.
+fn being_built(n: u64) -> String {
+    format!("#{n} is being blueprinted or built. Its text can change once that ends.")
+}
+
 /// Obeya's kind for a prototype state, as it reads industry's.
 fn obeya_kind(state: &str) -> String {
     let kind = kind_of(state);
@@ -399,7 +411,8 @@ const MOVED_ON: u64 = 440;
 /// plugin also adds the phase #457 is in, D28); `blueprint`, the sample of
 /// a drafted blueprint whose question waits (D16); without `changes`,
 /// industry could not read [`CHANGES_UNREAD`]'s pull requests and its view
-/// says so, with none drawn.
+/// says so, with none drawn; `left_out`, tickets and releases answers that
+/// leave out the tickets of [`LEFT_OUT`] and list them in `left_out` (OB-66).
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
@@ -409,6 +422,27 @@ pub struct Sample {
     pub rolling: Rolling,
     pub plugins: Plugins,
     pub blueprint: Blueprint,
+    pub left_out: bool,
+}
+
+/// The tickets the `left_out` sample's answers leave out, and why, in the
+/// words of industry's samples (tickets.left-out.json). In issue order, as
+/// industry sends them. The prototype's `LEFT_OUT`.
+pub const LEFT_OUT: [(u64, &str); 2] = [
+    (455, "more than the read takes"),
+    (456, "the code host's answer could not be read"),
+];
+/// In the same sample, the ticket whose own read failed, so its row and its
+/// ticket on the board say `unread` (industry's reservation, written from
+/// it). [`CHANGES_UNREAD`]'s pull requests read in part there, on its row
+/// and its view (`changes_unread`).
+pub const ROW_UNREAD: u64 = 444;
+
+/// One of [`LEFT_OUT`] as industry lists it.
+#[derive(Serialize)]
+struct LeftOutRow {
+    issue: u64,
+    why: &'static str,
 }
 
 /// The samples of a ticket whose blueprint is drafted and whose question
@@ -556,6 +590,8 @@ struct State {
     unplanned: bool,
     /// A board answer that leaves the release presses out (D24).
     presses_left_out: bool,
+    /// Answers that leave out [`LEFT_OUT`] and list it in `left_out` (OB-66).
+    left_out: bool,
     /// The kind of release whose version bump is open: "minor" or "patch".
     pending: Option<&'static str>,
     /// The patches released since the sample's 0.8.0.
@@ -587,6 +623,11 @@ struct State {
     changes_unread: bool,
     /// The tickets a person closed: the prototype's `CLOSED`.
     closed: BTreeMap<u64, Closed>,
+    /// Each ticket's state as its own cache holds it after a press, ahead
+    /// of the sync pass that moves the list and the releases. Industry's
+    /// act answers with the ticket after it, and its view shows that at
+    /// once (tehas-industry #1799).
+    acted: BTreeMap<u64, String>,
 }
 
 /// A ticket a person closed (D15): as what, the ticket a duplicate names,
@@ -703,6 +744,7 @@ impl State {
             bodies: BTreeMap::new(),
             unplanned: false,
             presses_left_out: false,
+            left_out: false,
             pending: None,
             patches: 0,
             rolls: false,
@@ -718,14 +760,28 @@ impl State {
             labels_only: false,
             changes_unread: false,
             closed: BTreeMap::new(),
+            acted: BTreeMap::new(),
         }
+    }
+
+    /// Ticket `n` as its own cache holds it: the state a press moved it to
+    /// before the sync pass, or the state the list has.
+    fn own(&self, n: u64) -> Option<Cow<'_, Item>> {
+        let i = self.items.get(&n)?;
+        Some(match self.acted.get(&n) {
+            Some(state) => Cow::Owned(Item {
+                state: state.clone(),
+                ..i.clone()
+            }),
+            None => Cow::Borrowed(i),
+        })
     }
 
     /// Why industry lists Close off on ticket `n`, or refuses it, in its
     /// words, or None: work under way is closed once it ends, an epic once
     /// its tickets are. The prototype's `closeRefused`.
     fn close_refused(&self, n: u64) -> Option<String> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
         if self.closed.contains_key(&n) || (!i.epic && i.state == "ship") {
             return Some("It is closed already.".to_owned());
         }
@@ -753,7 +809,7 @@ impl State {
     /// factory's turn while it plans or builds, and the state it is in now.
     /// Oldest first.
     fn flow(&self, n: u64, now_ms: i64) -> Option<Value> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
         let v = self.view(n, now_ms)?;
         let secs = |at: i64| obeya_core::bridge::rfc3339(at * 1000);
         let now = now_ms / 1000;
@@ -803,13 +859,29 @@ impl State {
         self.items.get(&n).and_then(|i| i.parent).unwrap_or(n)
     }
 
-    /// A ticket whose text stays as it is (A13): it, or a ticket of its
-    /// epic, is being planned or built.
-    fn text_frozen(&self, n: u64) -> bool {
+    /// Why ticket `n`'s text stays as it is (A13), in industry's words, or
+    /// None. Industry's `/change` and `/text` both read the synced list
+    /// first, with one sentence: it is being planned or built, or a part of
+    /// its epic is. Then the ticket's own state, which a press or a cycle's
+    /// end moves ahead of the list; there each route has its own sentence,
+    /// `own`.
+    fn text_frozen(&self, n: u64, own: impl FnOnce() -> String) -> Option<String> {
+        if self.items.get(&n).is_some_and(|i| busy(&i.state)) {
+            return Some(being_built(n));
+        }
+        // Industry looks among the epic's parts, never at the epic itself.
         let g = self.group(n);
-        self.items
+        if let Some((k, _)) = self
+            .items
             .iter()
-            .any(|(k, i)| self.group(*k) == g && busy(&i.state))
+            .find(|(_, i)| i.parent == Some(g) && busy(&i.state))
+        {
+            return Some(format!(
+                "#{k}, a part of epic #{g}, is being blueprinted or built. \
+                 The epic's tickets keep their text until that ends."
+            ));
+        }
+        self.own(n).is_some_and(|i| busy(&i.state)).then(own)
     }
 
     fn author(n: u64) -> &'static str {
@@ -930,7 +1002,7 @@ impl State {
                 .map_or(1, |k| k + 1);
             json!({"epic": e, "part": part})
         });
-        json!({
+        let mut row = json!({
             "issue": n, "title": i.title, "url": format!("https://example.com/acme/acme-web/issues/{n}"),
             "author": Self::author(n), "createdAt": 1_793_523_600,
             "state": state_of(kind),
@@ -938,7 +1010,19 @@ impl State {
             "release": release, "queue": null, "place": null, "labels": labels,
             "urgent": urgent(kind, &labels_owned), "pinned": false, "asked": n == ASKED && self.asking,
             "pulls": Self::pulls(n, i), "preview": Self::preview(n, i),
-        })
+        });
+        if self.row_unread(n) {
+            row["unread"] = json!(true);
+        }
+        if self.left_out && n == CHANGES_UNREAD {
+            row["changes_unread"] = json!(true);
+        }
+        row
+    }
+
+    /// Whether ticket `n`'s row says `unread`, in the `left_out` sample.
+    fn row_unread(&self, n: u64) -> bool {
+        self.left_out && n == ROW_UNREAD
     }
 
     /// The open pull requests of ticket `n`: those with a preview, as the
@@ -956,10 +1040,30 @@ impl State {
         let rows: Vec<Value> = self
             .items
             .iter()
-            .filter(|(n, _)| !self.closed.contains_key(n))
+            .filter(|(n, _)| !self.closed.contains_key(n) && !self.leaves_out(**n))
             .map(|(n, i)| self.row(*n, i))
             .collect();
-        json!({"factory": FACTORY, "managed": !self.labels_only, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows})
+        let mut v = json!({"factory": FACTORY, "managed": !self.labels_only, "generatedAt": "2026-11-18T12:00:00Z", "age": 0, "tickets": rows});
+        if let Some(u) = self.left_out_list() {
+            v["left_out"] = json!(u);
+        }
+        v
+    }
+
+    /// Whether the answers leave ticket `n` out, as one industry could not read.
+    fn leaves_out(&self, n: u64) -> bool {
+        self.left_out && LEFT_OUT.iter().any(|(k, _)| *k == n)
+    }
+
+    /// An answer's `left_out` list, when the sample leaves tickets out: the
+    /// key is absent otherwise, as industry sends it.
+    fn left_out_list(&self) -> Option<Vec<LeftOutRow>> {
+        self.left_out.then(|| {
+            LEFT_OUT
+                .iter()
+                .map(|&(issue, why)| LeftOutRow { issue, why })
+                .collect()
+        })
     }
 
     /// The stage as industry's releases name it.
@@ -1021,8 +1125,12 @@ impl State {
                     let tickets: Vec<Value> = members
                         .iter()
                         .map(|m| {
-                            json!({"issue": m, "title": self.items.get(m).map(|i| i.title.clone()),
-                                   "stage": self.stage_of(*m), "urgent": self.urgent(*m), "chosen": false})
+                            let mut t = json!({"issue": m, "title": self.items.get(m).map(|i| i.title.clone()),
+                                   "stage": self.stage_of(*m), "urgent": self.urgent(*m), "chosen": false});
+                            if self.row_unread(*m) {
+                                t["unread"] = json!(true);
+                            }
+                            t
                         })
                         .collect();
                     let pin = if g == *n && self.items.get(n).is_some_and(|i| i.parent.is_none()) {
@@ -1055,12 +1163,16 @@ impl State {
     }
 
     fn board(&self) -> Value {
-        let units = self.units(&self.order);
+        let order = self
+            .order
+            .clone()
+            .map(|list| list.into_iter().filter(|n| !self.leaves_out(*n)).collect());
+        let units = self.units(&order);
         let slots: Vec<Value> = RELEASES
             .iter()
             .enumerate()
             .map(|(k, (slot, title, version, number))| {
-                let open = self.order[k].iter().filter(|n| self.stage_of(**n) != "finished").count();
+                let open = order[k].iter().filter(|n| self.stage_of(**n) != "finished").count();
                 json!({"slot": slot.word(), "number": number, "title": title, "version": version, "open": open,
                        "cap": if k == NEXT { json!(CAP) } else { Value::Null }, "units": units[k]})
             })
@@ -1069,6 +1181,9 @@ impl State {
             json!({"slots": slots, "basis": self.basis(), "generatedAt": "2026-11-18T12:00:00Z"});
         if !self.presses_left_out {
             v["release"] = json!({"minor": self.offer("minor"), "patch": self.offer("patch")});
+        }
+        if let Some(u) = self.left_out_list() {
+            v["left_out"] = json!(u);
         }
         v
     }
@@ -1339,7 +1454,8 @@ impl State {
     }
 
     fn view(&self, n: u64, now_ms: i64) -> Option<Value> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
+        let i = &*i;
         let kind = kind_of(&i.state);
         let frozen = decide::state::own_frozen(&obeya_kind(&i.state));
         let mut actions = Vec::new();
@@ -1567,6 +1683,10 @@ pub struct World {
     /// Whether the person's chats cannot be searched in this world, as when
     /// memory fails (`{"search": "unread"}`).
     search_down: AtomicBool,
+    /// Until when, in the world's milliseconds, industry's stream cannot be
+    /// reached (`{"lost": ms}`); and what ends the stream open at the time.
+    lost_until: AtomicI64,
+    cut: watch::Sender<u64>,
     /// The world's time in milliseconds: the wall clock, or the one
     /// `with_clock` hands it, so tests can set it beside App's.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
@@ -1586,6 +1706,8 @@ impl World {
             generation: AtomicU64::new(0),
             last: Mutex::new(None),
             search_down: AtomicBool::new(false),
+            lost_until: AtomicI64::new(0),
+            cut: watch::Sender::new(0),
             clock: Box::new(crate::clock::now_ms),
         }
     }
@@ -1603,6 +1725,17 @@ impl World {
     /// Whether a search of the person's chats fails in this world.
     pub fn set_search_down(&self, down: bool) {
         self.search_down.store(down, Ordering::Relaxed);
+    }
+
+    /// Industry's stream out of reach for `ms` from now, by the world's
+    /// clock: the stream open now ends, and every ask of it until then is
+    /// refused. Zero is never.
+    fn lose_stream(&self, ms: i64) {
+        let until = if ms > 0 { self.now() + ms } else { 0 };
+        self.lost_until.store(until, Ordering::Relaxed);
+        if ms > 0 {
+            self.cut.send_modify(|n| *n += 1);
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -1667,6 +1800,7 @@ impl World {
             rolling,
             plugins,
             blueprint,
+            left_out,
         } = sample;
         let g = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut s = self.lock();
@@ -1676,7 +1810,10 @@ impl World {
         // no releases (D25).
         s.unplanned = unplanned || !managed;
         s.presses_left_out = !presses;
-        s.changes_unread = !changes;
+        s.left_out = left_out;
+        // Its view says so too: the row and the view read the same pull
+        // requests.
+        s.changes_unread = !changes || left_out;
         s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
@@ -1714,6 +1851,8 @@ impl World {
     fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
+            // The pass brings the list up to the ticket's own cache.
+            s.acted.remove(&n);
             let changed = match s.items.get_mut(&n) {
                 Some(i) if i.state != state => {
                     i.state = state.to_owned();
@@ -1794,7 +1933,6 @@ impl World {
                 }
             });
         }
-        self.tell(Hint::Ticket(Some(BLUEPRINTED)));
         let mut v = self
             .lock()
             .view(BLUEPRINTED, self.now())
@@ -1807,8 +1945,16 @@ impl World {
         Some(reply(200, v))
     }
 
-    fn later(self: &Arc<Self>, n: u64, state: &'static str) {
-        let g = self.lock().generation;
+    /// Ticket `n` moves to prototype state `state` as industry moves it
+    /// after a press or at the end of a cycle: its own cache at once, the
+    /// list and the releases at the next sync pass. Public for the tests
+    /// that end a cycle; `State::moves` is a release move, not this.
+    pub fn moves(self: &Arc<Self>, n: u64, state: &'static str) {
+        let g = {
+            let mut s = self.lock();
+            s.acted.insert(n, state.to_owned());
+            s.generation
+        };
         let world = Arc::clone(self);
         tokio::spawn(async move {
             tokio::time::sleep(MOVES_AFTER).await;
@@ -1900,7 +2046,7 @@ impl World {
     }
 
     fn state_of(&self, n: u64) -> Option<String> {
-        self.lock().items.get(&n).map(|i| i.state.clone())
+        self.lock().own(n).map(|i| i.state.clone())
     }
 
     fn parts(&self, n: u64) -> Vec<u64> {
@@ -1923,16 +2069,19 @@ impl World {
 /// plugins cannot be read (D14); `{"kept": "labels"}`, a factory kept by
 /// labels alone, with no press on a ticket and no releases (D25); `{"blueprint":
 /// "on"}` and `"stale"`, the planner's question (D16);
+/// `{"tickets": "left-out"}`, answers that leave tickets out, listed (OB-66);
 /// `{"experimental": "on"}`, the debug output and its filing (D17), with
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
-/// a search of the person's chats that cannot be read. A body that cannot
-/// be read is the plain sample.
+/// a search of the person's chats that cannot be read; `{"lost": ms}`,
+/// industry's stream out of reach for that many milliseconds. A body that
+/// cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
     first: bool,
     debug: bool,
     reporter: bool,
     search_down: bool,
+    lost: i64,
 }
 
 impl ResetAsk {
@@ -1962,11 +2111,13 @@ impl ResetAsk {
                 rolling,
                 plugins,
                 blueprint,
+                left_out: b["tickets"] == "left-out",
             },
             first: b["person"] == "first-sign-in",
             debug: b["experimental"] == "on",
             reporter: b["report"] != "none",
             search_down: b["search"] == "unread",
+            lost: b["lost"].as_i64().unwrap_or(0),
         }
     }
 }
@@ -2011,6 +2162,7 @@ impl Fixture for World {
         self.reset(a.sample, now);
         self.set_debug(a.debug, a.reporter);
         self.set_search_down(a.search_down);
+        self.lose_stream(a.lost);
         a.first
     }
 
@@ -2411,6 +2563,7 @@ impl World {
 
     /// A press or a close on ticket `n`, as industry's act takes it.
     async fn act(self: &Arc<Self>, n: u64, act: Act<'_>) -> Said {
+        let closes = matches!(act, Act::Close(_));
         let body = match act {
             Act::Press(Press::Reply { text }) => {
                 json!({"kind": PressKind::Reply.word(), "text": text})
@@ -2536,7 +2689,7 @@ impl World {
                 }
             }
             if let Some(next) = next {
-                w.later(n, next);
+                w.moves(n, next);
             }
             let mut v = w.lock().view(n, w.now()).unwrap_or_else(|| json!({}));
             if kind == Some(PressKind::Answer) {
@@ -2547,6 +2700,11 @@ impl World {
         .await;
         // The press as industry keeps it for the ticket's flow (D17).
         w.pressed(n, &pressed, &r);
+        // Industry sends the ticket's hint as it takes a press; a close
+        // sends its own with the list's.
+        if r.ok() && !closes {
+            w.tell(Hint::Ticket(Some(n)));
+        }
         r
     }
 
@@ -2565,11 +2723,8 @@ impl World {
             if !s.items.contains_key(&n) {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             }
-            if s.text_frozen(n) {
-                return reply(
-                    409,
-                    json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
-                );
+            if let Some(why) = s.text_frozen(n, || being_built(n)) {
+                return reply(409, json!({"error": why}));
             }
             s.points.entry(n).or_default().push(point.to_owned());
         }
@@ -2604,11 +2759,8 @@ impl World {
             if !s.items.contains_key(&n) {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             }
-            if s.text_frozen(n) {
-                return reply(
-                    409,
-                    json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
-                );
+            if let Some(why) = s.text_frozen(n, || OWN_RUNS.to_owned()) {
+                return reply(409, json!({"error": why}));
             }
             let was = s.items.get(&n).map(|i| (i.title.clone(), s.body_of(n, i)));
             let changed = was.as_ref().is_none_or(|(t, b)| t != title || b != text);
@@ -2822,14 +2974,19 @@ impl Industry for FixtureIndustry {
 
     fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
-            if on.factory != FACTORY {
+            if on.factory != FACTORY || self.0.now() < self.0.lost_until.load(Ordering::Relaxed) {
                 return Err(Down::Unreachable);
             }
             let mut rx = self.0.events.subscribe();
+            let mut cut = self.0.cut.subscribe();
             let (tx, out) = mpsc::channel(64);
             tokio::spawn(async move {
                 loop {
-                    match rx.recv().await {
+                    let h = tokio::select! {
+                        h = rx.recv() => h,
+                        _ = cut.changed() => return,
+                    };
+                    match h {
                         Ok(h) => {
                             if tx.send(h).await.is_err() {
                                 return;
