@@ -1140,7 +1140,9 @@ Now each is a pure decision in `decide`, with its tests in
 - `decide::offers`: the offer rules, over the ticket and the chat as
   read: three proposals (`room`), one point and one change to an answer,
   the choices, a press as the ticket allows it before and after its view
-  is read (`press_on`, `press_checked`), a move (`move_of`), a point and a
+  is read (`press_on`, and `press_checked` against the view read whole,
+  refusing the press as unreadable when it does not read), a move
+  (`move_of`), a point and a
   change (`point_on`, `change_on`, `change_of`), and a draft's shape
   (`draft_of`, `takes_parts`). They answer `No`, the reason and what the
   helper says or does instead; `src/tools.rs` keeps the reads and the
