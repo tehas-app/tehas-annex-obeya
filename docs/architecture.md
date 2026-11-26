@@ -930,7 +930,7 @@ that holds `Value`. With the answer types in `obeya-core` (see
 
 | Item | Where | Counted by | Why it is there |
 | --- | --- | --- | --- |
-| `answers::read<T>(&Value)` | `crates/core/src/answers.rs:41` | `untyped-signatures` | The one parse of industry's answers, beside the types it fills. The adapter (`crates/adapters/src/industry/read.rs`) calls it |
+| `answers::read<T>(&Value)` | `crates/core/src/answers.rs:31` | `untyped-signatures` | The one parse of industry's answers, beside the types it fills. The adapter (`crates/adapters/src/industry/read.rs`) calls it |
 | `AsCame`'s private field | `crates/core/src/asks.rs:15` | `untyped-fields` | Requests passed on as they came (the floor under "Ports"). Its signatures are gone since #316: `of` takes what serialises, and the adapter embeds an `AsCame` whole, being the JSON it holds |
 | `Refusal::new`'s body | `crates/core/src/outcomes.rs:104-105` | none | `json!` builds the body of a refusal the fixture and the fakes play; it is kept as a `Verbatim` |
 
