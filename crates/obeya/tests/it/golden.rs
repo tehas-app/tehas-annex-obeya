@@ -33,7 +33,7 @@ const ON: On<'static> = On {
 };
 
 /// Every pinned case, in the order of the port's methods.
-const CASES: [&str; 75] = [
+const CASES: [&str; 79] = [
     // the person
     "take",
     "who",
@@ -54,6 +54,8 @@ const CASES: [&str; 75] = [
     "ticket",
     "ticket.missing",
     "ticket.running",
+    "ticket.planning",
+    "ticket.shipped",
     "ticket.review",
     "ticket.ready",
     "ticket.queued",
@@ -71,6 +73,8 @@ const CASES: [&str; 75] = [
     "session.none",
     "session.missing",
     "activity",
+    "activity.running",
+    "activity.planning",
     "activity.pressed",
     "activity.missing",
     "report.can",
@@ -265,6 +269,8 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
         "ticket" | "ticket.labels" => drop(fx.ticket(o, 431).await),
         "ticket.missing" => drop(fx.ticket(o, 99999).await),
         "ticket.running" => drop(fx.ticket(o, 427).await),
+        "ticket.planning" => drop(fx.ticket(o, 429).await),
+        "ticket.shipped" => drop(fx.ticket(o, 409).await),
         "ticket.review" => drop(fx.ticket(o, 435).await),
         "ticket.ready" => drop(fx.ticket(o, 425).await),
         "ticket.queued" => drop(fx.ticket(o, 432).await),
@@ -281,6 +287,8 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
         "session.none" => drop(fx.console(o, 432, None).await),
         "session.missing" => drop(fx.console(o, 99999, None).await),
         "activity" => drop(fx.flow(o, 431).await),
+        "activity.running" => drop(fx.flow(o, 427).await),
+        "activity.planning" => drop(fx.flow(o, 429).await),
         "activity.pressed" => {
             drop(
                 fx.press(o, 425, &as_came(PressKind::Start, json!({"kind": "start"})))
