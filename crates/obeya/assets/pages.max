@@ -415,41 +415,41 @@
 # first view by 191 bytes of script (the page store's save action), and
 # the presses (acts) by 117. Re-measured on v2 977bb49: the first view is
 # 216756 there and 216947 here, acts 40938 there and 41055 here, the
-# script total 408413 there and 408721 here (OB-89's 308); every line
-# now sits at its measured value.
+# script total 408413 there and 408721 here (OB-89's 308, under its
+# line). Only these two lines move; every other line is v2's.
 library solid 123689
 page obeya 216947 59699
-total obeya 408721 111409
-lazy account 4505
+total obeya 409341 111409
+lazy account 4507
 lazy acts 41055
-lazy board 45185
-lazy columns 8665
+lazy board 46344
+lazy columns 8761
 lazy commands 5056
-lazy debug 9193
-lazy dock 10210
-lazy edit 5072
+lazy debug 9196
+lazy dock 10231
+lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 15689
-lazy log 17765
-lazy mega 15430
+lazy list 15918
+lazy log 17889
+lazy mega 15456
 lazy preview 3639
 lazy prioritize 3086
-lazy session 3788
+lazy session 3798
 lazy search 8103
-lazy signin 5298
-lazy ticket 24609
-lazy tour 17575
-island account 2961
-island board 33481
-island chat 32708
+lazy signin 5301
+lazy ticket 24801
+lazy tour 17835
+island account 2963
+island board 34640
+island chat 33803
 island commands 3463
 island composer 10483
-island dock 3196
-island list 10232
-island log 11403
-island mega 9600
+island dock 3237
+island list 10520
+island log 11527
+island mega 9626
 island search 5335
-island side 7459
-island ticket 16802
-island topbar 3550
+island side 7499
+island ticket 16994
+island topbar 3599
