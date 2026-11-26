@@ -1015,7 +1015,7 @@ impl Fields {
         hidden: &str,
         mask_text: &dyn Fn(&str) -> String,
     ) {
-        Marker { v:&mut self.val }.keep(names, hidden, mask_text);
+        Marker { v: &mut self.val }.keep(names, hidden, mask_text);
     }
 }
 
@@ -1029,27 +1029,21 @@ impl Marker<'_> {
     /// string masked, the value of a field whose name `names` calls a
     /// secret hidden whole with `hidden` when it is a string, number or
     /// boolean, and its place otherwise gone deeper into.
-    fn keep(
-        self,
-        names: &dyn Fn(&str) -> bool,
-        hidden: &str,
-        mask_text: &dyn Fn(&str) -> String,
-    ) {
+    fn keep(self, names: &dyn Fn(&str) -> bool, hidden: &str, mask_text: &dyn Fn(&str) -> String) {
         match self.v {
             Value::String(s) => *s = mask_text(s),
             Value::Array(items) => {
                 for it in items {
-                    Marker { v:it }.keep(names, hidden, mask_text);
+                    Marker { v: it }.keep(names, hidden, mask_text);
                 }
             }
             Value::Object(fields) => {
                 for (k, f) in fields.iter_mut() {
-                    if names(k)
-                        && matches!(f, Value::String(_) | Value::Number(_) | Value::Bool(_))
+                    if names(k) && matches!(f, Value::String(_) | Value::Number(_) | Value::Bool(_))
                     {
                         *f = Value::String(hidden.to_owned());
                     } else {
-                        Marker { v:f }.keep(names, hidden, mask_text);
+                        Marker { v: f }.keep(names, hidden, mask_text);
                     }
                 }
             }
@@ -1059,10 +1053,7 @@ impl Marker<'_> {
 }
 
 impl Serialize for Fields {
-    fn serialize<S: serde::ser::Serializer>(
-        &self,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
+    fn serialize<S: serde::ser::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.val.serialize(serializer)
     }
 }
@@ -1390,7 +1381,12 @@ impl Verbatim {
     pub fn closed(&self) -> Option<(String, Verbatim)> {
         let mut view = self.doc.val.clone();
         match view.as_object_mut()?.remove("said") {
-            Some(Value::String(said)) => Some((said, Verbatim { doc: Fields { val: view } })),
+            Some(Value::String(said)) => Some((
+                said,
+                Verbatim {
+                    doc: Fields { val: view },
+                },
+            )),
             _ => None,
         }
     }

@@ -208,12 +208,7 @@ pub fn own_events(login: &str, chats: &[Chat]) -> Vec<Event> {
 /// events of the same second keep industry's before Obeya's, each in its
 /// own order. Every string masked.
 fn merge(flow: &Flow, own: Vec<Event>) -> Vec<Event> {
-    let mut all: Vec<Event> = flow
-        .events
-        .iter()
-        .map(Event::of_flow)
-        .chain(own)
-        .collect();
+    let mut all: Vec<Event> = flow.events.iter().map(Event::of_flow).chain(own).collect();
     all.sort_by(|a, b| a.at().unwrap_or("").cmp(b.at().unwrap_or("")));
     for e in &mut all {
         e.mask();
@@ -248,11 +243,7 @@ fn line(e: &Event) -> String {
     let mut head = format!("{at} {who} ");
     let mut more: Vec<String> = Vec::new();
     match kind {
-        "label" => head.push_str(&format!(
-            "label {} {}",
-            e.plain("action"),
-            e.plain("label")
-        )),
+        "label" => head.push_str(&format!("label {} {}", e.plain("action"), e.plain("label"))),
         "state" => {
             head.push_str(&format!(
                 "state from {} to {}, read from {}",
@@ -284,11 +275,7 @@ fn line(e: &Event) -> String {
             more.push(e.plain("words"));
             if e.is_object("wrote") {
                 if let Some(w) = e.f.get("wrote") {
-                    more.push(format!(
-                        "wrote {} {}",
-                        w.plain("what"),
-                        w.plain("url")
-                    ));
+                    more.push(format!("wrote {} {}", w.plain("what"), w.plain("url")));
                 }
             }
             if e.present("refused") {
@@ -417,15 +404,11 @@ fn preface(n: u64, flow: &Flow, own: &[&Event], chat: bool, read_at: i64) -> Str
 }
 
 /// The text of `events`, with or without the viewer's chat log.
-fn text_of(
-    n: u64,
-    title: &str,
-    flow: &Flow,
-    events: &[Event],
-    chat: bool,
-    read_at: i64,
-) -> String {
-    let own: Vec<&Event> = events.iter().filter(|e| e.source() == Some("obeya")).collect();
+fn text_of(n: u64, title: &str, flow: &Flow, events: &[Event], chat: bool, read_at: i64) -> String {
+    let own: Vec<&Event> = events
+        .iter()
+        .filter(|e| e.source() == Some("obeya"))
+        .collect();
     let shown: Vec<String> = events
         .iter()
         .filter(|e| chat || e.source() != Some("obeya"))

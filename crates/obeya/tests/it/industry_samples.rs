@@ -377,7 +377,11 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
     assert_eq!(text.matches("tehas:p-").count(), 1, "{text}");
     assert_eq!(v.at("state").text("says"), Some("In audit-review."));
     assert_eq!(
-        v.at("progress").at("stages").item(3).at("fact").text("text"),
+        v.at("progress")
+            .at("stages")
+            .item(3)
+            .at("fact")
+            .text("text"),
         Some("audit-review")
     );
     // The ticket list: #436 is kept, under no known stage, and frozen.
@@ -412,13 +416,21 @@ fn a_ticket_whose_pull_requests_were_not_read_says_so() {
     assert!(v.read.changes_unread);
     // Its progress stands, with no pull request in it.
     let rows = v.doc.fields().at("progress").at("detail").at("rows");
-    assert!(rows.items().is_some_and(|r| !r.is_empty()), "{}", rows.json());
+    assert!(
+        rows.items().is_some_and(|r| !r.is_empty()),
+        "{}",
+        rows.json()
+    );
     let mut parts = rows
         .items()
         .into_iter()
         .flatten()
         .flat_map(|r| r.items().into_iter().flatten());
-    assert!(parts.all(|p| p.text("kind") != Some("link")), "{}", rows.json());
+    assert!(
+        parts.all(|p| p.text("kind") != Some("link")),
+        "{}",
+        rows.json()
+    );
     for name in [
         "ticket.json",
         "ticket.running.json",

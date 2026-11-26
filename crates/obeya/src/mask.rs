@@ -343,8 +343,7 @@ mod tests {
             mask_secrets(&format!("pushed with {ghp}")),
             "pushed with [hidden]"
         );
-        let written = serde_json::json!({"a": [format!("t {ghp}")], "b": {"c": ghp}})
-            .to_string();
+        let written = serde_json::json!({"a": [format!("t {ghp}")], "b": {"c": ghp}}).to_string();
         let mut f = obeya_core::answers::Fields::parse(&written);
         f.mask(&names_secret, HIDDEN, &mask_secrets);
         assert!(!f.json().contains("ghp_a"), "{}", f.json());

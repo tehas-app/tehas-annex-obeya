@@ -157,17 +157,18 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
     }];
     let own = debug::own_events("janit", &chats);
     let out = debug::output("acme-web", 431, &flow, own, ms("2026-11-20T10:30:00Z"));
-    let ats: Vec<&str> = out
-        .events
-        .iter()
-        .map(|e| e.at().unwrap())
-        .collect();
+    let ats: Vec<&str> = out.events.iter().map(|e| e.at().unwrap()).collect();
     let mut sorted = ats.clone();
     sorted.sort();
     assert_eq!(ats, sorted, "oldest first");
     // The person's message comes between the factory's first turn and the
     // press, as the clock had it.
-    let at = |kind: &str| out.events.iter().position(|e| e.kind() == Some(kind)).unwrap();
+    let at = |kind: &str| {
+        out.events
+            .iter()
+            .position(|e| e.kind() == Some(kind))
+            .unwrap()
+    };
     assert!(
         at("factory") < at("message") && at("message") < at("given") && at("given") < at("press")
     );

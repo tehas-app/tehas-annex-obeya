@@ -650,10 +650,7 @@ pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> Pa
     let mut plain = view;
     plain.plain_view();
     let state = plain.fields().at("state");
-    let kind = decide::state::kind_of(
-        state.text("kind").unwrap_or(""),
-        state.text("phase"),
-    );
+    let kind = decide::state::kind_of(state.text("kind").unwrap_or(""), state.text("phase"));
     let mut doc = plain.into_fields();
     // A document that is not an object is passed through as it came.
     if doc.is_object_it() {

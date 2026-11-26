@@ -118,11 +118,20 @@ fn a_view_changes_industrys_sentences_and_no_persons_words() {
     let mut d = doc(&v);
     d.plain_view();
     let v = d.fields();
-    assert_eq!(v.at("state").text("says"), Some("Its change is being refreshed."));
+    assert_eq!(
+        v.at("state").text("says"),
+        Some("Its change is being refreshed.")
+    );
     assert_eq!(v.text("lock"), Some("Nothing can be added."));
-    assert_eq!(v.at("question").text("why"), Some("Kept in the tracker alone."));
+    assert_eq!(
+        v.at("question").text("why"),
+        Some("Kept in the tracker alone.")
+    );
     assert_eq!(v.at("waits").text("text"), Some("Waits on #1"));
-    assert_eq!(v.at("actions").item(0).text("why"), Some("Try again later."));
+    assert_eq!(
+        v.at("actions").item(0).text("why"),
+        Some("Try again later.")
+    );
     assert_eq!(
         v.at("logbook").item(0).text("text"),
         Some("See it on GitHub in 5 minutes.")

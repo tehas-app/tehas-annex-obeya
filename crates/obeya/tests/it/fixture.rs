@@ -1588,13 +1588,7 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
         "\"alice answered: update\"".to_owned(),
         "null".to_owned(),
     );
-    assert_eq!(
-        presses,
-        [
-            (end.clone(), none.clone()),
-            (update, none)
-        ]
-    );
+    assert_eq!(presses, [(end.clone(), none.clone()), (update, none)]);
     assert!(flow.events.iter().all(|e| e.kind != "edit"));
 }
 
