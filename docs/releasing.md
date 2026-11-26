@@ -138,9 +138,10 @@ writes it:
   `check` refuses it; `check --branch` compares the folder with it, and
   `check --branch --again` fetches the branch again and compares. The
   gate takes it only on a pull request into Obeya's v2 branch, so a pull
-  request into main fails until the folder is pulled from a signed tag:
-  at the trio, tehas's v2.0.0. Pull again whenever tehas's kit changes on
-  its branch.
+  request into main fails until the folder is pulled from a signed tag.
+  Since OB-22 the folder is pulled from tehas's signed v2.0.0-alpha.1
+  (`scripts/tehas.py pull v2.0.0-alpha.1`), so the branch pull is not in
+  use. Pull again at tehas's beta if the kit moved, and at its final.
   `scripts/tehas_test.py` checks all four, with no network.
 
 A pull takes the theme, the business rules (`host/fun/pages.css`, of which

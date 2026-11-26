@@ -556,6 +556,17 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
     }
 }
 
+/// tehas reserves the event subjects `plugin-<name>` and `annex-<name>`
+/// and raises neither in 2.x (tehas#3294). Obeya knows no such name: an
+/// event of either kind is passed over, even with an envelope that reads.
+#[test]
+fn the_reserved_plugin_and_annex_subjects_are_passed_over() {
+    for kind in ["plugin-x", "annex-x"] {
+        let one = format!(r#"{{"api":1,"event":"{kind}"}}"#);
+        assert_eq!(read::hint_of(kind, one.as_bytes()), Hint::Other, "{kind}");
+    }
+}
+
 /// Each envelope of industry's stream reaches the person's page through
 /// Obeya's server byte for byte (D30): read by the real client over HTTP,
 /// sent to the person's own pages and written on the live stream as one
