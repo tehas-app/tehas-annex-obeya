@@ -577,7 +577,7 @@ move, the frozen list, is written out under "Contract" below.
 | Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Outcome`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | no signature since OB-10b: a result is `tools::Outcome`, the answers each tool gives as types that write the JSON the model read before (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields; 17 signatures at O7.8). Five private fields still hold `Value`, industry's parts passed through as they came: `Viewed.actions`, `Viewed.millwright`, `Viewed.waits`, `ProgressRead.says` and `Blueprint.drafted`, on the R4 pass-through list below, which waits for the PM's yes | signatures done (OB-10b); the five fields wait for the yes |
 | `Index` (`crates/port/src/memory.rs`, since OB-15), memory's narrow store port | `keep`, `find(&Find)`, `kept`, `forget`, `forget_all`, `home`; `Find` is `Prefixes` or `AnyWord`, words, never a query language | `SqliteStore` (`crates/store/src/lib.rs`), in each person's own file, the FTS5 expression its own; the program hands memory's adapters the `Store`, of which `Index` is a supertrait | `FakeIndex` (`tests/it/common.rs`), each person's lines in a list with no store under it, and a failure every call plays once set; `FakeStore` answers it too, behind its `StorePlay::Person` play (`tests/it/memory.rs`) | yes; `memory::Fail::Down` for any failure of the store, which does not retry (Departures (R6)) | none | done (OB-15) |
 | `Memory` (`crates/port/src/memory.rs`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` (`crates/adapters/src/memory.rs`) | `FakeMemory` (`tests/it/common.rs`, O6.12): the local index, or a failure play (`Never`, `Late`, `Unreadable`, since OB-63 `Refused`) on every call, or `MeaningDown` on the search by meaning alone; `LocalMemory` on a temporary store, and since OB-15 on `FakeIndex`, the narrow port's fake; fake vipune programs that keep, refuse or garble (`tests/it/memory.rs`) | yes; neither adapter retries (Departures (R6)) | none; since O6.12 the outcomes are `memory::Fail` (`Down`, `Refused`, `Unreadable`), at the fork `String` | done (O6.12; port and adapters in their crates, O7.5, O7.7) |
-| `Store` (`crates/store/src/lib.rs`, obeya-store since O7.6), with `Person` | a narrow trait since O6.13b, over what the shell, a turn and memory ask of the store (since OB-15 memory asks through `Index`, the `Store`'s supertrait, alone): `person`, `login_of`, `watch`, `watchers`, `watched`, `shared_commands`, `share_command`, `remove_chat`, `clear`, `people`; 96 public items in obeya-store's lib.rs at O7.8 (95 at 532f53f1; the public-items count, `pub(crate)` among them) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a real store that plays `StorePlay::Shared(StoreFail)` on the shared file's reads or `StorePlay::Person(StoreFail)` on opening a person's store (since OB-69 `StorePlay::Removal(StoreFail)` on `remove_chat` and `clear` alone), with one test per play through the app; the contract test on the real file with its failure plays (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table), the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above); since OB-10d + OB-13c none: `Record` is a type, its kind `RecordKind` and its data `RecordData`, and `Rest` passes through (the R4 pass-through list) | O3; done in O7 (obeya-store, O7.6) |
+| `Store` (`crates/store/src/lib.rs`, obeya-store since O7.6), with `Person` | a narrow trait since O6.13b, over what the shell, a turn and memory ask of the store (since OB-15 memory asks through `Index`, the `Store`'s supertrait, alone): `person`, `login_of`, `watch`, `watchers`, `watched`, `shared_commands`, `share_command`, `remove_chat`, `clear`, `people`; 96 public items in obeya-store's lib.rs at O7.8 (95 at 532f53f1; the public-items count, `pub(crate)` among them) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a real store that plays `StorePlay::Shared(StoreFail)` on the shared file's reads or `StorePlay::Person(StoreFail)` on opening a person's store (since OB-69 `StorePlay::Removal(StoreFail)` on `remove_chat` and `clear` alone), with one test per play through the app; the contract test on the real file with its failure plays (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table), the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above); since OB-10d + OB-13c none but #271's verbatim refusal of 2026-11-26: `Record` is a type, its kind `RecordKind` and its data `RecordData`, `Rest` passes through (the R4 pass-through list), and `Sent`'s `refused` keeps the refusal's error as it came, whole pass-through on the per-item floor list (OB-10e), whose yes sits with the beta boss since ruling Q15, 2026-11-26 | O3; done in O7 (obeya-store, O7.6) |
 | The live hub (`live::Hub`, `src/live.rs`) | `to_person`, `to_factory`, `listen_person`, `listen_factory`, `watching`, `listening` | tokio broadcast; `ChannelBody` | none; tests read the stream through `App::handle` | yes | none since O8.7: `Event` carries `News`; at the fork every event, live.rs 4 signatures, 1 field | done (O8.7) |
 | The page API, inbound (`App::handle`, `src/web.rs:616`; `api::route`, `src/web/api.rs:78`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | none since OB-10a: each route reads its body into its own type (`src/web/requests.rs`) and refuses one that does not read with a 400; at O7.8 the bodies were read by key, web/api.rs 19 signatures, web/chat.rs 5, web.rs 0 | O3, O4 |
 | The turn's context (`crate::web::App` in turn.rs and tools.rs) | `append`, `ticket`, `stores`, `industry`, `model`, and more | `src/web.rs` | none | no; the turn depends on the shell (R8) | `append(.., Value)`, `append_all`; turn.rs no signature since OB-10b (3 at O7.8: `system`, `fit`, `cut`), and four `&Value` fields of `Brief` passed through (`says`, `text`, `actions`, `millwright`), on the R4 pass-through list below | kept in the program by the O7 cut (decided 2026-11-22: the turn and the tools take `App`), not a crate seam |
@@ -618,7 +618,7 @@ at a written floor for the alpha alone. Measured at O7.8.
 | Check | Floor | Where | Cause | Ends |
 | --- | --- | --- | --- | --- |
 | `untyped-signatures` | 87 (67 since OB-10b typed `tools.rs` and `turn.rs`, 42 since OB-10a typed the page API's requests, 39 since OB-10d + OB-13c typed the store's) | `crates/obeya/src/`: `fixture.rs` 25, `web/api.rs` 19 (0 since OB-10a), `tools.rs` 17 (0 since OB-10b), `debug.rs` 8, `web/chat.rs` 5 (0 since OB-10a), `turn.rs` 3 (0 since OB-10b), `mask.rs` 1; `crates/store/src/lib.rs` 4 (3 since OB-10a: `Command` serialises; 0 since OB-10d + OB-13c); `crates/core/src/`: `answers.rs` 2, `asks.rs` 2; `crates/adapters/src/gateway.rs` 1 | Typing them collided with the crate moves. The files that hold them are the ones O7.4 to O7.7 moved between crates (`answers` and `asks` to `obeya-core`, `model.rs` to `obeya-port`, `store.rs` to `obeya-store`, `gateway.rs` to `obeya-adapters`) or rewrote for the crates' paths (`fixture.rs`, `web/`, `tools.rs`, `turn.rs`, `debug.rs`). Typing them in the same steps would have put two changes on each line | R4, before the beta |
-| `untyped-fields` | 8 (7 since OB-10b typed `Args`, 5 since OB-10d + OB-13c typed `Record` and gave `Rest` a private field) | `crates/core/src/answers.rs` `FlowEvent.rest` and `Verbatim`; `crates/core/src/asks.rs` `AsCame`; `crates/obeya/src/debug.rs` `Output.events`; `crates/obeya/src/fixture.rs` `Said`; `crates/port/src/model.rs` `Args` (typed by OB-10b); `crates/store/src/lib.rs` `Record` and `Rest` (both gone since OB-10d + OB-13c) | the same | R4, before the beta |
+| `untyped-fields` | 8 (7 since OB-10b typed `Args`, 5 since OB-10d + OB-13c typed `Record` and gave `Rest` a private field, 6 at OB-10d's head: `Sent`'s `refused` carries the refused press's error verbatim, #271's fix by the beta boss's instruction of 2026-11-26, JSON passed through whole on the per-item floor list with `AsCame`, its yes the beta boss's, item by item, ruling Q15 of 2026-11-26) | `crates/core/src/answers.rs` `FlowEvent.rest` and `Verbatim`; `crates/core/src/asks.rs` `AsCame`; `crates/obeya/src/debug.rs` `Output.events`; `crates/obeya/src/fixture.rs` `Said`; `crates/port/src/model.rs` `Args` (typed by OB-10b); `crates/store/src/lib.rs` `Record` and `Rest` (both gone since OB-10d + OB-13c) | the same | R4, before the beta |
 
 The final grade at 03641eb read these 87 signatures as a widespread
 break: 87 across 11 files. So the floor is written per file, each with
@@ -632,7 +632,7 @@ the parse, and the gateway's `call`, the model port's floor). Measured at 03641e
 | `crates/obeya/src/tools.rs` | 17, 0 since OB-10b | the helper tools' results (`tools::run` and the tool functions), and `pending_json` and `blueprint_json`, which read the view by key | signatures done (OB-10b): `tools::Outcome`; `pending` and `blueprint` take the `Verbatim`. Five fields pass `Value` through (the R4 pass-through list) |
 | `crates/obeya/src/debug.rs` | 8 | the debug view's events, merged and written out (`own_events`, `merge`, `output` and the rest) | R4, before the beta |
 | `crates/obeya/src/web/chat.rs` | 5, 0 since OB-10a | `with_stage` (the ticket view as the page gets it), and `press`, `press_sent`, `close` and `choose`, which took or answered a press as `Value` | signatures done (OB-10a): `press` and `press_sent` take `PressAsk`, `close` takes `CloseAsk`, both answer `Done`; `choose` answers `Go`; `with_stage` answers `PageView`, whose field passes the view through (the R4 pass-through list) |
-| `crates/store/src/lib.rs` | 4, 3 since OB-10a, 0 since OB-10d + OB-13c | `Line::page`, `LineData::value` and `Person::record`; `Command::json` went in OB-10a, as `Command` serialises in the same order | done (OB-10d + OB-13c): `Line` and `LineData` serialise, writing the same JSON in the same order, and `record` takes `RecordData` |
+| `crates/store/src/lib.rs` | 4, 3 since OB-10a, 0 since OB-10d + OB-13c, 1 at OB-10d's head: `kept_as_null` | `Line::page`, `LineData::value` and `Person::record`, and since #271's fix `kept_as_null`, whose `Result` carries the refused press's error verbatim (`Option<Option<Value>>`, the beta boss's instruction of 2026-11-26): a sentence, any other value, or null, never guessed | done (OB-10d + OB-13c): `Line` and `LineData` serialise, writing the same JSON in the same order, and `record` takes `RecordData`; `kept_as_null` is whole pass-through, on the per-item floor list (OB-10e), the yes the beta boss's since Q15 |
 | `crates/obeya/src/turn.rs` | 3, 0 since OB-10b | `system` (the turn's brief) and `fit` with its inner `cut`, which cut a value to its room | signatures done (OB-10b): the brief a type, `fit` over what serialises, answering its text. `Brief`'s four `&Value` fields pass through (the R4 pass-through list) |
 | `crates/core/src/answers.rs` | 2 | `answers::read` (the parse, stays) and `Verbatim::as_json` | R4, before the beta, for `as_json`; `read` stays |
 | `crates/core/src/asks.rs` | 2 | `AsCame::of`, `AsCame::as_json` | R4, before the beta, with the owner's calls on what goes as it came |
@@ -1165,28 +1165,69 @@ decide, or read time, in the shell:
   read. The `Instant` stays: a duration is not the time a decision
   reads.
 
-#### Known gap: a ticket industry cannot read (industry #1736)
+#### Ended: a ticket industry could not read (industry #1736)
+
+Ended by OB-66, with industry #1781 (57de3bf2) and #1780's reservation
+(931237ec). It was a gap another part caused, written here beside the
+departures. Obeya 1.0 reads the reserved row flags now, option (a) of
+A11, decided by the owner, 2026-11-25; the first view grew for it, as
+the owner's ruling of 2026-11-26 on pages.max allows a needed
+fail-closed feature.
+
+- Cause: industry #1736 (slice 18). A ticket whose read fails is left
+  out of industry's `/tickets`, `/queue` and `/releases` answers, so
+  Obeya's board lost that ticket, without a word, until a later read
+  brought it back.
+- End: since industry 2.0 (#1781), `/tickets` and `/releases` list such
+  a ticket in a top-level `left_out: [{issue, why}]`, absent when none
+  was. Obeya reads it (`answers::LeftOut`; a list or an entry that does
+  not read makes the answer unreadable), passes each `why` through
+  `plain::sentence`, and the board and every list of tickets say "N
+  tickets cannot be read now:" with each number linked to its ticket and
+  its why as the title, drawn as text (hard rule 4). And the row flags
+  industry reserves for 2.2 (`unread`, `changes_unread`, in the Contract
+  below) are read already: a row whose own read failed shows unreadable,
+  never its last-known state as current. The chat's status counts it as
+  neither finished nor urgent and says how many tickets cannot be read,
+  those left out among them, and the helper's list tool carries
+  `left_out`, so the helper never takes the list as whole.
+- What is not ended: a stage change made during the gap, while a ticket
+  is left out or unread, is still not told in its chat.
+  `decide::news::changes` compares two consecutive reads and passes over
+  a ticket missing or unread on either side, so the change against its
+  last readable stage goes untold.
+- `/queue` still leaves an unread ticket out, `held[].unread` with it,
+  but Obeya does not read `/queue`, so nothing of Obeya's shows it.
+
+The labels effect #1736 brought ended earlier: since industry #1746
+(industry 95f5c685) a ticket row's `labels` again lists every label
+shown, names that are not marks among them, so Obeya's board and ticket
+show them as before. `urgent` and the queue still read marks alone.
+Dropped on work-69's word, 2026-11-25.
+
+#### Known gap: a millwright act told only on the next read (industry #1798)
 
 Not a departure of Obeya's, but a gap another part causes, written here
-beside them.
+beside the one above.
 
-- Cause: industry #1736 (slice 18). Since it, a ticket whose read fails
-  is left out of industry's `/tickets`, `/queue` and `/releases`
-  answers. Obeya's board loses that ticket for the gap, until a later
-  read brings it back. A stage change made during the gap is not told
-  in its chat, as `decide::news` compares two reads.
-- End: industry 2.1's first Obeya item. The ticket stays in the list
-  with `"unread": true` and its last known fields, and Obeya shows it as
-  unreadable (hard rule 4).
+- Cause: industry's sync pass sent the hints of the queue, the tickets
+  and the releases, never a ticket hint for a ticket whose millwright
+  acts or logbook changed. The acts are read from the issue's comments
+  into the ticket's view (`millwright.acts`). With real industry, an act
+  that moves neither the ticket's stage nor its kind reached a following
+  chat or an open ticket page only on the next read of that ticket.
+  OB-93's ticket-changed news from `App::refresh` does not cover it, as
+  it compares the list's fields, which such an act leaves as they were.
+- End: industry #1798 (IND-B82, 9eb2952f), in industry's 2.0.0 line. A
+  sync pass now sends a ticket hint (`Change::Ticket`) once for each
+  issue whose millwright acts or logbook changed by content, after it
+  forgets that issue's kept read. A ticket the last sync did not read
+  sends none. Obeya already turns a ticket hint into the ticket-changed
+  news and the millwright's round (`hint`, `crates/obeya/src/web/chat.rs`),
+  so Obeya builds nothing.
 
-The labels effect #1736 brought has ended: since industry #1746 (industry
-95f5c685) a ticket row's `labels` again lists every label shown, names
-that are not marks among them, so Obeya's board and ticket show them as
-before. `urgent` and the queue still read marks alone. Dropped on
-work-69's word, 2026-11-25.
-
-#1736 has landed in industry (f96d45dd9), so the gap above is live
-until its end.
+Against an industry at or after 9eb2952f the gap has ended. Beside an
+industry before it, the gap stays open.
 
 #### Ended: the store's writes, and three reads, answered `String`
 
@@ -1608,7 +1649,10 @@ and matches the sentences `KEY_REFUSED`, `NOT_READER` and
 `refresh.sh --at <commit>`, and their `MANIFEST` names the commit: last
 at industry e19c62cb (#1731), and at 931237ec (#1780) for
 `ticket.changes-unread.json`, a ticket view whose pull requests industry could not read
-(`changes_unread`: Obeya says they cannot be read, never that there are none); since e305947 `events.envelopes.sse` has industry 2.0's
+(`changes_unread`: Obeya says they cannot be read, never that there are none),
+and at 57de3bf2 (#1781) for `tickets.left-out.json` and
+`releases.left-out.json`, answers that list the tickets the sync could not
+read in `left_out` (OB-66; every other sample the same blob); since e305947 `events.envelopes.sse` has industry 2.0's
 event envelopes (industry #1646). Obeya passes each envelope on to the
 page as it came (D30), and tests that the kit's `raise` accepts every
 one.
@@ -1639,6 +1683,22 @@ one.
 
 `/obeya/serves` is in the samples but Obeya does not call it, so it is
 not frozen here.
+
+What a `/tickets` or `/releases` answer may carry, as Obeya 1.0 reads it
+(OB-66; industry's contract, `docs/contract.md` at 57de3bf2, "What an
+answer left out", lines 190-223, and "Reserved for a later 2.x release",
+lines 538-590). All are add-only: absent reads as before.
+
+| Field | On | Sent by | Obeya 1.0 |
+| --- | --- | --- | --- |
+| `left_out: [{issue, why}]` | the top of `/tickets` and `/releases` | industry 2.0 (#1781) | the board and every list of tickets say the numbers, each linked, with `why` (through `plain::sentence`) as its title; absent is none; a list or an entry that does not read makes the answer unreadable |
+| `unread: true` | a `/tickets` row; a ticket of a unit, `slots[].units[].tickets[]`, in `/releases` | reserved, planned for 2.2 (#1780) | the ticket shows unreadable: who it is, none of its last-known state as current, and no stage change told (one across the gap goes untold, as above); absent is false; one that is not a boolean makes the answer unreadable |
+| `unread: true` | `view.loose[]` and `view.epics[].parts[]` in `/queue` | reserved, planned for 2.2 | not read: Obeya does not call `/queue` |
+| `changes_unread: true` | a `/tickets` row | reserved (#1780); 2.0 sends it on the ticket view | the pull requests read are kept, and the chat and the ticket view say the rest cannot be read (OB-80's sentence); absent is false; one that is not a boolean makes the answer unreadable |
+
+The tests: `tests/it/left_out.rs` on industry's samples, and
+`tests/it/row_flags.rs` on rows written from the reservation's example
+row, since industry 2.0 sends neither flag on a row.
 
 ### The gateway's wire
 

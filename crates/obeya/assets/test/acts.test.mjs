@@ -1,6 +1,8 @@
 // The person's message (obeya-acts.render.js, say) against a stand-in
 // fetch: a send the server failed may still have kept the line, so the
-// chat is read again before the person can send it twice. The library
+// chat is read again before the person can send it twice. A stale answer
+// is sent once more with the server's version; a second one fails closed,
+// as a down answer does. The library
 // reads the document when it loads, so a bare one stands in for it.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -36,7 +38,19 @@ function pageWith() {
     write: () => {},
     reloadChat: () => did.push("reload"),
   });
-  return { P, did };
+  const busy = () => { flush(); return store.state.chats.find((c) => c.cid === CHAT.cid)?.busy; };
+  return { P, did, busy };
+}
+
+const STALE = "This chat changed in another window. It is shown as it is now.";
+const stale = (version) => json(409, { error: STALE, stale: true, version });
+
+/** Answers in turn, and the version each send carried. @param {((init: any) => Response)[]} xs */
+function inTurn(xs) {
+  /** @type {number[]} */
+  const versions = [];
+  answer = (init) => { versions.push(JSON.parse(init.body).version); const x = xs.shift(); if (!x) throw new Error("asked once too often"); return x(init); };
+  return { versions, left: () => xs.length };
 }
 
 beforeEach(() => { resetPage(); });
@@ -62,5 +76,24 @@ test("say: a line the server took is not read again", async () => {
   const { P, did } = pageWith();
   answer = json(200, { line: { seq: 1, at: 0, who: "person", text: "on track" }, version: 4 });
   await say(P, "on track");
+  assert.deepEqual(did, []);
+});
+
+test("say: two stale answers in a row fail closed, as a down one does", async () => {
+  const { P, did, busy } = pageWith();
+  const sent = inTurn([stale(4), stale(5)]);
+  await say(P, "on track");
+  assert.deepEqual(sent.versions, [3, 4]);
+  assert.equal(busy(), false);
+  assert.deepEqual(did, ["reload", "box: on track", "toast: " + STALE]);
+});
+
+test("say: one stale answer, then a good one, sends the line once more and once only", async () => {
+  const { P, did, busy } = pageWith();
+  const sent = inTurn([stale(4), json(200, { line: { seq: 1, at: 0, who: "person", text: "on track" }, version: 5 })]);
+  await say(P, "on track");
+  assert.deepEqual(sent.versions, [3, 4]);
+  assert.equal(sent.left(), 0);
+  assert.notEqual(busy(), false, "the chat stays busy while the helper answers");
   assert.deepEqual(did, []);
 });

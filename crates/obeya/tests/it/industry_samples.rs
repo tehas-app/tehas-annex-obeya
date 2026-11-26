@@ -63,7 +63,7 @@ fn sample(name: &str) -> (u16, Value) {
     (status, v["body"].clone())
 }
 
-fn body(name: &str) -> Value {
+pub(crate) fn body(name: &str) -> Value {
     let (status, b) = sample(name);
     assert!(status == 200 || status == 201, "{name} is {status}");
     b
@@ -1627,6 +1627,7 @@ async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
             rolling: obeya::fixture::Rolling::Off,
             plugins: obeya::fixture::Plugins::None,
             blueprint: obeya::fixture::Blueprint::Off,
+            left_out: false,
         },
         0,
     );
@@ -2595,6 +2596,12 @@ fn decoders() -> Vec<(&'static str, Decode)> {
         ("who.factory.json", |s, b| read::access(s, b).map(drop)),
         ("tickets.json", |s, b| read::tickets(s, b).map(drop)),
         ("releases.json", |s, b| read::releases(s, b).map(drop)),
+        ("tickets.left-out.json", |s, b| {
+            read::tickets(s, b).map(drop)
+        }),
+        ("releases.left-out.json", |s, b| {
+            read::releases(s, b).map(drop)
+        }),
         ("ticket.json", |s, b| read::ticket(s, b)?.read().map(drop)),
         ("session.json", |s, b| read::console(s, b).map(drop)),
         ("plan.json", |s, b| read::plan(s, b).map(drop)),
@@ -2645,6 +2652,12 @@ fn a_field_dropped_from_a_yes_is_unreadable_not_empty() {
             vec!["factory", "managed", "generatedAt", "tickets"],
         ),
         ("releases.json", vec!["slots", "basis"]),
+        // `left_out` is optional: without it, nothing was left out.
+        (
+            "tickets.left-out.json",
+            vec!["factory", "managed", "generatedAt", "tickets"],
+        ),
+        ("releases.left-out.json", vec!["slots", "basis"]),
         ("ticket.json", VIEW_FIELDS.to_vec()),
         (
             "session.json",
