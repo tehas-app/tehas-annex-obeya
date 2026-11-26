@@ -501,6 +501,10 @@ struct Listed {
 #[derive(Debug, Serialize)]
 struct Tickets {
     tickets: Vec<Row>,
+    /// The tickets industry could not read, absent when none (OB-66), so
+    /// the helper never takes the list as whole.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    left_out: Vec<obeya_core::answers::LeftOut>,
 }
 
 /// One of the factory's open tickets, as the list has it.
@@ -825,7 +829,10 @@ fn list_tickets(ctx: &Ctx<'_>, args: &Args) -> What {
         .take(LIST_MAX)
         .map(Row::of)
         .collect();
-    What::Tickets(read(Tickets { tickets: list }))
+    What::Tickets(read(Tickets {
+        tickets: list,
+        left_out: ctx.app.left_out_of(ctx.factory),
+    }))
 }
 
 fn search_memory(ctx: &Ctx<'_>, args: &Args) -> What {

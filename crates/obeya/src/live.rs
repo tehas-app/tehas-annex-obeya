@@ -15,6 +15,7 @@ use hyper::body::{Body, Frame};
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
+use obeya_core::answers::LeftOut;
 use obeya_core::decide::{needs::Need, tickets::Ticket};
 use obeya_store::{Line, Summary};
 
@@ -49,6 +50,9 @@ pub enum News {
         tickets: Vec<Ticket>,
         #[serde(rename = "generatedAt")]
         generated_at: Option<String>,
+        /// The tickets industry could not read, absent when none (OB-66).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        left_out: Vec<LeftOut>,
     },
     /// The releases changed.
     #[serde(rename = "releases")]
@@ -311,6 +315,7 @@ mod tests {
                 News::TicketsChanged {
                     tickets: vec![ticket.clone()],
                     generated_at: generated.clone(),
+                    left_out: Vec::new(),
                 },
                 json!({"kind": "tickets", "tickets": vec![ticket], "generatedAt": generated}),
                 concat!(

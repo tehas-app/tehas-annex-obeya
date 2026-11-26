@@ -29,14 +29,26 @@ export type Chat = {
 export type Pin = { issue?: number | null; epic?: number | null };
 export type WorkAnswer = {
   pin: Pin; title: string; fixed: boolean; frozen: boolean; urgent: boolean; pinned: boolean;
-  tickets: { issue: number; title: string; stage: string; urgent: boolean; chosen: boolean }[];
+  tickets: { issue: number; title: string; stage: string; urgent: boolean; chosen: boolean; unread?: boolean }[];
 };
 export type SlotAnswer = {
   slot: string; number: number | null; title: string | null; version: string | null;
   open: number; cap: number | null; units: WorkAnswer[];
 };
 export type Offers = { minor: unknown; patch: unknown } | null;
-export type ReleasesAnswer = { slots: SlotAnswer[]; basis: string; release: Offers };
+// A ticket industry left out as it could not read it (src/answers.rs,
+// `LeftOut`), in the answer's top-level `left_out`: absent when none was,
+// in issue order, each `why` in Obeya's plain words. The server refuses
+// an answer whose list does not read (OB-66). A row's own `unread` is
+// another thing: that row's read failed (Ticket, WorkAnswer).
+export type LeftOut = { issue: number; why: string };
+// The line for them on the board and in every list of tickets
+// (obeya-store.js, leftOutOf, which owns its words), never left
+// out silently: the words before the numbers, then each number in the order
+// sent, linked to its ticket, with industry's why as its title, drawn as
+// text. Null for none.
+export type LeftOutLine = { says: string; links: { n: number; href: string; why: string }[] } | null;
+export type ReleasesAnswer = { slots: SlotAnswer[]; basis: string; release: Offers; left_out?: LeftOut[] };
 
 // The releases as the page reads them (obeya-answers.js, releasesOf): each
 // release's place with its work, a ticket on its own or an epic, in the
@@ -47,7 +59,7 @@ export type ReleasesAnswer = { slots: SlotAnswer[]; basis: string; release: Offe
 export type Work = { pin: Pin; key: string; epic: number | null };
 export type Unit = Omit<WorkAnswer, "pin"> & Work;
 export type Slot = Omit<SlotAnswer, "units"> & { work: Unit[] };
-export type Releases = { places: Slot[]; asOf: string; release: Offers };
+export type Releases = { places: Slot[]; asOf: string; release: Offers; leftOut?: LeftOut[] };
 
 // An Auto release plan (src/answers.rs, `Planned`): the board it makes and
 // how much moves, as industry answers it and as the page reads it
@@ -63,7 +75,7 @@ export type Planned = { board: Record<string, (Omit<PlanUnit, "pin"> & Work)[]>;
 // no title or marks.
 export type Source = Work & {
   title?: string; frozen?: boolean; pinned?: boolean;
-  tickets: { issue: number; title?: string; stage: string; urgent: boolean }[];
+  tickets: { issue: number; title?: string; stage: string; urgent: boolean; unread?: boolean }[];
 };
 // A ticket's card. One not finished has its place in the factory's order.
 export type Card = {
@@ -198,6 +210,9 @@ export type Ticket = {
   n: number; title: string; url: string; author: string; stage: string; kind: string; says: string; urgent: boolean;
   frozen: boolean; pinned: boolean; epic: number | null; isEpic: boolean; parts: number[];
   release: string | null; hold: unknown; asked: boolean; tryIt?: { url: string; host: string } | null; labels?: string[];
+  // Industry's reserved row flags (OB-66): its read failed, so it shows
+  // unreadable; its pull requests read in part.
+  unread?: boolean; changesUnread?: boolean;
 };
 export type Offered = { kind: string } & Record<string, unknown>;
 
@@ -260,7 +275,7 @@ export type State = {
   phase: string; error: string; skew: number;
   chats: Chat[]; pins: string[]; anchors: { tasks: boolean; milestones: boolean }; toured: boolean;
   recent: { n: number; at: number }[]; needs: Need[]; commands: Command[];
-  tickets: Ticket[] | null; readable: boolean; releases: Releases | null; releasesError?: string; noReleases?: string; view?: TicketView | null; down?: boolean;
+  tickets: Ticket[] | null; leftOut?: LeftOut[]; readable: boolean; releases: Releases | null; releasesError?: string; noReleases?: string; view?: TicketView | null; down?: boolean;
   cur: Open; mega: string | null; tab: string;
   sheet: { kind: string; plan?: Planned | null; want?: boolean; save?: string } | null;
   list: import("./obeya-route.js").ListRoute | null; listQ: string; listHits: Hits | null;
@@ -286,8 +301,8 @@ export type Why = "missing" | "stale" | "refused" | "too-big" | "down" | "unansw
 export type Reply = { status: number; body: unknown };
 // What the live stream's refusal holds (kit/stream.js, error()).
 export type Refused = { data?: Body } | null;
-type Unreadable = { down: true; error: string; tickets?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
-export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; down?: undefined; error?: undefined } | Unreadable;
+type Unreadable = { down: true; error: string; tickets?: undefined; left_out?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
+export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; left_out?: LeftOut[]; down?: undefined; error?: undefined } | Unreadable;
 export type ReleasesFed = (ReleasesAnswer & { down?: undefined; none?: undefined; error?: undefined })
   | { slots?: undefined; basis?: undefined; none: string; down?: undefined; error?: undefined }
   | { error: string; slots?: undefined; basis?: undefined; none?: undefined; down?: undefined } | Unreadable;
@@ -372,7 +387,7 @@ export type Extra = (t: Ticket) => Pick<ListRow, "cells" | "sort">;
 // showed, as the dialog closes over it.
 export type ListModel = (Shut & { title?: undefined; sub?: undefined; filter?: undefined }) | ListShown;
 export type ListShown = {
-  open: true; down: string; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;
+  open: true; down: string; leftOut: LeftOutLine; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;
   cols: ListCol[]; rows: { cells: Cell[]; current: boolean; open: Opens }[];
 };
 type MegaHead = { anchors: State["anchors"]; down: boolean };
@@ -483,7 +498,7 @@ type L = typeof LIVE;
 export type Live =
   | { kind: L["opened"]; at?: unknown } | { kind: L["chatChanged"]; chat: Chat } | { kind: L["lineAdded"]; cid: string; line: Line }
   | { kind: L["chatRemoved"]; cid: string } | { kind: L["needsChanged"]; needs?: Need[] | null }
-  | { kind: L["turnEnded"]; cid: string; decision?: boolean } | { kind: L["ticketsChanged"]; tickets?: Ticket[] | null; generatedAt?: string | null }
+  | { kind: L["turnEnded"]; cid: string; decision?: boolean } | { kind: L["ticketsChanged"]; tickets?: Ticket[] | null; generatedAt?: string | null; left_out?: LeftOut[] }
   | { kind: L["releasesChanged"] } | { kind: L["ticketChanged"]; n: number } | { kind: L["sessionEnded"]; error?: string }
   | { kind: L["reach"]; error: string }
   | (import("./kit/events.js").Envelope & { kind?: undefined });

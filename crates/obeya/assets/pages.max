@@ -383,8 +383,22 @@
 # failed to answer may have been kept, so the chat is read again before the
 # person sends it twice, and a search hit with no word for who said it shows
 # as unreadable. The presses (acts) by 94 bytes, search and its island by 110.
+# Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
+# feature: OB-66: left_out and the reserved row flags shown, hard rule 4;
+# the owner, 2026-11-26. The first view grows by 936 bytes of script over
+# the base, 215614 (the line obeya-store.js's leftOutOf draws from, its render
+# part in obeya-parts.render.js, words() and an epic's blueprint saying
+# unreadable, and the reads of left_out and a row's changes_unread, and the
+# page state's leftOut); 270 of them fit under the line, so it is raised
+# by the 666 left. Every part line holds.
+# Raised, as the same ruling allows: OB-68: industry's stream out of reach
+# told to the page as a standing note, hard rule 4; the owner, 2026-11-26.
+# The first view grows by 206 bytes of script over the base, 216550 (the
+# toast's standing note in obeya-page.js, the hello that clears it, and
+# LIVE.reach in obeya-events.js), and is raised by those 206. Every part
+# line holds.
 library solid 123689
-page obeya 215884 59699
+page obeya 216756 59699
 total obeya 409341 111409
 lazy account 4507
 lazy acts 40499

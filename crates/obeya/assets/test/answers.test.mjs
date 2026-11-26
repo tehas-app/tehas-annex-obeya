@@ -27,11 +27,14 @@ test("a factory that plans no releases is an empty plan, not one that cannot be 
 
 test("a factory that cannot be read now has no tickets and says so", () => {
   const down = TICKETS[502]({ error: "Obeya cannot reach the factory's records just now. Try again soon." });
-  assert.deepEqual(factory(down, null), { tickets: null, readable: false, releases: null, releasesError: "The releases are not made yet.", noReleases: "" });
-  assert.deepEqual(factory({ tickets: [{ n: 1 }] }, RELEASES[502](null)), { tickets: [{ n: 1 }], readable: true, releases: null, releasesError: DOWN, noReleases: "" });
+  assert.deepEqual(factory(down, null), { tickets: null, leftOut: undefined, readable: false, releases: null, releasesError: "The releases are not made yet.", noReleases: "" });
+  assert.deepEqual(factory({ tickets: [{ n: 1 }] }, RELEASES[502](null)), { tickets: [{ n: 1 }], leftOut: undefined, readable: true, releases: null, releasesError: DOWN, noReleases: "" });
+  // The tickets industry could not read pass on as they came (OB-66).
+  const left = [{ issue: 437, why: "a" }];
+  assert.deepEqual(factory({ tickets: [], left_out: left }, null).leftOut, left);
   assert.deepEqual(factory(null, null).tickets, null);
   const slots = { slots: [{ slot: "current", units: [] }], basis: "b", release: null };
-  assert.deepEqual(factory(null, slots).releases, { places: [{ slot: "current", work: [] }], asOf: "b", release: null });
+  assert.deepEqual(factory(null, slots).releases, { places: [{ slot: "current", work: [] }], asOf: "b", release: null, leftOut: undefined });
   assert.equal(factory(null, UNREAD.body).releasesError, UNREAD.body.error);
 });
 
@@ -46,7 +49,7 @@ test("a 2xx without its tickets is unreadable, never an empty board", () => {
 
 test("a 2xx without its slots is unreadable, never empty", () => {
   const empty = { slots: [], basis: "b", release: null };
-  assert.deepEqual([factory(null, empty).releases, factory(null, empty).releasesError], [{ places: [], asOf: "b", release: null }, ""]);
+  assert.deepEqual([factory(null, empty).releases, factory(null, empty).releasesError], [{ places: [], asOf: "b", release: null, leftOut: undefined }, ""]);
   for (const body of [{}, { basis: "b" }, { slots: null }, { slots: "none" }]) {
     const f = factory(null, /** @type {any} */ (body));
     assert.deepEqual([f.releases, f.releasesError], [null, DOWN], JSON.stringify(body));
@@ -83,7 +86,10 @@ test("the releases as the page reads them: each place's work, a unit's pin as it
     { slot: "current", number: 3, title: "0.8 Hirvi", version: "0.8.0", open: 1, cap: null, units: [unit({ issue: 440 })] },
     { slot: "next", number: 4, title: "0.9 Ilves", version: null, open: 2, cap: 10, units: [unit({ epic: 421 }, { frozen: true })] }] };
   const r = /** @type {any} */ (factory(null, body).releases);
-  assert.deepEqual(Object.keys(r), ["places", "asOf", "release"]);
+  assert.deepEqual(Object.keys(r), ["places", "asOf", "release", "leftOut"]);
+  // The tickets industry left out pass on as they came, in their order (OB-66).
+  const left = [{ issue: 452, why: "b" }, { issue: 437, why: "a" }];
+  assert.deepEqual(/** @type {any} */ (factory(null, { ...body, left_out: left }).releases).leftOut, left);
   assert.equal(r.asOf, "b7");
   assert.deepEqual(r.release, body.release);
   assert.deepEqual(r.places.map((x) => [x.slot, x.number, x.title, x.version, x.open, x.cap, "units" in x]), [["current", 3, "0.8 Hirvi", "0.8.0", 1, null, false], ["next", 4, "0.9 Ilves", null, 2, 10, false]]);
