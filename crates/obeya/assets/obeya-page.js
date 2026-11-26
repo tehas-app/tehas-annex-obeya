@@ -19,8 +19,9 @@ import "./obeya-topbar.js";
 import "./obeya-side.js";
 import "./obeya-chat.js";
 
-/** @import { Person as State } from "./obeya-store.js" @import { ChatRef, ListRoute, Route } from "./obeya-route.js" */
-/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Note, Open, Opened, Page, Toast } from "./obeya-types" */
+/** @typedef {import("./obeya-store.js").Person} State */
+/** @typedef {import("./obeya-route.js").Route} Route */
+/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Note, Open, Opened } from "./obeya-types" */
 
 /** The islands loaded on first use, by the part of the state that shows them. */
 const LATER = {
@@ -62,7 +63,7 @@ function start({ window: w, document: d }) {
   onSignIn(() => signedOut(""));
   /** A ticket as /tickets last said it. @param {number | null | undefined} n */
   const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((t) => t.n === n) || null;
-  const toastEl = /** @type {Toast | null} */ (d.querySelector("obeya-toast"));
+  const toastEl = /** @type {import("./obeya-types").Toast | null} */ (d.querySelector("obeya-toast"));
   /** @param {string} text @param {Note} [act] */
   const toast = (text, act) => toastEl?.say(text, act);
   /** @param {string} id */
@@ -187,7 +188,7 @@ function start({ window: w, document: d }) {
     if (!a.ok) { setCur({ loading: false }); return toast(a.said); }
     takeChat(a.body, seq);
   }
-  /** @param {ChatRef} ref */
+  /** @param {import("./obeya-route.js").ChatRef} ref */
   function missing(ref) { setCur({ missing: true, loading: false, chat: null, cid: null, n: null, lines: [], ref }); write("replace"); }
   /** @param {Mode} [mode] */
   const newChat = (mode = "push") => show({}, mode);
@@ -216,7 +217,7 @@ function start({ window: w, document: d }) {
   const sheetTicket = () => { const c = S().cur.chat; return c ? (isWizard(c) ? c.filed : c.ticket) : S().cur.n; };
   const logShown = () => !!sheetTicket() && !S().cur.missing && !S().logHidden;
   function closeSheet() { if (!S().sheet) return; set({ sheet: null }); write("replace"); }
-  /** @param {ListRoute} l @param {string} [q] @param {Mode} [mode] */
+  /** @param {import("./obeya-route.js").ListRoute} l @param {string} [q] @param {Mode} [mode] */
   function openList(l, q = "", mode = "push") {
     if (l.kind === "search") { set({ listQ: q, listHits: null }); searchFor(q).then((h) => set({ listHits: h })); }
     const [sort, dir] = order(l);
@@ -386,7 +387,7 @@ function start({ window: w, document: d }) {
   let heard = false;
   const hear = () => acts().then((m) => { if (!heard && alive) { heard = true; listen(m.events(P)); } });
 
-  /** @type {Page} */
+  /** @type {import("./obeya-types").Page} */
   const P = { w, d, body, f, S, set, kept: KEPT, setCur, page, ask, landing, toast, write, modal, ticketNow, releasesNow: () => factory(null, peek(releases())).releases, planning: null, peers: null, here: new Map(), there: new Map(), endLive: () => endLive(), boot: () => boot(),
     signedOut, loadState, loadTickets, loadReleases, loadView, upsertChat, openChat, openTicket, openSheet, openList, closeList, newChat, closeSheet, reloadChat,
     gone, query, clearSearch };

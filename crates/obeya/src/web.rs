@@ -133,7 +133,7 @@ const SECURE_COOKIE: &str = "__Host-obeya_session";
 
 const SIGN_IN: &str = "Sign in to carry on. Your chats are kept.";
 /// What a page shows while industry's stream cannot be reached.
-const UNREACHABLE: &str = "Industry cannot be reached; trying again.";
+const UNREACHABLE: &str = "Live updates cannot be reached; trying again.";
 
 const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
@@ -1491,6 +1491,11 @@ impl App {
         let away = map.get(&k).copied().unwrap_or(false);
         if away == up {
             map.insert(k, !up);
+            // Once on each change, with no person in the line.
+            eprintln!(
+                "tehas-obeya: industry's stream for {factory}: {}",
+                if up { "back" } else { "out of reach" }
+            );
             let error = if up { "" } else { UNREACHABLE };
             self.hub.to_person(login, factory, News::Reach { error });
         }
@@ -1506,12 +1511,26 @@ impl App {
     ) -> (tokio::sync::broadcast::Receiver<Event>, Option<News>) {
         let map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
         let mine = self.hub.listen_person(login);
-        let told = map
-            .get(&(factory.to_owned(), login.to_owned()))
+        (mine, Self::reach_told(&map, factory, login))
+    }
+
+    /// What the page is told of industry's stream now, if it has ever been
+    /// out of reach.
+    fn reach_told(
+        map: &HashMap<(String, String), bool>,
+        factory: &str,
+        login: &str,
+    ) -> Option<News> {
+        map.get(&(factory.to_owned(), login.to_owned()))
             .map(|&away| News::Reach {
                 error: if away { UNREACHABLE } else { "" },
-            });
-        (mine, told)
+            })
+    }
+
+    /// The same, for a page's stream that missed an event.
+    fn reach_now(&self, factory: &str, login: &str) -> Option<News> {
+        let map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
+        Self::reach_told(&map, factory, login)
     }
 
     fn filing_start(&self, key: &str) -> bool {

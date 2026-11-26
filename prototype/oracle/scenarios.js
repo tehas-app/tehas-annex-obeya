@@ -1851,7 +1851,7 @@ scenario("a hit names who said it: the person, the helper by name, or a note", a
 // and until events flow again. A passing note shows over it and gives way
 // to it again, so its going is the stream coming back.
 scenario("industry's stream out of reach shows the page is not live, until it is back", async (p, check) => {
-  const reason = "Industry cannot be reached; trying again.";
+  const reason = "Live updates cannot be reached; trying again.";
   const said = "Asked for a blueprint for 1 ticket of epic #447. 1 is on hold.";
   const note = () => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent === reason);
   const start = Date.now();

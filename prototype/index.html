@@ -5832,7 +5832,7 @@ for (const [at, n, st] of NEWS) setTimeout(() => setState(n, st), at);
 // The sample stays out of reach for REACH.out, past a passing note's time.
 const REACH = { backoff: 1000, out: 10000 };
 if (new URLSearchParams(location.search).get("sample") === "stream-lost") {
-  toast("Industry cannot be reached; trying again.", null);
+  toast("Live updates cannot be reached; trying again.", null);
   setTimeout(() => toast("", null), REACH.out);
 }
 

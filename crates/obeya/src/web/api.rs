@@ -1821,7 +1821,14 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                         e.news.frame()
                     }
                     Ok(_) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    // What was missed may be the change of industry's reach,
+                    // so the page is told how it stands now.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        match app2.reach_now(&f2, &who2.login) {
+                            Some(n) => n.frame(),
+                            None => continue,
+                        }
+                    }
                     Err(_) => break,
                 },
                 v = facts.recv() => match v {

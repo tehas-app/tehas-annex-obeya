@@ -248,7 +248,7 @@ mod tests {
         let generated = Some("2026-11-23T10:00:00Z".to_owned());
         let (cid, n, decision, at) = ("k7m2q9x4a", 431_u64, true, 1_700_000_000_000_i64);
         let sign_in = "Sign in to carry on. Your chats are kept.";
-        let away = "Industry cannot be reached; trying again.";
+        let away = "Live updates cannot be reached; trying again.";
         let today = [
             (
                 News::Opened { at },
@@ -333,7 +333,7 @@ mod tests {
             (
                 News::Reach { error: away },
                 json!({"kind": "reach", "error": away}),
-                r#"{"kind":"reach","error":"Industry cannot be reached; trying again."}"#,
+                r#"{"kind":"reach","error":"Live updates cannot be reached; trying again."}"#,
             ),
             (
                 News::Reach { error: "" },

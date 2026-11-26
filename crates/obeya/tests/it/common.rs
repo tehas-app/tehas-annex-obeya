@@ -311,6 +311,11 @@ impl FakeIndustry {
         self.hints_held.store(held, Ordering::SeqCst);
     }
 
+    /// Industry ends every stream it has open, as a connection that drops.
+    pub fn hints_end(&self) {
+        self.hints.lock().unwrap().clear();
+    }
+
     pub async fn hint(&self, h: Hint) {
         let all = self.hints.lock().unwrap().clone();
         for tx in all {

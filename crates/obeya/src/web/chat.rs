@@ -1786,14 +1786,24 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
 }
 
 /// The first wait before industry's stream is asked again, and how long an
-/// ask of it may go unanswered before the pages are told it is out of reach.
+/// ask of it is asked again.
 const FIRST_WAIT: Duration = Duration::from_secs(1);
+
+/// How long an ask of industry's stream may go unanswered before the pages
+/// are told it is out of reach. Longer than the first wait, so industry
+/// slow but well does not flicker the note.
+const HANG: Duration = Duration::from_secs(4);
+
+/// How long industry's stream must stay open before it counts as back: the
+/// pages are told so and the waits begin again. One that opens and drops
+/// at once is asked again after the waits, and tells the pages nothing.
+const STEADY: Duration = Duration::from_secs(10);
 
 /// Industry's stream for one factory and person, while the person has a
 /// page open: each hint read again and passed on. While it cannot be
 /// reached it is asked again, each wait twice the last, and the person's
 /// pages are told so before the first wait, or once an ask has gone
-/// unanswered that long, and again once it opens. `App::upstream` tells
+/// unanswered for `HANG`, and again once it has stayed open for `STEADY`. `App::upstream` tells
 /// them it is back when this ends, as nothing is trying again then.
 pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
     let mut backoff = FIRST_WAIT;
@@ -1815,7 +1825,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
         tokio::pin!(ask);
         let answered = tokio::select! {
             a = &mut ask => a,
-            () = tokio::time::sleep(FIRST_WAIT) => {
+            () = tokio::time::sleep(HANG) => {
                 app.reach(factory, login, false);
                 ask.await
             }
@@ -1835,9 +1845,10 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }
             Ok(mut rx) => {
-                backoff = FIRST_WAIT;
-                app.reach(factory, login, true);
                 let _ = app.refresh(factory, &session).await;
+                let steady = tokio::time::sleep(STEADY);
+                tokio::pin!(steady);
+                let mut settled = false;
                 loop {
                     tokio::select! {
                         h = rx.recv() => match h {
@@ -1850,12 +1861,21 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) {
                                 }
                             }
                         },
+                        () = &mut steady, if !settled => {
+                            settled = true;
+                            backoff = FIRST_WAIT;
+                            app.reach(factory, login, true);
+                        }
                         () = tokio::time::sleep(Duration::from_secs(15)) => {
                             if app.hub.listening(login) == 0 {
                                 return;
                             }
                         }
                     }
+                }
+                if !settled {
+                    tokio::time::sleep(backoff).await;
+                    backoff = (backoff * 2).min(Duration::from_secs(30));
                 }
             }
         }
