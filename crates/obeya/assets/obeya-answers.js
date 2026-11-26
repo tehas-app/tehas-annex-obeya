@@ -51,10 +51,12 @@ export function factory(tickets, releases) {
 
 /** @param {ViewAnswer} v @param {number} n @returns {TicketView} */
 function readView(v, n) {
-  const { millwright: w, logbook: l, pending: p, progress: g, question: q, ...rest } = v, k = w && w.ask;
+  const { millwright: w, logbook: l, pending: p, progress: g, question: q, ...rest } = v, k = w && w.ask, d = g && g.detail;
   return { ...rest, issue: v.issue || n, log: Array.isArray(l) ? l : [],
     ask: k ? { question: k.question, options: k.answers ? k.options || [] : [] } : null, acts: w && Array.isArray(w.acts) ? w.acts.map((a) => a.what) : [],
-    sent: p && typeof p.kind === "string" ? /** @type {Sent} */ (p) : null, stages: g && Array.isArray(g.stages) ? g.stages : null, detail: (g && g.detail) || null,
+    sent: p && typeof p.kind === "string" ? /** @type {Sent} */ (p) : null, stages: g && Array.isArray(g.stages) ? g.stages : null,
+    // With changes_unread no pull request is shown, even one industry sent.
+    detail: d ? (v.changes_unread ? { ...d, rows: (d.rows || []).map((r) => r.filter((x) => x.kind !== "link")).filter((r) => r.length) } : d) : null,
     answers: q ? q.answers || [] : null, answersWhy: (q && q.why) || null };
 }
 

@@ -2,7 +2,7 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
+import { PULLS_UNREAD, ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { TicketModel } from "./obeya-types" */
@@ -42,7 +42,7 @@ export function model(s, _p, now) {
     frozen: frozen ? frozenAs(stage) : null,
     actions: m.epic ? null : ps.actions, question: ps.question, stale: m.epic ? null : ps.stale,
     ask: v.ask, acts: v.acts,
-    pr: inReview(stage) && link ? link.href : null,
+    pr: inReview(stage) && link ? link.href : null, pulls: v.changes_unread ? PULLS_UNREAD : null,
     tryIt: !shipped(stage) ? tryIt(v.tryIt || (t && t.tryIt)) : null,
     release: !shipped(stage) && t && t.release && !m.epic ? t.release : null,
     // A ticket in a release can be found on the board; one in an epic ships

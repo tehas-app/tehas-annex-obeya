@@ -398,11 +398,14 @@ const MOVED_ON: u64 = 440;
 /// refused, and no releases planned; `rolling` says whether its releases
 /// roll on their own; `plugins`, the plugin skills it serves (the sample
 /// plugin also adds the phase #457 is in, D28); `blueprint`, the sample of
-/// a drafted blueprint whose question waits (D16).
+/// a drafted blueprint whose question waits (D16); without `changes`,
+/// industry could not read [`CHANGES_UNREAD`]'s pull requests and its view
+/// says so, with none drawn.
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
     pub presses: bool,
+    pub changes: bool,
     pub managed: bool,
     pub rolling: Rolling,
     pub plugins: Plugins,
@@ -423,6 +426,9 @@ pub enum Blueprint {
 /// The blueprint sample's ticket: in an epic none of whose tickets is being
 /// worked on, so it is not frozen while its question waits.
 pub const BLUEPRINTED: u64 = 443;
+/// The ticket in review whose pull requests industry could not read, in
+/// the sample without `changes`: the prototype's `changesUnread`.
+pub const CHANGES_UNREAD: u64 = 424;
 /// The reply the stale sample sent long ago.
 const STALE_REPLY: &str = "Show nothing for the factory.";
 /// How long ago the stale sample's reply was sent (ms).
@@ -578,6 +584,8 @@ struct State {
     /// manage (D25): no actions and no question in a ticket's view, and
     /// every press but a log refused.
     labels_only: bool,
+    /// Whether industry could not read [`CHANGES_UNREAD`]'s pull requests.
+    changes_unread: bool,
     /// The tickets a person closed: the prototype's `CLOSED`.
     closed: BTreeMap<u64, Closed>,
     /// Each ticket's state as its own cache holds it after a press, ahead
@@ -714,6 +722,7 @@ impl State {
             presses: Vec::new(),
             filed: Vec::new(),
             labels_only: false,
+            changes_unread: false,
             closed: BTreeMap::new(),
             acted: BTreeMap::new(),
         }
@@ -1469,9 +1478,18 @@ impl State {
             "progress": Self::progress(n, i, now), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
             "millwright": self.millwright(n), "preview": Self::preview(n, i), "pending": null,
             // Industry 2.0 (#1715): true only when a ticket's closing pull
-            // requests could not be read whole; the fixture reads them all.
+            // requests could not be read whole, and then none is drawn.
             "changes_unread": false,
         });
+        if self.changes_unread && n == CHANGES_UNREAD {
+            v["changes_unread"] = json!(true);
+            if let Some(rows) = v["progress"]["detail"]["rows"].as_array_mut() {
+                rows.retain(|r| {
+                    r.as_array()
+                        .is_none_or(|r| r.iter().all(|p| p["kind"] != "link"))
+                });
+            }
+        }
         if n == BLUEPRINTED
             && let Some(a) = &self.asked
         {
@@ -1665,6 +1683,7 @@ impl World {
         let Sample {
             unplanned,
             presses,
+            changes,
             managed,
             rolling,
             plugins,
@@ -1678,6 +1697,7 @@ impl World {
         // no releases (D25).
         s.unplanned = unplanned || !managed;
         s.presses_left_out = !presses;
+        s.changes_unread = !changes;
         s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
@@ -1919,7 +1939,8 @@ impl World {
 /// `{"releases": "none"}`, a factory that plans no releases; `{"person":
 /// "first-sign-in"}`, a person not yet offered the tour; `{"presses":
 /// "unread"}`, a board answer that leaves the release presses out (D24);
-/// `{"roll": "prepare"}`, releases that roll on their own, and `{"roll":
+/// `{"changes": "unread"}`, a ticket whose pull requests industry could
+/// not read; `{"roll": "prepare"}`, releases that roll on their own, and `{"roll":
 /// "prepared"}`, one prepared on its own a while ago (D13); `{"skills":
 /// "plugin"}`, a factory with the sample plugin, and `"down"`, one whose
 /// plugins cannot be read (D14); `{"kept": "labels"}`, a factory kept by
@@ -1959,6 +1980,7 @@ impl ResetAsk {
             sample: Sample {
                 unplanned: b["releases"] == "none",
                 presses: b["presses"] != "unread",
+                changes: b["changes"] != "unread",
                 managed: b["kept"] != "labels",
                 rolling,
                 plugins,
