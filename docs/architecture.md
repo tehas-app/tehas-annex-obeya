@@ -1397,7 +1397,10 @@ second.
   (`tests/it/web.rs`); the fixture plays it with `{"lost": ms}`, and the
   oracle's "industry's stream out of reach shows the page is not live,
   until it is back" runs on both: the note within the first wait, a
-  passing note over it and the reason again after, and its end.
+  passing note over it and the reason again after, and its end. On the
+  built Obeya it waits for the end as long as the built steps say
+  (`REACH_BUILT` in `prototype/oracle/product.js`, read from `chat.rs`):
+  the retries past the outage, `STEADY`, and one `STEADY` more.
 - Removing a chat and clearing the history changed the store before
   memory, so a memory refusal left them half done. `remove`
   (`crates/obeya/src/web/api.rs`) removed the chat from the store

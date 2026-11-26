@@ -62,7 +62,7 @@
 // it first.
 
 import { DEADLINE } from "./poll.js";
-import { HOLD, LAG, REACH, TOUR_SHEET, newsAt } from "./product.js";
+import { HOLD, LAG, REACH, REACH_BUILT, TOUR_SHEET, newsAt } from "./product.js";
 
 /** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void>, built?: boolean }[]} */
 export const scenarios = [];
@@ -1862,7 +1862,9 @@ scenario("industry's stream out of reach shows the page is not live, until it is
   await p.press("#obeya-presses .obeya-btn", "Ask for a blueprint");
   check("a passing note shows over it", !!await toastSays(p, said));
   check("and gives way to the reason again, while industry is still out of reach", !!await p.until(note) && Date.now() - start < REACH.out);
-  const gone = await p.until(() => !note(), REACH.out + DEADLINE);
+  // The built server says back only once the stream has stayed open, so
+  // its wait follows the built steps; the prototype's is REACH.out.
+  const gone = await p.until(() => !note(), process.env.OBEYA_BASE_URL ? REACH_BUILT.wait : REACH.out + DEADLINE);
   check("it clears by itself once industry is back", gone);
   check("and not before", Date.now() - start >= REACH.out);
   await p.goto("/");
