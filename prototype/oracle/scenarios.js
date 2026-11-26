@@ -1519,9 +1519,9 @@ scenario("tickets industry could not read are said, never left out or shown as l
   check("a ticket whose pull requests read in part says the rest cannot be read", !!pulls && !pulls.closest("[hidden]"));
 });
 
-// The releases could not be read beside the tickets (OB-57): every list of
-// tickets says so over its rows, and no row is said to be in no release
-// (hard rule 4).
+// The releases could not be read beside the tickets (OB-57): the lists of
+// tickets say so over their rows, and no row or ticket hit is said to be in
+// no release (hard rule 4).
 scenario("tickets whose releases cannot be read say so, never in no release", async (p, check) => {
   const said = "The releases cannot be read now.";
   const line = () => p.until(() => p.all("#obeya-list-body p.obeya-no-comments").find((x) => x.textContent === said));
@@ -1544,6 +1544,10 @@ scenario("tickets whose releases cannot be read say so, never in no release", as
   await p.goto("/?list=chats", "releases-unread");
   await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
   check("a list of chats does not", !p.byText("#obeya-list-body p", said));
+  await p.goto("/", "releases-unread");
+  await p.drawn();
+  const hits = (await p.search("dark")).filter((h) => h.querySelector(".obeya-num")).map((h) => h.querySelector(".obeya-where")?.textContent || "");
+  check("a ticket found by the search is in an unreadable release, never in no release", hits.length > 0 && hits.every((x) => x.startsWith("Unreadable · ")));
 });
 
 // ---- Chats ----

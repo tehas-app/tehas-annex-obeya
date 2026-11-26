@@ -93,7 +93,7 @@ export const told = (P, n, ...[was, now, from]) => {
   const row = (t) => ({ stage: stageNameOf(t), release: t.release || null, hold: !!t.hold });
   /** @param {Acts} v */
   const acts = (v) => ({ acts: v.acts.length });
-  const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(was), now: row(now) } : { was: acts(was), now: acts(now) }), ...who }) : null;
+  const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(was), now: row(now), unread: !!peek(tickets())?.places_unread } : { was: acts(was), now: acts(now) }), ...who }) : null;
   if (text) P.toast(text);
 };
 
