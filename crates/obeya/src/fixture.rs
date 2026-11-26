@@ -1683,6 +1683,10 @@ pub struct World {
     /// Whether the person's chats cannot be searched in this world, as when
     /// memory fails (`{"search": "unread"}`).
     search_down: AtomicBool,
+    /// Whether industry refuses the releases with a 409 whose body is the
+    /// board beside its error (`{"board": "refused"}`, OB-107): a refusal
+    /// that must not be read as a board (A10).
+    board_refused: AtomicBool,
     /// Until when, in the world's milliseconds, industry's stream cannot be
     /// reached (`{"lost": ms}`); and what ends the stream open at the time.
     lost_until: AtomicI64,
@@ -1706,6 +1710,7 @@ impl World {
             generation: AtomicU64::new(0),
             last: Mutex::new(None),
             search_down: AtomicBool::new(false),
+            board_refused: AtomicBool::new(false),
             lost_until: AtomicI64::new(0),
             cut: watch::Sender::new(0),
             clock: Box::new(crate::clock::now_ms),
@@ -1725,6 +1730,11 @@ impl World {
     /// Whether a search of the person's chats fails in this world.
     pub fn set_search_down(&self, down: bool) {
         self.search_down.store(down, Ordering::Relaxed);
+    }
+
+    /// Whether industry refuses the releases with the board in its no.
+    pub fn set_board_refused(&self, refused: bool) {
+        self.board_refused.store(refused, Ordering::Relaxed);
     }
 
     /// Industry's stream out of reach for `ms` from now, by the world's
@@ -2073,14 +2083,16 @@ impl World {
 /// `{"experimental": "on"}`, the debug output and its filing (D17), with
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
 /// a search of the person's chats that cannot be read; `{"lost": ms}`,
-/// industry's stream out of reach for that many milliseconds. A body that
-/// cannot be read is the plain sample.
+/// industry's stream out of reach for that many milliseconds; `{"board":
+/// "refused"}`, releases refused with the board beside the error (OB-107).
+/// A body that cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
     first: bool,
     debug: bool,
     reporter: bool,
     search_down: bool,
+    board_refused: bool,
     lost: i64,
 }
 
@@ -2117,6 +2129,7 @@ impl ResetAsk {
             debug: b["experimental"] == "on",
             reporter: b["report"] != "none",
             search_down: b["search"] == "unread",
+            board_refused: b["board"] == "refused",
             lost: b["lost"].as_i64().unwrap_or(0),
         }
     }
@@ -2155,13 +2168,14 @@ impl Fixture for World {
         }
     }
 
-    /// The debug and search settings are set ahead of the seed, which
-    /// reads neither.
+    /// The debug, search and board settings are set ahead of the seed,
+    /// which reads none of them.
     fn reset_from(&self, asked: &[u8], now: i64) -> bool {
         let a = ResetAsk::of(asked);
         self.reset(a.sample, now);
         self.set_debug(a.debug, a.reporter);
         self.set_search_down(a.search_down);
+        self.set_board_refused(a.board_refused);
         self.lose_stream(a.lost);
         a.first
     }
@@ -2357,6 +2371,11 @@ impl World {
     async fn releases(&self) -> Said {
         if let Some(no) = self.unplanned() {
             return no;
+        }
+        if self.board_refused.load(Ordering::Relaxed) {
+            let mut no = self.lock().board();
+            no["error"] = json!("The releases changed since you last looked.");
+            return reply(409, no);
         }
         reply(200, self.lock().board())
     }

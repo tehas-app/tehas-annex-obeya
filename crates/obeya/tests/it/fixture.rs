@@ -1106,6 +1106,36 @@ async fn the_left_out_sample_lists_the_tickets_it_leaves_out() {
     assert_eq!(unread, [fixture::ROW_UNREAD]);
 }
 
+/// The `board` sample (OB-107): industry refuses the releases with a 409
+/// whose body is the board beside its error, so the oracle can show that a
+/// refusal is never read as a board (A10). The refusal is a refusal, and
+/// the body as it came holds a whole board.
+#[tokio::test]
+async fn the_refused_board_sample_refuses_with_a_board_in_its_body() {
+    use obeya::web::Fixture as _;
+    let world = Arc::new(Sample::new());
+    let fx = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "fixture",
+        factory: fixture::FACTORY,
+    };
+    world.reset_from(br#"{"board": "refused"}"#, 0);
+    match fx.releases(on).await {
+        Err(Fail::Refused(r)) => assert_eq!(r.why, Why::Conflict),
+        other => panic!("the releases are refused: {other:?}"),
+    }
+    let (status, bytes) = world.last_answer().expect("an answer");
+    assert_eq!(status, 409);
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(body["error"].is_string(), "{body}");
+    assert!(
+        serde_json::from_value::<a::Releases>(body).is_ok(),
+        "the refusal's body is a board"
+    );
+    world.reset_from(b"{}", 0);
+    assert!(matches!(fx.releases(on).await, Ok(a::Board::Read(_))));
+}
+
 #[tokio::test]
 async fn a_ticket_whose_pull_requests_were_not_read_says_so_and_draws_none() {
     let fx = Fx::new();
