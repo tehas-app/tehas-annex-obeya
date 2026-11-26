@@ -13,7 +13,7 @@ use obeya_core::answers::{self as a, Answered, View};
 use obeya_core::asks::{self as k, Press};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::{Industry, On};
-use obeya_store::{SqliteStore, Store};
+use obeya_store::{SqliteStore, Store, Use};
 use serde_json::{Value, json};
 
 use crate::common::{NOW, TestDir, site};
@@ -593,10 +593,10 @@ async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
 async fn reset_forgets_the_message_limit() {
     let fx = Fx::new();
     let p = fx.app.stores.person(fixture::LOGIN).unwrap();
-    p.used("message", 30, obeya::clock::now_ms()).unwrap();
-    assert_eq!(p.uses_since("message", 0), Ok(30));
+    p.used(Use::Message, 30, obeya::clock::now_ms()).unwrap();
+    assert_eq!(p.uses_since(Use::Message, 0), Ok(30));
     fx.call(Method::POST, "/fixture/reset", None).await;
-    assert_eq!(p.uses_since("message", 0), Ok(0));
+    assert_eq!(p.uses_since(Use::Message, 0), Ok(0));
 }
 
 #[tokio::test]

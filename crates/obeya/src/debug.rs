@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::mask::{mask_secrets, mask_value};
 use obeya_core::answers::Flow;
 use obeya_core::bridge::rfc3339;
-use obeya_store::{Line, Record, Speaker};
+use obeya_store::{Line, Record, RecordKind, Speaker};
 
 /// One of the viewer's chats about the ticket: its name as a mention gives
 /// it (`Mustikka#s6jm98q59`), its helper's name, its lines and its records.
@@ -79,17 +79,25 @@ pub fn own_events(login: &str, chats: &[Chat]) -> Vec<Value> {
             }
             events.push((l.at, event(l.at, &who, kind, e)));
         }
-        for (at, kind, data) in c.records {
+        for r in c.records {
             let mut e = Map::new();
             e.insert("chat".into(), json!(c.name));
-            let who = match kind.as_str() {
-                "sent" => login,
+            let who = match r.kind {
+                RecordKind::Sent => login,
                 _ => "Obeya",
             };
-            if let Value::Object(fields) = data {
-                e.extend(fields.clone());
+            match &r.data {
+                Some(data) => {
+                    if let Ok(Value::Object(fields)) = serde_json::to_value(data) {
+                        e.extend(fields);
+                    }
+                }
+                // Kept, but not readable as its kind's: the output says so.
+                None => {
+                    e.insert("unread".into(), json!(true));
+                }
             }
-            events.push((*at, event(*at, who, kind, e)));
+            events.push((r.at, event(r.at, who, r.kind.word(), e)));
         }
         // Stable: a record and a line of the same moment keep their order.
         events.sort_by_key(|(at, _)| *at);
@@ -266,7 +274,7 @@ fn line(e: &Value) -> String {
                 more.push(format!("status: {}", e["status"]));
             }
         }
-        "given" => {
+        RecordKind::GIVEN => {
             head.push_str(&format!(
                 "given to the helper{chat}, about #{}",
                 plain(&e["n"])
@@ -276,7 +284,7 @@ fn line(e: &Value) -> String {
                 more.push(format!("row: {}", e["row"]));
             }
         }
-        "sent" => {
+        RecordKind::SENT => {
             head.push_str(&format!("press sent{chat}, on #{}", plain(&e["n"])));
             more.push(e["press"].to_string());
             more.push(format!("answer: {}", plain(&e["answer"])));
