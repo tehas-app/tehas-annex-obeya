@@ -1421,10 +1421,10 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     }
     let title = args.text("title").unwrap_or("").trim();
     let body = args.text("body").unwrap_or("").trim();
-    if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
-        return What::refused("give a title of one line, at most 256 characters");
+    if !decide::text::is_title(title) {
+        return What::refused(decide::text::title_refused());
     }
-    if body.chars().count() > 20_000 {
+    if body.chars().count() > decide::text::TEXT_CHARS {
         return What::refused("the body is too long");
     }
     let given = args.items("subs");
@@ -1432,12 +1432,13 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     for s in &given {
         let t = s.text("title").unwrap_or("").trim();
         let b = s.text("body").unwrap_or("").trim();
-        if t.is_empty() || t.chars().count() > 256 || t.contains('\n') {
-            return What::refused(
-                "give each sub-ticket a title of one line, at most 256 characters",
-            );
+        if !decide::text::is_title(t) {
+            return What::refused(format!(
+                "give each sub-ticket a title of one line, at most {} characters",
+                decide::text::TITLE_CHARS
+            ));
         }
-        if b.chars().count() > 20_000 {
+        if b.chars().count() > decide::text::TEXT_CHARS {
             return What::refused("a sub-ticket's body is too long");
         }
         parts.push((t, b));
