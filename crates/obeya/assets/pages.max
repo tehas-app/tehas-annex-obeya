@@ -403,8 +403,15 @@
 # on it; the wait for the save ends when the view is closed or changed. The
 # presses (acts) by 439 bytes; OB-83 costs 676 in all, the rest in the room
 # under the line.
+# Raised for OB-105, as the owner's ruling of 2026-11-26 allows a needed
+# correctness change: OB-105: the board's model reads no clock or zone, hard
+# rule 5; the owner, 2026-11-26. A release roll's stamp is parsed where the
+# page reads the zone and the clock (stamp, in obeya-parts.render.js, which
+# the first view loads) and handed to the models in Local, and a stamp
+# without its zone is not read. The first view by 140 bytes of script. The
+# board grows by 120 inside its lines.
 library solid 123689
-page obeya 216756 59699
+page obeya 216896 59699
 total obeya 409341 111409
 lazy account 4507
 lazy acts 40938
