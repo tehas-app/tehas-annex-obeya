@@ -56,18 +56,8 @@ function scroller(at) {
   return null;
 }
 
-/**
- * Hold to drag, by pointer, the same for a mouse, a pen and a touch: a press
- * held for a second wiggles the ticket or the epic and then lifts it, and
- * only then does it follow the pointer. A press let go or moved more than
- * SLOP before that is a press or a scroll, never a move. Letting go drops
- * it where the board shows; Escape, a cancelled or lost pointer, a mouse let
- * go outside the window or a new drawing of the board puts it back. HTML5
- * drag and drop is not used: a browser starts its own drag after a few
- * pixels, before the hold is done.
- * @param {HTMLElement} node @param {(t: Element) => boolean} own
- * @param {{ lift: () => void, over: (x: number, y: number) => void, drop: () => void, end: () => void }} on
- */
+/** Hold to drag (obeya-types.d.ts, BoardUnit). @param {HTMLElement} node @param {(t: Element) => boolean} own
+ * @param {{ lift: () => void, over: (x: number, y: number) => void, drop: () => void, end: () => void }} on */
 function holdToDrag(node, own, on) {
   let timer = 0, armed = false, roll = 0, x0 = 0, y0 = 0, x = 0, y = 0, kind = "";
   /** @type {number | undefined} */

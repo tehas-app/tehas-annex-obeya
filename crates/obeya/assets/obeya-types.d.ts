@@ -79,6 +79,27 @@ export type Approve = ReturnType<typeof approveOf>;
 export type Shown = Omit<Extract<Board, { cols: unknown[] }>, "presses"> & { presses: Partial<Record<string, Press>> };
 export type Col = Shown["cols"][number];
 // A ticket on its own or an epic, as the board draws it.
+//
+// Where a unit let go lands (obeya-board.model.js, landing): its place in
+// the column it was dropped on, or null when that is where it already was.
+// `before` is the unit it was let go above, or the column's length for its
+// end. Whether the column `slot` refuses the unit of pin key `key`
+// (refuses): an epic never goes into the current release, which takes
+// patches only, unless it is there already and moves within it (D8). What
+// letting go of a lifted unit asks for (dropOf), read from the board as it
+// is at the drop: the move, or null when the unit is let go where it is, is
+// gone, a plan is shown, or the column refuses it. Frozen work moves too
+// (D5). The unit is found by its pin's key; `aim` is the column it was let
+// go on and the unit it went before.
+//
+// Hold to drag (obeya-board.render.js, holdToDrag), by pointer, the same
+// for a mouse, a pen and a touch: a press held for a second wiggles the
+// ticket or the epic and then lifts it, and only then does it follow the
+// pointer. A press let go or moved more than SLOP before that is a press or
+// a scroll, never a move. Letting go drops it where the board shows;
+// Escape, a cancelled or lost pointer, a mouse let go outside the window or
+// a new drawing of the board puts it back. HTML5 drag and drop is not used:
+// a browser starts its own drag after a few pixels, before the hold is done.
 export type BoardUnit = Col["work"][number];
 
 // A release kind as industry offers it, once it reads whole (soundOffer),
@@ -342,9 +363,13 @@ export type ListCol = { key: string; label: string; cls?: string; dir?: string }
 export type Cell = string | number | { tag: string; cls: string } | { mark: ReturnType<typeof mark> };
 export type Opens = { n: number; cid?: undefined; seq?: undefined } | { cid: string; seq?: number; n?: undefined };
 export type ListRow = { cells: Record<string, Cell>; sort: Record<string, string | number>; text: string; current?: boolean; open: Opens };
-/** What a list shows before it is filtered and sorted; `down` is the line in place of the rows. */
+// What a list shows before it is filtered and sorted (obeya-list.model.js,
+// spec); `down` is the line in place of the rows. Times sort by age:
+// ascending is newest first.
 export type ListSpec = { title: string; sub: string; ready: boolean; down?: string; cols: ListCol[]; rows: ListRow[] };
 export type Extra = (t: Ticket) => Pick<ListRow, "cells" | "sort">;
+// The list drawn (obeya-list.render.js). Closed, it keeps what it last
+// showed, as the dialog closes over it.
 export type ListModel = (Shut & { title?: undefined; sub?: undefined; filter?: undefined }) | ListShown;
 export type ListShown = {
   open: true; down: string; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;

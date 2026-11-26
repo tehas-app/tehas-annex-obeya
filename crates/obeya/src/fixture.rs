@@ -76,6 +76,12 @@ const TOOK: [(u64, i64, i64); 6] = [
 /// hopeful date (D6).
 const SEEDED_427: &str = "#427 is being built: writing the code, at step 6 of 11. It cannot be paused or pulled from the production line until the work is done. Going by the last 6 finished tickets, it takes at least 5 hours more. It may take longer.";
 
+/// What industry's sync pass sends when it ends, as its `Change::Queue`
+/// does: read the queue, the tickets and the releases again, and no
+/// ticket's own hint. A ticket's state changes only there, and every state
+/// is in the releases basis.
+const SYNC_PASS: [Hint; 3] = [Hint::Queue, Hint::Tickets, Hint::Releases];
+
 /// The prototype's sample news: when, which ticket, its state then.
 const NEWS: [(u64, u64, &str); 5] = [
     (8000, 427, "review"),
@@ -1703,7 +1709,8 @@ impl World {
         let _ = self.events.send(h);
     }
 
-    /// Sets a ticket's state, as the factory would, and says so.
+    /// Sets a ticket's state, as a sync pass in industry would, and says
+    /// what the pass says, whether the news or a press set it going.
     fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
@@ -1726,8 +1733,9 @@ impl World {
             changed
         };
         if changed {
-            self.tell(Hint::Ticket(Some(n)));
-            self.tell(Hint::Tickets);
+            for h in SYNC_PASS {
+                self.tell(h);
+            }
         }
     }
 
@@ -2148,24 +2156,20 @@ impl World {
         }
         let text = |k: &str| body[k].as_str().map(str::trim).unwrap_or("").to_owned();
         let title = text("title");
-        if title.is_empty() || title.chars().count() > 200 || title.contains('\n') {
-            return reply(
-                400,
-                json!({"error": "The title must be one line of 1 to 200 characters."}),
-            );
+        // Industry's sentences, with the limits ReportAsk holds as industry takes them.
+        let (most, said) = (ReportAsk::TITLE_MAX, ReportAsk::SAID_MAX);
+        if title.is_empty() || title.chars().count() > most || title.contains('\n') {
+            let why = format!("The title must be one line of 1 to {most} characters.");
+            return reply(400, json!({"error": why}));
         }
         let expected = text("expected");
-        if expected.is_empty() || expected.chars().count() > 4000 {
-            return reply(
-                400,
-                json!({"error": "Say what you expected, in at most 4000 characters."}),
-            );
+        if expected.is_empty() || expected.chars().count() > said {
+            let why = format!("Say what you expected, in at most {said} characters.");
+            return reply(400, json!({"error": why}));
         }
-        if text("instead").chars().count() > 4000 {
-            return reply(
-                400,
-                json!({"error": "Say what happened instead in at most 4000 characters."}),
-            );
+        if text("instead").chars().count() > said {
+            let why = format!("Say what happened instead in at most {said} characters.");
+            return reply(400, json!({"error": why}));
         }
         if !body["body"].is_string() {
             return reply(400, json!({"error": "The debug output is missing."}));
@@ -2581,11 +2585,13 @@ impl World {
         tokio::time::sleep(PRESS).await;
         let title = body["title"].as_str().unwrap_or("").trim();
         let text = body["body"].as_str().unwrap_or("");
-        if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
-            return reply(
-                400,
-                json!({"error": "A title is one line of 1 to 256 characters."}),
+        // Industry's rule and sentence; Obeya's own limit is the same.
+        if !decide::text::is_title(title) {
+            let why = format!(
+                "A title is one line of 1 to {} characters.",
+                decide::text::TITLE_CHARS
             );
+            return reply(400, json!({"error": why}));
         }
         if text.len() > 60_000 {
             return reply(
