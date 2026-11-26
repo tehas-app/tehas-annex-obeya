@@ -900,7 +900,7 @@ pub fn pending(view: &Verbatim) -> Option<Pending> {
         decide::presses::pending_said(w.kind, w.label)
     };
     Some(Pending {
-        kind: w.kind.to_owned(),
+        kind: w.kind.word().to_owned(),
         choice: w.label.map(str::to_owned),
         stale: w.stale,
         say,
@@ -977,10 +977,9 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     let Some(n) = number(args) else {
         return What::refused("give a ticket number");
     };
-    let kind = args.text("kind").unwrap_or("");
-    if PressKind::of(kind).is_none() {
+    let Some(kind) = args.text("kind").and_then(PressKind::of) else {
         return What::refused("that is not a press");
-    }
+    };
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return What::refused("that ticket is not one of the factory's open tickets");
     };
@@ -990,18 +989,18 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
         );
     }
     // D5: the person may move frozen work, but the helper does not offer to.
-    if t.frozen && kind == "top" {
+    if t.frozen && kind == PressKind::Top {
         return What::refused(
             "work in progress is never pulled from the production line, so it is not offered a move",
         );
     }
     // D14: a hold posts its reason in one press, with no label to say what
     // shaped it.
-    if ctx.shaping.shaped() && kind == "hold" {
+    if ctx.shaping.shaped() && kind == PressKind::Hold {
         return What::refused(decide::skills::shaped_refused(n, &ctx.shaping.labels));
     }
-    let mut action = Act::of(kind);
-    if kind == "hold" {
+    let mut action = Act::of(kind.word());
+    if kind == PressKind::Hold {
         let reason = args.text("reason").unwrap_or("").trim();
         if reason.is_empty() || reason.chars().count() > decide::limits::HOLD_REASON_CHARS {
             return What::refused("a hold needs a reason of one line");
@@ -1009,7 +1008,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
         action.reason = Some(reason.to_owned());
     }
     let choice = args.text("choice").map(str::trim).filter(|c| !c.is_empty());
-    if kind == "answer" {
+    if kind == PressKind::Answer {
         let Some(c) = choice else {
             return What::refused("an answer needs one of the question's choices");
         };
@@ -1018,7 +1017,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     // A reply sends the person's own words to the planner, quoted from what
     // they wrote here, never the helper's.
     let words = args.text("words").and_then(decide::blueprint::reply_of);
-    if kind == "reply" {
+    if kind == PressKind::Reply {
         let Some(w) = &words else {
             return What::refused("a reply to the planner needs the person's own words");
         };
@@ -1054,20 +1053,23 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
         None => None,
     };
     let view = got.as_ref().map(|t| t.doc.as_json());
-    if kind == "reply"
-        && !view.as_ref().is_some_and(|v| {
-            v["actions"]
-                .as_array()
-                .is_some_and(|l| l.iter().any(|x| x["kind"] == json!("reply")))
+    // A press as the view lists it among its actions, each read by its word
+    // as a PressKind.
+    let action_of = |k: PressKind| {
+        view.and_then(|v| v["actions"].as_array()).and_then(|l| {
+            l.iter()
+                .find(|x| x["kind"].as_str().and_then(PressKind::of) == Some(k))
         })
-    {
+    };
+    if kind == PressKind::Reply && action_of(PressKind::Reply).is_none() {
         return What::refused("no question of the planner waits for a reply");
     }
     // A press the factory has not acted on yet is not offered again (D16).
     let read = got.as_ref().and_then(|t| t.view.as_ref());
     let waiting = read.and_then(|v| v.waiting());
-    if decide::presses::waits_already(waiting.as_ref(), kind, choice.filter(|_| kind == "answer")) {
-        let what = decide::presses::pending_said(kind, choice.filter(|_| kind == "answer"));
+    let answered = choice.filter(|_| kind == PressKind::Answer);
+    if decide::presses::waits_already(waiting.as_ref(), kind, answered) {
+        let what = decide::presses::pending_said(kind, answered);
         return What::Refused(Refused {
             error: format!("{} {what}", decide::presses::SENT_ALREADY),
             say: Some(what),
@@ -1076,7 +1078,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     }
     // An answer is one the question offers, by its label word for word,
     // read now, never the helper's own words (D26).
-    if kind == "answer" {
+    if kind == PressKind::Answer {
         let asked = view.as_ref().and_then(|v| {
             obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"])
         });
@@ -1085,11 +1087,7 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
         }
     }
     let (mut enabled, mut why) = (true, None);
-    if let Some(v) = &view
-        && let Some(rule) = v["actions"]
-            .as_array()
-            .and_then(|l| l.iter().find(|x| x["kind"] == json!(kind)))
-    {
+    if let Some(rule) = action_of(kind) {
         enabled = rule["enabled"].as_bool().unwrap_or(false);
         why = rule["why"].as_str().map(obeya_core::plain::sentence);
     }
@@ -1097,8 +1095,8 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
         label: decide::presses::press_label(
             kind,
             match kind {
-                "hold" => action.reason.as_deref(),
-                "reply" => words.as_deref(),
+                PressKind::Hold => action.reason.as_deref(),
+                PressKind::Reply => words.as_deref(),
                 _ => choice,
             },
         ),
@@ -1371,12 +1369,9 @@ fn own_turn(
     presses: &[Pressed],
 ) -> Result<bool, Unread> {
     let lines = these_lines(ctx)?;
-    let newest = crate::web::newest_press(&lines, n);
     Ok(decide::blueprint::own_turn(
         kind,
-        newest
-            .as_ref()
-            .map(|(k, c, at)| (k.as_str(), c.as_deref(), *at)),
+        crate::web::newest_press(&lines, n),
         since,
         &decide::blueprint::others_pressed(presses, ctx.login),
     ))
@@ -1426,10 +1421,10 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     }
     let title = args.text("title").unwrap_or("").trim();
     let body = args.text("body").unwrap_or("").trim();
-    if title.is_empty() || title.chars().count() > 256 || title.contains('\n') {
-        return What::refused("give a title of one line, at most 256 characters");
+    if !decide::text::is_title(title) {
+        return What::refused(decide::text::title_refused());
     }
-    if body.chars().count() > 20_000 {
+    if body.chars().count() > decide::text::TEXT_CHARS {
         return What::refused("the body is too long");
     }
     let given = args.items("subs");
@@ -1437,12 +1432,13 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     for s in &given {
         let t = s.text("title").unwrap_or("").trim();
         let b = s.text("body").unwrap_or("").trim();
-        if t.is_empty() || t.chars().count() > 256 || t.contains('\n') {
-            return What::refused(
-                "give each sub-ticket a title of one line, at most 256 characters",
-            );
+        if !decide::text::is_title(t) {
+            return What::refused(format!(
+                "give each sub-ticket a title of one line, at most {} characters",
+                decide::text::TITLE_CHARS
+            ));
         }
-        if b.chars().count() > 20_000 {
+        if b.chars().count() > decide::text::TEXT_CHARS {
             return What::refused("a sub-ticket's body is too long");
         }
         parts.push((t, b));

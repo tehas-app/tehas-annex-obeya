@@ -344,6 +344,45 @@ async fn a_file_that_does_not_read_is_refused() {
     refused(&w, Some(&c), Method::POST, &path, &bodies, why).await;
 }
 
+/// A file and a debug output one byte over their limits pass the body
+/// limit of their routes and are refused in their own sentences, the same
+/// bytes as before the sentences were built from the limits; any other
+/// route takes 64 KiB.
+#[tokio::test]
+async fn a_file_or_an_output_over_its_limit_is_refused_in_its_sentence() {
+    use base64::Engine as _;
+    let mut site = crate::common::site();
+    site.obeya.experimental = true;
+    let w = World::with_site(site);
+    let c = w.sign_in("alice").await;
+    let (cid, _) = new_chat(&w, &c).await;
+    let data = base64::engine::general_purpose::STANDARD.encode(vec![0u8; (10 << 20) + 1]);
+    let file = json!({"name": "big.bin", "data": data});
+    let path = format!("{F}/chats/{cid}/files");
+    let r = w.call(Method::POST, &path, Some(file), Some(&c)).await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (413, Some("A file may be at most 10 MB.")),
+        "{}",
+        r.text
+    );
+    let output = "x".repeat((2 << 20) + 1);
+    let report = json!({"title": "t", "expected": "a", "instead": "", "body": output});
+    let path = format!("{F}/t/431/report");
+    let why = "The debug output is longer than 2 MiB.";
+    refused(&w, Some(&c), Method::POST, &path, &[report], why).await;
+    assert!(w.industry.calls(&Ask::Report).is_empty());
+    let big = json!({"name": "ship", "text": "x".repeat(64 << 10)});
+    let path = format!("{F}/commands");
+    let r = w.call(Method::POST, &path, Some(big), Some(&c)).await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (413, Some("That is more than one press may send.")),
+        "{}",
+        r.text
+    );
+}
+
 #[tokio::test]
 async fn a_removal_that_does_not_read_is_refused_and_removes_nothing() {
     let (w, c) = signed_in().await;

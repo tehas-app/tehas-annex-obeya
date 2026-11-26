@@ -4,7 +4,7 @@
 //! the factory acts, and the helper keeps to all of it.
 
 use hyper::Method;
-use obeya_core::asks::Press;
+use obeya_core::asks::{Press, PressKind};
 use obeya_core::outcomes::{Refusal, Why};
 use obeya_core::{answers, decide};
 use serde_json::{Value, json};
@@ -165,12 +165,12 @@ fn industrys_answers_to_the_new_presses_read_with_their_pending_press() {
     assert_eq!(w.label, Some("Adopt all"));
     assert!(decide::presses::waits_already(
         Some(&w),
-        "answer",
+        PressKind::Answer,
         Some("Adopt all")
     ));
     assert!(!decide::presses::waits_already(
         Some(&w),
-        "answer",
+        PressKind::Answer,
         Some(decide::blueprint::UPDATE_ISSUE)
     ));
     // A word the question no longer offers has no label: never guessed.
@@ -217,6 +217,22 @@ fn industrys_answers_to_the_new_presses_read_with_their_pending_press() {
             .pending
             .is_none()
     );
+}
+
+#[test]
+fn a_pending_press_whose_kind_names_no_press_is_none_never_an_answer_sent() {
+    let a = sample(ACT_ANSWER);
+    let doc = |body: &Value| answers::Verbatim::parse(body.to_string().as_bytes()).unwrap();
+    // The answer that waits, as industry sends it, is said as waiting.
+    assert!(obeya::tools::pending(&doc(&a["body"])).is_some());
+    // A kind Obeya does not know reads as a pending, but names no press:
+    // nothing waits, and the helper is told of none (hard rule 4).
+    let mut odd = a["body"].clone();
+    odd["pending"]["kind"] = json!("nudge");
+    let v: answers::View = answers::read(&odd).expect("the view still reads");
+    assert_eq!(v.pending.as_ref().map(|p| p.kind.as_str()), Some("nudge"));
+    assert!(v.waiting().is_none());
+    assert!(obeya::tools::pending(&doc(&odd)).is_none());
 }
 
 #[tokio::test]
@@ -326,7 +342,7 @@ async fn a_press_that_waits_for_the_factory_is_not_offered_again_until_it_is_sta
     );
     assert_eq!(
         r[0]["say"],
-        decide::presses::pending_said("answer", Some(decide::blueprint::END_SESSION))
+        decide::presses::pending_said(PressKind::Answer, Some(decide::blueprint::END_SESSION))
     );
     assert_eq!(r[1]["proposed"], true);
     assert_eq!(
@@ -353,7 +369,7 @@ async fn a_press_that_waits_for_the_factory_is_not_offered_again_until_it_is_sta
     say(&w, &c, "End the planning session").await;
     assert_eq!(results(&w)[0]["proposed"], true);
     assert!(system_of_last(&w).contains(&decide::presses::stale_said(
-        "answer",
+        PressKind::Answer,
         Some(decide::blueprint::END_SESSION)
     )));
 }
