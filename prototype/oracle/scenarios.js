@@ -34,8 +34,10 @@
 //                       "labels-only", of a factory kept by labels alone,
 //                       with no press on a ticket and no releases (D25); with
 //                       "search-unread", of a search of the person's chats
-//                       that cannot be read; with "stream-lost", of
-//                       industry's stream out of reach for REACH.out
+//                       that cannot be read; with "changes-unread", of
+//                       #424, whose pull requests industry could not read;
+//                       with "stream-lost", of industry's stream out of
+//                       reach for REACH.out
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1421,6 +1423,30 @@ scenario("a factory kept by labels alone offers no press on a ticket", async (p,
   await p.press("#obeya-sheet .obeya-close");
   await p.goto("/?view=milestones", "labels-only");
   check("its board says it plans no releases", !!await p.find("#obeya-sheet .obeya-board-none", "This factory plans no releases."));
+});
+
+// Industry could not read a ticket's pull requests (its view says
+// changes_unread) and sends none: its chat and its ticket view say they
+// cannot be read where they would be, never that it has none (hard rule 4).
+scenario("a ticket whose pull requests could not be read says so, never that it has none", async (p, check) => {
+  const said = "The pull requests cannot be read now.";
+  await p.goto("/t/424");
+  check("read, a ticket in review offers its pull request in its chat and says nothing of it",
+    !!await p.find("#obeya-presses a.obeya-btn", "Open the pull request") && !p.byText("#obeya-progress .obeya-pending", said));
+  await p.goto("/t/424?view=ticket");
+  check("and so does its ticket view",
+    !!await p.find("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Open the pull request") && !p.byText("#obeya-sheet .obeya-pending", said));
+  await p.goto("/t/424", "changes-unread");
+  const inChat = await p.find("#obeya-progress .obeya-pending", said);
+  check("not read, its chat says they cannot be read, under its progress", !!inChat && inChat.textContent === said && !inChat.closest("[hidden]"));
+  check("and its presses offer no pull request, the others standing",
+    !!await p.find("#obeya-presses .obeya-btn", "Open preview") && !p.byText("#obeya-presses a.obeya-btn", "Open the pull request"));
+  await p.goto("/t/424?view=ticket", "changes-unread");
+  const line = await p.find("#obeya-sheet .obeya-sheet-pin .obeya-pending", said);
+  check("its ticket view says so too, over its presses", !!line && line.textContent === said && !!line.nextElementSibling?.matches(".obeya-t-actions"));
+  const detail = p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-detail");
+  check("and shows no pull request", !p.byText("#obeya-sheet .obeya-btn", "Open the pull request") && !!detail && !/pull request/i.test(detail.textContent));
+  check("its other presses stand", !!p.byText("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Open preview"));
 });
 
 // ---- Chats ----

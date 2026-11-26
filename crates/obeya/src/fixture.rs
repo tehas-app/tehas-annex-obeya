@@ -4,6 +4,7 @@
 //! click through. `tehas-obeya serve --fixture` only; nothing here is
 //! reachable in a real Obeya.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -75,6 +76,12 @@ const TOOK: [(u64, i64, i64); 6] = [
 /// The seeded answer about #427: where it stands and the estimate, with no
 /// hopeful date (D6).
 const SEEDED_427: &str = "#427 is being built: writing the code, at step 6 of 11. It cannot be paused or pulled from the production line until the work is done. Going by the last 6 finished tickets, it takes at least 5 hours more. It may take longer.";
+
+/// What industry's sync pass sends when it ends, as its `Change::Queue`
+/// does: read the queue, the tickets and the releases again, and no
+/// ticket's own hint. A ticket's state changes only there, and every state
+/// is in the releases basis.
+const SYNC_PASS: [Hint; 3] = [Hint::Queue, Hint::Tickets, Hint::Releases];
 
 /// The prototype's sample news: when, which ticket, its state then.
 const NEWS: [(u64, u64, &str); 5] = [
@@ -391,11 +398,14 @@ const MOVED_ON: u64 = 440;
 /// refused, and no releases planned; `rolling` says whether its releases
 /// roll on their own; `plugins`, the plugin skills it serves (the sample
 /// plugin also adds the phase #457 is in, D28); `blueprint`, the sample of
-/// a drafted blueprint whose question waits (D16).
+/// a drafted blueprint whose question waits (D16); without `changes`,
+/// industry could not read [`CHANGES_UNREAD`]'s pull requests and its view
+/// says so, with none drawn.
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub unplanned: bool,
     pub presses: bool,
+    pub changes: bool,
     pub managed: bool,
     pub rolling: Rolling,
     pub plugins: Plugins,
@@ -416,6 +426,9 @@ pub enum Blueprint {
 /// The blueprint sample's ticket: in an epic none of whose tickets is being
 /// worked on, so it is not frozen while its question waits.
 pub const BLUEPRINTED: u64 = 443;
+/// The ticket in review whose pull requests industry could not read, in
+/// the sample without `changes`: the prototype's `changesUnread`.
+pub const CHANGES_UNREAD: u64 = 424;
 /// The reply the stale sample sent long ago.
 const STALE_REPLY: &str = "Show nothing for the factory.";
 /// How long ago the stale sample's reply was sent (ms).
@@ -571,8 +584,15 @@ struct State {
     /// manage (D25): no actions and no question in a ticket's view, and
     /// every press but a log refused.
     labels_only: bool,
+    /// Whether industry could not read [`CHANGES_UNREAD`]'s pull requests.
+    changes_unread: bool,
     /// The tickets a person closed: the prototype's `CLOSED`.
     closed: BTreeMap<u64, Closed>,
+    /// Each ticket's state as its own cache holds it after a press, ahead
+    /// of the sync pass that moves the list and the releases. Industry's
+    /// act answers with the ticket after it, and its view shows that at
+    /// once (tehas-industry #1799).
+    acted: BTreeMap<u64, String>,
 }
 
 /// A ticket a person closed (D15): as what, the ticket a duplicate names,
@@ -702,15 +722,30 @@ impl State {
             presses: Vec::new(),
             filed: Vec::new(),
             labels_only: false,
+            changes_unread: false,
             closed: BTreeMap::new(),
+            acted: BTreeMap::new(),
         }
+    }
+
+    /// Ticket `n` as its own cache holds it: the state a press moved it to
+    /// before the sync pass, or the state the list has.
+    fn own(&self, n: u64) -> Option<Cow<'_, Item>> {
+        let i = self.items.get(&n)?;
+        Some(match self.acted.get(&n) {
+            Some(state) => Cow::Owned(Item {
+                state: state.clone(),
+                ..i.clone()
+            }),
+            None => Cow::Borrowed(i),
+        })
     }
 
     /// Why industry lists Close off on ticket `n`, or refuses it, in its
     /// words, or None: work under way is closed once it ends, an epic once
     /// its tickets are. The prototype's `closeRefused`.
     fn close_refused(&self, n: u64) -> Option<String> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
         if self.closed.contains_key(&n) || (!i.epic && i.state == "ship") {
             return Some("It is closed already.".to_owned());
         }
@@ -738,7 +773,7 @@ impl State {
     /// factory's turn while it plans or builds, and the state it is in now.
     /// Oldest first.
     fn flow(&self, n: u64, now_ms: i64) -> Option<Value> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
         let v = self.view(n, now_ms)?;
         let secs = |at: i64| obeya_core::bridge::rfc3339(at * 1000);
         let now = now_ms / 1000;
@@ -1324,7 +1359,8 @@ impl State {
     }
 
     fn view(&self, n: u64, now_ms: i64) -> Option<Value> {
-        let i = self.items.get(&n)?;
+        let i = self.own(n)?;
+        let i = &*i;
         let kind = kind_of(&i.state);
         let frozen = decide::state::own_frozen(&obeya_kind(&i.state));
         let mut actions = Vec::new();
@@ -1442,9 +1478,18 @@ impl State {
             "progress": Self::progress(n, i, now), "text": self.body_of(n, i), "walk": {"may_withdraw": false, "may_change": true},
             "millwright": self.millwright(n), "preview": Self::preview(n, i), "pending": null,
             // Industry 2.0 (#1715): true only when a ticket's closing pull
-            // requests could not be read whole; the fixture reads them all.
+            // requests could not be read whole, and then none is drawn.
             "changes_unread": false,
         });
+        if self.changes_unread && n == CHANGES_UNREAD {
+            v["changes_unread"] = json!(true);
+            if let Some(rows) = v["progress"]["detail"]["rows"].as_array_mut() {
+                rows.retain(|r| {
+                    r.as_array()
+                        .is_none_or(|r| r.iter().all(|p| p["kind"] != "link"))
+                });
+            }
+        }
         if n == BLUEPRINTED
             && let Some(a) = &self.asked
         {
@@ -1655,6 +1700,7 @@ impl World {
         let Sample {
             unplanned,
             presses,
+            changes,
             managed,
             rolling,
             plugins,
@@ -1668,6 +1714,7 @@ impl World {
         // no releases (D25).
         s.unplanned = unplanned || !managed;
         s.presses_left_out = !presses;
+        s.changes_unread = !changes;
         s.labels_only = !managed;
         s.rolls = rolling != Rolling::Off;
         if rolling == Rolling::Rolled {
@@ -1700,10 +1747,13 @@ impl World {
         let _ = self.events.send(h);
     }
 
-    /// Sets a ticket's state, as the factory would, and says so.
+    /// Sets a ticket's state, as a sync pass in industry would, and says
+    /// what the pass says, whether the news or a press set it going.
     fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
+            // The pass brings the list up to the ticket's own cache.
+            s.acted.remove(&n);
             let changed = match s.items.get_mut(&n) {
                 Some(i) if i.state != state => {
                     i.state = state.to_owned();
@@ -1723,8 +1773,9 @@ impl World {
             changed
         };
         if changed {
-            self.tell(Hint::Ticket(Some(n)));
-            self.tell(Hint::Tickets);
+            for h in SYNC_PASS {
+                self.tell(h);
+            }
         }
     }
 
@@ -1889,7 +1940,7 @@ impl World {
     }
 
     fn state_of(&self, n: u64) -> Option<String> {
-        self.lock().items.get(&n).map(|i| i.state.clone())
+        self.lock().own(n).map(|i| i.state.clone())
     }
 
     fn parts(&self, n: u64) -> Vec<u64> {
@@ -1905,7 +1956,8 @@ impl World {
 /// `{"releases": "none"}`, a factory that plans no releases; `{"person":
 /// "first-sign-in"}`, a person not yet offered the tour; `{"presses":
 /// "unread"}`, a board answer that leaves the release presses out (D24);
-/// `{"roll": "prepare"}`, releases that roll on their own, and `{"roll":
+/// `{"changes": "unread"}`, a ticket whose pull requests industry could
+/// not read; `{"roll": "prepare"}`, releases that roll on their own, and `{"roll":
 /// "prepared"}`, one prepared on its own a while ago (D13); `{"skills":
 /// "plugin"}`, a factory with the sample plugin, and `"down"`, one whose
 /// plugins cannot be read (D14); `{"kept": "labels"}`, a factory kept by
@@ -1947,6 +1999,7 @@ impl ResetAsk {
             sample: Sample {
                 unplanned: b["releases"] == "none",
                 presses: b["presses"] != "unread",
+                changes: b["changes"] != "unread",
                 managed: b["kept"] != "labels",
                 rolling,
                 plugins,
@@ -2527,6 +2580,7 @@ impl World {
                 }
             }
             if let Some(next) = next {
+                w.lock().acted.insert(n, next.to_owned());
                 w.later(n, next);
             }
             let mut v = w.lock().view(n, w.now()).unwrap_or_else(|| json!({}));
