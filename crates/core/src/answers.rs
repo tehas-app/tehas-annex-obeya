@@ -892,16 +892,6 @@ impl Verbatim {
             .map_err(|_| Fail::Unreadable)
     }
 
-    /// The body of a no as Obeya writes it: industry's sentence, when there
-    /// is one, or nothing. Only a no carries a body Obeya wrote: a yes that
-    /// cannot be read is `Fail::Unreadable`.
-    pub fn of_no(said: Option<&str>) -> Verbatim {
-        Verbatim(match said {
-            Some(s) => serde_json::json!({ "error": s }),
-            None => Value::Object(Default::default()),
-        })
-    }
-
     /// The document read as `T`, or None.
     pub fn read<T: DeserializeOwned>(&self) -> Option<T> {
         read(&self.0)
