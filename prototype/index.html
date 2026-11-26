@@ -1465,9 +1465,9 @@ function leftOutLine() {
   return p;
 }
 // The sample of releases industry could not read beside tickets it could
-// (?sample=releases-unread, OB-57): every list of tickets says so over its
-// rows, and each row's release is unreadable, never "No release" (hard
-// rule 4).
+// (?sample=releases-unread, OB-57): the lists of tickets say so over their
+// rows, and each row's release, and each ticket hit's in the search, is
+// unreadable, never "No release" (hard rule 4).
 const RELEASES_UNREAD = new URLSearchParams(location.search).get("sample") === "releases-unread";
 const PLACES_UNREAD = "The releases cannot be read now.";
 const relCell = (rel) => (RELEASES_UNREAD ? "Unreadable" : rel);
@@ -5664,7 +5664,7 @@ function drawSearch() {
       const hit = epics.find((x) => x.n === n);
       const snip = el("span", "obeya-snip"); snip.append(el("span", "obeya-num", "#" + n), marked(TICKETS[n][0], hit.near || word));
       if (hit.near) snip.append(el("span", "obeya-near-tag", "related"));
-      res.append(hitRow(rel + " \u00b7 " + words(st) + (hit.pull ? " \u00b7 pull request #" + hit.pull : ""), clsOfStage(st), snip, () => { q.value = ""; drawSearch(); pick({ n, title: TICKETS[n][0] }); }));
+      res.append(hitRow(relCell(rel) + " \u00b7 " + words(st) + (hit.pull ? " \u00b7 pull request #" + hit.pull : ""), clsOfStage(st), snip, () => { q.value = ""; drawSearch(); pick({ n, title: TICKETS[n][0] }); }));
     }
     if (epics.length > SHOWN) allButton(res, epics.length, () => searchList(q.value.trim(), "tickets"));
   }
