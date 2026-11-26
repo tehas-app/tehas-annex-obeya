@@ -2505,12 +2505,14 @@ function ticketActions(n, c, row, inSheet) {
     row.append(hb);
   }
   let ships = null;
+  // The front of the queue is industry's press, with or without releases.
+  if (st === "queue" && (ri >= 0 || NO_RELEASES)) press("Move to the front", () => {
+    if (ri < 0) return note(AT + " moved #" + n + " to the front", c);
+    const first = ORDER[ri].find((k) => TICKETS[k][1] !== "ship" && !groupMembers(n).includes(k));
+    moveTicket(n, ri, first ?? null);
+    note(AT + " moved #" + n + " to the front of " + RELEASES[ri].name.split(" ")[0], c);
+  });
   if (st !== "ship" && ri >= 0) {
-    if (st === "queue") press("Move to the front", () => {
-      const first = ORDER[ri].find((k) => TICKETS[k][1] !== "ship" && !groupMembers(n).includes(k));
-      moveTicket(n, ri, first ?? null);
-      note(AT + " moved #" + n + " to the front of " + RELEASES[ri].name.split(" ")[0], c);
-    });
     // A ticket in an epic ships with its epic, so it has no release of its
     // own to choose: the epic is moved, on Milestones.
     const [inEpic] = epicOf(n);
