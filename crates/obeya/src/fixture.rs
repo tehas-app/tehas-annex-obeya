@@ -331,6 +331,12 @@ fn busy(state: &str) -> bool {
     matches!(state, "plan" | "build" | PHASE)
 }
 
+/// Why ticket `n`'s own text is not changed while it is planned or built,
+/// in industry's words.
+fn being_built(n: u64) -> String {
+    format!("#{n} is being blueprinted or built. Its text can change once that ends.")
+}
+
 /// Obeya's kind for a prototype state, as it reads industry's.
 fn obeya_kind(state: &str) -> String {
     let kind = kind_of(state);
@@ -823,13 +829,28 @@ impl State {
         self.items.get(&n).and_then(|i| i.parent).unwrap_or(n)
     }
 
-    /// A ticket whose text stays as it is (A13): it, or a ticket of its
-    /// epic, is being planned or built.
-    fn text_frozen(&self, n: u64) -> bool {
+    /// Why ticket `n`'s text stays as it is (A13) by the synced list, in
+    /// industry's words, or None: it, or a ticket of its epic, is being
+    /// planned or built. Industry's `text_frozen` on its synced view.
+    fn text_frozen(&self, n: u64) -> Option<String> {
+        if self.items.get(&n).is_some_and(|i| busy(&i.state)) {
+            return Some(being_built(n));
+        }
         let g = self.group(n);
-        self.items
+        let (k, _) = self
+            .items
             .iter()
-            .any(|(k, i)| self.group(*k) == g && busy(&i.state))
+            .find(|(k, i)| self.group(**k) == g && busy(&i.state))?;
+        Some(format!(
+            "#{k}, a part of epic #{g}, is being blueprinted or built. \
+             The epic's tickets keep their text until that ends."
+        ))
+    }
+
+    /// Whether a cycle, a blueprint turn or a refresh runs on ticket `n` by
+    /// its own state, as industry's `may_change` reads it.
+    fn own_busy(&self, n: u64) -> bool {
+        self.own(n).is_some_and(|i| busy(&i.state))
     }
 
     fn author(n: u64) -> &'static str {
@@ -1817,7 +1838,6 @@ impl World {
                 }
             });
         }
-        self.tell(Hint::Ticket(Some(BLUEPRINTED)));
         let mut v = self
             .lock()
             .view(BLUEPRINTED, self.now())
@@ -1830,8 +1850,15 @@ impl World {
         Some(reply(200, v))
     }
 
-    fn later(self: &Arc<Self>, n: u64, state: &'static str) {
-        let g = self.lock().generation;
+    /// Ticket `n` moves to prototype state `state` as industry moves it
+    /// after a press or at the end of a cycle: its own cache at once, the
+    /// list and the releases at the next sync pass.
+    pub fn moves(self: &Arc<Self>, n: u64, state: &'static str) {
+        let g = {
+            let mut s = self.lock();
+            s.acted.insert(n, state.to_owned());
+            s.generation
+        };
         let world = Arc::clone(self);
         tokio::spawn(async move {
             tokio::time::sleep(MOVES_AFTER).await;
@@ -2434,6 +2461,7 @@ impl World {
 
     /// A press or a close on ticket `n`, as industry's act takes it.
     async fn act(self: &Arc<Self>, n: u64, act: Act<'_>) -> Said {
+        let closes = matches!(act, Act::Close(_));
         let body = match act {
             Act::Press(Press::Reply { text }) => {
                 json!({"kind": PressKind::Reply.word(), "text": text})
@@ -2559,8 +2587,7 @@ impl World {
                 }
             }
             if let Some(next) = next {
-                w.lock().acted.insert(n, next.to_owned());
-                w.later(n, next);
+                w.moves(n, next);
             }
             let mut v = w.lock().view(n, w.now()).unwrap_or_else(|| json!({}));
             if kind == Some(PressKind::Answer) {
@@ -2571,6 +2598,11 @@ impl World {
         .await;
         // The press as industry keeps it for the ticket's flow (D17).
         w.pressed(n, &pressed, &r);
+        // Industry sends the ticket's hint as it takes a press; a close
+        // sends its own with the list's.
+        if r.ok() && !closes {
+            w.tell(Hint::Ticket(Some(n)));
+        }
         r
     }
 
@@ -2589,11 +2621,11 @@ impl World {
             if !s.items.contains_key(&n) {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             }
-            if s.text_frozen(n) {
-                return reply(
-                    409,
-                    json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
-                );
+            // Industry checks the synced list first, then the ticket's own
+            // state as it appends.
+            let own = s.own_busy(n).then(|| being_built(n));
+            if let Some(why) = s.text_frozen(n).or(own) {
+                return reply(409, json!({"error": why}));
             }
             s.points.entry(n).or_default().push(point.to_owned());
         }
@@ -2628,10 +2660,12 @@ impl World {
             if !s.items.contains_key(&n) {
                 return reply(404, json!({"error": "There is nothing here by that name."}));
             }
-            if s.text_frozen(n) {
+            // Industry reads only the ticket's own state here, never the
+            // synced list.
+            if s.own_busy(n) {
                 return reply(
                     409,
-                    json!({"error": format!("#{n} is being planned or built, or a part of its epic is. Its text stays as it is until that ends.")}),
+                    json!({"error": "a cycle, a blueprint turn or a refresh runs on it. Change it when that stops."}),
                 );
             }
             let was = s.items.get(&n).map(|i| (i.title.clone(), s.body_of(n, i)));

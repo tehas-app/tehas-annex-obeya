@@ -810,8 +810,8 @@ async fn a_press_tells_the_ticket_alone_and_leaves_the_basis() {
 }
 
 /// The state a press sets going changes at the end of a sync pass, as in
-/// industry: the press says nothing on the stream, and the change sends
-/// what the pass sends.
+/// industry: the press sends the ticket's hint as it is taken, and the
+/// change what the pass sends.
 #[tokio::test(start_paused = true)]
 async fn the_change_a_press_sets_going_tells_what_a_sync_pass_tells() {
     let world = Arc::new(Sample::new());
@@ -837,7 +837,15 @@ async fn the_change_a_press_sets_going_tells_what_a_sync_pass_tells() {
     while let Ok(h) = hints.try_recv() {
         heard.push(h);
     }
-    assert_eq!(heard, [a::Hint::Queue, a::Hint::Tickets, a::Hint::Releases]);
+    assert_eq!(
+        heard,
+        [
+            a::Hint::Ticket(Some(425)),
+            a::Hint::Queue,
+            a::Hint::Tickets,
+            a::Hint::Releases
+        ]
+    );
 }
 
 /// The factory takes up the blueprint sample's reply later, and the
@@ -1789,4 +1797,157 @@ async fn a_press_shows_its_ticket_after_at_once_and_the_list_at_the_sync_pass() 
     assert_eq!(listed_kind(&fx, 425).await, "queued");
     let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
     assert_ne!(after["basis"], before["basis"]);
+}
+
+/// Industry's no to an ask, by its kind and sentence, or None when the ask
+/// is taken.
+fn refused<T>(r: Result<T, Fail>) -> Option<(Why, Option<String>)> {
+    match r {
+        Ok(_) => None,
+        Err(Fail::Refused(r)) => Some((r.why, r.said)),
+        Err(_) => panic!("not a refusal"),
+    }
+}
+
+/// Industry's 409 with its sentence.
+fn conflict(why: &str) -> Option<(Why, Option<String>)> {
+    Some((Why::Conflict, Some(why.to_owned())))
+}
+
+const OWN_BUSY: &str =
+    "a cycle, a blueprint turn or a refresh runs on it. Change it when that stops.";
+const BUILT_431: &str = "#431 is being blueprinted or built. Its text can change once that ends.";
+
+fn ask_431() -> k::ChangeAsk {
+    k::ChangeAsk {
+        title: "Index ticket titles and bodies".to_owned(),
+        body: "## What\n\nIndex them.".to_owned(),
+    }
+}
+
+/// Right after Try again, the ticket's own state runs a cycle while the
+/// list still says it stopped: a change and a point are refused at once,
+/// as industry reads the ticket's own state for both.
+#[tokio::test(start_paused = true)]
+async fn right_after_try_again_a_change_and_a_point_are_refused_by_the_own_state() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let i = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(listed_kind(&fx, 431).await, "needs_person");
+    assert_eq!(
+        refused(i.change(on, 431, &ask_431()).await),
+        conflict(OWN_BUSY)
+    );
+    assert_eq!(
+        refused(i.add_point(on, 431, "One more point.").await),
+        conflict(BUILT_431)
+    );
+}
+
+/// After a cycle ends, the ticket's own state moves at once and the list
+/// at the next sync pass: a change is taken at once, and a point is
+/// refused on the stale list until the pass, as industry checks the
+/// synced list before the ticket's own state.
+#[tokio::test(start_paused = true)]
+async fn a_point_is_refused_on_a_stale_list_until_the_sync_pass() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let i = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(listed_kind(&fx, 431).await, "running");
+    world.moves(431, "review");
+    assert_eq!(
+        refused(i.add_point(on, 431, "One more point.").await),
+        conflict(BUILT_431)
+    );
+    assert_eq!(refused(i.change(on, 431, &ask_431()).await), None);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(refused(i.add_point(on, 431, "One more point.").await), None);
+}
+
+/// A part of an epic being built keeps the epic's text by the synced
+/// list, in industry's words, while a change reads the ticket's own state.
+#[tokio::test(start_paused = true)]
+async fn a_point_on_an_epic_with_a_part_being_built_is_refused_by_the_list() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let i = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(
+        refused(i.add_point(on, 432, "One more point.").await),
+        conflict(
+            "#431, a part of epic #430, is being blueprinted or built. \
+             The epic's tickets keep their text until that ends."
+        )
+    );
+}
+
+/// Every press industry takes sends the ticket's hint at once, before any
+/// sync pass.
+#[tokio::test(start_paused = true)]
+async fn a_taken_press_sends_the_ticket_hint() {
+    let world = Arc::new(Sample::new());
+    let fx = Fx::with(
+        Arc::new(FixtureIndustry(Arc::clone(&world))),
+        Arc::clone(&world),
+    );
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    let mut hints = FixtureIndustry(Arc::clone(&world)).hints(on).await.unwrap();
+    let (status, got) = fx
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(hints.try_recv().ok(), Some(a::Hint::Ticket(Some(431))));
 }
