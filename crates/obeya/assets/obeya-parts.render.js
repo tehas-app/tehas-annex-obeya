@@ -29,6 +29,7 @@ export function input(st) {
   Object.defineProperties(s, {
     tickets: { get: () => t().tickets, enumerable: true },
     readable: { get: () => t().readable, enumerable: true },
+    leftOut: { get: () => t().leftOut, enumerable: true },
     releases: { get: () => r().releases, enumerable: true },
     releasesError: { get: () => r().releasesError, enumerable: true },
     noReleases: { get: () => r().noReleases, enumerable: true },
