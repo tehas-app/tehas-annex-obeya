@@ -7,6 +7,11 @@ pub const PINS_MAX: usize = 5;
 pub const FILE_BYTES: usize = 10 << 20;
 const FILES_PER_MESSAGE: usize = 5;
 pub const CHATS_LISTED: usize = 200;
+/// A file's name: one plain line of 1 to this many characters.
+pub const FILE_NAME_CHARS: usize = 200;
+/// The words of a search: past this many characters a search finds
+/// nothing, and the page's address keeps no more of them.
+pub const SEARCH_CHARS: usize = 200;
 /// A hold's reason, posted on the ticket: one line, 1 to this many characters.
 pub const HOLD_REASON_CHARS: usize = 300;
 

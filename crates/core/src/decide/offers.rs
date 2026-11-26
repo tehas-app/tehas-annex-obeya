@@ -278,7 +278,10 @@ pub fn point_on(t: &Ticket, here: bool, point: Option<&str>) -> Result<String, N
     }
     text_open(t, None)?;
     point.and_then(text::point_of).ok_or_else(|| {
-        No::why("give the point as one or two plain sentences of at most 500 characters")
+        No::why(format!(
+            "give the point as one or two plain sentences of at most {} characters",
+            text::POINT_CHARS
+        ))
     })
 }
 

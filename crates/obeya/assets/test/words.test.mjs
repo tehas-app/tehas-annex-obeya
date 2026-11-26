@@ -108,6 +108,13 @@ test("the debug form's limits are ReportAsk's", () => {
   assert.equal(field("instead"), rustConst(asks, "SAID_MAX"));
 });
 
+test("an address keeps as many search words as decide::limits takes", () => {
+  const most = rustConst(source("../core/src/decide/limits.rs"), "SEARCH_CHARS");
+  const route = page("obeya-route.js");
+  assert.equal(+one(route, /r\.q = \(p\.q \|\| ""\)\.trim\(\)\.slice\(0, (\d+)\);/, "the search words")[1], most);
+  assert.equal(+one(route, /l\.filter = p\.filter\.slice\(0, (\d+)\);/, "a list's filter")[1], most);
+});
+
 test("the chat id form is decide::refs's", () => {
   const chars = one(refs, /const CHAT_ID_CHARS: &\[u8\] = b"([a-z0-9]+)";/, "CHAT_ID_CHARS")[1];
   const len = rustConst(refs, "CHAT_ID_LEN");

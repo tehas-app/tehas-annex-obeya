@@ -2715,7 +2715,10 @@ impl World {
         if point.is_empty() || point.chars().count() > decide::text::POINT_CHARS {
             return reply(
                 400,
-                json!({"error": "A point is one or two sentences, at most 500 characters."}),
+                json!({"error": format!(
+                    "A point is one or two sentences, at most {} characters.",
+                    decide::text::POINT_CHARS
+                )}),
             );
         }
         {

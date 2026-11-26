@@ -14,8 +14,17 @@ pub fn session_text(n: u64) -> String {
 
 /// The press that adds a point agreed in a chat to a ticket's text.
 pub const ADD_TO_TICKET: &str = "Add to the ticket";
+/// The most characters a point has, as industry takes it, as a literal:
+/// the tool's words for the model are a `&'static str` and are built
+/// from it with `concat!`. Code reads [`POINT_CHARS`].
+#[macro_export]
+macro_rules! point_chars {
+    () => {
+        500
+    };
+}
 /// The most characters a point has, as industry takes it.
-pub const POINT_CHARS: usize = 500;
+pub const POINT_CHARS: usize = point_chars!();
 /// What the helper says when it offers the press: a text change ends a
 /// go-ahead, as the factory treats one.
 pub const ENDS_GO_AHEAD: &str =
