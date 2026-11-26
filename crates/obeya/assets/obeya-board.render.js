@@ -2,7 +2,7 @@
 // move a ticket or its epic; the board is drawn from its answer.
 import { createEffect, html, isPending } from "./kit/vendor/solid.js";
 import { releases } from "./obeya-data.render.js";
-import { ICON, Mini, epicId, foot, head, icon, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
+import { ICON, Mini, epicId, foot, head, icon, leftOutLine, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { dropOf, model, refuses } from "./obeya-board.model.js";
 import { inReview, isCurrent, planning } from "./obeya-text.js";
 /** @import { Board, BoardUnit, Card, Col, Press, Shown } from "./obeya-types" */
@@ -56,18 +56,8 @@ function scroller(at) {
   return null;
 }
 
-/**
- * Hold to drag, by pointer, the same for a mouse, a pen and a touch: a press
- * held for a second wiggles the ticket or the epic and then lifts it, and
- * only then does it follow the pointer. A press let go or moved more than
- * SLOP before that is a press or a scroll, never a move. Letting go drops
- * it where the board shows; Escape, a cancelled or lost pointer, a mouse let
- * go outside the window or a new drawing of the board puts it back. HTML5
- * drag and drop is not used: a browser starts its own drag after a few
- * pixels, before the hold is done.
- * @param {HTMLElement} node @param {(t: Element) => boolean} own
- * @param {{ lift: () => void, over: (x: number, y: number) => void, drop: () => void, end: () => void }} on
- */
+/** Hold to drag (obeya-types.d.ts, BoardUnit). @param {HTMLElement} node @param {(t: Element) => boolean} own
+ * @param {{ lift: () => void, over: (x: number, y: number) => void, drop: () => void, end: () => void }} on */
 function holdToDrag(node, own, on) {
   let timer = 0, armed = false, roll = 0, x0 = 0, y0 = 0, x = 0, y = 0, kind = "";
   /** @type {number | undefined} */
@@ -307,7 +297,7 @@ export const mount = viewOn((props, ctx, board) => {
       onClick=${pressing(() => emit("apply"))}>${x.applying ? "Applying…" : "Apply plan"}</button></div>`;
     const save = html`<span class=${"obeya-off obeya-save-state" + (x.save === "saving" ? " obeya-saving" : "")} id="obeya-board-save">${x.save === "saving" ? "Saving…" : x.save === "saved" ? "✓ All changes saved" : "Changes are saved as you make them."}</span>`;
     return [head("Milestones", x.lead, close, auto),
-      html`<div class="obeya-sheet-body obeya-board-body">${banner}<div class=${"obeya-board-cols" + (x.preview ? " obeya-previewing" : "")}>${x.cols.map((col, ci) => column(x, col, ci))}</div></div>`,
+      html`<div class="obeya-sheet-body obeya-board-body">${banner}${leftOutLine(x.leftOut)}<div class=${"obeya-board-cols" + (x.preview ? " obeya-previewing" : "")}>${x.cols.map((col, ci) => column(x, col, ci))}</div></div>`,
       foot(save, html`<button class="obeya-btn" type="button" onClick=${press(close)}>Done</button>`)];
   };
   // Asked again after a move or a change: the board says it is busy.

@@ -8,15 +8,36 @@ use super::state;
 use super::tickets::{Ticket, TryIt};
 
 /// Tickets whose stage changed between two reads: (number, kind before,
-/// kind now). The first read changes nothing.
+/// kind now). The first read changes nothing, and nor does a read that
+/// failed (`unread`) on either side: its stage is not known.
 pub fn changes(before: &[Ticket], now: &[Ticket]) -> Vec<(u64, String, String)> {
-    let was: BTreeMap<u64, &str> = before.iter().map(|t| (t.n, t.kind.as_str())).collect();
+    let was: BTreeMap<u64, &str> = before
+        .iter()
+        .filter(|t| !t.unread)
+        .map(|t| (t.n, t.kind.as_str()))
+        .collect();
     now.iter()
+        .filter(|t| !t.unread)
         .filter_map(|t| {
             let old = *was.get(&t.n)?;
             (old != t.kind && state::stage_name(old) != state::stage_name(&t.kind))
                 .then(|| (t.n, old.to_owned(), t.kind.clone()))
         })
+        .collect()
+}
+
+/// Tickets whose view, as the list shows it, changed between two reads:
+/// its title, kind, words or freeze. Wider than [`changes`], which is only
+/// of stage names. The first read changes nothing.
+pub fn moved(before: &[Ticket], now: &[Ticket]) -> Vec<u64> {
+    let was: BTreeMap<u64, &Ticket> = before.iter().map(|t| (t.n, t)).collect();
+    now.iter()
+        .filter(|t| {
+            was.get(&t.n).is_some_and(|o| {
+                (&o.title, &o.kind, &o.says, o.frozen) != (&t.title, &t.kind, &t.says, t.frozen)
+            })
+        })
+        .map(|t| t.n)
         .collect()
 }
 

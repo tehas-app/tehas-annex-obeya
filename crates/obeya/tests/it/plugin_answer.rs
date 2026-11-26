@@ -6,7 +6,7 @@
 //! open to the person.
 
 use hyper::Method;
-use obeya_core::asks::{AnswerAsk, Choice, Press};
+use obeya_core::asks::{AnswerAsk, Choice, Press, PressKind};
 use obeya_core::{answers, decide};
 use serde_json::{Value, json};
 
@@ -104,7 +104,7 @@ fn an_answer_by_a_plugin_is_never_the_persons_press() {
     ] {
         assert!(!decide::presses::waits_already(
             read.waiting().as_ref(),
-            "answer",
+            PressKind::Answer,
             Some(label)
         ));
         assert_eq!(

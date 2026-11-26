@@ -57,13 +57,13 @@ fn json_of(name: &str) -> Value {
 }
 
 /// A route's sample: its status and its body.
-fn sample(name: &str) -> (u16, Value) {
+pub(crate) fn sample(name: &str) -> (u16, Value) {
     let v = json_of(name);
     let status = u16::try_from(v["status"].as_u64().expect("a status")).unwrap();
     (status, v["body"].clone())
 }
 
-fn body(name: &str) -> Value {
+pub(crate) fn body(name: &str) -> Value {
     let (status, b) = sample(name);
     assert!(status == 200 || status == 201, "{name} is {status}");
     b
@@ -390,6 +390,54 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
     // The other tickets read as in tickets.json.
     assert_eq!(by[&406].stage, Some(Stage::Build));
     assert!(!by[&431].frozen);
+}
+
+/// A ticket whose closing pull requests industry could not read says so
+/// with `changes_unread`, and draws none: Obeya reads the flag, so the page
+/// says they cannot be read, never that there are none (OB-80). The other
+/// recorded views say false; absent is false, and a flag that is not a
+/// boolean makes the view unreadable. The sample is industry's own, of a
+/// ticket in line (tehas-industry#1780).
+#[test]
+fn a_ticket_whose_pull_requests_were_not_read_says_so() {
+    let name = "ticket.changes-unread.json";
+    let bytes = serde_json::to_vec(&body(name)).unwrap();
+    let v = read::ticket(200, &bytes)
+        .expect("reads")
+        .read()
+        .expect("a view");
+    assert!(v.read.changes_unread);
+    // Its progress stands, with no pull request in it.
+    let rows = &v.doc.as_json()["progress"]["detail"]["rows"];
+    assert!(rows.as_array().is_some_and(|r| !r.is_empty()), "{rows}");
+    let mut parts = rows
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|r| r.as_array().into_iter().flatten());
+    assert!(parts.all(|p| p["kind"] != "link"), "{rows}");
+    for name in [
+        "ticket.json",
+        "ticket.running.json",
+        "ticket.ready.json",
+        "act.json",
+    ] {
+        let v: answers::View = answers::read(&body(name)).unwrap_or_else(|| panic!("{name}"));
+        assert!(!v.changes_unread, "{name}");
+    }
+    let mut b = body("ticket.json");
+    b.as_object_mut().unwrap().remove("changes_unread");
+    assert!(
+        !answers::read::<answers::View>(&b)
+            .expect("reads")
+            .changes_unread
+    );
+    b["changes_unread"] = json!("true");
+    let bytes = serde_json::to_vec(&b).unwrap();
+    assert!(matches!(
+        read::ticket(200, &bytes).and_then(answers::Ticket::read),
+        Err(Fail::Unreadable)
+    ));
 }
 
 /// The kind and the data of each event of the stream sample, as its lines
@@ -1574,10 +1622,12 @@ async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
         obeya::fixture::Sample {
             unplanned: false,
             presses: true,
+            changes: true,
             managed: false,
             rolling: obeya::fixture::Rolling::Off,
             plugins: obeya::fixture::Plugins::None,
             blueprint: obeya::fixture::Blueprint::Off,
+            left_out: false,
         },
         0,
     );
@@ -1964,7 +2014,7 @@ async fn each_named_method_reads_industrys_samples() {
         let w = a.read.waiting().unwrap();
         assert_eq!(
             (w.kind, w.label, w.stale),
-            ("answer", label, false),
+            (PressKind::Answer, label, false),
             "{name}"
         );
         assert_eq!(
@@ -2499,6 +2549,12 @@ fn decoders() -> Vec<(&'static str, Decode)> {
         ("who.factory.json", |s, b| read::access(s, b).map(drop)),
         ("tickets.json", |s, b| read::tickets(s, b).map(drop)),
         ("releases.json", |s, b| read::releases(s, b).map(drop)),
+        ("tickets.left-out.json", |s, b| {
+            read::tickets(s, b).map(drop)
+        }),
+        ("releases.left-out.json", |s, b| {
+            read::releases(s, b).map(drop)
+        }),
         ("ticket.json", |s, b| read::ticket(s, b)?.read().map(drop)),
         ("session.json", |s, b| read::console(s, b).map(drop)),
         ("plan.json", |s, b| read::plan(s, b).map(drop)),
@@ -2549,6 +2605,12 @@ fn a_field_dropped_from_a_yes_is_unreadable_not_empty() {
             vec!["factory", "managed", "generatedAt", "tickets"],
         ),
         ("releases.json", vec!["slots", "basis"]),
+        // `left_out` is optional: without it, nothing was left out.
+        (
+            "tickets.left-out.json",
+            vec!["factory", "managed", "generatedAt", "tickets"],
+        ),
+        ("releases.left-out.json", vec!["slots", "basis"]),
         ("ticket.json", VIEW_FIELDS.to_vec()),
         (
             "session.json",
