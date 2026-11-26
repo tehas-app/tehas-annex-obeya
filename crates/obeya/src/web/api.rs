@@ -20,7 +20,7 @@ use super::requests::{
     MoveBody, PinBody, PressAsk, PressLineBody, ReleaseBody, RemoveBody, ReportBody, SayBody,
     SessionAsk, ShareBody, TicketAct, UploadBody, Versioned,
 };
-use super::{App, Out, Who, error, json_reply, ok, sign_in};
+use super::{App, Out, Who, error, json_reply, ok, sign_in, store_failed};
 use crate::config::Limits;
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::turn::{self, Mode};
@@ -29,7 +29,7 @@ use obeya_core::asks::{
     ApplyAsk, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, SubAsk,
 };
 use obeya_core::decide;
-use obeya_core::decide::releases::Slot;
+use obeya_core::decide::releases::{Slot, Write};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::On;
 use obeya_store::{
@@ -57,10 +57,6 @@ fn stale(version: u32) -> R {
         StatusCode::CONFLICT,
         &json!({"error": super::STALE, "stale": true, "version": version}),
     )
-}
-
-fn store_failed() -> R {
-    error(StatusCode::INTERNAL_SERVER_ERROR, super::WENT_WRONG)
 }
 
 /// What a request whose body does not read as its route's says, where the
@@ -132,7 +128,7 @@ pub(super) async fn route(
             let f = (*f).to_owned();
             let st = match app.standing(&who, &f).await {
                 Ok(st) => st,
-                Err(r) => return r,
+                Err(s) => return super::shut(s),
             };
             factory(app, &who, &f, st, method, rest, q, &body).await
         }
@@ -231,13 +227,7 @@ fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::HISTORY_FORGOTTEN),
     };
     for (f, cid) in &gone {
-        app.hub.to_person(
-            &who.login,
-            f,
-            News::ChatRemoved {
-                cid: cid.to_owned(),
-            },
-        );
+        chat_gone(app, who, f, cid);
     }
     for f in app.config.factories.keys() {
         app.send_needs(&who.login, f);
@@ -289,11 +279,13 @@ async fn factory(
                 Ok(a) => ApplyAsk { basis: a.basis },
                 Err(r) => return r,
             };
-            let r = releases_reply(app, who, app.industry.apply(on(who, f), &ask).await);
-            if r.status() == StatusCode::OK {
-                app.hub.to_factory(f, News::ReleasesChanged);
-            }
-            r
+            written(
+                app,
+                who,
+                f,
+                Write::Apply,
+                app.industry.apply(on(who, f), &ask).await,
+            )
         }
         // The two presses of a release (D10), as the person: neither merges
         // on its own.
@@ -302,20 +294,12 @@ async fn factory(
             let Some(kind) = kind.and_then(|b| ReleaseKind::of(&b.kind)) else {
                 return bad("A release press names a minor or a patch.");
             };
-            let pressed = if *step == "prepare" {
-                app.industry.prepare(on(who, f), kind).await
+            let (write, pressed) = if *step == "prepare" {
+                (Write::Prepare, app.industry.prepare(on(who, f), kind).await)
             } else {
-                app.industry.release(on(who, f), kind).await
+                (Write::Release, app.industry.release(on(who, f), kind).await)
             };
-            let r = releases_reply(app, who, pressed);
-            // A refused release may still have changed the releases: an
-            // automatic bump whose release gained a ticket is closed (D13).
-            if r.status() == StatusCode::OK
-                || (*step == "release" && r.status() == StatusCode::CONFLICT)
-            {
-                app.hub.to_factory(f, News::ReleasesChanged);
-            }
-            r
+            written(app, who, f, write, pressed)
         }
         (&Method::POST, ["releases", "move"]) => {
             let sent = body.read::<MoveBody>();
@@ -334,11 +318,8 @@ async fn factory(
                 // someone else's is refused rather than made elsewhere.
                 basis: m.basis,
             };
-            let r = releases_reply(app, who, app.industry.move_unit(on(who, f), &ask).await);
-            if r.status() == StatusCode::OK {
-                app.hub.to_factory(f, News::ReleasesChanged);
-            }
-            r
+            let moved = app.industry.move_unit(on(who, f), &ask).await;
+            written(app, who, f, Write::Move, moved)
         }
         (&Method::POST, ["chats"]) => new_chat(app, who, f),
         (&Method::GET, ["chats", cid]) => chat_view(app, who, f, cid),
@@ -428,6 +409,15 @@ async fn factory(
         (&Method::GET, ["live"]) => live(app, who, f),
         _ => super::not_found(),
     }
+}
+
+/// A write to the releases answered as the page reads it, and the
+/// factory's pages told when industry's outcome changed the releases.
+fn written<T>(app: &App, who: &Who, f: &str, write: Write, r: Result<Answered<T>, Fail>) -> R {
+    if decide::releases::changed(write, &r) {
+        app.hub.to_factory(f, News::ReleasesChanged);
+    }
+    releases_reply(app, who, r)
 }
 
 /// A release answer as the page reads it: industry's document in Obeya's
@@ -1377,6 +1367,14 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
         Ok(_) => return not_here(),
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::CHAT_FORGOTTEN),
     }
+    chat_gone(app, who, f, cid);
+    app.send_needs(&who.login, f);
+    ok(&json!({"removed": true, "logged": logged}))
+}
+
+/// Tells the person's pages that a chat is gone; only once the store has
+/// removed it (hard rule 3).
+fn chat_gone(app: &App, who: &Who, f: &str, cid: &str) {
     app.hub.to_person(
         &who.login,
         f,
@@ -1384,8 +1382,6 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
             cid: cid.to_owned(),
         },
     );
-    app.send_needs(&who.login, f);
-    ok(&json!({"removed": true, "logged": logged}))
 }
 
 async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {

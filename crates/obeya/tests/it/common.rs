@@ -1288,6 +1288,29 @@ impl World {
         cookie.split(';').next().unwrap().to_owned()
     }
 
+    /// Asks to remove the person's chat `cid` in factory acme, with a
+    /// logbook entry when `log`.
+    pub async fn remove_chat(&self, cookie: &str, cid: &str, log: bool) -> Got {
+        self.call(
+            Method::DELETE,
+            &format!("/api/f/acme/chats/{cid}"),
+            Some(json!({"log": log, "answers_ask": false})),
+            Some(cookie),
+        )
+        .await
+    }
+
+    /// Asks to clear the person's history, confirmed.
+    pub async fn clear_history(&self, cookie: &str) -> Got {
+        self.call(
+            Method::POST,
+            "/api/history/clear",
+            Some(json!({"confirm": "clear"})),
+            Some(cookie),
+        )
+        .await
+    }
+
     pub async fn call(
         &self,
         method: Method,
