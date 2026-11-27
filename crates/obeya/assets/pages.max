@@ -445,11 +445,24 @@
 # over the base's 15918, so its line is 15952; the total its own 398 over
 # the base's 409341, so its line is 409739; the room the list and the
 # total held at e31acea was spent by OB-105 and OB-114 on v2).
+# Raised for OB-115, a correctness change under the owner's ruling of
+# 2026-11-26: the news that brings the releases back tells no ticket it
+# moved release, hard rule 4; the owner, 2026-11-26. The first view grows by
+# its measured 211 bytes of script (obeya-page.js: rowNews, which holds the
+# news in its order so a test can pin it, reads whether the releases could
+# be read before the news and after it, and hands both to the note; the
+# page's ticketNow moves out of start beside it), and the presses (acts) by
+# their measured 148 (told hands both on, and reads the feed no more; the
+# note checks them, and its typedef names them and the limit: a real move
+# made while the releases are unread is not told). Re-measured on v2
+# 977bb49 (through OB-57 c85ae1d) and on v2 44cba6c (with OB-57 df753b6):
+# the same 211 and 148, so the first view's line is 217772 and the presses'
+# 41234; the total grows by their sum, 359, to 410098.
 library solid 123689
-page obeya 217561 59699
-total obeya 409739 111409
+page obeya 217772 59699
+total obeya 410098 111409
 lazy account 4507
-lazy acts 41086
+lazy acts 41234
 lazy board 46344
 lazy columns 8761
 lazy commands 5056

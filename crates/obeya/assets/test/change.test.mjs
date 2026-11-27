@@ -40,3 +40,14 @@ test("releases that cannot be read are no move to another release (OB-57)", () =
   assert.equal(note({ n: 440, was, now: { ...lost, hold: true }, unread: true, here: false, there: false }), "#440 is on hold, by someone.");
   assert.equal(note({ n: 440, was, now: lost, here: false, there: false }), "#440 moved to another release, by someone.");
 });
+
+test("releases read again after they could not be read are no move either (OB-115)", () => {
+  // The news that brings the releases back gives every ticket its slot again.
+  const lost = { ...was, release: null };
+  assert.equal(note({ n: 440, was: lost, now: was, wasUnread: true, here: false, there: false }), null);
+  // What else changed in that news is still said.
+  assert.equal(note({ n: 440, was: lost, now: { ...was, stage: "In review" }, wasUnread: true, here: false, there: false }), "#440 moved to In review, by the factory.");
+  assert.equal(note({ n: 440, was: lost, now: { ...was, hold: true }, wasUnread: true, here: false, there: false }), "#440 is on hold, by someone.");
+  // Once both sides are read, a move is a move again.
+  assert.equal(note({ n: 440, was, now: { ...was, release: "next" }, wasUnread: false, here: false, there: false }), "#440 moved to another release, by someone.");
+});
