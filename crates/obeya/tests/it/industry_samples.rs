@@ -230,7 +230,7 @@ fn every_answer_reads_as_its_type() {
         closed.said,
         "#433 is closed as not planned. Its pull request #512 stays open."
     );
-    assert!(closed.view.doc.as_json().get("said").is_none());
+    assert!(closed.view.doc.fields().get("said").is_none());
     for name in ["ticket.json", "act.close.json"] {
         let b = body(name);
         let last = b["actions"].as_array().unwrap().last().unwrap().clone();
@@ -372,11 +372,18 @@ fn a_ticket_in_a_plugins_phase_reads_by_its_name_and_frozen() {
         obeya_core::answers::Verbatim::parse(body("ticket.phase.json").to_string().as_bytes())
             .expect("JSON");
     d.plain_view();
-    let v = d.as_json();
-    let text = v.to_string();
+    let v = d.fields();
+    let text = v.json();
     assert_eq!(text.matches("tehas:p-").count(), 1, "{text}");
-    assert_eq!(v["state"]["says"], "In audit-review.");
-    assert_eq!(v["progress"]["stages"][3]["fact"]["text"], "audit-review");
+    assert_eq!(v.at("state").text("says"), Some("In audit-review."));
+    assert_eq!(
+        v.at("progress")
+            .at("stages")
+            .item(3)
+            .at("fact")
+            .text("text"),
+        Some("audit-review")
+    );
     // The ticket list: #436 is kept, under no known stage, and frozen.
     let places = crate::common::places_in(&body("releases.json"));
     let (list, _) = crate::common::tickets_in(&body("tickets.phase.json"), &places).unwrap();
@@ -408,14 +415,22 @@ fn a_ticket_whose_pull_requests_were_not_read_says_so() {
         .expect("a view");
     assert!(v.read.changes_unread);
     // Its progress stands, with no pull request in it.
-    let rows = &v.doc.as_json()["progress"]["detail"]["rows"];
-    assert!(rows.as_array().is_some_and(|r| !r.is_empty()), "{rows}");
+    let rows = v.doc.fields().at("progress").at("detail").at("rows");
+    assert!(
+        rows.items().is_some_and(|r| !r.is_empty()),
+        "{}",
+        rows.json()
+    );
     let mut parts = rows
-        .as_array()
+        .items()
         .into_iter()
         .flatten()
-        .flat_map(|r| r.as_array().into_iter().flatten());
-    assert!(parts.all(|p| p["kind"] != "link"), "{rows}");
+        .flat_map(|r| r.items().into_iter().flatten());
+    assert!(
+        parts.all(|p| p.text("kind") != Some("link")),
+        "{}",
+        rows.json()
+    );
     for name in [
         "ticket.json",
         "ticket.running.json",
@@ -518,7 +533,7 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
     let mut envelopes = Vec::new();
     for (kind, data) in events_of(&text("events.envelopes.sse")) {
         match read::hint_of(&kind, data.as_bytes()) {
-            Hint::Factory { name, envelope } => {
+            Some(Hint::Factory { name, envelope }) => {
                 assert_eq!(name, kind);
                 assert_eq!(envelope, data, "{name}: as it came");
                 let e: Value = serde_json::from_str(&envelope).unwrap();
@@ -538,10 +553,14 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
             "factory.limit-changed"
         ]
     );
-    // A name the kit does not list, and an envelope that is not one line
-    // of a JSON object, are passed over: never guessed or rewritten.
+    // A name the kit does not list is passed over; an envelope that is
+    // not one line of a JSON object is no hint: what cannot be read is
+    // never passed on or rewritten (A6, OB-46).
     let one = r#"{"api":1,"event":"cycle.started"}"#;
-    assert_eq!(read::hint_of("cycle.renamed", one.as_bytes()), Hint::Other);
+    assert_eq!(
+        read::hint_of("cycle.renamed", one.as_bytes()),
+        Some(Hint::Other)
+    );
     for bad in [
         "{\"api\":1,\n\"event\":\"cycle.started\"}",
         "[1]",
@@ -550,7 +569,7 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
     ] {
         assert_eq!(
             read::hint_of("cycle.started", bad.as_bytes()),
-            Hint::Other,
+            None,
             "{bad}"
         );
     }
@@ -563,7 +582,11 @@ fn each_envelope_of_the_stream_is_passed_on_as_it_came() {
 fn the_reserved_plugin_and_annex_subjects_are_passed_over() {
     for kind in ["plugin-x", "annex-x"] {
         let one = format!(r#"{{"api":1,"event":"{kind}"}}"#);
-        assert_eq!(read::hint_of(kind, one.as_bytes()), Hint::Other, "{kind}");
+        assert_eq!(
+            read::hint_of(kind, one.as_bytes()),
+            Some(Hint::Other),
+            "{kind}"
+        );
     }
 }
 
@@ -978,11 +1001,11 @@ async fn obeyas_client_reads_industrys_answers_over_http() {
             hints.as_slice(),
             [
                 Hint::Queue,
-                Hint::Ticket(Some(432)),
+                Hint::Ticket(432),
                 Hint::Queue,
                 Hint::Tickets,
                 Hint::Releases,
-                Hint::Refill(Some(_)),
+                Hint::Refill(_),
                 Hint::SignedOut,
             ]
         ),
@@ -1437,7 +1460,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
     };
     let (recorded, not_yours, nothing_waits) = (answer(1, &by), answer(1, "bea"), answer(9, &by));
     let stale = ApplyAsk {
-        basis: AsCame::of(&json!("0000")),
+        basis: AsCame::of(json!("0000")),
     };
     let merge = CommentAsk {
         text: "Merge it.".into(),
@@ -1638,7 +1661,7 @@ async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
     };
     let retry = Press::AsCame {
         kind: PressKind::Retry,
-        act: AsCame::of(&json!({"kind": "retry"})),
+        act: AsCame::of(json!({"kind": "retry"})),
     };
     let completed = Close {
         reason: CloseReason::Completed,
@@ -1735,7 +1758,7 @@ fn said_in(name: &str) -> Option<String> {
 fn start() -> Press {
     Press::AsCame {
         kind: PressKind::Start,
-        act: AsCame::of(&json!({"kind": "start"})),
+        act: AsCame::of(json!({"kind": "start"})),
     }
 }
 
@@ -1914,7 +1937,11 @@ async fn each_named_method_reads_industrys_samples() {
         let Ok(Board::Read(a)) = playing(name).await.releases(ON).await else {
             panic!("{name} is a board");
         };
-        assert_eq!(a.doc.as_json(), &body(name), "{name}: the document whole");
+        assert_eq!(
+            a.doc.fields().json(),
+            body(name).to_string(),
+            "{name}: the document whole"
+        );
         let unread = matches!(a.read, ReleasesAnswer::Unread(_));
         assert_eq!(unread, name == "releases.unread.json", "{name}");
     }
@@ -1925,7 +1952,7 @@ async fn each_named_method_reads_industrys_samples() {
         ("ticket.ready.json", 433),
     ] {
         let t = playing(name).await.ticket(ON, n).await.unwrap();
-        assert_eq!(t.doc.as_json(), &body(name), "{name}");
+        assert_eq!(t.doc.fields().json(), body(name).to_string(), "{name}");
         assert_eq!(t.view.as_ref().map(|v| v.issue), Some(n), "{name}");
         assert_eq!(t.read().unwrap().read.issue, n, "{name}");
     }
@@ -1947,9 +1974,12 @@ async fn each_named_method_reads_industrys_samples() {
     assert!(decide::console::session_piece(&Console::Piece(p)).is_some());
 
     let a = playing("plan.json").await.plan(ON).await.unwrap();
-    assert_eq!((a.read.moved, a.doc.as_json()), (1, &body("plan.json")));
+    assert_eq!(
+        (a.read.moved, a.doc.fields().json()),
+        (1, body("plan.json").to_string())
+    );
     let apply = ApplyAsk {
-        basis: AsCame::of(&json!("b-1")),
+        basis: AsCame::of(json!("b-1")),
     };
     assert!(
         playing("apply.json")
@@ -1966,7 +1996,7 @@ async fn each_named_method_reads_industrys_samples() {
         (Why::Conflict, said_in("apply.stale.json"))
     );
     let to = MoveAsk {
-        pin: AsCame::of(&json!({"issue": 431})),
+        pin: AsCame::of(json!({"issue": 431})),
         to: Place::Slot(Slot::Next),
         at: None,
         basis: None,
@@ -2004,7 +2034,10 @@ async fn each_named_method_reads_industrys_samples() {
         .press(ON, 432, &start())
         .await
         .unwrap();
-    assert_eq!((a.read.issue, a.doc.as_json()), (432, &body("act.json")));
+    assert_eq!(
+        (a.read.issue, a.doc.fields().json()),
+        (432, body("act.json").to_string())
+    );
     let r = refusal(
         playing("act.refused.json")
             .await
@@ -2028,7 +2061,7 @@ async fn each_named_method_reads_industrys_samples() {
         ("act.answer.words.json", None),
     ] {
         let a = playing(name).await.press(ON, 434, &ask).await.unwrap();
-        assert_eq!(a.doc.as_json(), &body(name), "{name}");
+        assert_eq!(a.doc.fields().json(), body(name).to_string(), "{name}");
         let w = a.read.waiting().unwrap();
         assert_eq!(
             (w.kind, w.label, w.stale),
@@ -2077,10 +2110,10 @@ async fn each_named_method_reads_industrys_samples() {
         c.said,
         "#433 is closed as not planned. Its pull request #512 stays open."
     );
-    assert!(c.view.doc.as_json().get("said").is_none());
+    assert!(c.view.doc.fields().get("said").is_none());
     let mut want = body("act.close.json");
     want.as_object_mut().unwrap().remove("said");
-    assert_eq!(c.view.doc.as_json(), &want);
+    assert_eq!(c.view.doc.fields().json(), want.to_string());
     // A close answered with the view alone, as any other press, is
     // unreadable: industry 2.0 always says its sentence.
     let c = playing("ticket.json")
@@ -2197,11 +2230,11 @@ async fn the_hints_are_obeyas_kinds() {
             over_http.as_slice(),
             [
                 Hint::Queue,
-                Hint::Ticket(Some(432)),
+                Hint::Ticket(432),
                 Hint::Queue,
                 Hint::Tickets,
                 Hint::Releases,
-                Hint::Refill(Some(r)),
+                Hint::Refill(r),
                 Hint::SignedOut,
             ] if r.tickets == [432] && r.release.starts_with("0.11 ")
         ),
@@ -2214,8 +2247,12 @@ async fn the_hints_are_obeyas_kinds() {
     );
     assert!(a.keyed && a.session && a.body.is_empty());
     // A comment is no hint; a kind Obeya does not act on, `chat` among
-    // them, is passed on as one it passes over; data that does not read
-    // names nothing.
+    // them, is passed on as one it passes over. A ticket event whose data
+    // does not read still re-reads the list, as `Tickets`: the event said
+    // something changed, and no ticket number is claimed that Obeya could
+    // not read (F7). A refill whose data does not read is no hint: a
+    // release it guessed is worth nothing, unlike a list re-read (A6,
+    // OB-46).
     assert_eq!(read::hint(b": keep\n\n"), None);
     assert_eq!(
         read::hint(b"event: chat\ndata: {\"issue\": 431}\n\n"),
@@ -2223,12 +2260,13 @@ async fn the_hints_are_obeyas_kinds() {
     );
     assert_eq!(
         read::hint(b"event: ticket\ndata: not json\n\n"),
-        Some(Hint::Ticket(None))
+        Some(Hint::Tickets)
     );
     assert_eq!(
-        read::hint(b"event: refill\ndata: {}\n\n"),
-        Some(Hint::Refill(None))
+        read::hint(b"event: ticket\ndata: {}\n\n"),
+        Some(Hint::Tickets)
     );
+    assert_eq!(read::hint(b"event: refill\ndata: {}\n\n"), None);
 }
 
 /// What each named method sends is what its caller sends today, byte for
@@ -2289,7 +2327,7 @@ async fn each_named_method_sends_todays_bytes() {
             .apply(
                 ON,
                 &ApplyAsk {
-                    basis: AsCame::of(&body["basis"]),
+                    basis: AsCame::of(body["basis"].clone()),
                 },
             )
             .await;
@@ -2308,7 +2346,7 @@ async fn each_named_method_sends_todays_bytes() {
     ] {
         let to = body["to"].as_str().unwrap_or("");
         let ask = MoveAsk {
-            pin: AsCame::of(&body["pin"]),
+            pin: AsCame::of(body["pin"].clone()),
             to: Place::Slot(Slot::of(to).unwrap()),
             at: body["at"].as_u64(),
             basis: body["basis"].as_str().map(str::to_owned),
@@ -2326,8 +2364,8 @@ async fn each_named_method_sends_todays_bytes() {
     // web/chat.rs, choose: the stored offer's pin and release, as they came.
     let (pin, to) = (obeya_store::Pin::Epic(405), "next".to_owned());
     let ask = MoveAsk {
-        pin: AsCame::of(&json!(pin)),
-        to: Place::AsCame(AsCame::of(&json!(to))),
+        pin: AsCame::of(json!(pin)),
+        to: Place::AsCame(AsCame::of(json!(to))),
         at: None,
         basis: None,
     };
@@ -2377,7 +2415,7 @@ async fn each_named_method_sends_todays_bytes() {
     let page = json!({"kind": "hold", "reason": "Waits on the design.", "extra": [1, 2.5, null]});
     let press = Press::AsCame {
         kind: PressKind::Hold,
-        act: AsCame::of(&page),
+        act: AsCame::of(page.clone()),
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(page.clone())));
@@ -2385,7 +2423,7 @@ async fn each_named_method_sends_todays_bytes() {
     offer.choice = Some("Per account".to_owned());
     let press = Press::AsCame {
         kind: PressKind::Answer,
-        act: AsCame::of(&json!(offer)),
+        act: AsCame::of(json!(offer)),
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(json!(offer))));
@@ -2675,7 +2713,9 @@ fn a_field_dropped_from_a_yes_is_unreadable_not_empty() {
         }
     }
     // A piece of the console without its run is no piece; one with none is
-    // that nothing has a console. A size that does not read is none.
+    // that nothing has a console. A size that does not read makes the whole
+    // console unreadable, never a piece with a silent none for its size
+    // (A6, OB-46).
     assert!(read::console(200, br#"{"live": true}"#).is_err());
     assert_eq!(
         read::console(200, br#"{"run": null}"#),
@@ -2683,10 +2723,10 @@ fn a_field_dropped_from_a_yes_is_unreadable_not_empty() {
     );
     let mut s = body("session.json");
     s["size"] = json!("212");
-    let Ok(Console::Piece(p)) = read::console(200, s.to_string().as_bytes()) else {
-        panic!("a piece")
-    };
-    assert_eq!(p.size, None);
+    assert_eq!(
+        read::console(200, s.to_string().as_bytes()),
+        Err(Fail::Unreadable)
+    );
     // A close's sentence is text, never anything else.
     let mut c = body("act.close.json");
     for said in [json!(7), Value::Null] {
@@ -3021,7 +3061,8 @@ async fn the_plugin_skills_wait_ten_seconds_at_most() {
 
 /// Industry 2.0 always sends these fields inside an answer, so one left out
 /// makes the answer unreadable, never one of an older industry (rule 4).
-/// One that is there and does not read stays as it was read before.
+/// One that is there and does not read is unreadable with it (A6, OB-46),
+/// never a silent none.
 #[test]
 fn a_field_industry_always_sends_left_out_is_unreadable() {
     let tickets = |v: &Value| read::tickets(200, v.to_string().as_bytes());
@@ -3032,7 +3073,11 @@ fn a_field_industry_always_sends_left_out_is_unreadable() {
     }
     let mut t = body("tickets.json");
     t["tickets"][0]["preview"] = json!({"state": 3});
-    assert_eq!(tickets(&t).unwrap().tickets[0].preview, None);
+    assert_eq!(
+        tickets(&t),
+        Err(Fail::Unreadable),
+        "a row whose preview does not read"
+    );
 }
 
 /// A field added inside 2.x: industry's answers only gain optional fields
