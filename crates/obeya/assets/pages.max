@@ -478,14 +478,14 @@
 # never that the factory cannot, and the server's own sentence as it is
 # (releasesSaid), hard rule 4; the owner, 2026-11-26. The first view does
 # not grow. The board (its part and its island) grows by 22 bytes, inside
-# its lines; the total by the same 22 over its base on OB-109 a914cbf,
-# 409583, which had none to spare, and is raised by those 22.
-# Re-measured on the merged tree after the OB-109 squash (the owner,
-# 2026-11-26 ruling): the first view, the total and the board's lines hold
-# their measured bytes, never below the base lines.
+# its lines; the total by the same 22, raised by those 22.
+# Re-measured on the merged tree over the OB-109 squash (the owner,
+# 2026-11-26 ruling): the total is its measured 410760 script bytes; the
+# first view, the board's lines, the list and its island hold their
+# measured bytes, never below the base lines.
 library solid 123689
 page obeya 218134 59699
-total obeya 410738 111409
+total obeya 410760 111409
 lazy account 4507
 lazy acts 41234
 lazy board 46344
