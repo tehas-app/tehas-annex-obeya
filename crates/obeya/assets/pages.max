@@ -428,6 +428,36 @@
 # Local. The first view by 138 bytes of script. The total grows by 162,
 # the list and its island by 24 each, inside their lines. Re-measured on
 # v2 977bb49 with OB-105 under it: the same 138, so the line is 217418.
+# Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
+# feature: OB-57: a ticket list whose releases cannot be read says so,
+# hard rule 4; the owner, 2026-11-26. The first view grows by 143 bytes of
+# script over the base (the page state's placesUnread, read from the tickets
+# answer and the live news). The list's line and its words fit under their
+# own lines. Its fix round, the same ruling: the top search's ticket hits
+# name their release unreadable, and a refresh that loses the releases
+# tells no ticket it moved release, hard rule 4; the owner, 2026-11-26.
+# The first view does not grow. The search (its island and its part) by
+# their measured 34 bytes each; the list, which shares search's model,
+# costs 34, 10 over its line, raised by those 10; the presses (acts) by
+# its measured 148. Re-measured on v2 977bb49, e31acea and 44cba6c: the
+# same costs (first view +143 over the line under it, so its line is
+# 217561; acts +148; search and its island +34 each; the list its own 34
+# over the base's 15918, so its line is 15952; the total its own 398 over
+# the base's 409341, so its line is 409739; the room the list and the
+# total held at e31acea was spent by OB-105 and OB-114 on v2).
+# Raised for OB-115, a correctness change under the owner's ruling of
+# 2026-11-26: the news that brings the releases back tells no ticket it
+# moved release, hard rule 4; the owner, 2026-11-26. The first view grows by
+# its measured 211 bytes of script (obeya-page.js: rowNews, which holds the
+# news in its order so a test can pin it, reads whether the releases could
+# be read before the news and after it, and hands both to the note; the
+# page's ticketNow moves out of start beside it), and the presses (acts) by
+# their measured 148 (told hands both on, and reads the feed no more; the
+# note checks them, and its typedef names them and the limit: a real move
+# made while the releases are unread is not told). Re-measured on v2
+# 977bb49 (through OB-57 c85ae1d) and on v2 44cba6c (with OB-57 df753b6):
+# the same 211 and 148, so the first view's line is 217772 and the presses'
+# 41234; the total grows by their sum, 359, to 410098.
 # Raised for OB-89, a correctness change under the owner's ruling of
 # 2026-11-26 (hard rule 1, as the prototype does): a move writes only its
 # view's save, into the view as it is now, so a view changed, closed or
@@ -439,12 +469,15 @@
 # the same 191, 117 and 308 on top of it, so the first view is v2's
 # 217418 plus 191, acts v2's 40938 plus 117, and the total v2's 409341
 # plus 308: OB-105's and OB-114's bytes left no room under the total.
-# Only these three lines move; every other line is v2's.
+# Re-measured on v2 cf8b8715 (the family squashes of #300, #309, #310
+# and #314): the same 191, 117 and 308, so the first view is 217963,
+# the presses 41351 and the total 410406. Only these three lines move;
+# every other line is the base's.
 library solid 123689
-page obeya 217609 59699
-total obeya 409517 111409
+page obeya 217963 59699
+total obeya 410406 111409
 lazy account 4507
-lazy acts 41055
+lazy acts 41351
 lazy board 46344
 lazy columns 8761
 lazy commands 5056
@@ -453,13 +486,13 @@ lazy dock 10231
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 15918
+lazy list 15952
 lazy log 17889
 lazy mega 15456
 lazy preview 3639
 lazy prioritize 3086
 lazy session 3798
-lazy search 8103
+lazy search 8137
 lazy signin 5301
 lazy ticket 24801
 lazy tour 17835
@@ -472,7 +505,7 @@ island dock 3237
 island list 10520
 island log 11527
 island mega 9626
-island search 5335
+island search 5369
 island side 7499
 island ticket 16994
 island topbar 3599

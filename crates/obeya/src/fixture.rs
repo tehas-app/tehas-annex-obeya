@@ -2776,6 +2776,9 @@ pub struct World {
     /// OB-98), rather than being refused.
     flap: AtomicBool,
     cut: watch::Sender<u64>,
+    /// Whether industry's releases cannot be read in this world, though its
+    /// tickets can (`{"releases": "unread"}`, OB-57).
+    releases_down: AtomicBool,
     /// The world's time in milliseconds: the wall clock, or the one
     /// `with_clock` hands it, so tests can set it beside App's.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
@@ -2798,6 +2801,7 @@ impl World {
             lost_until: AtomicI64::new(0),
             flap: AtomicBool::new(false),
             cut: watch::Sender::new(0),
+            releases_down: AtomicBool::new(false),
             clock: Box::new(crate::clock::now_ms),
         }
     }
@@ -2815,6 +2819,11 @@ impl World {
     /// Whether a search of the person's chats fails in this world.
     pub fn set_search_down(&self, down: bool) {
         self.search_down.store(down, Ordering::Relaxed);
+    }
+
+    /// Whether industry's releases cannot be read in this world.
+    pub fn set_releases_down(&self, down: bool) {
+        self.releases_down.store(down, Ordering::Relaxed);
     }
 
     /// Industry's stream out of reach for `ms` from now, by the world's
@@ -3161,8 +3170,9 @@ impl World {
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
 /// a search of the person's chats that cannot be read; `{"lost": ms}`,
 /// industry's stream out of reach for that many milliseconds, with
-/// `"flap": true` one that opens and drops at once meanwhile. A body that
-/// cannot be read is the plain sample.
+/// `"flap": true` one that opens and drops at once meanwhile; `{"releases":
+/// "unread"}`, releases that cannot be read beside tickets that can
+/// (OB-57). A body that cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
     first: bool,
@@ -3171,6 +3181,7 @@ struct ResetAsk {
     search_down: bool,
     lost: i64,
     flap: bool,
+    releases_down: bool,
 }
 
 impl ResetAsk {
@@ -3208,6 +3219,7 @@ impl ResetAsk {
             search_down: b["search"] == "unread",
             lost: b["lost"].as_i64().unwrap_or(0),
             flap: b["flap"] == true,
+            releases_down: b["releases"] == "unread",
         }
     }
 }
@@ -3245,14 +3257,15 @@ impl Fixture for World {
         }
     }
 
-    /// The debug and search settings are set ahead of the seed, which
-    /// reads neither.
+    /// The debug, search and releases settings are set ahead of the seed,
+    /// which reads none of them.
     fn reset_from(&self, asked: &[u8], now: i64) -> bool {
         let a = ResetAsk::of(asked);
         self.reset(a.sample, now);
         self.set_debug(a.debug, a.reporter);
         self.set_search_down(a.search_down);
         self.lose_stream(a.lost, a.flap);
+        self.set_releases_down(a.releases_down);
         a.first
     }
 
@@ -3507,6 +3520,9 @@ impl World {
     async fn releases(&self) -> Said {
         if let Some(no) = self.unplanned() {
             return no;
+        }
+        if self.releases_down.load(Ordering::Relaxed) {
+            return refused(503, "The releases cannot be read just now.");
         }
         reply(200, &self.lock().board())
     }

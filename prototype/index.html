@@ -1464,6 +1464,13 @@ function leftOutLine() {
   });
   return p;
 }
+// The sample of releases industry could not read beside tickets it could
+// (?sample=releases-unread, OB-57): the lists of tickets say so over their
+// rows, and each row's release, and each ticket hit's in the search, is
+// unreadable, never "No release" (hard rule 4).
+const RELEASES_UNREAD = new URLSearchParams(location.search).get("sample") === "releases-unread";
+const PLACES_UNREAD = "The releases cannot be read now.";
+const relCell = (rel) => (RELEASES_UNREAD ? "Unreadable" : rel);
 const RELEASES = EPICS.map(([name, when]) => ({ name, when }));
 // When the current release was made. Sample.
 const RELEASED_AT = "12 November";
@@ -4030,7 +4037,7 @@ function allRecent() {
     rows: mine.map(({ n, t }) => {
       const [title, st] = TICKETS[n], id = stageKey(st), name = stageName(st);
       return { text: n + " " + title + " " + name, current: isCurrent(n, false), open: () => pick({ n, title }),
-        cells: { n: "#" + n, title, stage: tagNode(name, "obeya-s-" + id), rel: epicOf(n)[1], t: since(t) === "just now" ? "just now" : since(t) + " ago" },
+        cells: { n: "#" + n, title, stage: tagNode(name, "obeya-s-" + id), rel: relCell(epicOf(n)[1]), t: since(t) === "just now" ? "just now" : since(t) + " ago" },
         sort: { n, title, stage: stageIndex(id), rel: epicOf(n)[1], t } };
     }) });
 }
@@ -4068,8 +4075,9 @@ function drawList() {
   });
   const body = $("obeya-list-body"); body.replaceChildren();
   if (spec.down) { body.append(el("p", "obeya-list-none", spec.down)); return; }
-  const lo = listRoute.kind !== "chats" && listRoute.in !== "chats" && leftOutLine();
+  const tk = listRoute.kind !== "chats" && listRoute.in !== "chats", lo = tk && leftOutLine();
   if (lo) body.append(lo);
+  if (tk && RELEASES_UNREAD) body.append(el("p", "obeya-no-comments", PLACES_UNREAD));
   if (!rows.length) { body.append(el("p", "obeya-list-none", "Nothing matches that filter.")); return; }
   const table = el("table"), head = el("tr");
   for (const c of spec.cols) {
@@ -4125,7 +4133,7 @@ function ticketRows(ns) {
   return ns.map((n) => {
     const [ep, rel] = epicOf(n), [title, st] = TICKETS[n];
     return { text: n + " " + title + " " + (ep ? ep.title : "") + " " + rel, current: isCurrent(+n, false), open: () => pick({ n: +n, title }),
-      cells: { n: "#" + n, title, epic: ep ? ep.title : "On its own", rel, state: words(st), at: ago(age(n)) },
+      cells: { n: "#" + n, title, epic: ep ? ep.title : "On its own", rel: relCell(rel), state: words(st), at: ago(age(n)) },
       sort: { n: +n, title, epic: ep ? ep.title : "~", rel, state: words(st), at: age(n) } };
   });
 }
@@ -4286,7 +4294,10 @@ function megaMilestones(box) {
 // each card do the same without a mouse.
 let dragN = null, proposal = null;
 // The board of a factory that plans no releases: industry's sentence, and
-// nothing to drag or plan.
+// nothing to drag or plan. Releases that cannot be read
+// (?sample=releases-unread, OB-57) are shown as the built board shows them:
+// the page's sentence for a factory it cannot read, and no release or
+// column (hard rule 4).
 function drawNoBoard() {
   sheet.replaceChildren();
   settleDrag();
@@ -4297,6 +4308,7 @@ function drawNoBoard() {
   close.addEventListener("click", () => closeSheet());
   head.append(hd, close);
   const body = el("div", "obeya-sheet-body obeya-board-body");
+  if (RELEASES_UNREAD) { body.append(el("p", "obeya-no-comments", "Cannot read the factory now."), el("div", "obeya-board-cols")); sheet.append(head, body); return; }
   body.append(el("p", "obeya-board-none", NO_RELEASES));
   const foot = el("div", "obeya-sheet-foot"), done = el("button", "obeya-btn", "Done"); done.type = "button";
   done.addEventListener("click", () => closeSheet());
@@ -4424,7 +4436,7 @@ function moveUnit(n, ri, dir) {
   placed(n, ri, groupMembers(n));
 }
 function drawBoard() {
-  if (NO_RELEASES) return drawNoBoard();
+  if (NO_RELEASES || RELEASES_UNREAD) return drawNoBoard();
   const keep = sheet.querySelector(".obeya-board-cols");
   const scroll = keep ? [...keep.querySelectorAll(".obeya-board-list")].map((x) => x.scrollTop) : [];
   sheet.replaceChildren();
@@ -5074,7 +5086,7 @@ function allTasks() {
     rows: ns.map((n) => {
       const [ep, rel] = epicOf(n), [title, st] = TICKETS[n], id = stageKey(st), name = stageName(st);
       return { text: n + " " + title + " " + name + " " + (ep ? ep.title : "") + " " + rel, current: isCurrent(+n, false), open: () => pick({ n: +n, title }),
-        cells: { n: "#" + n, title, stage: tagNode(name, "obeya-s-" + id), epic: ep ? ep.title : "On its own", rel, at: ago(age(n)) },
+        cells: { n: "#" + n, title, stage: tagNode(name, "obeya-s-" + id), epic: ep ? ep.title : "On its own", rel: relCell(rel), at: ago(age(n)) },
         sort: { n: +n, title, stage: stageIndex(id), epic: ep ? ep.title : "~", rel, at: age(n) } };
     }) });
 }
@@ -5659,7 +5671,7 @@ function drawSearch() {
       const hit = epics.find((x) => x.n === n);
       const snip = el("span", "obeya-snip"); snip.append(el("span", "obeya-num", "#" + n), marked(TICKETS[n][0], hit.near || word));
       if (hit.near) snip.append(el("span", "obeya-near-tag", "related"));
-      res.append(hitRow(rel + " \u00b7 " + words(st) + (hit.pull ? " \u00b7 pull request #" + hit.pull : ""), clsOfStage(st), snip, () => { q.value = ""; drawSearch(); pick({ n, title: TICKETS[n][0] }); }));
+      res.append(hitRow(relCell(rel) + " \u00b7 " + words(st) + (hit.pull ? " \u00b7 pull request #" + hit.pull : ""), clsOfStage(st), snip, () => { q.value = ""; drawSearch(); pick({ n, title: TICKETS[n][0] }); }));
     }
     if (epics.length > SHOWN) allButton(res, epics.length, () => searchList(q.value.trim(), "tickets"));
   }

@@ -27,7 +27,7 @@ export function model(s, _p, now) {
     const c = s.chats.find((k) => k.cid === x.cid);
     return { cid: x.cid, seq: x.seq, cls: c ? chatKind(c)[1] : "obeya-k-wizard", where: whoOf(x) + " in " + x.title + " · " + short(x.at, now), snip: mark(x.snippet, q), related: !!x.related };
   })) : [];
-  const tickets = h ? exactFirst(h.tickets.map((t) => ({ n: t.n, cls: "obeya-s-" + stageKey(t), where: releaseTitle(s, t.release) + " · " + words(ticketOf(s, t.n) || t) + (t.pull ? " · pull request #" + t.pull : ""), snip: mark(t.title, q), related: !!t.related }))) : [];
+  const tickets = h ? exactFirst(h.tickets.map((t) => ({ n: t.n, cls: "obeya-s-" + stageKey(t), where: (s.placesUnread ? "Unreadable" : releaseTitle(s, t.release)) + " · " + words(ticketOf(s, t.n) || t) + (t.pull ? " · pull request #" + t.pull : ""), snip: mark(t.title, q), related: !!t.related }))) : [];
   return {
     q, open: !!q && !s.folded, searching: s.searching || !h, down: !!h?.down, messages, tickets,
     groups: [{ title: "In your chats", kind: "chats", hits: messages }, { title: "Tickets", kind: "tickets", hits: tickets }],
