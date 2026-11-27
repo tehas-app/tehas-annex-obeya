@@ -46,8 +46,11 @@ export function input(st) {
 export function useModel(model, props) {
   const page = usePage();
   return part(() => { const t = now(); return model(input(page.state), props, t + (page.state.skew || 0),
-    { zone: (x) => new Date(x).getTimezoneOffset(), date: (x) => new Date(x).toLocaleDateString("en-GB", { day: "numeric", month: "long" }), hour: new Date(t).getHours(), stamp }); });
+    { zone: (x) => new Date(x).getTimezoneOffset(), date: (x) => new Date(x).toLocaleDateString("en-GB", { day: "numeric", month: "long" }), hour: new Date(t).getHours(), stamp, compare }); });
 }
+
+/** @type {Local["compare"]} Two words in the order of the person's own locale. */
+const compare = new Intl.Collator().compare;
 
 /** @type {Local["stamp"]} An RFC 3339 stamp whose date and time exist, else null. */
 export const stamp = (at) => {
