@@ -445,13 +445,12 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
         session: &session,
         factory,
     };
-    // A board is read from any answer of industry's, whatever its status.
-    let board = match app.industry.releases(on).await {
-        Ok(Board::Read(a)) => Some(a.read),
-        Err(Fail::Refused(r)) => r.reads_as::<ReleasesAnswer>(),
-        Ok(Board::NotPlanned { .. }) | Err(_) => None,
+    // Only a yes is read as a board: a refusal is said as unread, never
+    // guessed from its body (the owner's answer A10, hard rule 4).
+    let Ok(Board::Read(a)) = app.industry.releases(on).await else {
+        return unread;
     };
-    let Some(ReleasesAnswer::Board(r)) = board else {
+    let ReleasesAnswer::Board(r) = a.read else {
         return unread;
     };
     let Some(slot) = r.slots.iter().find(|x| x.slot.plan() == Some(Slot::Next)) else {
