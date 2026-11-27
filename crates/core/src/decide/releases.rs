@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::answers::{Pin, ReleasesAnswer};
-use crate::outcomes::{Fail, Why};
+use crate::answers::{Board, Pin, ReleasesAnswer};
+use crate::outcomes::{Down, Fail, Why};
 
 /// A release a person plans with: the latest release's minor, which takes
 /// patches, the minor worked toward, or the backlog.
@@ -75,6 +75,20 @@ impl Places {
         out
     }
 
+    /// The places from a releases read, for the ticket list: `None` when
+    /// the releases cannot be read, so the list says so and never shows a
+    /// ticket in no release (OB-57, hard rule 4). A factory that plans no
+    /// releases has every ticket in none. A lapsed sign-in, or a person who
+    /// may not read, fails the list as it would fail the tickets.
+    pub fn read(r: &Result<Board, Fail>) -> Result<Option<Places>, Down> {
+        match r {
+            Ok(Board::Read(a)) => Ok(Some(Places::from_releases(&a.read))),
+            Ok(Board::NotPlanned { .. }) => Ok(Some(Places::default())),
+            Err(Fail::Down(d @ (Down::SignIn | Down::NotReader))) => Err(*d),
+            Err(_) => Ok(None),
+        }
+    }
+
     /// Ticket `n`'s release in Obeya's words, given the version of its
     /// milestone as N3 names it. None: in none, or unreadable.
     pub fn of(&self, n: u64, version: Option<&str>) -> Option<Slot> {
@@ -101,6 +115,15 @@ pub fn epic_refused(epic: Option<u64>, from: Option<Slot>, to: Slot) -> Option<S
             "Epic #{e} goes to the next release or later: the current release takes bugs and chores only."
         )
     })
+}
+
+/// Whether a move to `to` can be judged only with the slot the ticket is
+/// in now: an epic's move to current, which [`epic_refused`] allows only
+/// within current. With the releases unread such a move is refused, never
+/// guessed (OB-108, hard rule 4). The rule is written twice, here and in
+/// `epic_refused`, until OB-116 folds it.
+pub fn needs_place(epic: Option<u64>, to: Slot) -> bool {
+    epic.is_some() && to == Slot::Current
 }
 
 /// A write a person makes to the releases, as the person (D10, D13).

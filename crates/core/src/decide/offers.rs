@@ -20,6 +20,9 @@ pub const CHOICE_CHARS: usize = 60;
 /// What the helper does instead of a point or a change while a blueprint
 /// session is open (D16).
 pub const ANSWER_THE_PLANNER: &str = "when the person asked to answer the planner, offer their own words with propose_press, kind reply";
+/// What the helper is told of the releases when they cannot be read
+/// (OB-108).
+pub const PLACES_UNREAD: &str = "the releases cannot be read just now";
 
 /// Why an offer is not made: the reason for the helper, and what it says
 /// or does instead, when the rule says.
@@ -236,8 +239,9 @@ pub fn press_label(
 
 /// A move of ticket `t` to `to`: what moves (the ticket, or its whole
 /// epic), or why it is not offered. Work in progress never moves, and an
-/// epic goes to the current release only from it.
-pub fn move_of(t: &Ticket, to: Slot) -> Result<Pin, No> {
+/// epic goes to the current release only from it, so with the releases
+/// unread (`places_unread`) that move is refused as unread (OB-108).
+pub fn move_of(t: &Ticket, to: Slot, places_unread: bool) -> Result<Pin, No> {
     if t.frozen {
         return Err(No::why(
             "work in progress is never pulled from the production line",
@@ -252,6 +256,9 @@ pub fn move_of(t: &Ticket, to: Slot) -> Result<Pin, No> {
         Pin::Epic(e) => Some(e),
         Pin::Issue(_) => None,
     };
+    if places_unread && releases::needs_place(epic, to) {
+        return Err(No::why(PLACES_UNREAD));
+    }
     if let Some(why) = releases::epic_refused(epic, t.release.as_deref().and_then(Slot::of), to) {
         return Err(No::why(why));
     }

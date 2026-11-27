@@ -51,6 +51,7 @@ const CASES: [&str; 80] = [
     "releases.prepared",
     "releases.no-presses",
     "releases.unplanned",
+    "releases.unread",
     "releases.board-refused",
     "ticket",
     "ticket.missing",
@@ -265,6 +266,10 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
         | "releases.prepared"
         | "releases.no-presses"
         | "releases.unplanned" => {
+            drop(fx.releases(o).await);
+        }
+        "releases.unread" => {
+            w.set_releases_down(true);
             drop(fx.releases(o).await);
         }
         "releases.board-refused" => {

@@ -431,6 +431,67 @@ async fn a_failed_tickets_read_is_unreadable_never_empty_and_nothing_is_retried(
     assert_eq!(w.industry.calls(&Ask::Comment(418)).len(), 1);
 }
 
+/// Tickets read beside releases that cannot be read are listed with their
+/// places said unread, never in no release (OB-57, hard rule 4); read
+/// again with the releases, their places come back.
+#[tokio::test]
+async fn tickets_whose_releases_cannot_be_read_say_their_places_are_unread() {
+    let (w, c) = signed_in().await;
+    let url = format!("{F}/tickets");
+    let tickets = || w.call(Method::GET, &url, None, Some(&c));
+    let r = tickets().await;
+    assert_eq!((r.status, &r.body["places_unread"]), (200, &json!(false)));
+    assert!(
+        r.body["tickets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["release"].is_string()),
+        "{}",
+        r.text
+    );
+    for down in [Down::Unreachable, Down::Unheard] {
+        w.industry.fail(Ask::Releases, down);
+        let r = tickets().await;
+        assert_eq!(r.status, 200, "{down:?}: {}", r.text);
+        assert_eq!(r.body["places_unread"], json!(true), "{down:?}");
+        let listed = r.body["tickets"].as_array().unwrap();
+        assert!(!listed.is_empty(), "{down:?}");
+        assert!(listed.iter().all(|t| t["release"].is_null()), "{down:?}");
+    }
+    w.industry.set(Ask::Releases, crate::common::releases());
+    let r = tickets().await;
+    assert_eq!(r.body["places_unread"], json!(false));
+}
+
+/// The search's ticket hits say when their releases could not be read, so
+/// a hit's null release is never taken for no release (OB-57, hard rule 4).
+#[tokio::test]
+async fn a_search_whose_releases_cannot_be_read_says_so_beside_its_hits() {
+    let (w, c) = signed_in().await;
+    let tickets = format!("{F}/tickets");
+    let r = w.call(Method::GET, &tickets, None, Some(&c)).await;
+    let n = r.body["tickets"][0]["n"].as_u64().unwrap();
+    let search = format!("{F}/search?q=%23{n}");
+    let found = |b: &Value| {
+        b["tickets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["n"] == json!(n))
+            .cloned()
+    };
+    let r = w.call(Method::GET, &search, None, Some(&c)).await;
+    assert_eq!((r.status, &r.body["places_unread"]), (200, &json!(false)));
+    assert!(found(&r.body).is_some(), "{}", r.text);
+    w.industry.fail(Ask::Releases, Down::Unreachable);
+    w.call(Method::GET, &tickets, None, Some(&c)).await;
+    let r = w.call(Method::GET, &search, None, Some(&c)).await;
+    assert_eq!((r.status, &r.body["places_unread"]), (200, &json!(true)));
+    let hit = found(&r.body).unwrap_or_else(|| panic!("{}", r.text));
+    assert!(hit["release"].is_null(), "{}", r.text);
+}
+
 #[tokio::test]
 async fn a_factory_that_plans_no_releases_is_told_so_not_that_it_is_down() {
     let (w, c) = signed_in().await;

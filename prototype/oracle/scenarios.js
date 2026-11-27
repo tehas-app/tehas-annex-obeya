@@ -40,6 +40,8 @@
 //                       #456 out, #444 unread and #424's pull requests read
 //                       in part (OB-66); with "stream-lost", of industry's
 //                       stream out of reach for REACH.out; with
+//                       "releases-unread", of releases that cannot be read
+//                       beside tickets that can (OB-57); with
 //                       "board-refused", of releases refused with the
 //                       board beside the error (OB-107)
 //   p.reload()          reload the page at its address, once it is drawn
@@ -1550,6 +1552,37 @@ scenario("tickets industry could not read are said, never left out or shown as l
   check("a ticket whose pull requests read in part says the rest cannot be read", !!pulls && !pulls.closest("[hidden]"));
 });
 
+// The releases could not be read beside the tickets (OB-57): the lists of
+// tickets say so over their rows, and no row or ticket hit is said to be in
+// no release (hard rule 4).
+scenario("tickets whose releases cannot be read say so, never in no release", async (p, check) => {
+  const said = "The releases cannot be read now.";
+  const line = () => p.until(() => p.all("#obeya-list-body p.obeya-no-comments").find((x) => x.textContent === said));
+  const rels = () => {
+    const at = p.all("#obeya-list-body thead th").findIndex((th) => th.textContent === "Release");
+    return p.all("#obeya-list-body tbody tr").map((r) => r.cells[at]?.textContent);
+  };
+  await p.goto("/?list=tasks");
+  await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
+  check("read whole, the list says nothing of it", !p.byText("#obeya-list-body p", said));
+  await p.goto("/?list=tasks", "releases-unread");
+  const l = await line();
+  check("every list of tickets says the releases cannot be read, over its rows", !!l && !!l.nextElementSibling?.matches("table"));
+  await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
+  const all = rels();
+  check("its tickets are listed, each release unreadable", all.length > 0 && all.every((x) => x === "Unreadable"));
+  check("never in no release", !all.includes("No release"));
+  await p.goto("/?list=stage&stage=queue", "releases-unread");
+  check("a stage's list says it too", !!await line());
+  await p.goto("/?list=chats", "releases-unread");
+  await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
+  check("a list of chats does not", !p.byText("#obeya-list-body p", said));
+  await p.goto("/", "releases-unread");
+  await p.drawn();
+  const hits = (await p.search("dark")).filter((h) => h.querySelector(".obeya-num")).map((h) => h.querySelector(".obeya-where")?.textContent || "");
+  check("a ticket found by the search is in an unreadable release, never in no release", hits.length > 0 && hits.every((x) => x.startsWith("Unreadable · ")));
+});
+
 // ---- Chats ----
 
 scenario("a ticket's actions sit under the message box", async (p, check) => {
@@ -1848,6 +1881,23 @@ scenario("a factory that plans no releases has an empty board, not one that cann
   await p.press("#obeya-milestones");
   const menu = await p.find("#obeya-mega .obeya-col-none", "This factory plans no releases.");
   check("the Milestones menu says so too", !!menu && !p.byText("#obeya-mega", "Cannot read the factory"));
+});
+
+// The releases could not be read beside the tickets (OB-57): the board says
+// the factory cannot be read, and shows no release, no column and no ticket,
+// none of them in no release (hard rule 4).
+scenario("a board whose releases cannot be read is unreadable, with no release and no ticket", async (p, check) => {
+  await p.goto("/?view=milestones");
+  check("read whole, the board has its releases", !!await p.one("#obeya-sheet .obeya-board-col .obeya-board-card"));
+  await p.goto("/?view=milestones", "releases-unread");
+  const down = await p.find("#obeya-sheet .obeya-board-body p.obeya-no-comments", "Cannot read the factory now.");
+  const sheet = p.d.getElementById("obeya-sheet");
+  check("the board says the factory cannot be read", !!down && down.textContent === "Cannot read the factory now.");
+  check("in the board's body, under its title", sheet.querySelector("#obeya-sheet-title")?.textContent === "Milestones" && !sheet.querySelector(".obeya-sheet-meta")?.textContent);
+  check("no column, no ticket and nothing to plan", !sheet.querySelector(".obeya-board-col, .obeya-board-card, .obeya-auto, .obeya-sheet-foot"));
+  check("no release number and no ticket in no release", !/\d+\.\d+|#\d+|No release/.test(sheet.textContent));
+  await p.press("#obeya-sheet .obeya-close");
+  check("it closes", !!await p.until(() => !sheet.open));
 });
 
 scenario("a chat that needs a decision keeps running in the background", async (p, check) => {

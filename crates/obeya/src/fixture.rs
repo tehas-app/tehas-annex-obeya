@@ -2792,6 +2792,9 @@ pub struct World {
     /// OB-98), rather than being refused.
     flap: AtomicBool,
     cut: watch::Sender<u64>,
+    /// Whether industry's releases cannot be read in this world, though its
+    /// tickets can (`{"releases": "unread"}`, OB-57).
+    releases_down: AtomicBool,
     /// The world's time in milliseconds: the wall clock, or the one
     /// `with_clock` hands it, so tests can set it beside App's.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
@@ -2815,6 +2818,7 @@ impl World {
             lost_until: AtomicI64::new(0),
             flap: AtomicBool::new(false),
             cut: watch::Sender::new(0),
+            releases_down: AtomicBool::new(false),
             clock: Box::new(crate::clock::now_ms),
         }
     }
@@ -2837,6 +2841,11 @@ impl World {
     /// Whether industry refuses the releases with the board in its no.
     pub fn set_board_refused(&self, refused: bool) {
         self.board_refused.store(refused, Ordering::Relaxed);
+    }
+
+    /// Whether industry's releases cannot be read in this world.
+    pub fn set_releases_down(&self, down: bool) {
+        self.releases_down.store(down, Ordering::Relaxed);
     }
 
     /// Industry's stream out of reach for `ms` from now, by the world's
@@ -3184,8 +3193,9 @@ impl World {
 /// a search of the person's chats that cannot be read; `{"lost": ms}`,
 /// industry's stream out of reach for that many milliseconds, with
 /// `"flap": true` one that opens and drops at once meanwhile; `{"board":
-/// "refused"}`, releases refused with the board beside the error (OB-107).
-/// A body that cannot be read is the plain sample.
+/// "refused"}`, releases refused with the board beside the error (OB-107);
+/// `{"releases": "unread"}`, releases that cannot be read beside tickets
+/// that can (OB-57). A body that cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
     first: bool,
@@ -3195,6 +3205,7 @@ struct ResetAsk {
     board_refused: bool,
     lost: i64,
     flap: bool,
+    releases_down: bool,
 }
 
 impl ResetAsk {
@@ -3233,6 +3244,7 @@ impl ResetAsk {
             board_refused: b["board"] == "refused",
             lost: b["lost"].as_i64().unwrap_or(0),
             flap: b["flap"] == true,
+            releases_down: b["releases"] == "unread",
         }
     }
 }
@@ -3270,8 +3282,8 @@ impl Fixture for World {
         }
     }
 
-    /// The debug, search and board settings are set ahead of the seed,
-    /// which reads none of them.
+    /// The debug, search, board and releases settings are set ahead of the
+    /// seed, which reads none of them.
     fn reset_from(&self, asked: &[u8], now: i64) -> bool {
         let a = ResetAsk::of(asked);
         self.reset(a.sample, now);
@@ -3279,6 +3291,7 @@ impl Fixture for World {
         self.set_search_down(a.search_down);
         self.set_board_refused(a.board_refused);
         self.lose_stream(a.lost, a.flap);
+        self.set_releases_down(a.releases_down);
         a.first
     }
 
@@ -3533,6 +3546,9 @@ impl World {
     async fn releases(&self) -> Said {
         if let Some(no) = self.unplanned() {
             return no;
+        }
+        if self.releases_down.load(Ordering::Relaxed) {
+            return refused(503, "The releases cannot be read just now.");
         }
         // A shape made up to test the reader, never one industry sends: its
         // refusals are `{"error"}` alone, and its read of the releases never

@@ -43,6 +43,7 @@ export function factory(tickets, releases) {
   return {
     tickets: t,
     leftOut: tickets?.left_out,
+    placesUnread: tickets?.places_unread,
     readable: !!t,
     releases: s ? releasesOf(/** @type {ReleasesAnswer} */ (r)) : null,
     releasesError: s || r.none ? "" : r.down || (releases && !r.error) ? DOWN : r.error || "The releases are not made yet.",

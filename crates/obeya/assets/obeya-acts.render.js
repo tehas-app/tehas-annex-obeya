@@ -87,13 +87,13 @@ const mark = (key) => presses()[1]((d) => { d[key] = true; });
 const page = () => usePage();
 
 /** @type {Told} */
-export const told = (P, n, ...[was, now, from]) => {
+export const told = (P, n, ...[was, now, from, wasUnread, unread]) => {
   const keys = from === "releases" ? ["releases"] : ["t:" + n, "releases"], who = { here: recent(P.here, keys), there: recent(P.there, keys) };
   /** @param {Ticket} t */
   const row = (t) => ({ stage: stageNameOf(t), release: t.release || null, hold: !!t.hold });
   /** @param {Acts} v */
   const acts = (v) => ({ acts: v.acts.length });
-  const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(was), now: row(now) } : { was: acts(was), now: acts(now) }), ...who }) : null;
+  const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(was), now: row(now), unread, wasUnread } : { was: acts(was), now: acts(now) }), ...who }) : null;
   if (text) P.toast(text);
 };
 

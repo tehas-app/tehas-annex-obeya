@@ -1163,6 +1163,29 @@ async fn the_refused_board_sample_refuses_with_a_board_in_its_body() {
     assert!(matches!(fx.releases(on).await, Ok(a::Board::Read(_))));
 }
 
+/// The releases-unread sample (OB-57): the releases fail to read while the
+/// tickets still read, and the plain sample reads both.
+#[tokio::test]
+async fn the_releases_unread_sample_fails_the_releases_alone() {
+    use obeya::web::Fixture as _;
+    let world = Arc::new(Sample::new());
+    let fx = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "fixture",
+        factory: fixture::FACTORY,
+    };
+    assert!(fx.releases(on).await.is_ok());
+    world.reset_from(br#"{"releases": "unread"}"#, 0);
+    let r = fx.releases(on).await;
+    assert!(
+        matches!(r, Err(ref f) if !matches!(f, Fail::Down(Down::SignIn | Down::NotReader))),
+        "{r:?}"
+    );
+    assert!(!fx.tickets(on).await.unwrap().tickets.is_empty());
+    world.reset_from(b"{}", 0);
+    assert!(fx.releases(on).await.is_ok());
+}
+
 #[tokio::test]
 async fn a_ticket_whose_pull_requests_were_not_read_says_so_and_draws_none() {
     let fx = Fx::new();

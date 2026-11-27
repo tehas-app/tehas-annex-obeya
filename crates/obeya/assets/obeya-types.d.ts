@@ -226,8 +226,14 @@ export type Acts = { acts: string[] };
 
 // The open view changed under the person (obeya-acts.render.js, told): a
 // quiet note says what and who. From the ticket's row ("row"), its view
-// ("view"), or the board, each with its own before and after.
-export type Told = (P: Page, n: number, ...a: [Ticket | null, Ticket | null, "row"] | [Acts | null, Acts | null, "view"] | [null, null, "releases"]) => void;
+// ("view"), or the board, each with its own before and after. A row's
+// last two: whether the releases were unreadable before the news and after
+// it (obeya-page.js, rowNews; OB-115).
+export type Told = (P: Page, n: number, ...a: [Ticket | null, Ticket | null, "row", boolean, boolean] | [Acts | null, Acts | null, "view"] | [null, null, "releases"]) => void;
+// The tickets news in its order (obeya-page.js, rowNews): the open ticket's
+// row and whether the releases could be read, then the news lands, then
+// both again, told to the note when a ticket is open.
+export type RowNews = (n: number | null | undefined, lands: () => unknown, tell: (n: number, ...a: [Ticket | null, Ticket | null, "row", boolean, boolean]) => unknown) => Promise<void>;
 
 // The new chat's answer, a press as it is marked, and a choice in a line.
 export type NewChat = import("./obeya-routes.js").Answer<{ chat: Chat }>;
@@ -280,7 +286,7 @@ export type State = {
   phase: string; error: string; skew: number;
   chats: Chat[]; pins: string[]; anchors: { tasks: boolean; milestones: boolean }; toured: boolean;
   recent: { n: number; at: number }[]; needs: Need[]; commands: Command[];
-  tickets: Ticket[] | null; leftOut?: LeftOut[]; readable: boolean; releases: Releases | null; releasesError?: string; noReleases?: string; view?: TicketView | null; down?: boolean;
+  tickets: Ticket[] | null; leftOut?: LeftOut[]; placesUnread?: boolean; readable: boolean; releases: Releases | null; releasesError?: string; noReleases?: string; view?: TicketView | null; down?: boolean;
   cur: Open; mega: string | null; tab: string;
   sheet: { kind: string; plan?: Planned | null; want?: boolean; save?: string } | null;
   list: import("./obeya-route.js").ListRoute | null; listQ: string; listHits: Hits | null;
@@ -306,8 +312,8 @@ export type Why = "missing" | "stale" | "refused" | "too-big" | "down" | "unansw
 export type Reply = { status: number; body: unknown };
 // What the live stream's refusal holds (kit/stream.js, error()).
 export type Refused = { data?: Body } | null;
-type Unreadable = { down: true; error: string; tickets?: undefined; left_out?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
-export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; left_out?: LeftOut[]; down?: undefined; error?: undefined } | Unreadable;
+type Unreadable = { down: true; error: string; tickets?: undefined; left_out?: undefined; places_unread?: undefined; slots?: undefined; basis?: undefined; none?: undefined };
+export type TicketsFed = { tickets?: Ticket[]; generatedAt?: string | null; left_out?: LeftOut[]; places_unread?: boolean; down?: undefined; error?: undefined } | Unreadable;
 export type ReleasesFed = (ReleasesAnswer & { down?: undefined; none?: undefined; error?: undefined })
   | { slots?: undefined; basis?: undefined; none: string; down?: undefined; error?: undefined }
   | { error: string; slots?: undefined; basis?: undefined; none?: undefined; down?: undefined } | Unreadable;
@@ -392,7 +398,7 @@ export type Extra = (t: Ticket) => Pick<ListRow, "cells" | "sort">;
 // showed, as the dialog closes over it.
 export type ListModel = (Shut & { title?: undefined; sub?: undefined; filter?: undefined }) | ListShown;
 export type ListShown = {
-  open: true; down: string; leftOut: LeftOutLine; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;
+  open: true; down: string; leftOut: LeftOutLine; places: string; ready: boolean; title: string; sub: string; filter: string; sort: string; dir: string;
   cols: ListCol[]; rows: { cells: Cell[]; current: boolean; open: Opens }[];
 };
 type MegaHead = { anchors: State["anchors"]; down: boolean };
@@ -503,7 +509,7 @@ type L = typeof LIVE;
 export type Live =
   | { kind: L["opened"]; at?: unknown } | { kind: L["chatChanged"]; chat: Chat } | { kind: L["lineAdded"]; cid: string; line: Line }
   | { kind: L["chatRemoved"]; cid: string } | { kind: L["needsChanged"]; needs?: Need[] | null }
-  | { kind: L["turnEnded"]; cid: string; decision?: boolean } | { kind: L["ticketsChanged"]; tickets?: Ticket[] | null; generatedAt?: string | null; left_out?: LeftOut[] }
+  | { kind: L["turnEnded"]; cid: string; decision?: boolean } | { kind: L["ticketsChanged"]; tickets?: Ticket[] | null; generatedAt?: string | null; left_out?: LeftOut[]; places_unread?: boolean }
   | { kind: L["releasesChanged"] } | { kind: L["ticketChanged"]; n: number } | { kind: L["sessionEnded"]; error?: string }
   | { kind: L["reach"]; error: string }
   | (import("./kit/events.js").Envelope & { kind?: undefined });
