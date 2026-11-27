@@ -458,22 +458,37 @@
 # 977bb49 (through OB-57 c85ae1d) and on v2 44cba6c (with OB-57 df753b6):
 # the same 211 and 148, so the first view's line is 217772 and the presses'
 # 41234; the total grows by their sum, 359, to 410098.
+# Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
+# feature: OB-109: every view that waits on the releases says why they
+# failed, never a placeholder that waits for them (Tickets by release, the
+# Milestones menu, the top bar's Milestones): a failed read says they
+# cannot be read, the server's own sentence stays; hard rule 4; the owner,
+# 2026-11-26. Re-measured on the merged tree, over the lines above (OB-57
+# and OB-115 included): the first view grows by its measured 362 bytes
+# (the top bar's model and render, the sentence and releasesSaid in
+# obeya-text.js), so its line is 218134; the list by its measured 224 over
+# the line above it, so its line is 16176 (its island by its measured 165
+# over the line above it, raised to 10685); the menu (lazy mega and island mega) by
+# their measured 28 each, raised to 15484 and 9654; the top bar's island
+# by its measured 81, raised to 3680; the dock, which imports the menu's
+# model, by its measured 33, raised to 10264; the total grows by their
+# measured sum, 640, to 410738. Each rest is in the room under its line.
 library solid 123689
-page obeya 217772 59699
-total obeya 410098 111409
+page obeya 218134 59699
+total obeya 410738 111409
 lazy account 4507
 lazy acts 41234
 lazy board 46344
 lazy columns 8761
 lazy commands 5056
 lazy debug 9196
-lazy dock 10231
+lazy dock 10264
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 15952
+lazy list 16176
 lazy log 17889
-lazy mega 15456
+lazy mega 15484
 lazy preview 3639
 lazy prioritize 3086
 lazy session 3798
@@ -487,10 +502,10 @@ island chat 33803
 island commands 3463
 island composer 10483
 island dock 3237
-island list 10520
+island list 10685
 island log 11527
-island mega 9626
+island mega 9654
 island search 5369
 island side 7499
 island ticket 16994
-island topbar 3599
+island topbar 3680
