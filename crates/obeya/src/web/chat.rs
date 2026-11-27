@@ -447,13 +447,12 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
         session: &session,
         factory,
     };
-    // A board is read from any answer of industry's, whatever its status.
-    let board = match app.industry.releases(on).await {
-        Ok(Board::Read(a)) => Some(a.read),
-        Err(Fail::Refused(r)) => r.reads_as::<ReleasesAnswer>(),
-        Ok(Board::NotPlanned { .. }) | Err(_) => None,
+    // Only a yes is read as a board: a refusal is said as unread, never
+    // guessed from its body (the owner's answer A10, hard rule 4).
+    let Ok(Board::Read(a)) = app.industry.releases(on).await else {
+        return unread;
     };
-    let Some(ReleasesAnswer::Board(r)) = board else {
+    let ReleasesAnswer::Board(r) = a.read else {
         return unread;
     };
     let Some(slot) = r.slots.iter().find(|x| x.slot.plan() == Some(Slot::Next)) else {
@@ -465,12 +464,15 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
     // urgent as it was last read: it is said as one that cannot be read,
     // with those the answer left out, wherever they are.
     let read: Vec<_> = tickets.iter().filter(|t| !t.unread).collect();
-    let done = read.iter().filter(|t| t.stage == "finished").count();
+    use decide::state::BoardStage;
+    let finished =
+        |t: &answers::BoardTicket| BoardStage::of(&t.stage) == Some(BoardStage::Finished);
+    let done = read.iter().filter(|t| finished(t)).count();
     let title = slot.title.as_deref().unwrap_or("The next release");
     let mut out = format!("**{title}**: {done} of {} tickets finished.", tickets.len());
     let urgent: Vec<String> = read
         .iter()
-        .filter(|t| t.urgent && t.stage != "finished")
+        .filter(|t| t.urgent && !finished(t))
         .map(|t| format!("#{}", t.issue))
         .collect();
     if !urgent.is_empty() {
