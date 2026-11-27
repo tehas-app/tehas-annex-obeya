@@ -98,7 +98,7 @@ fn every_answer_reads_as_its_type() {
     let t: answers::Taken = answers::read(&body("take.json")).unwrap();
     assert!(!t.session.is_empty());
     let me: answers::Me = answers::read(&body("who.json")).unwrap();
-    assert_eq!(me.login, "janit");
+    assert_eq!(me.login, "jules");
     let st: answers::Standing = answers::read(&body("who.factory.json")).unwrap();
     assert!(st.can_read && st.can_file && st.allowed);
     let s: answers::Serves = answers::read(&body("serves.json")).unwrap();
@@ -146,7 +146,7 @@ fn every_answer_reads_as_its_type() {
         .collect();
     for s in &stages {
         assert!(
-            ["open", "review", "underway", "finished"].contains(s),
+            decide::state::BoardStage::of(s).is_some(),
             "a stage the page draws: {s}"
         );
     }
@@ -1087,7 +1087,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
     )
     .await;
     assert_eq!(status, 200, "{b}");
-    assert_eq!(b["login"], "janit");
+    assert_eq!(b["login"], "jules");
     let cookie = h["set-cookie"]
         .to_str()
         .unwrap()
@@ -1460,7 +1460,7 @@ async fn the_fixture_answers_in_industrys_shapes() {
     };
     let (recorded, not_yours, nothing_waits) = (answer(1, &by), answer(1, "bea"), answer(9, &by));
     let stale = ApplyAsk {
-        basis: AsCame::of(&json!("0000")),
+        basis: AsCame::of(json!("0000")),
     };
     let merge = CommentAsk {
         text: "Merge it.".into(),
@@ -1661,7 +1661,7 @@ async fn the_fixture_kept_by_labels_alone_answers_in_industrys_shapes() {
     };
     let retry = Press::AsCame {
         kind: PressKind::Retry,
-        act: AsCame::of(&json!({"kind": "retry"})),
+        act: AsCame::of(json!({"kind": "retry"})),
     };
     let completed = Close {
         reason: CloseReason::Completed,
@@ -1758,7 +1758,7 @@ fn said_in(name: &str) -> Option<String> {
 fn start() -> Press {
     Press::AsCame {
         kind: PressKind::Start,
-        act: AsCame::of(&json!({"kind": "start"})),
+        act: AsCame::of(json!({"kind": "start"})),
     }
 }
 
@@ -1820,23 +1820,25 @@ fn a_refusal_as_the_fakes_play_it() {
         Why::Conflict,
         Some("The releases changed since the plan was made."),
     );
-    assert_eq!(r.to_string(), "answered 409");
+    assert_eq!(r.to_string(), "was refused (Conflict)");
     assert_eq!(
         r.said.as_deref(),
         Some("The releases changed since the plan was made.")
     );
     assert_eq!(
-        r.reads_as::<answers::Refused>().map(|x| x.error),
-        r.said.clone()
+        r.sentence_or("That is not allowed."),
+        "The releases changed since the plan was made."
     );
     let r = Refusal::new(Why::Failed, None);
-    assert_eq!(r.to_string(), "answered 503");
-    assert_eq!(Refusal::new(Why::Late, None).to_string(), "answered 504");
+    assert_eq!(r.to_string(), "was refused (Failed)");
+    assert_eq!(
+        Refusal::new(Why::Late, None).to_string(),
+        "was refused (Late)"
+    );
     assert_eq!(
         r.sentence_or("That is not allowed."),
         "That is not allowed."
     );
-    assert!(r.reads_as::<answers::Refused>().is_none());
     assert_eq!(Fail::from(Down::SignIn), Fail::Down(Down::SignIn));
 }
 
@@ -1856,37 +1858,6 @@ fn the_logbook_kinds_are_industrys_words() {
     );
 }
 
-/// The status a fake's refusal writes reads back as the same kind of no:
-/// one table, both ways. `take` is the call made with no session, the one
-/// where a 401 is a `Denied` and not a sign-in.
-#[test]
-fn a_fakes_status_reads_back_as_its_why() {
-    for why in [
-        Why::Invalid,
-        Why::Denied,
-        Why::Forbidden,
-        Why::Missing,
-        Why::Conflict,
-        Why::TooLarge,
-        Why::Failed,
-        Why::Late,
-        Why::Other,
-    ] {
-        let written = Refusal::new(why, None).to_string();
-        let status: u16 = written
-            .strip_prefix("answered ")
-            .and_then(|s| s.parse().ok())
-            .expect("a status");
-        match read::take(status, b"{}") {
-            Err(Fail::Refused(r)) => {
-                assert_eq!(r.why, why, "{written}");
-                assert_eq!(r.to_string(), written);
-            }
-            other => panic!("{why:?} at {status}: {other:?}"),
-        }
-    }
-}
-
 /// Each named method on industry's own answers, over HTTP: what each reads
 /// as, and each route's own answers beside the status table.
 #[tokio::test]
@@ -1898,7 +1869,7 @@ async fn each_named_method_reads_industrys_samples() {
 
     assert_eq!(
         playing("who.json").await.me("s").await.unwrap().login,
-        "janit"
+        "jules"
     );
     for (name, d) in [
         ("error.session.json", Down::SignIn),
@@ -2008,7 +1979,7 @@ async fn each_named_method_reads_industrys_samples() {
         (1, body("plan.json").to_string())
     );
     let apply = ApplyAsk {
-        basis: AsCame::of(&json!("b-1")),
+        basis: AsCame::of(json!("b-1")),
     };
     assert!(
         playing("apply.json")
@@ -2025,7 +1996,7 @@ async fn each_named_method_reads_industrys_samples() {
         (Why::Conflict, said_in("apply.stale.json"))
     );
     let to = MoveAsk {
-        pin: AsCame::of(&json!({"issue": 431})),
+        pin: AsCame::of(json!({"issue": 431})),
         to: Place::Slot(Slot::Next),
         at: None,
         basis: None,
@@ -2081,7 +2052,7 @@ async fn each_named_method_reads_industrys_samples() {
     // and read back as the question's label; in words too.
     let ask = Press::Answer(AnswerAsk {
         choice: Choice::Option(1),
-        by: "janit".to_owned(),
+        by: "jules".to_owned(),
     });
     // An answer in words waits by no word of the question's, so it has no
     // label (Obeya sends none yet).
@@ -2276,15 +2247,25 @@ async fn the_hints_are_obeyas_kinds() {
     );
     assert!(a.keyed && a.session && a.body.is_empty());
     // A comment is no hint; a kind Obeya does not act on, `chat` among
-    // them, is passed on as one it passes over; data that does not read
-    // makes no hint, and no guess (A6, OB-46).
+    // them, is passed on as one it passes over. A ticket event whose data
+    // does not read still re-reads the list, as `Tickets`: the event said
+    // something changed, and no ticket number is claimed that Obeya could
+    // not read (F7). A refill whose data does not read is no hint: a
+    // release it guessed is worth nothing, unlike a list re-read (A6,
+    // OB-46).
     assert_eq!(read::hint(b": keep\n\n"), None);
     assert_eq!(
         read::hint(b"event: chat\ndata: {\"issue\": 431}\n\n"),
         Some(Hint::Other)
     );
-    assert_eq!(read::hint(b"event: ticket\ndata: not json\n\n"), None);
-    assert_eq!(read::hint(b"event: ticket\ndata: {}\n\n"), None);
+    assert_eq!(
+        read::hint(b"event: ticket\ndata: not json\n\n"),
+        Some(Hint::Tickets)
+    );
+    assert_eq!(
+        read::hint(b"event: ticket\ndata: {}\n\n"),
+        Some(Hint::Tickets)
+    );
     assert_eq!(read::hint(b"event: refill\ndata: {}\n\n"), None);
 }
 
@@ -2346,7 +2327,7 @@ async fn each_named_method_sends_todays_bytes() {
             .apply(
                 ON,
                 &ApplyAsk {
-                    basis: AsCame::of(&body["basis"]),
+                    basis: AsCame::of(body["basis"].clone()),
                 },
             )
             .await;
@@ -2365,7 +2346,7 @@ async fn each_named_method_sends_todays_bytes() {
     ] {
         let to = body["to"].as_str().unwrap_or("");
         let ask = MoveAsk {
-            pin: AsCame::of(&body["pin"]),
+            pin: AsCame::of(body["pin"].clone()),
             to: Place::Slot(Slot::of(to).unwrap()),
             at: body["at"].as_u64(),
             basis: body["basis"].as_str().map(str::to_owned),
@@ -2383,8 +2364,8 @@ async fn each_named_method_sends_todays_bytes() {
     // web/chat.rs, choose: the stored offer's pin and release, as they came.
     let (pin, to) = (obeya_store::Pin::Epic(405), "next".to_owned());
     let ask = MoveAsk {
-        pin: AsCame::of(&json!(pin)),
-        to: Place::AsCame(AsCame::of(&json!(to))),
+        pin: AsCame::of(json!(pin)),
+        to: Place::AsCame(AsCame::of(json!(to))),
         at: None,
         basis: None,
     };
@@ -2434,7 +2415,7 @@ async fn each_named_method_sends_todays_bytes() {
     let page = json!({"kind": "hold", "reason": "Waits on the design.", "extra": [1, 2.5, null]});
     let press = Press::AsCame {
         kind: PressKind::Hold,
-        act: AsCame::of(&page),
+        act: AsCame::of(page.clone()),
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(page.clone())));
@@ -2442,7 +2423,7 @@ async fn each_named_method_sends_todays_bytes() {
     offer.choice = Some("Per account".to_owned());
     let press = Press::AsCame {
         kind: PressKind::Answer,
-        act: AsCame::of(&json!(offer)),
+        act: AsCame::of(json!(offer)),
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(json!(offer))));
@@ -2455,14 +2436,14 @@ async fn each_named_method_sends_todays_bytes() {
     ] {
         let ask = AnswerAsk {
             choice,
-            by: "janit".to_owned(),
+            by: "jules".to_owned(),
         };
         let _ = i.press(ON, 434, &Press::Answer(ask)).await;
         want.push((
             "POST",
             f("ticket/434/act"),
             true,
-            Some(json!({"issue": 434, "choice": word, "by": "janit"})),
+            Some(json!({"issue": 434, "choice": word, "by": "jules"})),
         ));
     }
     // decide::closing::close_request, its checked request, and the bytes it sent
@@ -2787,7 +2768,7 @@ fn statuses_read_by_name() {
             } else {
                 let r = refusal(got);
                 assert_eq!((r.why, r.said.clone()), (want, None), "{name} at {status}");
-                assert_eq!(r.to_string(), format!("answered {status}"), "{name}");
+                assert_eq!(r.to_string(), format!("was refused ({want:?})"), "{name}");
             }
         }
     }
@@ -2886,15 +2867,42 @@ fn statuses_read_by_name() {
         (Why::Conflict, said_in("act.refused.json"))
     );
     assert_eq!(why(read::comment(400, ask.as_bytes())), Why::Invalid);
-    // The status line reads a board from a refusal's body (owner's call 6).
-    let r = refusal(read::releases(
-        503,
-        body("releases.json").to_string().as_bytes(),
-    ));
-    assert!(matches!(
-        r.reads_as::<ReleasesAnswer>(),
-        Some(ReleasesAnswer::Board(_))
-    ));
+}
+
+/// A refusal is not read as a board (the owner's answer A10, hard rule
+/// 4): industry's board under any status but a yes, and each refusal
+/// sample on the releases route, is a `Why` and industry's sentence, and
+/// nothing of the body beside them.
+#[test]
+fn a_refusal_is_not_read_as_a_board() {
+    let board = body("releases.json").to_string();
+    for (status, want) in [
+        (400, Why::Invalid),
+        (404, Why::Missing),
+        (409, Why::Conflict),
+        (500, Why::Failed),
+        (503, Why::Failed),
+        (504, Why::Late),
+        (418, Why::Other),
+    ] {
+        assert_eq!(
+            refusal(read::releases(status, board.as_bytes())),
+            Refusal::new(want, None),
+            "{status}"
+        );
+    }
+    for name in [
+        "error.not-on.json",
+        "act.refused.json",
+        "apply.stale.json",
+        "prepare.refused.json",
+        "release.refused.json",
+    ] {
+        let (status, b) = sample(name);
+        let r = refusal(read::releases(status, b.to_string().as_bytes()));
+        assert_eq!(r.said, said_in(name), "{name}");
+        assert_ne!(r.why, Why::Other, "{name}");
+    }
 }
 
 /// The limits on what industry sends: an answer over 4 MiB, an event over
@@ -2957,7 +2965,7 @@ async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
 async fn an_answer_that_may_be_recorded_says_so() {
     let ask = Press::Answer(AnswerAsk {
         choice: Choice::Update,
-        by: "janit".to_owned(),
+        by: "jules".to_owned(),
     });
     let (i, heard) = answering(
         504,
@@ -2967,7 +2975,6 @@ async fn an_answer_that_may_be_recorded_says_so() {
     .await;
     let r = refusal(i.press(ON, 434, &ask).await);
     assert_eq!(r.why, Why::Late);
-    assert_eq!(r.to_string(), "answered 504");
     assert_eq!(heard.lock().unwrap().len(), 1);
     // A stand-in that reads the ask and closes the connection unanswered.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -903,7 +903,7 @@ async fn a_drag_names_the_board_it_was_made_on_and_is_not_replayed() {
     assert_eq!(
         seen.last().unwrap().sent,
         Sent::Move(MoveAsk {
-            pin: AsCame::of(&json!({"issue": 431})),
+            pin: AsCame::of(json!({"issue": 431})),
             to: Place::Slot(Slot::Next),
             at: Some(1),
             basis: Some("0123456789abcdef".to_owned()),

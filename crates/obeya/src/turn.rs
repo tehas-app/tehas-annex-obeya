@@ -165,26 +165,30 @@ fn system(
         }
         if let Some(doc) = view {
             let v = doc.fields();
-            // The parts Obeya reads are read as their own types; one that
-            // does not read is null to the model, never a guess.
-            let state = v.read_as::<obeya_core::answers::ViewState>("state");
-            let q = v.read_as::<obeya_core::answers::Question>("question");
+            // The view is read as its own whole type, once: what does not
+            // read is none across the board, and a view that does not read
+            // at all is marked so below, never left as a null `pending`
+            // the model could read as "nothing waits" (rule 4, F1).
             let read = doc.read::<obeya_core::answers::View>();
+            let unreadable = read.is_none();
             let frozen = app.ticket(factory, n).filter(|t| t.frozen);
             // A kind that does not read is none: no session is claimed
             // open, and no turn is said to be whose, never a default kind.
-            let kind = state.as_ref().map(|s| s.kind.clone());
+            let kind = read.as_ref().map(|p| p.state.kind.clone());
             let lines = p.lines(&chat.cid)?;
             // D16: a press that waits for the factory, the drafted blueprint
             // a question offers to file, an open session, and a turn the
             // person's own press started.
             let brief = Brief {
-                says: state.map(|s| s.says),
-                text: v.read_as::<String>("text"),
+                says: read.as_ref().map(|p| p.state.says.clone()),
+                text: read.as_ref().map(|p| p.text.clone()),
                 // Whole documents Obeya does not read, given to the model
                 // as industry sent them (the pass-through list).
                 actions: v.at("actions"),
-                question: q.as_ref().map(tools::Asked::of),
+                question: read
+                    .as_ref()
+                    .and_then(|p| p.question.as_ref())
+                    .map(tools::Asked::of),
                 millwright: v.at("millwright"),
                 frozen: frozen.as_ref().map(|_| decide::frozen::FROZEN_CANNOT),
                 progress: frozen
@@ -193,6 +197,7 @@ fn system(
                     .map(|_| doc.progress()),
                 pending: read.as_ref().and_then(tools::pending),
                 blueprint: read.as_ref().and_then(tools::blueprint),
+                unreadable,
                 session: kind.as_deref().and_then(|k| {
                     decide::state::blueprint_open(k)
                         .then(|| format!("{SESSION_IS_OPEN} {SESSION_OPEN}"))
@@ -256,6 +261,11 @@ struct Brief {
     progress: Option<decide::frozen::Progress>,
     pending: Option<tools::Pending>,
     blueprint: Option<tools::Blueprint>,
+    /// That the document did not read as a view at all: none of the parts
+    /// above is known then, and the helper says so instead of reading a
+    /// null `pending` as "nothing waits" (rule 4).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unreadable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     session: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

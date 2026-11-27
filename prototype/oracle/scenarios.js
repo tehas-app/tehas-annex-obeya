@@ -1231,6 +1231,37 @@ scenario("a release chosen in the ticket view is busy until the move is made, as
     await p.until(() => inCol(p, "next", 455) && last()?.dataset.obeyaN === "455"));
 });
 
+scenario("while a release moves from the ticket view it shows the release the ticket is in now, then the new one", async (p, check) => {
+  await p.goto("/t/455");
+  await p.press(".obeya-topic-open");
+  const q = () => viewRelease(p);
+  await p.until(q);
+  await p.quiet();
+  const sel = q();
+  const now = sel?.selectedOptions[0]?.textContent || "";
+  const to = sel && [...sel.options].find((o) => !o.selected);
+  check("the ticket view shows its release now, and another to choose", !!now && !!to);
+  // Each time the release shows it is busy, what it shows is read then. Until
+  // industry has made the move it is the release the ticket is in now. The
+  // reads that follow the move can draw the new one before the press ends,
+  // so busy readings may end on it, but never start on it or go back. The
+  // whole move is watched, so every machine reads every busy redraw.
+  const shown = [];
+  const seen = () => { const s = q(); if (s && s.disabled && s.getAttribute("aria-busy") === "true") shown.push(s.selectedOptions[0]?.textContent || ""); };
+  const watch = new p.w.MutationObserver(seen);
+  watch.observe(p.d.getElementById("obeya-sheet"), { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy", "disabled"] });
+  sel.value = to.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  const busy = await p.until(() => shown.length > 0);
+  const done = !!await p.until(() => { const s = boxRelease(p); return s && !s.disabled && s.selectedOptions[0]?.textContent === to.textContent; });
+  watch.disconnect();
+  const moved = shown.findIndex((t) => t !== now);
+  check("while it moves it is off, and shows the release it is in now", busy && shown[0] === now && (moved < 0 || shown.slice(moved).every((t) => t === to.textContent)));
+  check("once moved, the release shows the new one", done);
+  if (!p.d.getElementById("obeya-sheet").open) await p.press(".obeya-topic-open");
+  check("and so does the ticket view, opened again", !!await p.until(() => { const s = q(); return s && !s.disabled && s.selectedOptions[0]?.textContent === to.textContent; }));
+});
+
 scenario("a release chosen in the ticket view closes the view on the ticket's chat, as a press there does", async (p, check) => {
   const sheet = () => p.d.getElementById("obeya-sheet");
   const q = () => viewRelease(p);
@@ -1867,6 +1898,11 @@ scenario("mentions, commands and privacy", async (p, check) => {
   check("a defined command is listed", !!await p.find(".obeya-cmd-row", "/weekly"));
   const name = await p.one('.obeya-cmd-form input[aria-label="Command name"]');
   check("a command's name takes at most 32 characters, as the server does", !!name && name.maxLength === 32);
+  // jsdom reads pattern with the u flag; a browser reads it with v, and drops one that does not compile there.
+  let rule = null;
+  try { rule = new RegExp(`^(?:${name.getAttribute("pattern")})$`, "v"); } catch { rule = null; }
+  check("the form's name rule holds as a browser reads it: weekly and stand-up are taken, Weekly and 1x refused",
+    !!rule && rule.test("weekly") && rule.test("stand-up") && !rule.test("Weekly") && !rule.test("1x"));
 });
 
 scenario("a shared command names who made it, never the chat it was made in", async (p, check) => {
