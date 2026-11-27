@@ -1800,7 +1800,8 @@ const HANG: Duration = Duration::from_secs(4);
 
 /// How long industry's stream must stay open before it counts as back: the
 /// pages are told so and the waits begin again. One that opens and drops
-/// at once is asked again after the waits, and tells the pages nothing.
+/// before that is asked again after the waits, and a run of such ones is
+/// told as out of reach once it has gone on for `HANG` (`decide::reach`).
 const STEADY: Duration = Duration::from_secs(10);
 
 /// Why `upstream` ended.
@@ -1818,10 +1819,14 @@ pub(super) enum Ended {
 /// page open: each hint read again and passed on. While it cannot be
 /// reached it is asked again, each wait twice the last, and the person's
 /// pages are told so before the first wait, or once an ask has gone
-/// unanswered for `HANG`, and again once it has stayed open for `STEADY`:
-/// back is told only then, never as this ends. It says why it ended.
+/// unanswered for `HANG`, or once connections that each dropped before
+/// `STEADY` have gone on for `HANG`, and again once one has stayed open for
+/// `STEADY`: back is told only then, never as this ends. It says why it
+/// ended.
 pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ended {
     let mut backoff = FIRST_WAIT;
+    let start = tokio::time::Instant::now();
+    let mut drops = decide::reach::Drops::default();
     loop {
         if app.hub.listening(login) == 0 {
             return Ended::Idle;
@@ -1867,11 +1872,23 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
             }
             Ok(mut rx) => {
                 let _ = app.refresh(factory, &session).await;
+                // One moment for both the steady time and the run of short
+                // ones, so a slow read cannot make a short one steady to
+                // one and not the other.
+                let opened = start.elapsed();
                 let steady = tokio::time::sleep(STEADY);
                 tokio::pin!(steady);
                 let mut settled = false;
                 loop {
                     tokio::select! {
+                        // The steady time first: once it has passed, as
+                        // while a hint was read, it is told before a drop.
+                        biased;
+                        () = &mut steady, if !settled => {
+                            settled = true;
+                            backoff = FIRST_WAIT;
+                            app.reach(factory, login, true);
+                        }
                         h = rx.recv() => match h {
                             None => break,
                             Some(h) => {
@@ -1882,11 +1899,6 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
                                 }
                             }
                         },
-                        () = &mut steady, if !settled => {
-                            settled = true;
-                            backoff = FIRST_WAIT;
-                            app.reach(factory, login, true);
-                        }
                         () = tokio::time::sleep(Duration::from_secs(15)) => {
                             if app.hub.listening(login) == 0 {
                                 return Ended::Idle;
@@ -1894,13 +1906,33 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
                         }
                     }
                 }
+                drops = drops.after(opened, start.elapsed(), STEADY);
                 if !settled {
-                    tokio::time::sleep(backoff).await;
+                    let due = drops.due(HANG).map(|d| start + d);
+                    rest(app, factory, login, backoff, due).await;
                     backoff = (backoff * 2).min(Duration::from_secs(30));
                 }
             }
         }
     }
+}
+
+/// The wait of `wait` before industry's stream is asked again. A run of
+/// short connections that falls `due` before it ends is told as out of
+/// reach then, as one already due is at once.
+async fn rest(
+    app: &Arc<App>,
+    factory: &str,
+    login: &str,
+    wait: Duration,
+    due: Option<tokio::time::Instant>,
+) {
+    let end = tokio::time::Instant::now() + wait;
+    if let Some(due) = due.filter(|d| *d < end) {
+        tokio::time::sleep_until(due).await;
+        app.reach(factory, login, false);
+    }
+    tokio::time::sleep_until(end).await;
 }
 
 /// What the helper says once a draft is filed: where the tickets are, and
