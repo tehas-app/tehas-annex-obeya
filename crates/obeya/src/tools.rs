@@ -31,6 +31,9 @@ pub(crate) const NOT_SHARED: &str = "Chats are one-to-one, so that chat is not s
 /// A tool's answer when the person's own store cannot be read: never an
 /// empty chat or "not here".
 const CHATS_UNREAD: &str = "the person's chats cannot be read just now";
+/// What the helper is told of each ticket's release when the releases
+/// cannot be read, never that it is in none (OB-108).
+const PLACE_UNREAD: &str = "cannot be read";
 /// Where every read result says it came from.
 const SOURCE: &str = "obeya";
 
@@ -502,6 +505,10 @@ struct Tickets {
     /// the helper never takes the list as whole.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     left_out: Vec<obeya_core::answers::LeftOut>,
+    /// Said when the releases cannot be read, absent when they were
+    /// (OB-108), so no ticket is taken as in no release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    releases: Option<&'static str>,
 }
 
 /// One of the factory's open tickets, as the list has it.
@@ -524,13 +531,18 @@ struct Row {
 }
 
 impl Row {
-    fn of(t: &Ticket) -> Row {
+    /// The row of `t`, its release said unread when the releases were.
+    fn of(t: &Ticket, places_unread: bool) -> Row {
         Row {
             number: t.n,
             title: t.title.clone(),
             stage: t.stage,
             says: t.says.clone(),
-            release: t.release.clone(),
+            release: if places_unread {
+                Some(PLACE_UNREAD.to_owned())
+            } else {
+                t.release.clone()
+            },
             urgent: t.urgent,
             frozen: t.frozen,
             epic: t.epic,
@@ -744,7 +756,7 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> What {
     let Some(session) = &ctx.session else {
         return match known {
             Some(t) => What::Listed(read(Listed {
-                ticket: Row::of(&t),
+                ticket: Row::of(&t, ctx.app.places_unread_of(ctx.factory)),
                 note: "only the list's facts could be read",
             })),
             None => What::refused("that ticket could not be read"),
@@ -809,6 +821,11 @@ fn list_tickets(ctx: &Ctx<'_>, args: &Args) -> What {
     let words = args.text("words").unwrap_or("").to_lowercase();
     let stage = args.text("stage").and_then(Stage::parse);
     let release = args.text("release");
+    let unread = ctx.app.places_unread_of(ctx.factory);
+    // No ticket's release is known, so none is found in one.
+    if unread && release.is_some() {
+        return What::refused(offers::PLACES_UNREAD);
+    }
     let list: Vec<Row> = ctx
         .app
         .tickets_of(ctx.factory)
@@ -817,11 +834,12 @@ fn list_tickets(ctx: &Ctx<'_>, args: &Args) -> What {
         .filter(|t| stage.is_none() || t.stage == stage)
         .filter(|t| release.is_none() || t.release.as_deref() == release)
         .take(LIST_MAX)
-        .map(Row::of)
+        .map(|t| Row::of(t, unread))
         .collect();
     What::Tickets(read(Tickets {
         tickets: list,
         left_out: ctx.app.left_out_of(ctx.factory),
+        releases: unread.then_some(offers::PLACES_UNREAD),
     }))
 }
 
@@ -1065,7 +1083,7 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return What::refused("that ticket is not one of the factory's open tickets");
     };
-    let pin = match offers::move_of(&t, to) {
+    let pin = match offers::move_of(&t, to, ctx.app.places_unread_of(ctx.factory)) {
         Ok(obeya_core::answers::Pin::Epic(e)) => Pin::Epic(e),
         Ok(obeya_core::answers::Pin::Issue(i)) => Pin::Issue(i),
         Err(no) => return no.into(),
