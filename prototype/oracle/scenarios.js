@@ -39,7 +39,9 @@
 //                       with "left-out", of answers that leave #455 and
 //                       #456 out, #444 unread and #424's pull requests read
 //                       in part (OB-66); with "stream-lost", of industry's
-//                       stream out of reach for REACH.out
+//                       stream out of reach for REACH.out; with
+//                       "releases-unread", of releases that cannot be read
+//                       beside tickets that can (OB-57)
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1546,6 +1548,37 @@ scenario("tickets industry could not read are said, never left out or shown as l
   await p.goto("/t/424", "left-out");
   const pulls = await p.find("#obeya-progress .obeya-pending", "The pull requests cannot be read now.");
   check("a ticket whose pull requests read in part says the rest cannot be read", !!pulls && !pulls.closest("[hidden]"));
+});
+
+// The releases could not be read beside the tickets (OB-57): the lists of
+// tickets say so over their rows, and no row or ticket hit is said to be in
+// no release (hard rule 4).
+scenario("tickets whose releases cannot be read say so, never in no release", async (p, check) => {
+  const said = "The releases cannot be read now.";
+  const line = () => p.until(() => p.all("#obeya-list-body p.obeya-no-comments").find((x) => x.textContent === said));
+  const rels = () => {
+    const at = p.all("#obeya-list-body thead th").findIndex((th) => th.textContent === "Release");
+    return p.all("#obeya-list-body tbody tr").map((r) => r.cells[at]?.textContent);
+  };
+  await p.goto("/?list=tasks");
+  await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
+  check("read whole, the list says nothing of it", !p.byText("#obeya-list-body p", said));
+  await p.goto("/?list=tasks", "releases-unread");
+  const l = await line();
+  check("every list of tickets says the releases cannot be read, over its rows", !!l && !!l.nextElementSibling?.matches("table"));
+  await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
+  const all = rels();
+  check("its tickets are listed, each release unreadable", all.length > 0 && all.every((x) => x === "Unreadable"));
+  check("never in no release", !all.includes("No release"));
+  await p.goto("/?list=stage&stage=queue", "releases-unread");
+  check("a stage's list says it too", !!await line());
+  await p.goto("/?list=chats", "releases-unread");
+  await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
+  check("a list of chats does not", !p.byText("#obeya-list-body p", said));
+  await p.goto("/", "releases-unread");
+  await p.drawn();
+  const hits = (await p.search("dark")).filter((h) => h.querySelector(".obeya-num")).map((h) => h.querySelector(".obeya-where")?.textContent || "");
+  check("a ticket found by the search is in an unreadable release, never in no release", hits.length > 0 && hits.every((x) => x.startsWith("Unreadable · ")));
 });
 
 // ---- Chats ----

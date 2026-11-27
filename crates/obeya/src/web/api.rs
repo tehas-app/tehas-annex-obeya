@@ -251,9 +251,10 @@ async fn factory(
     match (method, rest) {
         (&Method::GET, ["state"]) => state(app, who, f, &st).await,
         (&Method::GET, ["tickets"]) => match app.refresh(f, &who.industry).await {
-            Ok(c) => {
-                ok(&json!({"tickets": c.list, "generatedAt": c.generated, "left_out": c.left_out}))
-            }
+            Ok(c) => ok(&json!({
+                "tickets": c.list, "generatedAt": c.generated,
+                "left_out": c.left_out, "places_unread": c.places_unread,
+            })),
             Err(d) => app.down(who, d),
         },
         (&Method::GET, ["releases"]) => match app.industry.releases(on(who, f)).await {
@@ -1687,7 +1688,10 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
             related: h.related,
         });
     }
-    ok(&json!({"tickets": hits, "messages": messages}))
+    // A ticket's release that could not be read is said so beside the
+    // hits, so a null one is not taken for no release (OB-57).
+    let places_unread = app.places_unread_of(f);
+    ok(&json!({"tickets": hits, "messages": messages, "places_unread": places_unread}))
 }
 
 fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {

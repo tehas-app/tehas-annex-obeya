@@ -27,11 +27,13 @@ test("a factory that plans no releases is an empty plan, not one that cannot be 
 
 test("a factory that cannot be read now has no tickets and says so", () => {
   const down = TICKETS[502]({ error: "Obeya cannot reach the factory's records just now. Try again soon." });
-  assert.deepEqual(factory(down, null), { tickets: null, leftOut: undefined, readable: false, releases: null, releasesError: "The releases are not made yet.", noReleases: "" });
-  assert.deepEqual(factory({ tickets: [{ n: 1 }] }, RELEASES[502](null)), { tickets: [{ n: 1 }], leftOut: undefined, readable: true, releases: null, releasesError: DOWN, noReleases: "" });
+  assert.deepEqual(factory(down, null), { tickets: null, leftOut: undefined, placesUnread: undefined, readable: false, releases: null, releasesError: "The releases are not made yet.", noReleases: "" });
+  assert.deepEqual(factory({ tickets: [{ n: 1 }] }, RELEASES[502](null)), { tickets: [{ n: 1 }], leftOut: undefined, placesUnread: undefined, readable: true, releases: null, releasesError: DOWN, noReleases: "" });
   // The tickets industry could not read pass on as they came (OB-66).
   const left = [{ issue: 437, why: "a" }];
   assert.deepEqual(factory({ tickets: [], left_out: left }, null).leftOut, left);
+  // Tickets read beside releases that were not say so (OB-57).
+  assert.equal(factory({ tickets: [], places_unread: true }, null).placesUnread, true);
   assert.deepEqual(factory(null, null).tickets, null);
   const slots = { slots: [{ slot: "current", units: [] }], basis: "b", release: null };
   assert.deepEqual(factory(null, slots).releases, { places: [{ slot: "current", work: [] }], asOf: "b", release: null, leftOut: undefined });

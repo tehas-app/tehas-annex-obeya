@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::answers::{Pin, ReleasesAnswer};
-use crate::outcomes::{Fail, Why};
+use crate::answers::{Board, Pin, ReleasesAnswer};
+use crate::outcomes::{Down, Fail, Why};
 
 /// A release a person plans with: the latest release's minor, which takes
 /// patches, the minor worked toward, or the backlog.
@@ -73,6 +73,20 @@ impl Places {
             }
         }
         out
+    }
+
+    /// The places from a releases read, for the ticket list: `None` when
+    /// the releases cannot be read, so the list says so and never shows a
+    /// ticket in no release (OB-57, hard rule 4). A factory that plans no
+    /// releases has every ticket in none. A lapsed sign-in, or a person who
+    /// may not read, fails the list as it would fail the tickets.
+    pub fn read(r: &Result<Board, Fail>) -> Result<Option<Places>, Down> {
+        match r {
+            Ok(Board::Read(a)) => Ok(Some(Places::from_releases(&a.read))),
+            Ok(Board::NotPlanned { .. }) => Ok(Some(Places::default())),
+            Err(Fail::Down(d @ (Down::SignIn | Down::NotReader))) => Err(*d),
+            Err(_) => Ok(None),
+        }
     }
 
     /// Ticket `n`'s release in Obeya's words, given the version of its

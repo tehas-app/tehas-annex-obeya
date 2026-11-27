@@ -1,7 +1,9 @@
 //! The tests of decide's releases: where a ticket sits among the releases.
 
+use obeya_core::answers::Board;
 use obeya_core::decide;
-use obeya_core::decide::releases::Slot;
+use obeya_core::decide::releases::{Places, Slot};
+use obeya_core::outcomes::{Down, Fail};
 use serde_json::{Value, json};
 
 #[test]
@@ -70,13 +72,37 @@ fn a_slot_word_obeya_does_not_plan_with_is_kept_as_it_came() {
     assert_eq!(live.plan(), None);
 }
 
+/// The places of a releases read (OB-57): unread when the releases fail,
+/// none for a factory that plans none, and a lapsed sign-in or a person
+/// who may not read fails the list.
+#[test]
+fn releases_that_cannot_be_read_leave_the_places_unread() {
+    let unplanned = Ok(Board::NotPlanned {
+        said: "This factory plans no releases.".to_owned(),
+    });
+    assert_eq!(
+        Places::read(&unplanned).map(|p| p.map(|p| p.of(431, Some("0.9")))),
+        Ok(Some(None))
+    );
+    for f in [
+        Fail::Down(Down::Unreachable),
+        Fail::Down(Down::Unheard),
+        Fail::Unreadable,
+    ] {
+        assert!(matches!(Places::read(&Err(f)), Ok(None)));
+    }
+    for d in [Down::SignIn, Down::NotReader] {
+        assert!(matches!(Places::read(&Err(Fail::Down(d))), Err(x) if x == d));
+    }
+}
+
 /// A write changed the releases when industry said yes, and a refused
 /// release too, since an automatic bump may have closed (D13): never read
 /// from Obeya's own reply.
 #[test]
 fn a_write_changed_the_releases_by_industrys_outcome() {
     use obeya_core::decide::releases::Write;
-    use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+    use obeya_core::outcomes::{Refusal, Why};
     let yes: Result<(), Fail> = Ok(());
     let conflict: Result<(), Fail> = Err(Fail::Refused(Refusal::new(Why::Conflict, None)));
     let invalid: Result<(), Fail> = Err(Fail::Refused(Refusal::new(Why::Invalid, None)));
