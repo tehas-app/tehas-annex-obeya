@@ -36,3 +36,10 @@ export function shut(w) {
   w.customElements.define = () => {};
   w.close();
 }
+
+/** Stops the last page and shuts its window, as the built copies do before each boot.
+ * @param {{ stop(): void } | null} page @param {{ window: any } | null} dom */
+export function tearDown(page, dom) {
+  if (page) page.stop();
+  if (dom) shut(dom.window);
+}
