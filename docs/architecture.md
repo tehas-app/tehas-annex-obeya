@@ -1536,7 +1536,7 @@ second.
   once an ask of the stream has gone unanswered for `HANG` (4 seconds),
   and with "" once the stream has stayed open for `STEADY` (10 seconds,
   when the waits also begin again, so a stream that opens and drops at
-  once is not told and is asked again after the waits): once on each
+  once is not told as back and is asked again after the waits): once on each
   change, never on a retry (`App::reach`, `crates/obeya/src/web.rs`).
   "Back" is told only then, never as `upstream` ends, as nothing has
   reached industry: its end takes its key under the reach lock that
@@ -1585,6 +1585,28 @@ second.
   built Obeya it waits for the end as long as the built steps say
   (`REACH_BUILT` in `prototype/oracle/product.js`, read from `chat.rs`):
   the retries past the outage, `STEADY`, and one `STEADY` more.
+  OB-98 closed a gap the review of OB-68 found: a stream that was steady
+  and then opened and dropped at once, again and again, was never told,
+  as each ask opened it. A connection now counts as steady only once it
+  has stayed open for `STEADY`; a hint heard on it does not count, as
+  industry sends the queue as each connection opens. Connections that
+  each drop before `STEADY`, one after another, are told as out of reach
+  once `HANG` has passed since the first dropped, during the wait before
+  the next ask, as an unanswered ask is; a single one followed by a
+  steady one is not told. The time open counts from the moment the
+  steady time starts, after the read as the stream opens, and the steady
+  time is checked before a drop, so a slow read cannot make one
+  connection steady to the run and short to "back". The decision is
+  `decide::reach::Drops` (`crates/core/src/decide/reach.rs`, its tests in
+  `tests/it/decide/reach.rs`), with the times and both constants passed
+  in by `upstream`. The tests through the app:
+  `industrys_stream_that_was_steady_and_then_opens_and_drops_is_told`,
+  `one_drop_of_industrys_stream_then_a_steady_one_is_not_told` and
+  `industrys_stream_that_opens_and_drops_after_a_slow_read_is_told`
+  (`tests/it/web.rs`). The fixture plays it with `{"lost": ms, "flap":
+  true}` (`the_stream_lost_sample_refuses_and_its_flapping_variant_drops_at_once`,
+  `tests/it/fixture.rs`). Nothing on the page differs from the sample
+  above, so the oracle has no scenario of its own for it.
 - Removing a chat and clearing the history changed the store before
   memory, so a memory refusal left them half done. `remove`
   (`crates/obeya/src/web/api.rs`) removed the chat from the store
