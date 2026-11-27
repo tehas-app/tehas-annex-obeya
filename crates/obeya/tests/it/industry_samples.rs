@@ -98,7 +98,7 @@ fn every_answer_reads_as_its_type() {
     let t: answers::Taken = answers::read(&body("take.json")).unwrap();
     assert!(!t.session.is_empty());
     let me: answers::Me = answers::read(&body("who.json")).unwrap();
-    assert_eq!(me.login, "janit");
+    assert_eq!(me.login, "jules");
     let st: answers::Standing = answers::read(&body("who.factory.json")).unwrap();
     assert!(st.can_read && st.can_file && st.allowed);
     let s: answers::Serves = answers::read(&body("serves.json")).unwrap();
@@ -1064,7 +1064,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
     )
     .await;
     assert_eq!(status, 200, "{b}");
-    assert_eq!(b["login"], "janit");
+    assert_eq!(b["login"], "jules");
     let cookie = h["set-cookie"]
         .to_str()
         .unwrap()
@@ -1875,7 +1875,7 @@ async fn each_named_method_reads_industrys_samples() {
 
     assert_eq!(
         playing("who.json").await.me("s").await.unwrap().login,
-        "janit"
+        "jules"
     );
     for (name, d) in [
         ("error.session.json", Down::SignIn),
@@ -2048,7 +2048,7 @@ async fn each_named_method_reads_industrys_samples() {
     // and read back as the question's label; in words too.
     let ask = Press::Answer(AnswerAsk {
         choice: Choice::Option(1),
-        by: "janit".to_owned(),
+        by: "jules".to_owned(),
     });
     // An answer in words waits by no word of the question's, so it has no
     // label (Obeya sends none yet).
@@ -2427,14 +2427,14 @@ async fn each_named_method_sends_todays_bytes() {
     ] {
         let ask = AnswerAsk {
             choice,
-            by: "janit".to_owned(),
+            by: "jules".to_owned(),
         };
         let _ = i.press(ON, 434, &Press::Answer(ask)).await;
         want.push((
             "POST",
             f("ticket/434/act"),
             true,
-            Some(json!({"issue": 434, "choice": word, "by": "janit"})),
+            Some(json!({"issue": 434, "choice": word, "by": "jules"})),
         ));
     }
     // decide::closing::close_request, its checked request, and the bytes it sent
@@ -2927,7 +2927,7 @@ async fn an_industry_that_never_answers_is_out_of_reach_in_a_minute() {
 async fn an_answer_that_may_be_recorded_says_so() {
     let ask = Press::Answer(AnswerAsk {
         choice: Choice::Update,
-        by: "janit".to_owned(),
+        by: "jules".to_owned(),
     });
     let (i, heard) = answering(
         504,
