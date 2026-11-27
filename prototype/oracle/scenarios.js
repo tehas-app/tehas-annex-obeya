@@ -1241,17 +1241,23 @@ scenario("while a release moves from the ticket view it shows the release the ti
   const now = sel?.selectedOptions[0]?.textContent || "";
   const to = sel && [...sel.options].find((o) => !o.selected);
   check("the ticket view shows its release now, and another to choose", !!now && !!to);
-  // Each time the release shows it is busy, what it shows is read then, as
-  // the move is on its way and not after.
+  // Each time the release shows it is busy, what it shows is read then. Until
+  // industry has made the move it is the release the ticket is in now. The
+  // reads that follow the move can draw the new one before the press ends,
+  // so busy readings may end on it, but never start on it or go back. The
+  // whole move is watched, so every machine reads every busy redraw.
   const shown = [];
   const seen = () => { const s = q(); if (s && s.disabled && s.getAttribute("aria-busy") === "true") shown.push(s.selectedOptions[0]?.textContent || ""); };
   const watch = new p.w.MutationObserver(seen);
   watch.observe(p.d.getElementById("obeya-sheet"), { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy", "disabled"] });
   sel.value = to.value;
   sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
-  check("while it moves it is off, and shows the release it is in now", await p.until(() => shown.length > 0) && shown.every((t) => t === now));
+  const busy = await p.until(() => shown.length > 0);
+  const done = !!await p.until(() => { const s = boxRelease(p); return s && !s.disabled && s.selectedOptions[0]?.textContent === to.textContent; });
   watch.disconnect();
-  check("once moved, the release shows the new one", !!await p.until(() => { const s = boxRelease(p); return s && !s.disabled && s.selectedOptions[0]?.textContent === to.textContent; }));
+  const moved = shown.findIndex((t) => t !== now);
+  check("while it moves it is off, and shows the release it is in now", busy && shown[0] === now && (moved < 0 || shown.slice(moved).every((t) => t === to.textContent)));
+  check("once moved, the release shows the new one", done);
   if (!p.d.getElementById("obeya-sheet").open) await p.press(".obeya-topic-open");
   check("and so does the ticket view, opened again", !!await p.until(() => { const s = q(); return s && !s.disabled && s.selectedOptions[0]?.textContent === to.textContent; }));
 });
