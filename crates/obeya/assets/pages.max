@@ -489,9 +489,19 @@
 # (OB-109 under it): the same 191, 117 and 308, so the first view is
 # 218325, the presses 41351 and the total 411046. Only these three
 # lines move; every other line is the base's.
+# Raised, a correctness change under the owner's ruling of 2026-11-26:
+# OB-117: the board says the releases cannot be read when only they fail,
+# never that the factory cannot, and the server's own sentence as it is
+# (releasesSaid), hard rule 4; the owner, 2026-11-26. The first view does
+# not grow. The board (its part and its island) grows by 22 bytes, inside
+# its lines; the total by the same 22, raised by those 22.
+# Re-measured on the merged tree over the OB-89 and OB-107 landings (the
+# owner, 2026-11-26 ruling): the total is its measured 411068 script
+# bytes; the first view, the board's lines, the list and its island hold
+# their measured bytes, never below the base lines.
 library solid 123689
 page obeya 218325 59699
-total obeya 411046 111409
+total obeya 411068 111409
 lazy account 4507
 lazy acts 41351
 lazy board 46344
