@@ -235,6 +235,11 @@ pub struct FakeIndustry {
     hints_down: Mutex<Option<Down>>,
     /// Set, each ask for the stream waits, unanswered, until it is unset.
     hints_held: std::sync::atomic::AtomicBool,
+    /// Set, each ask for the stream opens it, sends the queue, as industry
+    /// does on each open, and drops it at once.
+    hints_flap: std::sync::atomic::AtomicBool,
+    /// How long each read of the tickets takes, as industry slow to answer.
+    tickets_wait: Mutex<std::time::Duration>,
 }
 
 impl FakeIndustry {
@@ -311,6 +316,18 @@ impl FakeIndustry {
         self.hints_held.store(held, Ordering::SeqCst);
     }
 
+    /// Industry opens each stream asked for and drops it at once, while
+    /// `flapping`.
+    pub fn hints_flap(&self, flapping: bool) {
+        self.hints_flap.store(flapping, Ordering::SeqCst);
+    }
+
+    /// Each read of the tickets takes `wait` from now on, as industry slow
+    /// to answer; zero answers at once.
+    pub fn tickets_take(&self, wait: std::time::Duration) {
+        *self.tickets_wait.lock().unwrap() = wait;
+    }
+
     /// Industry ends every stream it has open, as a connection that drops.
     pub fn hints_end(&self) {
         self.hints.lock().unwrap().clear();
@@ -384,7 +401,11 @@ impl Industry for FakeIndustry {
     }
 
     fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
-        Box::pin(async move { answer(self.hear_on(Ask::Tickets, on, Sent::Nothing), doc) })
+        Box::pin(async move {
+            let wait = *self.tickets_wait.lock().unwrap();
+            tokio::time::sleep(wait).await;
+            answer(self.hear_on(Ask::Tickets, on, Sent::Nothing), doc)
+        })
     }
 
     fn releases<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Board, Fail>> {
@@ -559,6 +580,10 @@ impl Industry for FakeIndustry {
                 return Err(d);
             }
             let (tx, rx) = mpsc::channel(16);
+            if self.hints_flap.load(Ordering::SeqCst) {
+                let _ = tx.try_send(Hint::Queue);
+                return Ok(rx);
+            }
             self.hints.lock().unwrap().push(tx);
             Ok(rx)
         })
@@ -1261,6 +1286,29 @@ impl World {
             .unwrap()
             .to_owned();
         cookie.split(';').next().unwrap().to_owned()
+    }
+
+    /// Asks to remove the person's chat `cid` in factory acme, with a
+    /// logbook entry when `log`.
+    pub async fn remove_chat(&self, cookie: &str, cid: &str, log: bool) -> Got {
+        self.call(
+            Method::DELETE,
+            &format!("/api/f/acme/chats/{cid}"),
+            Some(json!({"log": log, "answers_ask": false})),
+            Some(cookie),
+        )
+        .await
+    }
+
+    /// Asks to clear the person's history, confirmed.
+    pub async fn clear_history(&self, cookie: &str) -> Got {
+        self.call(
+            Method::POST,
+            "/api/history/clear",
+            Some(json!({"confirm": "clear"})),
+            Some(cookie),
+        )
+        .await
     }
 
     pub async fn call(

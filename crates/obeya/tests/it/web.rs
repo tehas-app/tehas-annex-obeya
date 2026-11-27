@@ -3182,28 +3182,14 @@ async fn needs_that_cannot_be_read_fail_the_state_and_are_said_so() {
 #[tokio::test]
 async fn clearing_chats_that_cannot_be_read_removes_nothing() {
     let (w, c) = signed_in().await;
-    let empty = w
-        .call(
-            Method::POST,
-            "/api/history/clear",
-            Some(json!({"confirm": "clear"})),
-            Some(&c),
-        )
-        .await;
+    let empty = w.clear_history(&c).await;
     assert_eq!(empty.status, 200, "{}", empty.text);
     assert_eq!(empty.body["removed"]["chats"], 0);
     let (cid, _) = new_chat(&w, &c).await;
     w.app.settled().await;
     let stores = w.app.stores.as_ref();
     crate::store::garble_chat(stores, "alice", &cid);
-    let r = w
-        .call(
-            Method::POST,
-            "/api/history/clear",
-            Some(json!({"confirm": "clear"})),
-            Some(&c),
-        )
-        .await;
+    let r = w.clear_history(&c).await;
     assert_eq!(r.status, 500, "{}", r.text);
     assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
 }
@@ -3420,14 +3406,7 @@ async fn a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted() {
     w.app.settled().await;
     let stores = w.app.stores.as_ref();
     crate::store::garble_lines(stores, "alice", &cid);
-    let r = w
-        .call(
-            Method::DELETE,
-            &format!("{F}/chats/{cid}"),
-            Some(json!({"log": true, "answers_ask": false})),
-            Some(&c),
-        )
-        .await;
+    let r = w.remove_chat(&c, &cid, true).await;
     assert_eq!(r.status, 500, "{}", r.text);
     assert!(w.industry.calls(&Ask::Comment(431)).is_empty());
     assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
@@ -3724,6 +3703,76 @@ async fn industrys_stream_that_opens_and_drops_is_not_told_as_back() {
         "{said:?}"
     );
     assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// A steady stream that then opens and drops at once, again and again, is
+/// told as out of reach once the run has gone on for the hang (4 s), as an
+/// unanswered ask is, though each ask opens it and hears the queue; and as
+/// back once one stays open for `STEADY` (OB-98).
+#[tokio::test(start_paused = true)]
+async fn industrys_stream_that_was_steady_and_then_opens_and_drops_is_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    assert!(reaches(&said).is_empty(), "{said:?}");
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    let start = tokio::time::Instant::now();
+    said.extend(told(&mut live, |e| e.event == "reach").await);
+    assert!(
+        start.elapsed() >= std::time::Duration::from_secs(4)
+            && start.elapsed() < std::time::Duration::from_secs(5),
+        "after {:?}: {said:?}",
+        start.elapsed()
+    );
+    assert!(w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) >= 4);
+    w.industry.hints_flap(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// Opens that drop at once, each after a slow read of the tickets, are
+/// told as out of reach all the same: the time open is counted from when
+/// the steady time starts, after the read, not from before it (OB-98).
+#[tokio::test(start_paused = true)]
+async fn industrys_stream_that_opens_and_drops_after_a_slow_read_is_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    assert!(reaches(&said).is_empty(), "{said:?}");
+    // Each read takes 6 s: the one as the stream opens and the one for the
+    // queue it sends, 12 s in all, more than `STEADY`, while the time from
+    // the steady time's start to the drop is 6 s, less than it.
+    w.industry.tickets_take(std::time::Duration::from_secs(6));
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    said.extend(told(&mut live, |e| e.event == "reach").await);
+    w.industry.tickets_take(std::time::Duration::ZERO);
+    w.industry.hints_flap(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// One open that drops at once, then a stream that stays, is not told.
+#[tokio::test(start_paused = true)]
+async fn one_drop_of_industrys_stream_then_a_steady_one_is_not_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    asked(&w, 2).await;
+    w.industry.hints_flap(false);
+    said.extend(said_in(&mut live, std::time::Duration::from_secs(30)).await);
+    assert_eq!(
+        w.industry.streams.load(std::sync::atomic::Ordering::SeqCst),
+        3,
+        "{said:?}"
+    );
+    assert!(reaches(&said).is_empty(), "{said:?}");
 }
 
 /// A page whose stream missed events, as it was slow to read, is told how

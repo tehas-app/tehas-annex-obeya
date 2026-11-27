@@ -772,6 +772,33 @@ async fn the_news_tells_the_releases_and_a_move_on_the_fresh_basis_goes_through(
     assert_eq!(status, 200, "{r}");
 }
 
+/// The stream-lost sample refuses each ask of industry's stream, and its
+/// flapping variant opens each, sends the queue as industry does on each
+/// open, and drops it at once (OB-98); either way the stream opens again
+/// once the outage is over.
+#[tokio::test]
+async fn the_stream_lost_sample_refuses_and_its_flapping_variant_drops_at_once() {
+    use obeya::web::Fixture as _;
+    let world = Arc::new(Sample::new());
+    let industry = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    world.reset_from(br#"{"lost": 600000}"#, 0);
+    assert!(matches!(industry.hints(on).await, Err(Down::Unreachable)));
+    world.reset_from(br#"{"lost": 600000, "flap": true}"#, 0);
+    for _ in 0..3 {
+        let mut hints = industry.hints(on).await.unwrap();
+        assert_eq!(hints.recv().await, Some(a::Hint::Queue));
+        assert_eq!(hints.recv().await, None);
+    }
+    world.reset_from(br#"{"flap": true}"#, 0);
+    let mut hints = industry.hints(on).await.unwrap();
+    let open = tokio::time::timeout(Duration::from_millis(50), hints.recv()).await;
+    assert!(open.is_err(), "{open:?}");
+}
+
 /// A person's press sends the ticket's hint alone, and the releases basis
 /// stays as it was.
 #[tokio::test(start_paused = true)]
@@ -1364,6 +1391,83 @@ async fn the_sample_plugin_shapes_a_turn_and_a_503_means_no_skills() {
                 .any(|l| l["text"].as_str().unwrap().contains("spec-guide"))
         );
     }
+}
+
+/// The typed logbook entry writes its keys where the untyped `json!`
+/// literal wrote them (D34, D15): the plugin's answer on #418 holds its
+/// `how`, `by` and `plugin` between `kind` and `text`, and a closing
+/// holds `reason` and `of` before its `url`. `Serialize` writes flattened
+/// fields last, so the entry writes its map by hand and this holds the
+/// fixture's own answer bytes.
+#[tokio::test]
+async fn the_logbook_entries_keep_their_key_order() {
+    let world = Arc::new(Sample::new().with_clock(|| NOW));
+    let industry = Arc::new(FixtureIndustry(Arc::clone(&world)));
+    let shared: Arc<dyn Industry> = industry.clone();
+    let fx = Fx::at(shared, Arc::clone(&world), || NOW);
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"skills": "plugin"})),
+    )
+    .await;
+    let on = On {
+        session: "s3ss10n",
+        factory: fixture::FACTORY,
+    };
+    industry.ticket(on, 418).await.unwrap();
+    let (_, bytes) = world.last_answer().expect("the fixture answered");
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    let log = v["logbook"].as_array().unwrap().clone();
+    let answer = log
+        .iter()
+        .find(|e| e["id"] == "c-plugin")
+        .expect("the sample plugin answered #418");
+    assert_eq!(
+        serde_json::to_string(answer).unwrap(),
+        format!(
+            "{{\"id\":\"c-plugin\",\"at\":{},\"who\":\"tehas\",\"kind\":\"answer\",\
+             \"how\":\"plugin\",\"by\":\"tehas\",\
+             \"plugin\":{{\"name\":\"spec-interview\",\"commit\":\"{}\"}},\
+             \"text\":\"Per account.\",\"more\":0,\
+             \"url\":\"https://example.com/acme/acme-web/issues/418#c-plugin\"}}",
+            NOW / 1000 - 10 * 3600,
+            "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e"
+        )
+    );
+    // A closing: the entry it adds, as the fixture sends it. The port is
+    // asked directly and its answer read at once: the page's act route
+    // tells the person's views, and their next read would then be the
+    // world's last answer instead of the close's.
+    industry
+        .close(
+            on,
+            446,
+            &k::Close {
+                reason: k::CloseReason::Duplicate,
+                of: Some(432),
+                note: Some("Same.".to_owned()),
+            },
+        )
+        .await
+        .expect("the fixture closes #446");
+    let (_, bytes) = world.last_answer().expect("the fixture answered the close");
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    let closed = v["logbook"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "closed")
+        .expect("the closing entry");
+    assert_eq!(
+        serde_json::to_string(closed).unwrap(),
+        format!(
+            "{{\"id\":\"closed\",\"at\":{},\"who\":\"alice\",\"kind\":\"closed\",\
+             \"text\":\"\",\"more\":0,\"reason\":\"duplicate\",\"of\":432,\
+             \"url\":\"https://example.com/acme/acme-web/issues/446\"}}",
+            NOW / 1000
+        )
+    );
 }
 
 /// The blueprint sample's ticket as Obeya reads it from the fixture.

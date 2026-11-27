@@ -949,6 +949,27 @@ for (const vp of VIEWPORTS) {
     check(`${vp.name}: the focus is not left in the closed view (${at.what})`, !at.inside);
     check(`${vp.name}: the focus goes back to what opened the view (${at.what})`, at.opener);
   });
+
+  // The browser holds a command's name to the form's pattern, which it reads
+  // with the v flag; jsdom reads it with u, so only a browser shows this.
+  await part(`${vp.name}: the Commands form refuses a bad name`, async () => {
+    const { p, settle } = await open(vp);
+    await p.goto(base + "/?view=commands"); await settle();
+    const name = p.locator('.obeya-cmd-form input[aria-label="Command name"]');
+    await name.fill("Weekly");
+    await p.locator('.obeya-cmd-form textarea[aria-label="What the command does"]').fill("Sum up the week");
+    /** @type {string[]} */
+    const sent = [];
+    p.on("request", (r) => { if (r.method() !== "GET") sent.push(r.method() + " " + new URL(r.url()).pathname); });
+    await p.locator(".obeya-cmd-form button[type=submit]").click();
+    await settle();
+    const bad = await name.evaluate((e) => ({ pattern: /** @type {HTMLInputElement} */ (e).validity.patternMismatch, shown: e.matches(":invalid") }));
+    check(`${vp.name}: the form refuses Weekly as a name (${JSON.stringify(bad)})`, bad.pattern && bad.shown);
+    check(`${vp.name}: a refused name sends nothing (${sent.join("; ")})`, !sent.length);
+    await name.fill("stand-up");
+    const good = await name.evaluate((e) => /** @type {HTMLInputElement} */ (e).validity.valid);
+    check(`${vp.name}: the form takes stand-up as a name`, good);
+  });
 }
 
 await browser.close();
