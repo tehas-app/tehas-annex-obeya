@@ -419,9 +419,9 @@
 # rule 4; the owner, 2026-11-26. The first view does not grow. The search
 # (its island and its part) by their measured 34 bytes each; the list,
 # which shares search's model, costs 34, 10 over its line, raised by those
-# 10; the presses (acts) by its measured 148. Re-measured on v2 977bb49:
-# the same costs (first view +143, acts +148, search and its island +34
-# each, the list 10 over its line).
+# 10; the presses (acts) by its measured 148. Re-measured on v2 977bb49
+# and again on v2 e31acea: the same costs (first view +143, acts +148,
+# search and its island +34 each, the list 10 over its line).
 # Raised for OB-115, a correctness change under the owner's ruling of
 # 2026-11-26: the news that brings the releases back tells no ticket it
 # moved release, hard rule 4; the owner, 2026-11-26. The first view grows by

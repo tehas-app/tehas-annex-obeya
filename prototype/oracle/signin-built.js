@@ -14,10 +14,11 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
-import { JSDOM, VirtualConsole } from "jsdom";
+import { JSDOM } from "jsdom";
 import { until, untilAsync } from "./poll.js";
 import { binary, scratch, run } from "./serve-built.js";
-import { fetchHere as fetch, pageFor, shut } from "./page.js";
+import { fetchHere as fetch, pageFor, tearDown } from "./page.js";
+import { reporter, standIns } from "./harness.js";
 
 const fails = [];
 const check = (what, ok) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) fails.push(what); };
@@ -123,32 +124,17 @@ const get = async (url, init = {}) => {
     return r;
   } finally { out--; }
 };
-const errors = [];
-// The driver's copy sink, kept for parity so the execCommand stand-in is
-// word for word its own. The sign-in checks read no copies.
-const copied = [];
+// The sign-in checks read jsdom's errors alone, as before the fold: no
+// window error listener is put on here, unlike the driver's copy.
+const { errors, vc } = reporter();
 let dom = null, page = null, opened = null;
 const popup = { closed: false, close() { this.closed = true; } };
 async function open(url) {
-  if (page) page.stop();
-  if (dom) shut(dom.window);
-  const vc = new VirtualConsole();
-  vc.on("jsdomError", (e) => errors.push(e.message));
+  tearDown(page, dom);
   dom = new JSDOM(await (await get(url)).text(), {
     pretendToBeVisual: true, url, virtualConsole: vc,
     beforeParse(w) {
-      w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-      w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
-      w.matchMedia = () => ({ matches: false, addEventListener() {} });
-      w.Element.prototype.scrollIntoView = function () {};
-      // No layout here, so nothing to observe.
-      w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
-      w.Element.prototype.animate = function () { const a = { onfinish: null, cancel() {} }; setTimeout(() => a.onfinish && a.onfinish(), 10); return a; };
-      w.document.execCommand = (cmd) => {
-        const f = w.document.querySelector("textarea.obeya-copy-field[readonly]");
-        if (cmd === "copy" && f) copied.push(f.value);
-        return cmd === "copy";
-      };
+      standIns(w);
       w.open = (u, name) => { opened = { url: u, name }; return popup; };
     },
   });
@@ -222,8 +208,7 @@ try {
 } catch (e) {
   check("threw: " + e.message, false);
 } finally {
-  if (page) page.stop();
-  if (dom) shut(dom.window);
+  tearDown(page, dom);
   industry.closeAllConnections();
   industry.close();
 }
