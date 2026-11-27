@@ -69,3 +69,24 @@ fn a_slot_word_obeya_does_not_plan_with_is_kept_as_it_came() {
     assert_eq!(live, SlotWord::Other("live".to_owned()));
     assert_eq!(live.plan(), None);
 }
+
+/// A write changed the releases when industry said yes, and a refused
+/// release too, since an automatic bump may have closed (D13): never read
+/// from Obeya's own reply.
+#[test]
+fn a_write_changed_the_releases_by_industrys_outcome() {
+    use obeya_core::decide::releases::Write;
+    use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+    let yes: Result<(), Fail> = Ok(());
+    let conflict: Result<(), Fail> = Err(Fail::Refused(Refusal::new(Why::Conflict, None)));
+    let invalid: Result<(), Fail> = Err(Fail::Refused(Refusal::new(Why::Invalid, None)));
+    let down: Result<(), Fail> = Err(Fail::Down(Down::Unreachable));
+    let unreadable: Result<(), Fail> = Err(Fail::Unreadable);
+    for w in [Write::Apply, Write::Move, Write::Prepare, Write::Release] {
+        assert!(decide::releases::changed(w, &yes));
+        assert_eq!(decide::releases::changed(w, &conflict), w == Write::Release);
+        for no in [&invalid, &down, &unreadable] {
+            assert!(!decide::releases::changed(w, no));
+        }
+    }
+}

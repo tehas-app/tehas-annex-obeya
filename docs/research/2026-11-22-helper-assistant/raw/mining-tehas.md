@@ -9,14 +9,14 @@ Source: `scratchpad/tickets/tehas.issues.json`. Scripts: `scratchpad/mine-script
 | Issues | 1036 (961 closed, 75 open) |
 | Comments | 2766 |
 | Filed | 2026-10-10 to 2026-11-22 (six weeks) |
-| Filed by | janit 980, janit-or 40, tehas-app 16 |
-| Comments by | tehas-app 1440, janit-or 819, janit 502, tehas-app-millwright 4, one outside contributor 1 |
+| Filed by | jules 980, jules-or 40, tehas-app 16 |
+| Comments by | tehas-app 1440, jules-or 819, jules 502, tehas-app-millwright 4, one outside contributor 1 |
 | Labels | tehas:shipped 688, needs-human-attention 275, enhancement 53, bug 47, tehas:improvement 45, cross-project 30, epic 22, tehas:lean 8, tehas:question 4, tehas:blocked 3, tehas:fixer-escalated 3 |
 
 Read this before trusting any number below:
 
-- **One person decides everything.** Every start in the data is authorised by one account (janit): 772 by the ready label, 58 by a retry tick, 95 planning starts. There is no second human voice. The repository is the factory building itself, so the "person" is an expert owner, often working through agent sessions that write under his account ("backlog manager", "millwright", "a Claude session").
-- **`janit-or` is mostly the factory.** In October the factory posted under janit-or. I classified comments by their text, not their author. After that: 528 person-written comments (janit 501, janit-or 27), about 2240 factory comments.
+- **One person decides everything.** Every start in the data is authorised by one account (jules): 772 by the ready label, 58 by a retry tick, 95 planning starts. There is no second human voice. The repository is the factory building itself, so the "person" is an expert owner, often working through agent sessions that write under his account ("backlog manager", "millwright", "a Claude session").
+- **`jules-or` is mostly the factory.** In October the factory posted under jules-or. I classified comments by their text, not their author. After that: 528 person-written comments (jules 501, jules-or 27), about 2240 factory comments.
 - **Label events are not in the data.** What the person pressed is inferred from the factory's own "started ... (authorized by ...)" comments, from ticked boxes, and from closes. Body edits are invisible.
 - **Tick boxes are edited in place** and reset, so ticked boxes seen (14 retries) undercount; the factory's start comments (58 retry ticks) are the better count.
 - 603 of 1036 tickets never had a factory cycle. 325 of those are still `tehas:shipped`: they were built by hand in sessions and release trains. So the cycle statistics describe 433 tickets.
