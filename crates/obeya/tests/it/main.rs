@@ -15,6 +15,7 @@ mod fixture;
 mod frozen;
 mod gateway_port;
 mod gateway_samples;
+mod golden;
 mod industry_samples;
 mod left_out;
 mod memory;
