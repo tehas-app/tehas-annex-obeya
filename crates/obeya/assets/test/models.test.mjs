@@ -13,9 +13,9 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 import { logOf, model as logbook } from "../obeya-log.model.js";
 import { fold, width } from "../obeya-columns.js";
-import { PULLS_UNREAD, closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
+import { DOWN, PULLS_UNREAD, closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
 import { rest } from "../obeya-fit.js";
-import { factory, plannedOf, viewOf } from "../obeya-answers.js";
+import { RELEASES, factory, plannedOf, viewOf } from "../obeya-answers.js";
 import { leftOutOf } from "../obeya-store.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
@@ -92,6 +92,56 @@ test("list: a stage, a release, and every chat by age", () => {
   const ch = list(state({ list: { kind: "chats" } }), {}, NOW);
   assert.equal(ch.title, "All chats");
   assert.equal(ch.sort, "at");
+});
+
+test("list, mega and top bar: the releases' own sentence passes through unchanged, only a failed read is the unreadable one (OB-109)", () => {
+  const server = factory(null, { error: "Industry is planning the releases." }).releasesError;
+  assert.equal(server, "Industry is planning the releases.");
+  for (const said of [server, "The releases are not made yet."]) {
+    const p = { releases: null, releasesError: said };
+    for (const release of ["all", "next"]) assert.equal(list(state({ ...p, list: { kind: "release", release } }), {}, NOW).down, said, release);
+    assert.equal(mega(state({ ...p, mega: "milestones" }), {}, NOW).none, said);
+    const b = topbar(state(p));
+    assert.equal(b.tag, "Unreadable");
+    assert.equal(b.title, said);
+    assert.equal(b.label, "Milestones. " + said);
+  }
+  // Tickets whose places could not be read are a failed read whatever the releases say.
+  assert.equal(list(state({ placesUnread: true, list: { kind: "release", release: "all" } }), {}, NOW).down, "The releases cannot be read now.");
+});
+
+test("mega and top bar: releases that cannot be read are said so, never waited for (OB-109)", () => {
+  const said = "The releases cannot be read now.", gone = { releases: null, releasesError: factory(null, RELEASES[503]({})).releasesError };
+  const ms = mega(state({ ...gone, mega: "milestones" }), {}, NOW);
+  assert.equal(ms.ready, true);
+  assert.equal(ms.none, said);
+  const b = topbar(state(gone));
+  assert.equal(b.tag, "Unreadable");
+  assert.equal(b.word, "");
+  assert.equal(b.label, "Milestones. " + said);
+  assert.equal(b.title, said);
+  // A factory that plans none keeps industry's words; read whole, the releases as before.
+  assert.equal(mega(state({ releases: null, noReleases: "None planned.", mega: "milestones" }), {}, NOW).none, "None planned.");
+  assert.equal(mega(state({ mega: "milestones" }), {}, NOW).none, undefined);
+  assert.equal(topbar(state()).tag, "0.8");
+  assert.equal(topbar(state()).word, "Current ");
+});
+
+test("list: tickets by release whose releases cannot be read say so, never a placeholder or no release (OB-109)", () => {
+  const said = "The releases cannot be read now.", none = factory(null, RELEASES[503]({ error: "The releases cannot be read just now." }));
+  for (const release of ["all", "current"]) {
+    // The releases' read failed, and the tickets read beside them say so too.
+    for (const p of [{ releases: null, releasesError: none.releasesError }, { placesUnread: true }]) {
+      const m = list(state({ ...p, list: { kind: "release", release } }), {}, NOW);
+      assert.equal(m.down, said, release);
+      assert.deepEqual(m.rows, [], release);
+      assert.equal(m.sub, "", release);
+      assert.equal(m.title, release === "all" ? "Tickets by release" : "Current", release);
+    }
+  }
+  // Read whole, it lists by release as before; unreadable tickets are the factory's words.
+  assert.equal(list(state({ list: { kind: "release", release: "all" } }), {}, NOW).down, "");
+  assert.equal(list(state({ tickets: null, readable: false, releases: null, releasesError: none.releasesError, list: { kind: "release", release: "all" } }), {}, NOW).down, DOWN);
 });
 
 test("search: marks the match, and names the release and the chat", () => {

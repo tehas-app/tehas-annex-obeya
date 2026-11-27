@@ -38,6 +38,8 @@ export const usePage = pageStore("obeya-page", {
   actions: (set) => ({
     /** Replaces the named top-level parts of the state. @param {Partial<State>} p */
     patch(p) { set((d) => { Object.assign(d, p); }); },
+    /** The view's save alone, while it is of `kind`. @param {string} kind @param {string} save */
+    save(kind, save) { set((d) => { if (d.sheet?.kind === kind) d.sheet.save = save; }); },
     /** Merges `p` into what is open. @param {Partial<State["cur"]>} p */
     cur(p) { set((d) => { d.cur = { ...d.cur, ...p }; }); },
     /**
