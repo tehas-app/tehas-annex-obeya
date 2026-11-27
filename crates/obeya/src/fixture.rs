@@ -30,7 +30,7 @@ use obeya_core::asks::{
 };
 use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
-use obeya_core::decide::state::Kind;
+use obeya_core::decide::state::{BoardStage, Kind};
 use obeya_core::outcomes::{Down, Fail};
 use obeya_port::Fut;
 use obeya_port::industry::{Industry, On};
@@ -184,17 +184,17 @@ const PLUGIN_COMMIT: &str = "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e";
 const PHASED: u64 = 457;
 
 /// Industry's state kind for a prototype state.
-fn kind_of(state: &str) -> &'static str {
+fn kind_of(state: &str) -> Kind {
     match state {
-        PHASE => "phase",
-        "plan" => "planning",
-        "build" => "running",
-        "review" => "in_review",
-        "stop" => "needs_person",
-        "ship" => "done",
-        "ask" => "question",
-        "approve" => "not_ready",
-        _ => "queued",
+        PHASE => Kind::Phase,
+        "plan" => Kind::Planning,
+        "build" => Kind::Running,
+        "review" => Kind::InReview,
+        "stop" => Kind::NeedsPerson,
+        "ship" => Kind::Done,
+        "ask" => Kind::Question,
+        "approve" => Kind::NotReady,
+        _ => Kind::Queued,
     }
 }
 
@@ -307,21 +307,21 @@ fn says(kind: &str) -> &'static str {
 /// Industry's `state` for a ticket: a phase carries its label (D32).
 #[derive(Serialize)]
 struct StateOf {
-    kind: &'static str,
+    kind: String,
     says: &'static str,
     tone: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     phase: Option<&'static str>,
 }
 
-/// Industry's `state` for `kind`.
-fn state_of(kind: &'static str) -> StateOf {
-    let phase = (Kind::of(kind) == Kind::Phase).then_some(PHASE_LABEL);
+/// Industry's `state` for `kind`, written by its word.
+fn state_of(kind: &Kind) -> StateOf {
+    let word = kind.word();
     StateOf {
-        kind,
-        says: says(kind),
-        tone: tone(kind),
-        phase,
+        kind: word.to_owned(),
+        says: says(word),
+        tone: tone(word),
+        phase: (*kind == Kind::Phase).then_some(PHASE_LABEL),
     }
 }
 
@@ -346,7 +346,7 @@ fn being_built(n: u64) -> String {
 /// Obeya's kind for a prototype state, as it reads industry's.
 fn obeya_kind(state: &str) -> String {
     let kind = kind_of(state);
-    decide::state::kind_of(kind, (Kind::of(kind) == Kind::Phase).then_some(PHASE_LABEL))
+    decide::state::kind_of(kind.word(), (kind == Kind::Phase).then_some(PHASE_LABEL))
 }
 
 fn tone(kind: &str) -> &'static str {
@@ -1383,10 +1383,7 @@ impl ActBody {
                 ..ActBody::default()
             },
             // A body that is not an object says nothing.
-            Act::Press(Press::AsCame { act, .. }) if act.as_json().is_object() => {
-                serde_json::from_value(act.as_json().clone()).unwrap_or_default()
-            }
-            Act::Press(Press::AsCame { .. }) => ActBody::default(),
+            Act::Press(Press::AsCame { act, .. }) => wire::<ActBody>(act).unwrap_or_default(),
             Act::Close(close) => ActBody {
                 kind: text(Close::WORD),
                 reason: text(close.reason.word()),
@@ -1657,7 +1654,7 @@ impl State {
             },
         }];
         for e in v.logbook {
-            if e.kind == "opened" {
+            if e.kind == answers::EntryKind::Opened.word() {
                 continue;
             }
             events.push(SentEvent {
@@ -1703,7 +1700,7 @@ impl State {
             at: secs(now),
             who: None,
             what: SentWhat::StateNow {
-                state: says(kind_of(&i.state)),
+                state: says(kind_of(&i.state).word()),
             },
         });
         events.sort_by(|a, b| a.at.cmp(&b.at));
@@ -1929,7 +1926,7 @@ impl State {
             url: format!("https://example.com/acme/acme-web/issues/{n}"),
             author: Self::author(n),
             created_at: 1_793_523_600,
-            state: state_of(kind),
+            state: state_of(&kind),
             hold: self.held.get(&n).map(|r| SentHold { reason: r.clone() }),
             waits: [],
             epic,
@@ -1939,7 +1936,7 @@ impl State {
             queue: (),
             place: (),
             labels,
-            urgent: urgent(kind, &labels_owned),
+            urgent: urgent(kind.word(), &labels_owned),
             pinned: false,
             asked: n == ASKED && self.asking,
             pulls: Self::pulls(n, i),
@@ -1999,12 +1996,12 @@ impl State {
     }
 
     /// The stage as industry's releases name it.
-    fn stage_of(&self, n: u64) -> &'static str {
+    fn stage_of(&self, n: u64) -> BoardStage {
         match self.items.get(&n).map(|i| i.state.as_str()) {
-            Some("ship") => "finished",
-            Some(s) if busy(s) => "underway",
-            Some("review") => "review",
-            _ => "open",
+            Some("ship") => BoardStage::Finished,
+            Some(s) if busy(s) => BoardStage::Underway,
+            Some("review") => BoardStage::Review,
+            _ => BoardStage::Open,
         }
     }
 
@@ -2017,7 +2014,7 @@ impl State {
         } else {
             vec![]
         };
-        urgent(kind_of(&i.state), &labels)
+        urgent(kind_of(&i.state).word(), &labels)
     }
 
     /// Each release's units as a plan's board has them: the pin and each
@@ -2061,7 +2058,7 @@ impl State {
                     .map(|m| SentUnitTicket {
                         issue: *m,
                         title: self.items.get(m).map(|i| i.title.clone()),
-                        stage: self.stage_of(*m),
+                        stage: self.stage_of(*m).word(),
                         urgent: self.urgent(*m),
                         chosen: false,
                         unread: self.row_unread(*m),
@@ -2075,8 +2072,12 @@ impl State {
                 units.push(SentUnit {
                     pin,
                     title: self.items.get(&g).map(|i| i.title.clone()),
-                    fixed: members.iter().any(|m| self.stage_of(*m) != "open"),
-                    frozen: members.iter().any(|m| self.stage_of(*m) == "underway"),
+                    fixed: members
+                        .iter()
+                        .any(|m| self.stage_of(*m) != BoardStage::Open),
+                    frozen: members
+                        .iter()
+                        .any(|m| self.stage_of(*m) == BoardStage::Underway),
                     urgent: members.iter().any(|m| self.urgent(*m)),
                     pinned: false,
                     tickets,
@@ -2110,7 +2111,7 @@ impl State {
             .map(|(k, ((slot, title, version, number), units))| {
                 let open = order[k]
                     .iter()
-                    .filter(|n| self.stage_of(**n) != "finished")
+                    .filter(|n| self.stage_of(**n) != BoardStage::Finished)
                     .count();
                 SentSlot {
                     slot: slot.word(),
@@ -2153,7 +2154,7 @@ impl State {
         }
         let open = self.order[NEXT]
             .iter()
-            .filter(|n| self.stage_of(**n) != "finished")
+            .filter(|n| self.stage_of(**n) != BoardStage::Finished)
             .count();
         if kind == "minor" && open > 0 {
             return Err(open_said(open, RELEASES[NEXT].2));
@@ -2184,7 +2185,7 @@ impl State {
         }
         self.order[NEXT]
             .iter()
-            .filter(|n| self.stage_of(**n) == "finished")
+            .filter(|n| self.stage_of(**n) == BoardStage::Finished)
             .map(|n| change(*n, "feature"))
             .collect()
     }
@@ -2198,7 +2199,7 @@ impl State {
     fn open_in(&self, k: usize) -> usize {
         self.order[k]
             .iter()
-            .filter(|n| self.stage_of(**n) != "finished")
+            .filter(|n| self.stage_of(**n) != BoardStage::Finished)
             .count()
     }
 
@@ -2517,7 +2518,7 @@ impl State {
             "opened".to_owned(),
             now - 40 * 3600,
             Self::author(n),
-            "opened",
+            answers::EntryKind::Opened.word(),
             i.title.clone(),
             issue.clone(),
         );
@@ -2585,7 +2586,7 @@ impl State {
                     "closed".to_owned(),
                     c.at,
                     LOGIN,
-                    "closed",
+                    answers::EntryKind::Closed.word(),
                     String::new(),
                     issue.clone(),
                 )
@@ -2598,7 +2599,7 @@ impl State {
             url: issue,
             you: LOGIN,
             managed: !self.labels_only,
-            state: state_of(if closed.is_some() { "done" } else { kind }),
+            state: state_of(if closed.is_some() { &Kind::Done } else { &kind }),
             lock: (frozen && closed.is_none())
                 .then_some("The factory is working on it. Comments wait until it stops."),
             waits: (),
@@ -2699,7 +2700,7 @@ impl State {
             "q1".to_owned(),
             now - 2 * 3600,
             "tehas",
-            "question",
+            answers::EntryKind::Question.word(),
             bp_question(),
         ));
         for (k, r) in a.replies.iter().enumerate() {
@@ -3129,7 +3130,7 @@ impl World {
                 format!("#{n} is closed {how}.")
             }
         };
-        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Ticket(n));
         self.tell(Hint::Tickets);
         self.tell(Hint::Releases);
         // Industry's answer is the view, with its sentence beside it.
@@ -3336,6 +3337,22 @@ impl Said {
         *world.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.status, self.bytes));
         answer
     }
+}
+
+/// The pin of a move: the issue or the epic it names.
+#[derive(serde::Deserialize)]
+struct PinCame {
+    issue: Option<u64>,
+    epic: Option<u64>,
+}
+
+/// What an `AsCame` holds, read as `T`, the type the stand-in acts on.
+/// Obeya keeps only JSON of its own making this way, so what does not read
+/// says there was nothing to act on. The stand-in reads a pass-on the way
+/// industry would, and this is the one place the fixture names a wire
+/// value for one.
+fn wire<T: serde::de::DeserializeOwned>(v: &obeya_core::asks::AsCame) -> Option<T> {
+    serde_json::from_value(serde_json::to_value(v).ok()?).ok()
 }
 
 /// Industry's answer `body`, with `status`.
@@ -3601,7 +3618,7 @@ impl World {
         tokio::time::sleep(PRESS).await;
         let moved = {
             let mut s = self.lock();
-            if ask.basis.as_json().as_str() != Some(s.basis().as_str()) {
+            if wire::<String>(&ask.basis).as_deref() != Some(s.basis().as_str()) {
                 return refused(
                     409,
                     "The releases changed since the plan was made. Look at the new plan.",
@@ -3638,14 +3655,10 @@ impl World {
                     "The releases changed since you last looked. Look at them again, and move it once more.",
                 );
             }
-            let pin = ask.pin.as_json();
-            let n = pin["issue"]
-                .as_u64()
-                .or_else(|| pin["epic"].as_u64())
-                .unwrap_or(0);
+            let n = wire::<PinCame>(&ask.pin).map_or(0, |p| p.issue.or(p.epic).unwrap_or(0));
             let slot = match &ask.to {
                 Place::Slot(s) => Some(*s),
-                Place::AsCame(v) => v.as_json().as_str().and_then(Slot::of),
+                Place::AsCame(v) => wire::<String>(v).and_then(|s| Slot::of(&s)),
             };
             let to = match slot {
                 Some(Slot::Current) => 0,
@@ -3834,7 +3847,7 @@ impl World {
         // Industry sends the ticket's hint as it takes a press; a close
         // sends its own with the list's.
         if r.ok() && !closes {
-            w.tell(Hint::Ticket(Some(n)));
+            w.tell(Hint::Ticket(n));
         }
         r
     }
@@ -3855,7 +3868,7 @@ impl World {
             }
             s.points.entry(n).or_default().push(point.to_owned());
         }
-        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Ticket(n));
         let added = SentAdded {
             ok: true,
             url: format!("https://example.com/acme/acme-web/issues/{n}"),
@@ -3894,7 +3907,7 @@ impl World {
             }
             changed
         };
-        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Ticket(n));
         self.tell(Hint::Tickets);
         reply(200, &SentChanged { number: n, changed })
     }
