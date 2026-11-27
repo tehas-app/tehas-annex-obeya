@@ -117,6 +117,15 @@ pub fn epic_refused(epic: Option<u64>, from: Option<Slot>, to: Slot) -> Option<S
     })
 }
 
+/// Whether a move to `to` can be judged only with the slot the ticket is
+/// in now: an epic's move to current, which [`epic_refused`] allows only
+/// within current. With the releases unread such a move is refused, never
+/// guessed (OB-108, hard rule 4). The rule is written twice, here and in
+/// `epic_refused`, until OB-116 folds it.
+pub fn needs_place(epic: Option<u64>, to: Slot) -> bool {
+    epic.is_some() && to == Slot::Current
+}
+
 /// A write a person makes to the releases, as the person (D10, D13).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Write {

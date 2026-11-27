@@ -3170,9 +3170,9 @@ impl World {
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
 /// a search of the person's chats that cannot be read; `{"lost": ms}`,
 /// industry's stream out of reach for that many milliseconds, with
-/// `"flap": true` one that opens and drops at once meanwhile;
-/// `{"releases": "unread"}`, releases that cannot be read beside tickets
-/// that can (OB-57). A body that cannot be read is the plain sample.
+/// `"flap": true` one that opens and drops at once meanwhile; `{"releases":
+/// "unread"}`, releases that cannot be read beside tickets that can
+/// (OB-57). A body that cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
     first: bool,
@@ -3180,8 +3180,8 @@ struct ResetAsk {
     reporter: bool,
     search_down: bool,
     lost: i64,
-    releases_down: bool,
     flap: bool,
+    releases_down: bool,
 }
 
 impl ResetAsk {
@@ -3218,8 +3218,8 @@ impl ResetAsk {
             reporter: b["report"] != "none",
             search_down: b["search"] == "unread",
             lost: b["lost"].as_i64().unwrap_or(0),
-            releases_down: b["releases"] == "unread",
             flap: b["flap"] == true,
+            releases_down: b["releases"] == "unread",
         }
     }
 }

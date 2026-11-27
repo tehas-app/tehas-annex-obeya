@@ -21,7 +21,7 @@ import "./obeya-chat.js";
 
 /** @typedef {import("./obeya-store.js").Person} State */
 /** @typedef {import("./obeya-route.js").Route} Route */
-/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Note, Open, Opened } from "./obeya-types" */
+/** @typedef {"push" | "replace"} Mode @import { Chat, FirstHeard, Hits, Later, LaterHeard, LiveEvent, Note, Open, Opened, RowNews } from "./obeya-types" */
 
 /** The islands loaded on first use, by the part of the state that shows them. */
 const LATER = {
@@ -37,6 +37,15 @@ const LATER = {
 };
 const acts = () => import("./obeya-acts.render.js");
 const cols = () => import("./obeya-columns.js");
+
+/** A ticket as /tickets last said it. @param {number | null | undefined} n */
+const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((t) => t.n === n) || null;
+/** @type {RowNews} */
+export async function rowNews(n, lands, tell) {
+  const lost = () => !!peek(tickets())?.places_unread, was = ticketNow(n), wasLost = lost();
+  await lands();
+  if (n) await tell(n, was, ticketNow(n), "row", wasLost, lost());
+}
 
 /**
  * @param {{ window: Window & typeof globalThis, document: Document }} deps
@@ -61,8 +70,6 @@ function start({ window: w, document: d }) {
   // Read before the first view draws, so the logbook put away never shows.
   try { set({ logHidden: w.localStorage.getItem(KEPT.logHidden) === "1" }); } catch (_) { /* shown */ }
   onSignIn(() => signedOut(""));
-  /** A ticket as /tickets last said it. @param {number | null | undefined} n */
-  const ticketNow = (n) => ((peek(tickets()) || {}).tickets || []).find((t) => t.n === n) || null;
   const toastEl = /** @type {import("./obeya-types").Toast | null} */ (d.querySelector("obeya-toast"));
   /** @param {string} text @param {Note} [act] */
   const toast = (text, act) => toastEl?.say(text, act);
@@ -273,11 +280,8 @@ function start({ window: w, document: d }) {
       if (c) toast((e.decision ? "A decision is waiting in " : "Reply in ") + chatTitle(c), { label: "Open", fn: () => openChat(c.cid) });
       if (e.decision) try { w.navigator.vibrate && w.navigator.vibrate([60, 40, 60]); } catch (_) { /* no vibration here */ }
     } else if (e.kind === LIVE.ticketsChanged) {
-      const was = ticketNow(open);
       // The event carries the list: into the feed, with no second read.
-      if (Array.isArray(e.tickets)) { tickets().put({ tickets: e.tickets, generatedAt: e.generatedAt ?? null, left_out: e.left_out, places_unread: e.places_unread }); land(); }
-      else await again(tickets());
-      if (open && alive) (await acts()).told(P, open, was, ticketNow(open), "row");
+      await rowNews(open, () => { if (!Array.isArray(e.tickets)) return again(tickets()); tickets().put({ tickets: e.tickets, generatedAt: e.generatedAt ?? null, left_out: e.left_out, places_unread: e.places_unread }); land(); }, async (...a) => alive && (await acts()).told(P, ...a));
     } else if (e.kind === LIVE.releasesChanged) {
       await again(releases());
       if (alive && S().sheet?.kind === "milestones") (await acts()).told(P, 0, null, null, "releases");

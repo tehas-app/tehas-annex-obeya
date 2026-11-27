@@ -217,15 +217,15 @@ fn a_press_is_checked_against_the_view_as_read() {
 #[test]
 fn a_move_takes_the_whole_epic_and_never_work_in_progress() {
     assert_eq!(
-        error(offers::move_of(&ticket(419), Slot::Next)),
+        error(offers::move_of(&ticket(419), Slot::Next, false)),
         "work in progress is never pulled from the production line"
     );
     assert_eq!(
-        offers::move_of(&ticket(431), Slot::Backlog).unwrap(),
+        offers::move_of(&ticket(431), Slot::Backlog, false).unwrap(),
         Pin::Issue(431)
     );
     assert_eq!(
-        offers::move_of(&ticket(457), Slot::Current).unwrap(),
+        offers::move_of(&ticket(457), Slot::Current, false).unwrap(),
         Pin::Issue(457)
     );
     // A part of an epic moves the epic; an epic goes to the current
@@ -233,20 +233,33 @@ fn a_move_takes_the_whole_epic_and_never_work_in_progress() {
     let mut part = ticket(457);
     part.epic = Some(415);
     part.release = Some("current".to_owned());
-    assert_eq!(offers::move_of(&part, Slot::Next).unwrap(), Pin::Epic(415));
     assert_eq!(
-        offers::move_of(&part, Slot::Current).unwrap(),
+        offers::move_of(&part, Slot::Next, false).unwrap(),
+        Pin::Epic(415)
+    );
+    assert_eq!(
+        offers::move_of(&part, Slot::Current, false).unwrap(),
         Pin::Epic(415)
     );
     part.release = Some("next".to_owned());
     assert_eq!(
-        error(offers::move_of(&part, Slot::Current)),
+        error(offers::move_of(&part, Slot::Current, false)),
         decide::releases::epic_refused(Some(415), Some(Slot::Next), Slot::Current).unwrap()
+    );
+    // With the releases unread, only an epic's move to current waits on
+    // them (OB-108): it is refused as unread, never guessed.
+    assert_eq!(
+        error(offers::move_of(&part, Slot::Current, true)),
+        offers::PLACES_UNREAD
+    );
+    assert_eq!(
+        offers::move_of(&part, Slot::Next, true).unwrap(),
+        Pin::Epic(415)
     );
     let mut epic = ticket(457);
     epic.is_epic = true;
     assert_eq!(
-        offers::move_of(&epic, Slot::Backlog).unwrap(),
+        offers::move_of(&epic, Slot::Backlog, false).unwrap(),
         Pin::Epic(457)
     );
     assert_eq!(
