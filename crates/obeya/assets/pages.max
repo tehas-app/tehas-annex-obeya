@@ -464,7 +464,7 @@
 # 409583, which had none to spare, and is raised by those 22.
 library solid 123689
 page obeya 217923 59699
-total obeya 409605 111409
+total obeya 410401 111409
 lazy account 4507
 lazy acts 41086
 lazy board 46344
@@ -475,7 +475,7 @@ lazy dock 10264
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 16152
+lazy list 16176
 lazy log 17889
 lazy mega 15484
 lazy preview 3639
@@ -491,7 +491,7 @@ island chat 33803
 island commands 3463
 island composer 10483
 island dock 3237
-island list 10661
+island list 10685
 island log 11527
 island mega 9654
 island search 5369
