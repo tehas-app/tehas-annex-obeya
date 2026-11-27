@@ -140,6 +140,39 @@ impl Kind {
     }
 }
 
+/// A ticket's stage on industry's board of releases, its own four words
+/// apart from the state kinds: the one place they are written (R1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoardStage {
+    Open,
+    Review,
+    Underway,
+    Finished,
+}
+
+impl BoardStage {
+    const WORDS: [(&'static str, BoardStage); 4] = [
+        ("open", BoardStage::Open),
+        ("review", BoardStage::Review),
+        ("underway", BoardStage::Underway),
+        ("finished", BoardStage::Finished),
+    ];
+
+    /// The stage industry's word names, or None for a word it does not
+    /// write: that is never guessed.
+    pub fn of(word: &str) -> Option<BoardStage> {
+        BoardStage::WORDS
+            .iter()
+            .find(|(w, _)| *w == word)
+            .map(|(_, s)| *s)
+    }
+
+    /// The word industry names the stage by.
+    pub fn word(self) -> &'static str {
+        BoardStage::WORDS[self as usize].0
+    }
+}
+
 /// The stage of industry's `state.kind`, or None for a kind Obeya does not
 /// know: that is never guessed. A word is shown as it came
 /// ([`other_stage`]); anything else as unreadable.
