@@ -33,7 +33,7 @@ const ON: On<'static> = On {
 };
 
 /// Every pinned case, in the order of the port's methods.
-const CASES: [&str; 80] = [
+const CASES: [&str; 81] = [
     // the person
     "take",
     "who",
@@ -52,6 +52,7 @@ const CASES: [&str; 80] = [
     "releases.no-presses",
     "releases.unplanned",
     "releases.unread",
+    "releases.board-refused",
     "ticket",
     "ticket.missing",
     "ticket.running",
@@ -269,6 +270,10 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
         }
         "releases.unread" => {
             w.set_releases_down(true);
+            drop(fx.releases(o).await);
+        }
+        "releases.board-refused" => {
+            w.set_board_refused(true);
             drop(fx.releases(o).await);
         }
         "ticket" | "ticket.labels" => drop(fx.ticket(o, 431).await),
