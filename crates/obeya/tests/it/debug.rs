@@ -25,9 +25,9 @@ fn industry_sample() -> Value {
     json!({
       "api": 1, "issue": 431,
       "events": [
-        {"at": "2026-11-20T10:00:00Z", "who": "janit", "kind": "label", "action": "added", "label": "tehas:ready"},
-        {"at": "2026-11-20T10:01:00Z", "who": "janit", "kind": "state", "from": "Not ready", "to": "Queued",
-         "says": "janit added tehas:ready", "read_from": "person"},
+        {"at": "2026-11-20T10:00:00Z", "who": "jules", "kind": "label", "action": "added", "label": "tehas:ready"},
+        {"at": "2026-11-20T10:01:00Z", "who": "jules", "kind": "state", "from": "Not ready", "to": "Queued",
+         "says": "jules added tehas:ready", "read_from": "person"},
         {"at": "2026-11-20T10:02:00Z", "who": "acme-bot", "kind": "comment", "id": 101,
          "url": "https://github.example/acme/acme-web/issues/431#issuecomment-101",
          "body": "**The question**\n\n- Per account\n- Per address", "by_bot": true},
@@ -37,8 +37,8 @@ fn industry_sample() -> Value {
          "turn": 1, "started": "2026-11-20T10:02:30Z", "ended": "2026-11-20T10:04:00Z", "input": null},
         {"at": "2026-11-20T10:03:00Z", "who": null, "kind": "state", "from": "Queued", "to": "Question",
          "says": "The factory asked a question", "read_from": "factory"},
-        {"at": "2026-11-20T10:06:00Z", "who": "janit", "kind": "press", "press_kind": null, "choice": null,
-         "words": "janit answered: Per address",
+        {"at": "2026-11-20T10:06:00Z", "who": "jules", "kind": "press", "press_kind": null, "choice": null,
+         "words": "jules answered: Per address",
          "wrote": {"what": "comment", "url": "https://github.example/acme/acme-web/issues/431#issuecomment-103"},
          "refused": null},
         {"at": "2026-11-20T10:07:00Z", "who": null, "kind": "factory", "from": "factory_sessions",
@@ -46,7 +46,7 @@ fn industry_sample() -> Value {
                        "startedAt": "2026-11-20T10:07:00Z", "input": "Per address"},
          "turn": 2, "started": "2026-11-20T10:07:00Z", "ended": null, "input": "Per address"},
         {"at": "2026-11-20T10:10:00Z", "who": "acme-bot", "kind": "label", "action": "removed", "label": "tehas:question"},
-        {"at": "2026-11-20T10:20:00Z", "who": "janit", "kind": "comment", "id": 102,
+        {"at": "2026-11-20T10:20:00Z", "who": "jules", "kind": "comment", "id": 102,
          "url": "https://github.example/acme/acme-web/issues/431#issuecomment-102",
          "body": "Pasted by mistake: GITHUB_TOKEN=[hidden]", "by_bot": false}
       ],
@@ -132,7 +132,7 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
             3,
             "2026-11-20T10:06:00Z",
             Speaker::Note,
-            "@janit answered Per address on #431",
+            "@jules answered Per address on #431",
             json!({"pressed": {"n": 431, "kind": "answer", "choice": "Per address", "at": 1}}),
         ),
     ];
@@ -155,7 +155,7 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
         lines: &lines,
         records: &records,
     }];
-    let own = debug::own_events("janit", &chats);
+    let own = debug::own_events("jules", &chats);
     let out = debug::output("acme-web", 431, &flow, own, ms("2026-11-20T10:30:00Z"));
     let ats: Vec<&str> = out
         .events
@@ -199,11 +199,11 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
     }
     assert!(
         out.text
-            .contains("2026-11-20T10:00:00Z janit label added tehas:ready")
+            .contains("2026-11-20T10:00:00Z jules label added tehas:ready")
     );
     assert!(
         out.text.contains(
-            "2026-11-20T10:04:30Z janit message in Mustikka#s6jm98q59\n    Is it answered?"
+            "2026-11-20T10:04:30Z jules message in Mustikka#s6jm98q59\n    Is it answered?"
         )
     );
     assert!(out.text.contains("2026-11-20T10:05:30Z Mustikka reply in Mustikka#s6jm98q59\n    Answer it here.\n    offered: Per account / Per address\n    chosen: Per address"));
@@ -224,7 +224,7 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
     // Without the chat log: the flow only, and it says so.
     assert!(out.flow.contains("Your chat log is left out."));
     assert!(!out.flow.contains("Mustikka") && !out.flow.contains("Is it answered"));
-    assert!(out.flow.contains("janit answered: Per address"));
+    assert!(out.flow.contains("jules answered: Per address"));
     // JSON Lines: one event a line, each marked with where it came from.
     let jl: Vec<Value> = out
         .jsonl
@@ -242,7 +242,7 @@ fn the_events_are_merged_oldest_first_with_their_time_and_who() {
     );
     assert!(
         out.markdown
-            .contains("\n```text\n2026-11-20T10:00:00Z janit label added")
+            .contains("\n```text\n2026-11-20T10:00:00Z jules label added")
     );
 }
 
@@ -262,7 +262,7 @@ fn a_field_named_as_a_secret_is_hidden_whatever_its_value_looks_like() {
         lines: &[],
         records: &records,
     }];
-    let own = debug::own_events("janit", &chats);
+    let own = debug::own_events("jules", &chats);
     let out = debug::output("acme-web", 431, &flow, own, ms("2026-11-20T10:30:00Z"));
     for form in [&out.text, &out.flow, &out.markdown, &out.jsonl] {
         for secret in ["abc123def", "4242", "hunter2xyz"] {
@@ -288,7 +288,7 @@ fn a_record_that_cannot_be_read_says_so() {
         lines: &[],
         records: &records,
     }];
-    let own = debug::own_events("janit", &chats);
+    let own = debug::own_events("jules", &chats);
     let out = debug::output("acme-web", 431, &flow, own, ms("2026-11-20T10:30:00Z"));
     assert!(out.text.contains(
         "given to the helper in Mustikka#s6jm98q59, about #none\n    null\n    This record could not be read."

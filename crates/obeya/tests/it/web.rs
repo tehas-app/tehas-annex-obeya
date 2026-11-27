@@ -1441,15 +1441,7 @@ async fn status_tells_how_the_next_release_stands() {
     // Next is the release worked toward; current only takes patches.
     let (w, c) = signed_in().await;
     let (cid, v) = new_chat(&w, &c).await;
-    w.call(
-        Method::POST,
-        &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/status", "files": [], "version": v})),
-        Some(&c),
-    )
-    .await;
-    w.app.settled().await;
-    let got = chat(&w, &c, &cid).await;
+    let got = status_said(&w, &c, &cid, u64::from(v)).await;
     assert_eq!(
         got["lines"][1]["text"],
         "**0.10 Utelias Saukko**: 0 of 1 tickets finished. Urgent: #431."
@@ -1469,18 +1461,48 @@ async fn status_counts_no_ticket_industry_could_not_read() {
     r["left_out"] = json!([{"issue": 455, "why": "more than the read takes"}]);
     w.industry.set(Ask::Releases, r);
     let (cid, v) = new_chat(&w, &c).await;
-    w.call(
-        Method::POST,
-        &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/status", "files": [], "version": v})),
-        Some(&c),
-    )
-    .await;
-    w.app.settled().await;
-    let got = chat(&w, &c, &cid).await;
+    let got = status_said(&w, &c, &cid, u64::from(v)).await;
     assert_eq!(
         got["lines"][1]["text"],
         "**0.10 Utelias Saukko**: 0 of 1 tickets finished. 2 tickets cannot be read now."
+    );
+}
+
+/// `/status` said in chat `cid` at `version`; the chat after it.
+async fn status_said(w: &World, c: &str, cid: &str, version: u64) -> Value {
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/status", "files": [], "version": version})),
+        Some(c),
+    )
+    .await;
+    w.app.settled().await;
+    chat(w, c, cid).await
+}
+
+/// A refused read of the releases is said as unread: the board the status
+/// line told before is not told again, and no board is guessed from the
+/// refusal (the owner's answer A10, hard rule 4).
+#[tokio::test]
+async fn status_reads_no_board_from_a_refusal() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    let got = status_said(&w, &c, &cid, u64::from(v)).await;
+    assert_eq!(
+        got["lines"][1]["text"],
+        "**0.10 Utelias Saukko**: 0 of 1 tickets finished. Urgent: #431."
+    );
+    w.industry.fail(
+        Ask::Releases,
+        Refusal::new(Why::Conflict, Some("The releases changed.")),
+    );
+    let got = status_said(&w, &c, &cid, version(&got)).await;
+    let lines = got["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 4, "{got}");
+    assert_eq!(
+        lines[3]["text"],
+        "How the next release stands could not be read just now."
     );
 }
 
@@ -3703,6 +3725,76 @@ async fn industrys_stream_that_opens_and_drops_is_not_told_as_back() {
         "{said:?}"
     );
     assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// A steady stream that then opens and drops at once, again and again, is
+/// told as out of reach once the run has gone on for the hang (4 s), as an
+/// unanswered ask is, though each ask opens it and hears the queue; and as
+/// back once one stays open for `STEADY` (OB-98).
+#[tokio::test(start_paused = true)]
+async fn industrys_stream_that_was_steady_and_then_opens_and_drops_is_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    assert!(reaches(&said).is_empty(), "{said:?}");
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    let start = tokio::time::Instant::now();
+    said.extend(told(&mut live, |e| e.event == "reach").await);
+    assert!(
+        start.elapsed() >= std::time::Duration::from_secs(4)
+            && start.elapsed() < std::time::Duration::from_secs(5),
+        "after {:?}: {said:?}",
+        start.elapsed()
+    );
+    assert!(w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) >= 4);
+    w.industry.hints_flap(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// Opens that drop at once, each after a slow read of the tickets, are
+/// told as out of reach all the same: the time open is counted from when
+/// the steady time starts, after the read, not from before it (OB-98).
+#[tokio::test(start_paused = true)]
+async fn industrys_stream_that_opens_and_drops_after_a_slow_read_is_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    assert!(reaches(&said).is_empty(), "{said:?}");
+    // Each read takes 6 s: the one as the stream opens and the one for the
+    // queue it sends, 12 s in all, more than `STEADY`, while the time from
+    // the steady time's start to the drop is 6 s, less than it.
+    w.industry.tickets_take(std::time::Duration::from_secs(6));
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    said.extend(told(&mut live, |e| e.event == "reach").await);
+    w.industry.tickets_take(std::time::Duration::ZERO);
+    w.industry.hints_flap(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// One open that drops at once, then a stream that stays, is not told.
+#[tokio::test(start_paused = true)]
+async fn one_drop_of_industrys_stream_then_a_steady_one_is_not_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    asked(&w, 2).await;
+    w.industry.hints_flap(false);
+    said.extend(said_in(&mut live, std::time::Duration::from_secs(30)).await);
+    assert_eq!(
+        w.industry.streams.load(std::sync::atomic::Ordering::SeqCst),
+        3,
+        "{said:?}"
+    );
+    assert!(reaches(&said).is_empty(), "{said:?}");
 }
 
 /// A page whose stream missed events, as it was slow to read, is told how
