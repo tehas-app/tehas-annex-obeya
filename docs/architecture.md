@@ -684,6 +684,10 @@ timer or randomness, and import no outer module (`page-models-inward`,
 0). The person's own zone, day and hour come in as an input, `Local` in
 `assets/obeya-types.d.ts`, which `useModel` (`assets/obeya-parts.render.js`)
 reads from the browser and hands every model with the clock (OB-72).
+Since OB-105 `Local` also carries `stamp`, which parses a stamp industry
+wrote (RFC 3339, always with Z) and gives null for one missing, without
+a zone, in another form or naming a date or time that does not exist, so the board's model reads a release roll's time as a
+number and never parses one.
 
 The pages' types' written floor, with its reason (`pages-untyped`,
 O8.13e): 0. The check counts only Obeya's own modules. `assets/kit` is the
