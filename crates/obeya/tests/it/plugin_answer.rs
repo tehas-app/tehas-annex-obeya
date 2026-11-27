@@ -112,8 +112,7 @@ fn an_answer_by_a_plugin_is_never_the_persons_press() {
             Choice::of(choice)
         );
     }
-    let doc = answers::Verbatim::parse(&serde_json::to_vec(&v).unwrap()).unwrap();
-    assert_eq!(obeya::tools::pending(&doc), None);
+    assert_eq!(obeya::tools::pending(&read), None);
 }
 
 #[tokio::test]

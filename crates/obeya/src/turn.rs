@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::tools::{self, Ctx, Left, Offer};
 use crate::web::App;
-use obeya_core::answers::Verbatim;
+use obeya_core::answers::{Fields, Verbatim};
 use obeya_core::decide;
 use obeya_core::outcomes::Fail;
 use obeya_port::industry::On;
@@ -164,38 +164,55 @@ fn system(
             }
         }
         if let Some(doc) = view {
-            let v = doc.as_json();
-            let q = obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"]);
+            let v = doc.fields();
+            // The view is read as its own whole type, once: what does not
+            // read is none across the board, and a view that does not read
+            // at all is marked so below, never left as a null `pending`
+            // the model could read as "nothing waits" (rule 4, F1).
+            let read = doc.read::<obeya_core::answers::View>();
+            let unreadable = read.is_none();
             let frozen = app.ticket(factory, n).filter(|t| t.frozen);
-            let kind = v["state"]["kind"].as_str().unwrap_or("");
+            // A kind that does not read is none: no session is claimed
+            // open, and no turn is said to be whose, never a default kind.
+            let kind = read.as_ref().map(|p| p.state.kind.clone());
             let lines = p.lines(&chat.cid)?;
             // D16: a press that waits for the factory, the drafted blueprint
             // a question offers to file, an open session, and a turn the
             // person's own press started.
             let brief = Brief {
-                says: &v["state"]["says"],
-                text: &v["text"],
-                actions: &v["actions"],
-                question: q.as_ref().map(tools::Asked::of),
-                millwright: &v["millwright"],
+                says: read.as_ref().map(|p| p.state.says.clone()),
+                text: read.as_ref().map(|p| p.text.clone()),
+                // Whole documents Obeya does not read, given to the model
+                // as industry sent them (the pass-through list).
+                actions: v.at("actions"),
+                question: read
+                    .as_ref()
+                    .and_then(|p| p.question.as_ref())
+                    .map(tools::Asked::of),
+                millwright: v.at("millwright"),
                 frozen: frozen.as_ref().map(|_| decide::frozen::FROZEN_CANNOT),
                 progress: frozen
                     .as_ref()
                     .filter(|t| decide::state::own_frozen(&t.kind))
                     .map(|_| doc.progress()),
-                pending: tools::pending(doc),
-                blueprint: tools::blueprint(doc),
-                session: decide::state::blueprint_open(kind)
-                    .then(|| format!("{SESSION_IS_OPEN} {SESSION_OPEN}")),
-                turn: decide::blueprint::own_turn(
-                    kind,
-                    crate::web::newest_press(&lines, n),
-                    doc.progress().since,
-                    &decide::blueprint::others_pressed(&doc.presses(), login),
-                )
-                .then_some(OwnTurn {
-                    started_by: "the person's own press",
-                    say: decide::blueprint::OWN_TURN,
+                pending: read.as_ref().and_then(tools::pending),
+                blueprint: read.as_ref().and_then(tools::blueprint),
+                unreadable,
+                session: kind.as_deref().and_then(|k| {
+                    decide::state::blueprint_open(k)
+                        .then(|| format!("{SESSION_IS_OPEN} {SESSION_OPEN}"))
+                }),
+                turn: kind.as_ref().and_then(|k| {
+                    decide::blueprint::own_turn(
+                        k,
+                        crate::web::newest_press(&lines, n),
+                        doc.progress().since,
+                        &decide::blueprint::others_pressed(&doc.presses(), login),
+                    )
+                    .then_some(OwnTurn {
+                        started_by: "the person's own press",
+                        say: decide::blueprint::OWN_TURN,
+                    })
                 }),
                 untrusted: true,
             };
@@ -232,18 +249,23 @@ fn system(
 /// The ticket as data in the turn's first words: industry's parts as they
 /// came (`Verbatim`), and Obeya's own reading of them.
 #[derive(Serialize)]
-struct Brief<'a> {
-    says: &'a Value,
-    text: &'a Value,
-    actions: &'a Value,
+struct Brief {
+    says: Option<String>,
+    text: Option<String>,
+    actions: Fields,
     question: Option<tools::Asked>,
-    millwright: &'a Value,
+    millwright: Fields,
     #[serde(skip_serializing_if = "Option::is_none")]
     frozen: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     progress: Option<decide::frozen::Progress>,
     pending: Option<tools::Pending>,
     blueprint: Option<tools::Blueprint>,
+    /// That the document did not read as a view at all: none of the parts
+    /// above is known then, and the helper says so instead of reading a
+    /// null `pending` as "nothing waits" (rule 4).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unreadable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     session: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

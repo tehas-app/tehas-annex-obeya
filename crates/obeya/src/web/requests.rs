@@ -83,7 +83,7 @@ pub(super) struct MoveBody {
 /// A JSON object, kept as it came.
 fn object<'de, D: Deserializer<'de>>(d: D) -> Result<AsCame, D::Error> {
     let o = serde_json::Map::<String, Value>::deserialize(d)?;
-    Ok(AsCame::of(&Value::Object(o)))
+    Ok(AsCame::of(Value::Object(o)))
 }
 
 /// The two anchors of the person's page.
@@ -308,7 +308,7 @@ struct Reply {
 impl<'de> Deserialize<'de> for PressAsk {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let whole = Value::deserialize(d)?;
-        let came = AsCame::of(&whole);
+        let came = AsCame::of(whole.clone());
         let Kind { kind } = serde_json::from_value(whole.clone()).map_err(D::Error::custom)?;
         let kind = PressKind::of(&kind);
         let (choice, text) = match kind {
@@ -338,7 +338,7 @@ impl From<&obeya_store::Act> for PressAsk {
             kind: PressKind::of(&act.kind),
             choice: act.choice.clone(),
             text: act.text.clone(),
-            whole: AsCame::of(&serde_json::json!(act)),
+            whole: AsCame::of(serde_json::json!(act)),
         }
     }
 }

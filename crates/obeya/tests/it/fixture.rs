@@ -772,6 +772,33 @@ async fn the_news_tells_the_releases_and_a_move_on_the_fresh_basis_goes_through(
     assert_eq!(status, 200, "{r}");
 }
 
+/// The stream-lost sample refuses each ask of industry's stream, and its
+/// flapping variant opens each, sends the queue as industry does on each
+/// open, and drops it at once (OB-98); either way the stream opens again
+/// once the outage is over.
+#[tokio::test]
+async fn the_stream_lost_sample_refuses_and_its_flapping_variant_drops_at_once() {
+    use obeya::web::Fixture as _;
+    let world = Arc::new(Sample::new());
+    let industry = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    world.reset_from(br#"{"lost": 600000}"#, 0);
+    assert!(matches!(industry.hints(on).await, Err(Down::Unreachable)));
+    world.reset_from(br#"{"lost": 600000, "flap": true}"#, 0);
+    for _ in 0..3 {
+        let mut hints = industry.hints(on).await.unwrap();
+        assert_eq!(hints.recv().await, Some(a::Hint::Queue));
+        assert_eq!(hints.recv().await, None);
+    }
+    world.reset_from(br#"{"flap": true}"#, 0);
+    let mut hints = industry.hints(on).await.unwrap();
+    let open = tokio::time::timeout(Duration::from_millis(50), hints.recv()).await;
+    assert!(open.is_err(), "{open:?}");
+}
+
 /// A person's press sends the ticket's hint alone, and the releases basis
 /// stays as it was.
 #[tokio::test(start_paused = true)]
@@ -804,7 +831,7 @@ async fn a_press_tells_the_ticket_alone_and_leaves_the_basis() {
     while let Ok(h) = hints.try_recv() {
         heard.push(h);
     }
-    assert_eq!(heard, [a::Hint::Ticket(Some(fixture::BLUEPRINTED))]);
+    assert_eq!(heard, [a::Hint::Ticket(fixture::BLUEPRINTED)]);
     let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
     assert_eq!(after["basis"], before["basis"]);
 }
@@ -840,7 +867,7 @@ async fn the_change_a_press_sets_going_tells_what_a_sync_pass_tells() {
     assert_eq!(
         heard,
         [
-            a::Hint::Ticket(Some(425)),
+            a::Hint::Ticket(425),
             a::Hint::Queue,
             a::Hint::Tickets,
             a::Hint::Releases
@@ -881,7 +908,7 @@ async fn the_blueprint_take_up_tells_what_a_sync_pass_tells() {
     assert_eq!(
         heard,
         [
-            a::Hint::Ticket(Some(fixture::BLUEPRINTED)),
+            a::Hint::Ticket(fixture::BLUEPRINTED),
             a::Hint::Queue,
             a::Hint::Tickets,
             a::Hint::Releases
@@ -1600,17 +1627,18 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
         .flow(on, fixture::BLUEPRINTED)
         .await
         .unwrap();
-    let presses: Vec<(&Value, &Value)> = flow
+    let presses: Vec<(String, String)> = flow
         .events
         .iter()
-        .filter(|e| e.kind == "press" && e.rest["refused"].is_null())
-        .map(|e| (&e.rest["words"], &e.rest["wrote"]))
+        .filter(|e| e.kind == "press" && !e.rest().present("refused"))
+        .map(|e| (e.rest().json_of("words"), e.rest().json_of("wrote")))
         .collect();
-    let (end, update) = (
-        json!("alice answered: end"),
-        json!("alice answered: update"),
+    let (end, update, none) = (
+        "\"alice answered: end\"".to_owned(),
+        "\"alice answered: update\"".to_owned(),
+        "null".to_owned(),
     );
-    assert_eq!(presses, [(&end, &Value::Null), (&update, &Value::Null)]);
+    assert_eq!(presses, [(end.clone(), none.clone()), (update, none)]);
     assert!(flow.events.iter().all(|e| e.kind != "edit"));
 }
 
@@ -2129,7 +2157,7 @@ async fn a_taken_press_sends_the_ticket_hint() {
         )
         .await;
     assert_eq!(status, 200, "{got}");
-    assert_eq!(hints.try_recv().ok(), Some(a::Hint::Ticket(Some(431))));
+    assert_eq!(hints.try_recv().ok(), Some(a::Hint::Ticket(431)));
 }
 
 /// Industry's change and text routes answer a ticket frozen by the synced

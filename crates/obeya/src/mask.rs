@@ -5,33 +5,8 @@
 
 use std::ops::Range;
 
-use serde_json::Value;
-
-/// What stands where a secret was.
-const HIDDEN: &str = "[hidden]";
-
-/// Every string in `v`, its keys left as they are, masked by
-/// [`mask_secrets`], and the value of a field whose name names a secret
-/// (`{"token": "..."}`) hidden whole when it is a string, number or
-/// boolean: the rules on text never see a field's name.
-pub(crate) fn mask_value(v: &mut Value) {
-    match v {
-        Value::String(s) => *s = mask_secrets(s),
-        Value::Array(items) => items.iter_mut().for_each(mask_value),
-        Value::Object(fields) => {
-            for (k, f) in fields.iter_mut() {
-                if names_secret(k)
-                    && matches!(f, Value::String(_) | Value::Number(_) | Value::Bool(_))
-                {
-                    *f = Value::String(HIDDEN.to_owned());
-                } else {
-                    mask_value(f);
-                }
-            }
-        }
-        _ => {}
-    }
-}
+/// What stands where a secret was, in text and in the debug events alike.
+pub(crate) const HIDDEN: &str = "[hidden]";
 
 /// The prefixes of known token shapes, and how long the rest must be to
 /// count as one.
@@ -116,7 +91,7 @@ fn is_word(c: char) -> bool {
 
 /// Whether the name `name` names a secret: its last word is one of
 /// [`NAMES`], or ends in a word that can only name one.
-fn names_secret(name: &str) -> bool {
+pub(crate) fn names_secret(name: &str) -> bool {
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     let mut lower_before = false;
@@ -368,8 +343,9 @@ mod tests {
             mask_secrets(&format!("pushed with {ghp}")),
             "pushed with [hidden]"
         );
-        let mut v = serde_json::json!({"a": [format!("t {ghp}")], "b": {"c": ghp}});
-        mask_value(&mut v);
-        assert!(!v.to_string().contains("ghp_a"), "{v}");
+        let written = serde_json::json!({"a": [format!("t {ghp}")], "b": {"c": ghp}}).to_string();
+        let mut f = obeya_core::answers::Fields::parse(&written);
+        f.mask(&names_secret, HIDDEN, &mask_secrets);
+        assert!(!f.json().contains("ghp_a"), "{}", f.json());
     }
 }
