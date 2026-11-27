@@ -520,7 +520,7 @@ move, the frozen list, is written out under "Contract" below.
 | Headers `x-industry-obeya`, `x-industry-session`; `Host` is the landing's authority | industry | `crates/adapters/src/industry/http.rs` names `KEY_HEADER` and `SESSION_HEADER` and makes the request, since O4.9; since DRY-R1 `src/main.rs` hands `KEY_HEADER` to the program (`App::with_bridge_header`), which reads it on the inbound bridge call | none since DRY-R1 (`src/web.rs` read `industry::http::KEY_HEADER`, an adapter's name, until then); `src/config.rs:81` documents the landing's origin; `crates/adapters/src/origin.rs` (obeya-adapters since OB-61, obeya-port from O7.5) reads its `authority` as a `Host` header, for the config's check and the adapter alike, since O7.2d | `industry-headers` | done (O4) |
 | What industry's statuses mean (400, 401, 403, 404, 409, 413, 5xx, 504) | industry | `crates/adapters/src/industry/read.rs`: the status table maps them to `Down`, `Why` and the named answers; the stream's refusal too (`stream_refused`), since O4.9; a `Why`'s own status in `crates/core/src/outcomes.rs` (`STATUSES`), both ways, since OB-13b | none since O4.7. At the fork 26 places, a `match` counted once: web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2 | `industry-statuses` | done (O4) |
 | Industry's sentences `KEY_REFUSED`, `NOT_READER`, `NO_RELEASES` | industry | `crates/adapters/src/industry/read.rs` | none since O2.1. At the fork `NO_RELEASES` at `src/web/api.rs:384`, compared at 424, and `src/fixture.rs:206` | `industry-sentences` | done (O4, O2) |
-| Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `crates/core/src/answers.rs`, typed, tested on 51 samples at industry 9e2458b0 | the ticket view read raw by key: tools.rs 11, turn.rs 3, web/chat.rs 2; none in decide or web.rs (O6.5 typed `millwright_news`; O6.10 moved `others_pressed`'s, `took`'s and `progress_facts`' reading, and web.rs's done test, into `Verbatim::presses`, `finished` and `progress`, at the edge, tested on industry's samples); the releases answer and the list read typed by `decide::releases::Places::from_releases` and `decide::tickets::tickets_from` since O4.4; industry's sentences in a view and an answer made plain by `Verbatim::plain_view` and `plain_answer` (O6.11), so `view[` is 0 in the core; at the fork parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece typed as `decide::console::Shown` since O6.9; the flow events read by key in `src/debug.rs:165-312` (`line`) | `untyped-signatures`, `untyped-fields` | O4, O6 |
+| Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `crates/core/src/answers.rs`, typed, tested on 51 samples at industry 9e2458b0 | the ticket view read raw by key through `Verbatim::as_json` in `src/tools.rs` (`read_ticket`, `blueprint`, `read_progress`), `src/turn.rs` (`system`) and `src/web/chat.rs` (`with_stage`); none in decide or web.rs (OB-17 moved `propose_press`'s reading of the actions and the question into `Verbatim::listed` and `question`, at the edge, so `decide::offers::press_checked` takes them typed; O6.5 typed `millwright_news`; O6.10 moved `others_pressed`'s, `took`'s and `progress_facts`' reading, and web.rs's done test, into `Verbatim::presses`, `finished` and `progress`, at the edge, tested on industry's samples); the releases answer and the list read typed by `decide::releases::Places::from_releases` and `decide::tickets::tickets_from` since O4.4; industry's sentences in a view and an answer made plain by `Verbatim::plain_view` and `plain_answer` (O6.11), so `view[` is 0 in the core; at the fork parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece typed as `decide::console::Shown` since O6.9; the flow events read by key in `src/debug.rs:165-312` (`line`) | `untyped-signatures`, `untyped-fields` | O4, O6 |
 | Industry's releases and view as the page reads them (passed through at `src/web/api.rs:228-231,674-690`) | industry | `crates/core/src/answers.rs` | none on the page since OB-13a: `assets/obeya-answers.js` reads the releases, an Auto release plan and a ticket's view into Obeya's names (`factory`, `plannedOf`, `viewOf`, typed in `assets/obeya-types.d.ts`); at the fork the releases fields (`.slots`, `.units`, `pin.issue/epic`, `.basis`) were 39 lines in 10 JS files, the view fields (`.millwright`, `.logbook`, `.pending`, `.progress.stages/detail`, `.question.answers` since AP, D26) 13 lines in 5, and 50 lines in 12 at 8eae06c; `roll.auto` is `Roll::auto`, required (no-compat item 6) | `industry-fields-pages` | done (OB-13a) |
 | Industry's request bodies (take, text, change, move, apply, prepare, release, comment, file, report, close, an answer) | industry | `crates/adapters/src/industry/http.rs`, from the requests of `crates/core/src/asks.rs`, since O4.9 | none written elsewhere since O4.7; what goes as it came is kept as `asks::AsCame` (a press other than an answer or a reply, a move's `pin` and the chat's `to`, an apply's `basis`: the owner's calls under "Found on the way") | none | done (O4) |
 | Industry's stream: `event:`/`data:` framing, the hint kinds | industry | `crates/adapters/src/industry/http.rs` (framing, the event limit), `crates/adapters/src/industry/read.rs` (`hint`, the kinds as `answers::Hint`), `answers::HINTS` (the kinds' words) | none since O4.8: `src/web/chat.rs` matches `Hint`; `chat` is `Hint::Other` | none | done (O4) |
@@ -562,9 +562,9 @@ move, the frozen list, is written out under "Contract" below.
 | Waiting sentences ("A question waits for an answer", "Stopped, waiting for a person", "Ready for your go-ahead") | `decide::state::Wait` (`text`, `waits_on`) since O6.3 | none: `decide::needs` and `bridge::note_of` ask `waits_on`; at the fork written twice, `needs` and `bridge.rs:52-53` | none | done (O6.3) |
 | Limit names (the page's `limit` words for a refused message) | `src/web/api.rs` `limit_word`, beside its one caller, since O6.7 | none in Rust; two are `config.json` keys, read from `config::Limits` since O6.14b (see that row) | `config-keys` (the two keys) | done (O6.7, the keys O6.14b) |
 | Press kinds and labels; close reasons; the note limit; input limits; chat id and ticket number forms | `src/decide.rs`; since O6.6 the chat id and ticket number forms in `decide::refs` and the command names in `decide::commands`; since O6.7 the input limits in `decide::limits` and the comment limit in `decide::logbook`; since O6.8 the press kinds in `asks::PressKind::WORDS`, the close reasons in `asks::CloseReason::WORDS`, the labels in `decide::presses` and the note limit in `decide::closing` | the page writes them again (obeya-text.js, obeya-fit.js, obeya-acts.render.js, obeya-composer.render.js, obeya-mega.render.js, obeya.html, obeya-markdown.js, obeya-route.js); since O8.14 `test/words.test.mjs` reads the Rust constants by name and holds the copies equal (the press kinds, labels and close reasons, the message, reply, note and file limits, the pin cap, the chat id form, a ticket number in an address). The three drifts O8.14 found, the PM's ruling (DRIFTS, D35): a command's name takes `decide::commands`' 32 characters on the page too (`NAME_CHARS`); a chat named in a message is a mention and a link only in `is_chat_id`'s form, `chat_refs` and `obeya-markdown.js` (from `CHAT_ID`) held to one list of samples, `tests/chat-ref-samples.json`; a duplicate's leading zero is no drift, the field read kindly and the address two inputs with their own rules | none | done (O8.14, DRIFTS) |
-| The hold reason's limit, 300 characters (a hold's reason is 1 to 300) | `crates/core/src/decide/limits.rs` (`HOLD_REASON_CHARS`) since DRY-R1, read by `propose_press` in `src/tools.rs`; the page's copy is the hold field's `maxLength` in `assets/obeya-acts.render.js`, held equal by `test/words.test.mjs` as the other input limits are | none since DRY-R1. Until then written twice: `src/tools.rs:717` and `assets/obeya-acts.render.js:544`, with no owner and not held equal | none (`words.test.mjs` holds the page's copy) | done (DRY-R1) |
-| A ticket's title and text limits (one line of 1 to 256 characters, a text of at most 20,000), a command's text (2000), a file (10 MB), a debug output filed (2 MiB) and its answers (200, 4000), and each route's body limit | the ticket's in `crates/core/src/decide/text.rs` (`TITLE_CHARS`, `TEXT_CHARS`, `is_title`, `title_refused`), read by `draft_ticket` in `src/tools.rs`, by `edit_of`, and by the fixture's change, which plays industry's rule; the command's in `decide::commands::TEXT_CHARS`; the file's in `decide::limits::FILE_BYTES`; the report's in `asks::ReportAsk` (`TITLE_MAX`, `SAID_MAX`, `OUTPUT_MAX`), read by `report` in `src/web/api.rs` and the fixture's report; each route's body limit in `src/web/api.rs` (`body_max`, beside the routes), the upload's and the report's built from `FILE_BYTES` and `OUTPUT_MAX`. Every refusal sentence is built from its constant since OB-85, with the same bytes | the page's copies: the file toast's "10 MB" in `assets/obeya-page.js` and the debug form's `maxLength`s in `assets/obeya-debug.js`, held equal by `test/words.test.mjs`. Until OB-85 the numbers were written again in the sentences (`src/web/api.rs` and `src/tools.rs`), the title rule three times (`src/tools.rs` twice, `decide/text.rs`) and in the fixture, the command limit as a bare 2000, and the body limits chosen in `src/web.rs` | none (`words.test.mjs` holds the page's copies) | done (OB-85) |
-| Offer rules (one point, one change, three proposals) | `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` (`tools.rs:27,414,684-991,1104-1166`) | none | none | O5 |
+| The hold reason's limit, 300 characters (a hold's reason is 1 to 300) | `crates/core/src/decide/limits.rs` (`HOLD_REASON_CHARS`) since DRY-R1, read by `decide::offers::hold_reason` since OB-17 (by `propose_press` in `src/tools.rs` before); the page's copy is the hold field's `maxLength` in `assets/obeya-acts.render.js`, held equal by `test/words.test.mjs` as the other input limits are | none since DRY-R1. Until then written twice: `src/tools.rs:717` and `assets/obeya-acts.render.js:544`, with no owner and not held equal | none (`words.test.mjs` holds the page's copy) | done (DRY-R1) |
+| A ticket's title and text limits (one line of 1 to 256 characters, a text of at most 20,000), a command's text (2000), a file (10 MB), a debug output filed (2 MiB) and its answers (200, 4000), and each route's body limit | the ticket's in `crates/core/src/decide/text.rs` (`TITLE_CHARS`, `TEXT_CHARS`, `is_title`, `title_refused`), read by `decide::offers::draft_of` since OB-17 (by `draft_ticket` in `src/tools.rs` before), by `edit_of`, and by the fixture's change, which plays industry's rule; the command's in `decide::commands::TEXT_CHARS`; the file's in `decide::limits::FILE_BYTES`; the report's in `asks::ReportAsk` (`TITLE_MAX`, `SAID_MAX`, `OUTPUT_MAX`), read by `report` in `src/web/api.rs` and the fixture's report; each route's body limit in `src/web/api.rs` (`body_max`, beside the routes), the upload's and the report's built from `FILE_BYTES` and `OUTPUT_MAX`. Every refusal sentence is built from its constant since OB-85, with the same bytes | the page's copies: the file toast's "10 MB" in `assets/obeya-page.js` and the debug form's `maxLength`s in `assets/obeya-debug.js`, held equal by `test/words.test.mjs`. Until OB-85 the numbers were written again in the sentences (`src/web/api.rs` and `src/tools.rs`), the title rule three times (`src/tools.rs` twice, `decide/text.rs`) and in the fixture, the command limit as a bare 2000, and the body limits chosen in `src/web.rs` | none (`words.test.mjs` holds the page's copies) | done (OB-85) |
+| Offer rules (one point, one change, three proposals, a press, a move, a draft's shape) | `crates/core/src/decide/offers.rs` since OB-17, over the ticket and the chat as read; `src/tools.rs` reads and keeps | none since OB-17. Until then in `src/tools.rs`, mixed with I/O: `run`, `propose_press`, `propose_move`, `propose_text`, `propose_change`, `draft_ticket` | none | O5; done (OB-17) |
 | The release cap of ten and Auto release | industry's `queue` crate (AGENTS rule 5) | `src/fixture.rs:46,1166-1241` plays it; the page's words at `obeya-board.model.js:12-14`, `obeya-tour.js:35` | none | O2 |
 
 ### Ports
@@ -863,11 +863,14 @@ ticket read from the list alone says its release the same way; and an
 epic's move to the current release, which `epic_refused` judges by where
 the epic is now (`decide::releases::needs_place`, the one owner of
 that rule, which `epic_refused` calls since OB-116), is refused as
-unread, never with a reason guessed from no release. Held by
+unread in `decide::offers::move_of`, where OB-17 moved the move rule,
+never with a reason guessed from no release. Held by
 `the_list_tool_says_releases_that_cannot_be_read_never_no_release` and
 `a_move_of_an_epic_whose_release_cannot_be_read_is_refused_as_unread`
-(`tests/it/turn.rs`) and `only_an_epics_move_to_current_needs_its_place`
-(`tests/it/decide/releases.rs`). One stays open. "Tickets by release"
+(`tests/it/turn.rs`), `only_an_epics_move_to_current_needs_its_place`
+(`tests/it/decide/releases.rs`) and
+`a_move_takes_the_whole_epic_and_never_work_in_progress`
+(`tests/it/decide/offers.rs`). One stays open. "Tickets by release"
 still lists nothing in place of saying the releases cannot be read:
 OB-109.
 
@@ -1170,29 +1173,43 @@ What is left:
   ports. If OB-16b is re-dated under Q2, this departure is re-dated with
   it, by the same recorded amendment.
 
-#### Departures (R3: decisions in the shell)
+#### Ended: decisions in the shell (R3)
 
-R3 asks for the decisions in the pure core. These places outside it
-decide, or read time, in the shell:
+Ended by OB-17, after beta.1. At alpha.1 these decided in the shell,
+from Obeya's own replies or mixed with I/O: apply, the releases step and
+the move each told the factory's pages from the status of Obeya's own
+reply (`if r.status() == StatusCode::OK`, and 409 for a release); the
+page's shell read the person's standing from the status of the
+`Response` that `standing` answered, and picked the page from it; and the
+offer rules sat in `src/tools.rs`, mixed with the calls that read the
+ticket. Cause: O6 moved what the core already held, and left these as
+found; O5 named the offer rules.
 
-| Where | What |
-| --- | --- |
-| `crates/obeya/src/web/api.rs:250` | apply decides whether the releases changed from Obeya's own reply status (`if r.status() == StatusCode::OK`), and only then tells the factory's pages |
-| `crates/obeya/src/web/api.rs:269-270` | the releases step decides whether the releases changed from Obeya's own reply status (200, or 409 for a release) |
-| `crates/obeya/src/web/api.rs:294` | a move decides the same from Obeya's own reply status (`if r.status() == StatusCode::OK`) |
-| `crates/obeya/src/web.rs:670` | the page's shell (`page`) reads the person's standing from the status of Obeya's own reply (`standing` answers a `Response`), and picks the page from it |
-| `crates/obeya/src/tools.rs:685-991` | the offer rules (one point, one change, three proposals; the map's row "Offer rules"), mixed with the calls that read the ticket |
-| `crates/obeya/src/web/api.rs:1700` | `tokio::time::Instant::now()`, the live stream's end. A monotonic duration for the stream's life, not the wall clock, so `shell-clock` does not count it and no stamp is taken from it |
+Now each is a pure decision in `decide`, with its tests in
+`tests/it/decide/`:
 
-- Cause: each was left as found by O6, which moved what the core
-  already held; the offer rules are mixed with I/O (O5 named them). The
-  final grade at 03641eb found apply (`:250`) and the move (`:294`),
-  which this departure did not name before; they have the same cause.
-- End: R3's pass, beta.3. The reply statuses, apply's and the
-  move's among them, become the named outcome they stand for, and the
-  offer rules move to a module of `decide` that takes the ticket as
-  read. The `Instant` stays: a duration is not the time a decision
-  reads.
+- `decide::releases::changed(Write, &outcome)`: a write changed the
+  releases when industry said yes, or refused a release (an automatic
+  bump may have closed, D13). It reads industry's outcome, before the
+  reply is made; `written` in `src/web/api.rs` tells the pages from it.
+- `decide::standing`: `heard` reads industry's answer on access as a
+  `Heard` (granted, the last standing, hidden, or `Shut` with its
+  reason), and `gate` lets in only a person who may read. `standing` in
+  `src/web.rs` answers `Shut`; the page and the API each say it their own
+  way (`page`, `shut`).
+- `decide::offers`: the offer rules, over the ticket and the chat as
+  read: three proposals (`room`), one point and one change to an answer,
+  the choices, a press as the ticket allows it before and after its view
+  is read (`press_on`, `press_checked`), a move (`move_of`), a point and a
+  change (`point_on`, `change_on`, `change_of`), and a draft's shape
+  (`draft_of`, `takes_parts`). They answer `No`, the reason and what the
+  helper says or does instead; `src/tools.rs` keeps the reads and the
+  writes.
+
+The `tokio::time::Instant::now()` of the live stream's end
+(`crates/obeya/src/web/api.rs:1853`) stays: a monotonic duration for the
+stream's life, not the wall clock, so `shell-clock` does not count it and
+no stamp or decision is taken from it.
 
 #### Ended: a ticket industry could not read (industry #1736)
 
@@ -1520,7 +1537,7 @@ second.
   once an ask of the stream has gone unanswered for `HANG` (4 seconds),
   and with "" once the stream has stayed open for `STEADY` (10 seconds,
   when the waits also begin again, so a stream that opens and drops at
-  once is not told and is asked again after the waits): once on each
+  once is not told as back and is asked again after the waits): once on each
   change, never on a retry (`App::reach`, `crates/obeya/src/web.rs`).
   "Back" is told only then, never as `upstream` ends, as nothing has
   reached industry: its end takes its key under the reach lock that
@@ -1569,6 +1586,28 @@ second.
   built Obeya it waits for the end as long as the built steps say
   (`REACH_BUILT` in `prototype/oracle/product.js`, read from `chat.rs`):
   the retries past the outage, `STEADY`, and one `STEADY` more.
+  OB-98 closed a gap the review of OB-68 found: a stream that was steady
+  and then opened and dropped at once, again and again, was never told,
+  as each ask opened it. A connection now counts as steady only once it
+  has stayed open for `STEADY`; a hint heard on it does not count, as
+  industry sends the queue as each connection opens. Connections that
+  each drop before `STEADY`, one after another, are told as out of reach
+  once `HANG` has passed since the first dropped, during the wait before
+  the next ask, as an unanswered ask is; a single one followed by a
+  steady one is not told. The time open counts from the moment the
+  steady time starts, after the read as the stream opens, and the steady
+  time is checked before a drop, so a slow read cannot make one
+  connection steady to the run and short to "back". The decision is
+  `decide::reach::Drops` (`crates/core/src/decide/reach.rs`, its tests in
+  `tests/it/decide/reach.rs`), with the times and both constants passed
+  in by `upstream`. The tests through the app:
+  `industrys_stream_that_was_steady_and_then_opens_and_drops_is_told`,
+  `one_drop_of_industrys_stream_then_a_steady_one_is_not_told` and
+  `industrys_stream_that_opens_and_drops_after_a_slow_read_is_told`
+  (`tests/it/web.rs`). The fixture plays it with `{"lost": ms, "flap":
+  true}` (`the_stream_lost_sample_refuses_and_its_flapping_variant_drops_at_once`,
+  `tests/it/fixture.rs`). Nothing on the page differs from the sample
+  above, so the oracle has no scenario of its own for it.
 - Removing a chat and clearing the history changed the store before
   memory, so a memory refusal left them half done. `remove`
   (`crates/obeya/src/web/api.rs`) removed the chat from the store
@@ -1703,8 +1742,8 @@ all:
 | The bridge fragment | The bridge fragment | `crates/core/src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
 | The stores' schema | The stores' schema | `crates/store/src/lib.rs`; `tests/it/store.rs` |
 | The library paths tehas-e2e reads Obeya through, and the e2e face that keeps them | The library paths tehas-e2e reads | `src/lib.rs`, `src/industry.rs` (the face, `facade`); `tests/it/e2e_seam.rs` |
-| `GET /health` | `GET /health` | the route in `src/web.rs:746`; `tests/it/web.rs:48`, `tests/it/robust.rs:698`; the oracle's `signin-built.js:107` waits on it |
-| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `assets/obeya-signin.js:61-81` (`signIn`); the oracle's `signin-built.js:168-169` |
+| `GET /health` | `GET /health` | the route in `src/web.rs:746`; `tests/it/web.rs:48`, `tests/it/robust.rs:698`; the oracle's `signin-built.js:108` waits on it |
+| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `assets/obeya-signin.js:61-81` (`signIn`); the oracle's `signin-built.js:166-167` |
 | The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | the routes in `src/web.rs:747-764`; `tests/it/web.rs`; `assets/obeya-route.js` and `assets/test/route.test.mjs` |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
