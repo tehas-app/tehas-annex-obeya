@@ -1233,6 +1233,33 @@ scenario("a release chosen in the ticket view is busy until the move is made, as
     await p.until(() => inCol(p, "next", 455) && last()?.dataset.obeyaN === "455"));
 });
 
+scenario("a view opened while a release moves from the ticket view stays open once the move is made", async (p, check) => {
+  const sheet = () => p.d.getElementById("obeya-sheet");
+  await p.goto("/t/455");
+  await p.press(".obeya-topic-open");
+  await p.until(() => viewRelease(p));
+  await p.quiet();
+  // The menu with the board's press is open over the ticket view.
+  p.d.getElementById("obeya-milestones").click();
+  const board = await p.find("#obeya-mega .obeya-btn", "Open the Milestones view");
+  const sel = viewRelease(p), to = sel && [...sel.options].find((o) => !o.selected);
+  check("the ticket view is open, with another release to choose, and the board's press", !!to && sheet().open && !!board);
+  // The board is opened as the release shows it is busy: the move is on its way.
+  let opened = false;
+  const watch = new p.w.MutationObserver(() => {
+    const s = viewRelease(p);
+    if (!opened && s && s.getAttribute("aria-busy") === "true") { opened = true; board.click(); }
+  });
+  watch.observe(sheet(), { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy", "disabled"] });
+  sel.value = to.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  check("the board opens while the move is on its way", await p.until(() => opened && sheet().open && cols(p).length === 3));
+  watch.disconnect();
+  check("once moved, under the box", await p.until(() => boxRelease(p)?.selectedOptions[0]?.textContent === to.textContent && !boxRelease(p).disabled));
+  await p.quiet();
+  check("the board stays open, with its address", sheet().open && cols(p).length === 3 && p.route() === "/t/455?view=milestones");
+});
+
 scenario("while a release moves from the ticket view it shows the release the ticket is in now, then the new one", async (p, check) => {
   await p.goto("/t/455");
   await p.press(".obeya-topic-open");

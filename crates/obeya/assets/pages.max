@@ -473,11 +473,27 @@
 # by its measured 81, raised to 3680; the dock, which imports the menu's
 # model, by its measured 33, raised to 10264; the total grows by their
 # measured sum, 640, to 410738. Each rest is in the room under its line.
+# Raised for OB-89, a correctness change under the owner's ruling of
+# 2026-11-26 (hard rule 1, as the prototype does): a move writes only its
+# view's save, into the view as it is now, so a view changed, closed or
+# given way while the move was on its way stays as the person left it. The
+# first view by 191 bytes of script (the page store's save action), and
+# the presses (acts) by 117. Re-measured on v2 977bb49: the first view is
+# 216756 there and 216947 here, acts 40938 there and 41055 here, the
+# script total, and the total line by 308. Re-measured on v2 44cba6c6:
+# the same 191, 117 and 308 on top of it, so the first view is v2's
+# 217418 plus 191, acts v2's 40938 plus 117, and the total v2's 409341
+# plus 308: OB-105's and OB-114's bytes left no room under the total.
+# Re-measured on v2 cf8b8715 (the family squashes of #300, #309, #310
+# and #314): the same 191, 117 and 308. Re-measured on v2 1107b856
+# (OB-109 under it): the same 191, 117 and 308, so the first view is
+# 218325, the presses 41351 and the total 411046. Only these three
+# lines move; every other line is the base's.
 library solid 123689
-page obeya 218134 59699
-total obeya 410738 111409
+page obeya 218325 59699
+total obeya 411046 111409
 lazy account 4507
-lazy acts 41234
+lazy acts 41351
 lazy board 46344
 lazy columns 8761
 lazy commands 5056
