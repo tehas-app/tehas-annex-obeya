@@ -144,7 +144,7 @@ fn world(sample: Sample) -> (Arc<World>, FixtureIndustry) {
 fn as_came(kind: PressKind, act: Value) -> Press {
     Press::AsCame {
         kind,
-        act: AsCame::of(&act),
+        act: AsCame::of(act),
     }
 }
 
@@ -309,13 +309,13 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
             let (_, bytes) = w.last_answer().expect("the fixture planned");
             let plan: Value = serde_json::from_slice(&bytes).expect("a plan");
             let basis = ApplyAsk {
-                basis: AsCame::of(&plan["plan"]["basis"]),
+                basis: AsCame::of(plan["plan"]["basis"].clone()),
             };
             drop(fx.apply(o, &basis).await);
         }
         "apply.stale" => {
             let stale = ApplyAsk {
-                basis: AsCame::of(&json!("0000")),
+                basis: AsCame::of(json!("0000")),
             };
             drop(fx.apply(o, &stale).await);
         }
@@ -326,7 +326,7 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
                 (json!({"epic": 415}), Slot::Current)
             };
             let ask = MoveAsk {
-                pin: AsCame::of(&pin),
+                pin: AsCame::of(pin),
                 to: Place::Slot(to),
                 at: Some(0),
                 basis: None,
@@ -347,7 +347,7 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
             // The rolled bump's release gains back the ticket that moved
             // on, before the bump is released.
             let ask = MoveAsk {
-                pin: AsCame::of(&json!({"issue": 440})),
+                pin: AsCame::of(json!({"issue": 440})),
                 to: Place::Slot(Slot::Current),
                 at: None,
                 basis: None,
