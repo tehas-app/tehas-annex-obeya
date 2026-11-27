@@ -828,7 +828,23 @@ loses the releases tells no ticket "moved to another release"
 (`tests/it/web.rs`), `releases_that_cannot_be_read_leave_the_places_unread`
 (`tests/it/decide/releases.rs`), the page's tests in `models.test.mjs`
 and `change.test.mjs`, and the oracle's scenario "tickets whose releases
-cannot be read say so, never in no release". The views that waited on
+cannot be read say so, never in no release". The helper's list tool
+no longer reads a null release as none, ended by OB-108: with the
+releases unread, `list_tickets` (`crates/obeya/src/tools.rs`) tells the
+helper "the releases cannot be read just now" beside the list and each
+ticket's release "cannot be read", and refuses a list by release; a
+ticket read from the list alone says its release the same way; and an
+epic's move to the current release, which `epic_refused` judges by where
+the epic is now (`decide::releases::needs_place`, the rule written
+twice until OB-116 folds it), is refused as unread in
+`decide::offers::move_of`, where OB-17 moved the move rule, never with a
+reason guessed from no release. Held by
+`the_list_tool_says_releases_that_cannot_be_read_never_no_release` and
+`a_move_of_an_epic_whose_release_cannot_be_read_is_refused_as_unread`
+(`tests/it/turn.rs`), `only_an_epics_move_to_current_needs_its_place`
+(`tests/it/decide/releases.rs`) and
+`a_move_takes_the_whole_epic_and_never_work_in_progress`
+(`tests/it/decide/offers.rs`). The views that waited on
 the releases end by OB-109, where before each kept its placeholder for
 releases that never came. "Tickets by release", all of them or one
 release's, while the releases cannot be read (the tickets answer's
@@ -847,23 +863,7 @@ as it came (on the top bar, "Unreadable" with it as the title). The board's own 
 Held by the list's, menu's and top bar's tests in `models.test.mjs` and
 the oracle's scenarios "tickets by release whose releases cannot be read
 say so, never a placeholder" and "the Milestones menu and button whose
-releases cannot be read say so, never a placeholder". The helper's list tool
-no longer reads a null release as none, ended by OB-108: with the
-releases unread, `list_tickets` (`crates/obeya/src/tools.rs`) tells the
-helper "the releases cannot be read just now" beside the list and each
-ticket's release "cannot be read", and refuses a list by release; a
-ticket read from the list alone says its release the same way; and an
-epic's move to the current release, which `epic_refused` judges by where
-the epic is now (`decide::releases::needs_place`, the rule written
-twice until OB-116 folds it), is refused as unread in
-`decide::offers::move_of`, where OB-17 moved the move rule, never with a
-reason guessed from no release. Held by
-`the_list_tool_says_releases_that_cannot_be_read_never_no_release` and
-`a_move_of_an_epic_whose_release_cannot_be_read_is_refused_as_unread`
-(`tests/it/turn.rs`), `only_an_epics_move_to_current_needs_its_place`
-(`tests/it/decide/releases.rs`) and
-`a_move_takes_the_whole_epic_and_never_work_in_progress`
-(`tests/it/decide/offers.rs`). Nothing stays open.
+releases cannot be read say so, never a placeholder".
 
 Three read fallbacks stay as they are, none an empty answer. The chat's version
 read again after a write falls back to the version the write made

@@ -463,14 +463,16 @@
 # failed, never a placeholder that waits for them (Tickets by release, the
 # Milestones menu, the top bar's Milestones): a failed read says they
 # cannot be read, the server's own sentence stays; hard rule 4; the owner,
-# 2026-11-26. Measured over the base, re-measured on v2 977bb49: the first
-# view grows by 362 bytes (the top bar's model and render, the sentence and
-# releasesSaid in obeya-text.js) and is raised by those 362; the list by
-# 224 (lazy, which had no room, raised by those 224; its island by 141);
-# the menu (lazy mega and island mega) by 54 each, raised by 28; the top
-# bar's island by 130, raised by 81; the dock, which imports the menu's
-# model, by 54, raised by 33; the total by 640, raised by 242. Each rest is
-# in the room under its line.
+# 2026-11-26. Re-measured on the merged tree, over the lines above (OB-57
+# and OB-115 included): the first view grows by its measured 362 bytes
+# (the top bar's model and render, the sentence and releasesSaid in
+# obeya-text.js), so its line is 218134; the list by its measured 224 over
+# the line above it, so its line is 16176 (its island by its measured 165
+# over the line above it, raised to 10685); the menu (lazy mega and island mega) by
+# their measured 28 each, raised to 15484 and 9654; the top bar's island
+# by its measured 81, raised to 3680; the dock, which imports the menu's
+# model, by its measured 33, raised to 10264; the total grows by their
+# measured sum, 640, to 410738. Each rest is in the room under its line.
 # Raised, a correctness change under the owner's ruling of 2026-11-26:
 # OB-117: the board says the releases cannot be read when only they fail,
 # never that the factory cannot, and the server's own sentence as it is
@@ -478,12 +480,12 @@
 # not grow. The board (its part and its island) grows by 22 bytes, inside
 # its lines; the total by the same 22 over its base on OB-109 a914cbf,
 # 409583, which had none to spare, and is raised by those 22.
-# Re-measured on the merged tree, the family squashes under these raises
-# (the owner, 2026-11-26 ruling): the first view, the total, the list and
-# its island hold their measured bytes, never below the base lines.
+# Re-measured on the merged tree after the OB-109 squash (the owner,
+# 2026-11-26 ruling): the first view, the total and the board's lines hold
+# their measured bytes, never below the base lines.
 library solid 123689
 page obeya 218134 59699
-total obeya 410818 111409
+total obeya 410738 111409
 lazy account 4507
 lazy acts 41234
 lazy board 46344
@@ -494,7 +496,7 @@ lazy dock 10264
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 16234
+lazy list 16176
 lazy log 17889
 lazy mega 15484
 lazy preview 3639
@@ -510,7 +512,7 @@ island chat 33803
 island commands 3463
 island composer 10483
 island dock 3237
-island list 10743
+island list 10685
 island log 11527
 island mega 9654
 island search 5369
