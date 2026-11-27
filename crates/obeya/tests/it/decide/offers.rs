@@ -384,34 +384,53 @@ fn a_draft_is_filed_under_an_epic_or_a_ticket_with_parts() {
 }
 
 #[test]
-fn a_press_is_read_by_key_from_a_document_that_is_no_view() {
-    // No view reads from it: the actions and the question are still read,
-    // each by key, and a press's word that is none is left out.
+fn a_pending_that_does_not_read_refuses_the_press() {
+    // A view that reads whole until its `pending` arrives off-shape is no
+    // view at all: a press the factory may already have is never offered
+    // again from a guess (rule 4, OB-46).
+    let actions = json!([
+        {"kind": "retry", "text": "Try again", "enabled": true, "why": null},
+    ]);
+    let mut v = crate::common::view(418, "question", "Waiting on an answer", actions);
+    v["question"] =
+        json!({"answers": [{"label": "Per account", "choice": "option:1"}], "why": null});
+    // A pending that is there and does not read: no `stale`.
+    v["pending"] = json!({"kind": "answer", "choice": null, "by": "alice", "at": 1});
+    let got = read(&v);
+    assert!(got.view.is_none());
+    let unreadable = "that ticket's view could not be read";
+    assert_eq!(
+        error(offers::press_checked(PressKind::Retry, None, Some(&got))),
+        unreadable
+    );
+    assert_eq!(
+        error(offers::press_checked(
+            PressKind::Answer,
+            Some("Per account"),
+            Some(&got)
+        )),
+        unreadable
+    );
+    // A document that reads as no view at all is refused the same way:
+    // its actions and its question are not read by key from it anymore.
     let v = json!({
         "actions": [
-            {"kind": "nudge", "enabled": true},
-            {"kind": "retry", "enabled": "yes", "why": "it is running"},
             {"kind": "retry", "enabled": true, "why": null},
         ],
         "question": {"answers": [{"label": "Per account", "choice": "option:1"}], "why": null},
     });
     let got = read(&v);
     assert!(got.view.is_none());
-    let listed = got.doc.listed();
-    assert_eq!(listed.len(), 2);
-    assert!(listed.iter().all(|a| a.kind == PressKind::Retry));
-    // The first listed is the one offered, and one whose `enabled` is not
-    // a boolean is not offered.
-    let retry = offers::press_checked(PressKind::Retry, None, Some(&got)).unwrap();
-    assert!(!retry.enabled);
     assert_eq!(
-        retry.why.as_deref(),
-        Some(obeya_core::plain::sentence("it is running").as_str())
+        error(offers::press_checked(PressKind::Retry, None, Some(&got))),
+        unreadable
     );
-    assert!(got.doc.question().is_some());
-    assert!(offers::press_checked(PressKind::Answer, Some("Per account"), Some(&got)).is_ok());
     assert_eq!(
-        error(offers::press_checked(PressKind::Reply, None, Some(&got))),
-        "no question of the planner waits for a reply"
+        error(offers::press_checked(
+            PressKind::Answer,
+            Some("Per account"),
+            Some(&got)
+        )),
+        unreadable
     );
 }

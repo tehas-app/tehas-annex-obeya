@@ -30,8 +30,13 @@ fn a_session_piece_is_checked_and_cleaned() {
             .is_none()
     );
     assert!(piece(json!({"text": "x"})).is_none());
-    // Industry 2.0 always says the size; a piece without it does not read.
+    // Industry 2.0 always says the size; a piece without it does not
+    // read, nor does one whose size is not a whole number (A6, OB-46).
     assert!(piece(json!({"run": "w", "live": true, "offset": 0, "next": 0, "text": ""})).is_none());
+    assert!(
+        piece(json!({"run": "w", "live": true, "offset": 0, "next": 0, "size": "20", "text": ""}))
+            .is_none()
+    );
     let big = "x".repeat(decide::console::SESSION_PIECE_MAX + 1);
     assert!(
         piece(json!({"run": "w", "live": true, "offset": 0, "next": 1, "size": 1, "text": big}))

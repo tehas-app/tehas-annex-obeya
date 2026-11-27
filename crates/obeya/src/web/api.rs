@@ -717,7 +717,7 @@ async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     match app.industry.ticket(on, n).await.and_then(Ticket::read) {
         Ok(a) => {
             chat::tell_millwright(app, &who.login, f, n, &a.read.millwright.acts);
-            ok(&chat::with_stage(app, f, n, a.doc))
+            ok(&chat::with_stage(app, f, n, &a.read.state, a.doc))
         }
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
             error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
