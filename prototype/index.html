@@ -4294,7 +4294,10 @@ function megaMilestones(box) {
 // each card do the same without a mouse.
 let dragN = null, proposal = null;
 // The board of a factory that plans no releases: industry's sentence, and
-// nothing to drag or plan.
+// nothing to drag or plan. Releases that cannot be read
+// (?sample=releases-unread, OB-57) are shown as the built board shows them:
+// the page's sentence for a factory it cannot read, and no release or
+// column (hard rule 4).
 function drawNoBoard() {
   sheet.replaceChildren();
   settleDrag();
@@ -4305,6 +4308,7 @@ function drawNoBoard() {
   close.addEventListener("click", () => closeSheet());
   head.append(hd, close);
   const body = el("div", "obeya-sheet-body obeya-board-body");
+  if (RELEASES_UNREAD) { body.append(el("p", "obeya-no-comments", "Cannot read the factory now."), el("div", "obeya-board-cols")); sheet.append(head, body); return; }
   body.append(el("p", "obeya-board-none", NO_RELEASES));
   const foot = el("div", "obeya-sheet-foot"), done = el("button", "obeya-btn", "Done"); done.type = "button";
   done.addEventListener("click", () => closeSheet());
@@ -4432,7 +4436,7 @@ function moveUnit(n, ri, dir) {
   placed(n, ri, groupMembers(n));
 }
 function drawBoard() {
-  if (NO_RELEASES) return drawNoBoard();
+  if (NO_RELEASES || RELEASES_UNREAD) return drawNoBoard();
   const keep = sheet.querySelector(".obeya-board-cols");
   const scroll = keep ? [...keep.querySelectorAll(".obeya-board-list")].map((x) => x.scrollTop) : [];
   sheet.replaceChildren();
