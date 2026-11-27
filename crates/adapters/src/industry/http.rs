@@ -339,7 +339,7 @@ impl Industry for HttpIndustry {
     ) -> Fut<'a, Result<Answered<Applied>, Fail>> {
         Box::pin(async move {
             let path = at(on, "releases/apply");
-            let body = json!({"basis": ask.basis.as_json()}).to_string();
+            let body = json!({"basis": &ask.basis}).to_string();
             let (s, b) = self.post(&path, on.session, body).await?;
             read::apply(s, &b)
         })
@@ -354,9 +354,9 @@ impl Industry for HttpIndustry {
             let path = at(on, "releases/move");
             let to = match &ask.to {
                 Place::Slot(s) => json!(s.word()),
-                Place::AsCame(v) => v.as_json().clone(),
+                Place::AsCame(v) => json!(v),
             };
-            let mut body = json!({"pin": ask.pin.as_json(), "to": to});
+            let mut body = json!({"pin": &ask.pin, "to": to});
             if let Some(place) = ask.at {
                 body["at"] = json!(place);
             }
@@ -407,7 +407,7 @@ impl Industry for HttpIndustry {
             let body = match press {
                 Press::Reply { text } => json!({"kind": PressKind::Reply.word(), "text": text}),
                 Press::Answer(a) => json!({"issue": n, "choice": a.choice.word(), "by": a.by}),
-                Press::AsCame { act, .. } => act.as_json().clone(),
+                Press::AsCame { act, .. } => json!(act),
             };
             let (s, b) = self.post(&path, on.session, body.to_string()).await?;
             read::press(s, &b)
