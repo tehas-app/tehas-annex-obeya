@@ -408,6 +408,28 @@
 # compiles under the v flag, as a browser reads it, so the browser holds a
 # name to it (it dropped the old one); the same names are taken. Commands
 # and its island by the 3 bytes it costs.
+# Raised for OB-105, as the owner's ruling of 2026-11-26 allows a needed
+# correctness change: OB-105: the board's model reads no clock or zone, hard
+# rule 5; the owner, 2026-11-26. A release roll's stamp is parsed where the
+# page reads the zone and the clock (stamp, in obeya-parts.render.js, which
+# the first view loads) and handed to the models in Local. Only an RFC
+# 3339 stamp whose date and time exist is read: one without its zone, a
+# legacy form or an impossible date (never rolled over) is no time, hard
+# rule 4. The first view by 524 bytes of script. The board grows by 110
+# inside its lines. Re-measured on v2 977bb49: the first view is 524 over
+# v2's 216756, so its line is 217280; the total (634 over v2's 408413) and
+# the board (110 over v2's 45185) grow inside v2's lines, which hold.
+# Raised for OB-114, as the owner's ruling of 2026-11-26 allows a needed
+# correctness change: OB-114: the list's model reads no locale, hard rule
+# 5; the owner, 2026-11-26. The list sorted words by localeCompare with no
+# locale, the browser's collation read inside a model. The page builds an
+# Intl.Collator for the person's locale (compare, in obeya-parts.render.js,
+# which the first view loads) and hands its compare to the models in
+# Local. The first view by 138 bytes of script. The total grows by 162,
+# the list and its island by 24 each, inside their lines. Re-measured on
+# v2 977bb49 with OB-105 under it: the same 138, so the line is 217418.
+library solid 123689
+page obeya 217561 59699
 # Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
 # feature: OB-57: a ticket list whose releases cannot be read says so,
 # hard rule 4; the owner, 2026-11-26. The first view grows by 143 bytes of
@@ -422,8 +444,6 @@
 # 10; the presses (acts) by its measured 148. Re-measured on v2 977bb49
 # and again on v2 e31acea: the same costs (first view +143, acts +148,
 # search and its island +34 each, the list 10 over its line).
-library solid 123689
-page obeya 216899 59699
 total obeya 409341 111409
 lazy account 4507
 lazy acts 41086
