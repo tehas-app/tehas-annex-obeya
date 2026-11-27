@@ -191,3 +191,15 @@ fn a_state_kind_keeps_its_word() {
         assert_eq!(Kind::of(word).word(), word);
     }
 }
+
+#[test]
+fn a_board_stage_keeps_its_word() {
+    use decide::state::BoardStage;
+    for word in ["open", "review", "underway", "finished"] {
+        assert_eq!(BoardStage::of(word).map(BoardStage::word), Some(word));
+    }
+    // A word industry's board does not write is never guessed.
+    for word in ["", "Finished", "done", "ship", "in_review"] {
+        assert_eq!(BoardStage::of(word), None, "{word}");
+    }
+}

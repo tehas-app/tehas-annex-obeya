@@ -772,6 +772,33 @@ async fn the_news_tells_the_releases_and_a_move_on_the_fresh_basis_goes_through(
     assert_eq!(status, 200, "{r}");
 }
 
+/// The stream-lost sample refuses each ask of industry's stream, and its
+/// flapping variant opens each, sends the queue as industry does on each
+/// open, and drops it at once (OB-98); either way the stream opens again
+/// once the outage is over.
+#[tokio::test]
+async fn the_stream_lost_sample_refuses_and_its_flapping_variant_drops_at_once() {
+    use obeya::web::Fixture as _;
+    let world = Arc::new(Sample::new());
+    let industry = FixtureIndustry(Arc::clone(&world));
+    let on = On {
+        session: "s",
+        factory: fixture::FACTORY,
+    };
+    world.reset_from(br#"{"lost": 600000}"#, 0);
+    assert!(matches!(industry.hints(on).await, Err(Down::Unreachable)));
+    world.reset_from(br#"{"lost": 600000, "flap": true}"#, 0);
+    for _ in 0..3 {
+        let mut hints = industry.hints(on).await.unwrap();
+        assert_eq!(hints.recv().await, Some(a::Hint::Queue));
+        assert_eq!(hints.recv().await, None);
+    }
+    world.reset_from(br#"{"flap": true}"#, 0);
+    let mut hints = industry.hints(on).await.unwrap();
+    let open = tokio::time::timeout(Duration::from_millis(50), hints.recv()).await;
+    assert!(open.is_err(), "{open:?}");
+}
+
 /// A person's press sends the ticket's hint alone, and the releases basis
 /// stays as it was.
 #[tokio::test(start_paused = true)]
