@@ -1,6 +1,6 @@
 // The list's model: what a "View all" lists, sorted and filtered by its
 // address (obeya-types.d.ts, ListSpec). Pure.
-import { DOWN, STAGES, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
+import { DOWN, PLACES_UNREAD, STAGES, releasesSaid, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
 import { leftOutOf, ticketOf } from "./obeya-store.js";
 import { mark, releaseTitle, whoOf } from "./obeya-search.model.js";
 import { listed, needs } from "./obeya-side.model.js";
@@ -11,7 +11,6 @@ import { order } from "./obeya-route.js";
 
 const ORDER = Object.fromEntries(STAGES.concat([["other"]]).map(([k], i) => [k, i]));
 const RELS = ["current", "next", "backlog"];
-const PLACES_UNREAD = "The releases cannot be read now.";
 /** @type {Col[]} */
 const TICKET_COLS = [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "stage", label: "Stage" }, { key: "epic", label: "Epic" }, { key: "rel", label: "Release" }];
 
@@ -62,8 +61,10 @@ export function spec(s, now) {
     return { title: "“" + w + "” in tickets", sub: found.length + " tickets", ready: !!h && !!s.tickets, down, cols: TICKET_COLS, rows: ticketRows(s, found) };
   }
   if (l.kind === "release") {
-    const one = l.release !== "all" ? l.release : null, here = ts.filter((t) => (one ? t.release === one : RELS.includes(t.release || "")));
-    return { title: one ? releaseTitle(s, one) : "Tickets by release", sub: here.length + " tickets" + (one ? "" : ", in release order"), ready: !!s.tickets && !!s.releases, cols: TICKET_COLS, rows: ticketRows(s, here) };
+    // Unread releases place no ticket, and never load forever (OB-109).
+    const one = l.release !== "all" ? l.release : null, down = s.readable ? releasesSaid(s.releasesError) || (s.placesUnread ? PLACES_UNREAD : "") : "";
+    const here = ts.filter((t) => !down && (one ? t.release === one : RELS.includes(t.release || "")));
+    return { title: !one ? "Tickets by release" : down ? one[0].toUpperCase() + one.slice(1) : releaseTitle(s, one), sub: down ? "" : here.length + " tickets" + (one ? "" : ", in release order"), ready: !!s.tickets && !!s.releases, down, cols: TICKET_COLS, rows: ticketRows(s, here) };
   }
   const st = l.kind === "stage" ? l.stage : null, here = st ? ts.filter((t) => stageKey(t) === st) : ts;
   return { title: st ? stageName(st) : "All tasks", sub: here.length + (st ? " tickets" : " tickets, by stage"), ready: !!s.tickets,

@@ -844,9 +844,26 @@ never with a reason guessed from no release. Held by
 (`tests/it/turn.rs`), `only_an_epics_move_to_current_needs_its_place`
 (`tests/it/decide/releases.rs`) and
 `a_move_takes_the_whole_epic_and_never_work_in_progress`
-(`tests/it/decide/offers.rs`). One stays open. "Tickets by release"
-still lists nothing in place of saying the releases cannot be read:
-OB-109.
+(`tests/it/decide/offers.rs`). The views that waited on
+the releases end by OB-109, where before each kept its placeholder for
+releases that never came. "Tickets by release", all of them or one
+release's, while the releases cannot be read (the tickets answer's
+`places_unread`, or the releases' own read failed) says "The releases
+cannot be read now." in place of its rows and lists no ticket, one
+release's view headed by its slot's own word, such as "Next"
+(`obeya-list.model.js`, `spec`). Once the releases' read failed, the
+Milestones menu says the same in place of its releases
+(`obeya-mega.model.js`), and the top bar's Milestones shows "Unreadable"
+alone and says the same in its label and title, never that the releases are
+not read yet (`obeya-topbar.model.js`). The sentence is written once,
+`PLACES_UNREAD` in `obeya-text.js`, and `releasesSaid` there reads the
+releases' failure for all three: a failed read is that sentence, while
+the server's own sentence, or "The releases are not made yet.", is shown
+as it came (on the top bar, "Unreadable" with it as the title). The board's own words are OB-117's.
+Held by the list's, menu's and top bar's tests in `models.test.mjs` and
+the oracle's scenarios "tickets by release whose releases cannot be read
+say so, never a placeholder" and "the Milestones menu and button whose
+releases cannot be read say so, never a placeholder".
 
 Three read fallbacks stay as they are, none an empty answer. The chat's version
 read again after a write falls back to the version the write made

@@ -2,7 +2,7 @@
 // patches), next (the one worked toward) and the backlog in the factory's
 // order, an epic framed as one, the finished last; with a plan, the plan's
 // board and what it moves. Pure.
-import { DOWN, PATCHES_ONLY, ago, currentSays, isCurrent, minor, phaseName, segs, shipped, stageKey, words, working } from "./obeya-text.js";
+import { DOWN, PATCHES_ONLY, ago, currentSays, isCurrent, minor, phaseName, segs, releasesSaid, shipped, stageKey, words, working } from "./obeya-text.js";
 import { leftOutOf, ticketOf } from "./obeya-store.js";
 /** @import { Board, Card, Local, Offer, Offers, Roll, Source, Unit } from "./obeya-types" */
 
@@ -136,7 +136,7 @@ export function model(s, _props, now, z) {
   if (!s.readable) return { open: true, loading: false, error: DOWN };
   // A factory that plans no releases has an empty board, in industry's words.
   if (s.noReleases) return { open: true, loading: false, error: "", none: s.noReleases };
-  if (!r) return { open: true, loading: !s.releasesError, error: s.releasesError || "" };
+  if (!r) return { open: true, loading: !s.releasesError, error: releasesSaid(s.releasesError) };
   const slots = r.places;
   /** @type {Record<string, string>} */
   const was = {};

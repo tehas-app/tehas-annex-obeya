@@ -41,7 +41,9 @@
 //                       in part (OB-66); with "stream-lost", of industry's
 //                       stream out of reach for REACH.out; with
 //                       "releases-unread", of releases that cannot be read
-//                       beside tickets that can (OB-57)
+//                       beside tickets that can (OB-57); with
+//                       "board-refused", of releases refused with the
+//                       board beside the error (OB-107)
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -1233,6 +1235,33 @@ scenario("a release chosen in the ticket view is busy until the move is made, as
     await p.until(() => inCol(p, "next", 455) && last()?.dataset.obeyaN === "455"));
 });
 
+scenario("a view opened while a release moves from the ticket view stays open once the move is made", async (p, check) => {
+  const sheet = () => p.d.getElementById("obeya-sheet");
+  await p.goto("/t/455");
+  await p.press(".obeya-topic-open");
+  await p.until(() => viewRelease(p));
+  await p.quiet();
+  // The menu with the board's press is open over the ticket view.
+  p.d.getElementById("obeya-milestones").click();
+  const board = await p.find("#obeya-mega .obeya-btn", "Open the Milestones view");
+  const sel = viewRelease(p), to = sel && [...sel.options].find((o) => !o.selected);
+  check("the ticket view is open, with another release to choose, and the board's press", !!to && sheet().open && !!board);
+  // The board is opened as the release shows it is busy: the move is on its way.
+  let opened = false;
+  const watch = new p.w.MutationObserver(() => {
+    const s = viewRelease(p);
+    if (!opened && s && s.getAttribute("aria-busy") === "true") { opened = true; board.click(); }
+  });
+  watch.observe(sheet(), { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy", "disabled"] });
+  sel.value = to.value;
+  sel.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+  check("the board opens while the move is on its way", await p.until(() => opened && sheet().open && cols(p).length === 3));
+  watch.disconnect();
+  check("once moved, under the box", await p.until(() => boxRelease(p)?.selectedOptions[0]?.textContent === to.textContent && !boxRelease(p).disabled));
+  await p.quiet();
+  check("the board stays open, with its address", sheet().open && cols(p).length === 3 && p.route() === "/t/455?view=milestones");
+});
+
 scenario("while a release moves from the ticket view it shows the release the ticket is in now, then the new one", async (p, check) => {
   await p.goto("/t/455");
   await p.press(".obeya-topic-open");
@@ -1581,6 +1610,43 @@ scenario("tickets whose releases cannot be read say so, never in no release", as
   check("a ticket found by the search is in an unreadable release, never in no release", hits.length > 0 && hits.every((x) => x.startsWith("Unreadable · ")));
 });
 
+// Tickets by release, with releases that cannot be read (OB-109): it says
+// so in place of its rows, never keeps its placeholder or lists a ticket
+// in no release (hard rule 4).
+scenario("tickets by release whose releases cannot be read say so, never a placeholder", async (p, check) => {
+  const said = "The releases cannot be read now.";
+  const none = () => p.until(() => p.all("#obeya-list-body p.obeya-list-none").find((x) => x.textContent === said));
+  await p.goto("/?list=release&release=all");
+  await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
+  check("read whole, it lists the tickets by release", p.all("#obeya-list-body tbody tr").length > 0 && !p.byText("#obeya-list-body p", said));
+  for (const release of ["all", "next"]) {
+    await p.goto("/?list=release&release=" + release, "releases-unread");
+    check("the releases of " + release + " cannot be read, and it says so", !!await none());
+    check("no placeholder is left waiting for them (" + release + ")", !p.all("#obeya-list-body .obeya-list-skel").length);
+    check("no ticket is listed in a release it cannot read (" + release + ")", !p.all("#obeya-list-body tbody tr").length && !p.byText("#obeya-list-body", "No release"));
+    const title = p.d.getElementById("obeya-list-title").textContent;
+    check("its title is plain, never a release it cannot read (" + release + ")", title === (release === "all" ? "Tickets by release" : "Next"));
+  }
+});
+
+// The Milestones menu and the top bar's Milestones, with releases that
+// cannot be read (OB-109): each says so, never waits on its placeholders
+// or says the releases are not read yet (hard rule 4).
+scenario("the Milestones menu and button whose releases cannot be read say so, never a placeholder", async (p, check) => {
+  const said = "The releases cannot be read now.", btn = () => p.d.getElementById("obeya-milestones");
+  await p.goto("/");
+  check("read whole, the button names the current release", await p.until(() => /Current 0\.8/.test(btn().textContent)));
+  await p.goto("/", "releases-unread");
+  check("the button says its releases cannot be read", !!await p.until(() => btn().getAttribute("aria-label") === "Milestones. " + said && /Unreadable/.test(btn().textContent)));
+  check("it reads Unreadable, never a current one, with the sentence as its title", btn().querySelector(".obeya-live-tag")?.textContent === "Unreadable" && btn().title === said);
+  check("and never that they are not read yet", !/not read yet/.test(btn().getAttribute("aria-label") + btn().title));
+  btn().click();
+  const none = await p.until(() => p.all("#obeya-mega p.obeya-col-none").find((x) => x.textContent === said));
+  check("the menu says the releases cannot be read", !!none);
+  check("no placeholder is left waiting for them", !p.all("#obeya-mega .obeya-skel, #obeya-mega .obeya-head-skel").length);
+  check("no release is shown it cannot read", !p.all("#obeya-mega .obeya-rel-col").length);
+});
+
 // ---- Chats ----
 
 scenario("a ticket's actions sit under the message box", async (p, check) => {
@@ -1882,15 +1948,16 @@ scenario("a factory that plans no releases has an empty board, not one that cann
 });
 
 // The releases could not be read beside the tickets (OB-57): the board says
-// the factory cannot be read, and shows no release, no column and no ticket,
-// none of them in no release (hard rule 4).
+// the releases cannot be read, as the lists do, never that the factory cannot
+// (OB-117), and shows no release, no column and no ticket, none of them in no
+// release (hard rule 4).
 scenario("a board whose releases cannot be read is unreadable, with no release and no ticket", async (p, check) => {
   await p.goto("/?view=milestones");
   check("read whole, the board has its releases", !!await p.one("#obeya-sheet .obeya-board-col .obeya-board-card"));
   await p.goto("/?view=milestones", "releases-unread");
-  const down = await p.find("#obeya-sheet .obeya-board-body p.obeya-no-comments", "Cannot read the factory now.");
+  const said = "The releases cannot be read now.", down = await p.find("#obeya-sheet .obeya-board-body p.obeya-no-comments", said);
   const sheet = p.d.getElementById("obeya-sheet");
-  check("the board says the factory cannot be read", !!down && down.textContent === "Cannot read the factory now.");
+  check("the board says the releases cannot be read, not the factory", !!down && down.textContent === said && !p.byText("#obeya-sheet", "Cannot read the factory"));
   check("in the board's body, under its title", sheet.querySelector("#obeya-sheet-title")?.textContent === "Milestones" && !sheet.querySelector(".obeya-sheet-meta")?.textContent);
   check("no column, no ticket and nothing to plan", !sheet.querySelector(".obeya-board-col, .obeya-board-card, .obeya-auto, .obeya-sheet-foot"));
   check("no release number and no ticket in no release", !/\d+\.\d+|#\d+|No release/.test(sheet.textContent));
@@ -1965,6 +2032,28 @@ scenario("a shared command names who made it, never the chat it was made in", as
   check("running it says who made it, and no chat", !!ran && ran[0] === "Ran /check (from @bobby)");
   await p.say("/commands");
   check("the commands list says who made it, and no chat", chatless(await p.find(".obeya-cmd-row", "/check")));
+});
+
+scenario("/status says how the next release stands, as industry's board has it", async (p, check) => {
+  await p.drawn();
+  await p.say("/status");
+  const said = await p.reply("/status");
+  check("the next release's tickets finished of all, and the urgent ones", !!said && said.querySelector(".obeya-md").textContent.trim() === "0.9 Ripeä Ilves: 6 of 13 tickets finished. Urgent: #418.");
+  await p.goto("/", "left-out");
+  await p.say("/status");
+  const part = await p.reply("/status");
+  check("the tickets that cannot be read are said, never counted as finished", !!part && part.querySelector(".obeya-md").textContent.trim() === "0.9 Ripeä Ilves: 6 of 13 tickets finished. Urgent: #418. 2 tickets cannot be read now.");
+});
+
+// The owner's answer A10 (OB-59): a refusal is said as unread, even when its
+// body holds a board, and no board is guessed from it (hard rule 4).
+scenario("a refusal is not shown as a board", async (p, check) => {
+  await p.goto("/", "board-refused");
+  await p.say("/status");
+  const said = await p.reply("/status");
+  const text = said ? said.querySelector(".obeya-md").textContent.trim() : "";
+  check("it says the release cannot be read", text === "How the next release stands could not be read just now.");
+  check("and gives no numbers of a board", !/of \d+ tickets finished|Urgent:/.test(text));
 });
 
 scenario("markdown, links and copying", async (p, check) => {
