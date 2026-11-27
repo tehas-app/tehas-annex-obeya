@@ -96,6 +96,9 @@ fn the_crates_themselves_keep_the_paths_tehas_e2e_reads() {
         obeya_adapters::industry::read::ticket;
     let _: fn(&serde_json::Value) -> Option<Tickets> = obeya_core::answers::read::<Tickets>;
     let _: fn(&serde_json::Value) -> Option<View> = obeya_core::answers::read::<View>;
+    // The module's alias above names the shell's re-exports; this test
+    // holds the same shape to the crate's own path, hence its own alias.
+    type TicketsFrom = fn(&Tickets, &Places) -> (Vec<Ticket>, Option<String>);
     let _: TicketsFrom = tickets::tickets_from;
     let _ = Places::default();
     let _: fn(&str) -> Cow<'_, str> = state::stage_name;
