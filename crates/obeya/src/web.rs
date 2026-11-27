@@ -39,8 +39,9 @@ use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
 };
 use obeya_core::bridge;
+use obeya_core::decide::standing::{Heard, Shut};
 use obeya_core::decide::{self, tickets::Ticket};
-use obeya_core::outcomes::{Down, Fail, Why};
+use obeya_core::outcomes::{Down, Fail};
 use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
@@ -153,6 +154,9 @@ struct Cache {
     pub generated: Option<String>,
     /// The tickets industry could not read (OB-66), each why plain.
     pub left_out: Vec<LeftOut>,
+    /// Whether the releases could not be read, so no ticket has its place
+    /// (OB-57).
+    pub places_unread: bool,
     pub at: i64,
 }
 
@@ -808,14 +812,14 @@ impl App {
             return page_missing("This address names nothing here.");
         }
         if let Ok(who) = self.who(headers)
-            && let Err(r) = self.standing(&who, factory).await
+            && let Err(shut) = self.standing(&who, factory).await
         {
-            match r.status() {
+            match shut {
                 // Signed out since: the page asks for a sign-in.
-                StatusCode::UNAUTHORIZED => {}
-                StatusCode::FORBIDDEN => return page_said(StatusCode::FORBIDDEN, NO_READ),
-                StatusCode::NOT_FOUND => return page_missing(NO_OBEYA),
-                _ => return page_said(StatusCode::BAD_GATEWAY, DOWN),
+                Shut::SignIn => {}
+                Shut::NotReader => return page_said(StatusCode::FORBIDDEN, NO_READ),
+                Shut::NoObeya => return page_missing(NO_OBEYA),
+                Shut::Down => return page_said(StatusCode::BAD_GATEWAY, DOWN),
             }
         }
         let html = assets::shell(
@@ -925,42 +929,32 @@ impl App {
         }
     }
 
-    /// What `who` may do on `factory`, from industry, kept a minute.
-    async fn standing(&self, who: &Who, factory: &str) -> Result<Standing, Response<Out>> {
+    /// What `who` may do on `factory`, from industry, kept a minute, or why
+    /// they are not let in.
+    async fn standing(&self, who: &Who, factory: &str) -> Result<Standing, Shut> {
         if !self.config.factories.contains_key(factory) {
-            return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
+            return Err(Shut::NoObeya);
         }
         let now = self.now();
         if let Some(st) = self.sessions.standing(&who.id, factory, now) {
             return gate(st);
         }
-        // Industry out of reach keeps what it last said in this session, so
-        // the person's own chats stay readable and writable; the factory's
-        // records stay unreadable, as every read of them still goes to
-        // industry. A person it never answered for is not let in.
         let on = On {
             session: &who.industry,
             factory,
         };
-        let read = match self.industry.access(on).await {
-            Ok(Access::Granted(read)) => read,
-            Err(Fail::Refused(r)) if matches!(r.why, Why::Failed | Why::Late) => {
-                return self.last_standing(who, factory);
-            }
-            Err(Fail::Down(Down::Unreachable | Down::Unheard)) => {
-                return self.last_standing(who, factory);
-            }
-            Err(Fail::Down(d)) => return Err(self.down(who, d)),
-            Ok(Access::NotServed) => return Err(error(StatusCode::NOT_FOUND, NO_OBEYA)),
-            // The tracker would not let the person see the repository: they
-            // may not read it.
-            Ok(Access::Hidden) => {
+        let read = match decide::standing::heard(self.industry.access(on).await) {
+            Heard::Granted(read) => read,
+            Heard::Last => return self.last_standing(who, factory),
+            Heard::Hidden => {
                 self.sessions.forget_standing(&who.industry, factory);
-                return Err(error(StatusCode::FORBIDDEN, NO_READ));
+                return Err(Shut::NotReader);
             }
-            // An answer that cannot be read lets no one in.
-            Err(Fail::Unreadable | Fail::Refused(_)) => {
-                return Err(error(StatusCode::BAD_GATEWAY, DOWN));
+            Heard::Shut(shut) => {
+                if shut == Shut::SignIn {
+                    self.sessions.end_industry(&who.industry);
+                }
+                return Err(shut);
             }
         };
         let st = Standing {
@@ -973,10 +967,10 @@ impl App {
         gate(st)
     }
 
-    fn last_standing(&self, who: &Who, factory: &str) -> Result<Standing, Response<Out>> {
+    fn last_standing(&self, who: &Who, factory: &str) -> Result<Standing, Shut> {
         match self.sessions.last_standing(&who.id, factory) {
             Some(st) => gate(st),
-            None => Err(error(StatusCode::BAD_GATEWAY, DOWN)),
+            None => Err(Shut::Down),
         }
     }
 
@@ -1021,6 +1015,15 @@ impl App {
             .get(factory)
             .map(|c| c.left_out.clone())
             .unwrap_or_default()
+    }
+
+    /// Whether the releases could not be read at the last read (OB-57).
+    pub(crate) fn places_unread_of(&self, factory: &str) -> bool {
+        self.tickets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(factory)
+            .is_some_and(|c| c.places_unread)
     }
 
     pub(crate) fn ticket(&self, factory: &str, n: u64) -> Option<Ticket> {
@@ -1099,16 +1102,14 @@ impl App {
             Err(Fail::Down(d)) => return Err(d),
             Err(_) => return Err(Down::Unreachable),
         };
-        let places = match r {
-            Ok(Board::Read(r)) => decide::releases::Places::from_releases(&r.read),
-            Err(Fail::Down(d @ (Down::SignIn | Down::NotReader))) => return Err(d),
-            _ => decide::releases::Places::default(),
-        };
-        let (list, generated) = decide::tickets::tickets_from(&a, &places);
+        let places = decide::releases::Places::read(&r)?;
+        let places_unread = places.is_none();
+        let (list, generated) = decide::tickets::tickets_from(&a, &places.unwrap_or_default());
         let fresh = Cache {
             list,
             generated,
             left_out: a.left_out,
+            places_unread,
             at: self.now(),
         };
         let (changes, previews, moved, changed) = {
@@ -1123,7 +1124,11 @@ impl App {
             let moved = old
                 .map(|o| decide::news::moved(&o.list, &fresh.list))
                 .unwrap_or_default();
-            let changed = old.is_none_or(|o| o.list != fresh.list || o.left_out != fresh.left_out);
+            let changed = old.is_none_or(|o| {
+                o.list != fresh.list
+                    || o.left_out != fresh.left_out
+                    || o.places_unread != fresh.places_unread
+            });
             cache.insert(factory.to_owned(), fresh.clone());
             (changes, previews, moved, changed)
         };
@@ -1134,6 +1139,7 @@ impl App {
                     tickets: fresh.list.clone(),
                     generated_at: fresh.generated.clone(),
                     left_out: fresh.left_out.clone(),
+                    places_unread: fresh.places_unread,
                 },
             );
         }
@@ -1616,11 +1622,17 @@ fn open_choice(lines: &[Line]) -> bool {
         .is_some_and(Line::open_question)
 }
 
-fn gate(st: Standing) -> Result<Standing, Response<Out>> {
-    if st.can_read {
-        Ok(st)
-    } else {
-        Err(error(StatusCode::FORBIDDEN, NO_READ))
+fn gate(st: Standing) -> Result<Standing, Shut> {
+    decide::standing::gate(st.can_read).map(|()| st)
+}
+
+/// The API's answer to a person not let into a factory.
+fn shut(s: Shut) -> Response<Out> {
+    match s {
+        Shut::SignIn => sign_in(),
+        Shut::NotReader => error(StatusCode::FORBIDDEN, NO_READ),
+        Shut::NoObeya => error(StatusCode::NOT_FOUND, NO_OBEYA),
+        Shut::Down => error(StatusCode::BAD_GATEWAY, DOWN),
     }
 }
 

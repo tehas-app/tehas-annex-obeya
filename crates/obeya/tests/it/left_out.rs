@@ -94,8 +94,8 @@ fn a_why_that_names_the_tracker_is_read_plain() {
     let mut doc = Verbatim::parse(releases(Some(list)).to_string().as_bytes()).unwrap();
     doc.plain_left_out();
     assert_eq!(
-        doc.as_json()["left_out"],
-        json!([{"issue": 441, "why": "The tracker's answer could not be read."}])
+        doc.fields().at("left_out").json(),
+        json!([{"issue": 441, "why": "The tracker's answer could not be read."}]).to_string()
     );
 }
 
