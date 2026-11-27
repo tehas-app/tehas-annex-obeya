@@ -1608,6 +1608,43 @@ scenario("tickets whose releases cannot be read say so, never in no release", as
   check("a ticket found by the search is in an unreadable release, never in no release", hits.length > 0 && hits.every((x) => x.startsWith("Unreadable · ")));
 });
 
+// Tickets by release, with releases that cannot be read (OB-109): it says
+// so in place of its rows, never keeps its placeholder or lists a ticket
+// in no release (hard rule 4).
+scenario("tickets by release whose releases cannot be read say so, never a placeholder", async (p, check) => {
+  const said = "The releases cannot be read now.";
+  const none = () => p.until(() => p.all("#obeya-list-body p.obeya-list-none").find((x) => x.textContent === said));
+  await p.goto("/?list=release&release=all");
+  await p.until(() => p.all("#obeya-list-body tbody tr").length > 0);
+  check("read whole, it lists the tickets by release", p.all("#obeya-list-body tbody tr").length > 0 && !p.byText("#obeya-list-body p", said));
+  for (const release of ["all", "next"]) {
+    await p.goto("/?list=release&release=" + release, "releases-unread");
+    check("the releases of " + release + " cannot be read, and it says so", !!await none());
+    check("no placeholder is left waiting for them (" + release + ")", !p.all("#obeya-list-body .obeya-list-skel").length);
+    check("no ticket is listed in a release it cannot read (" + release + ")", !p.all("#obeya-list-body tbody tr").length && !p.byText("#obeya-list-body", "No release"));
+    const title = p.d.getElementById("obeya-list-title").textContent;
+    check("its title is plain, never a release it cannot read (" + release + ")", title === (release === "all" ? "Tickets by release" : "Next"));
+  }
+});
+
+// The Milestones menu and the top bar's Milestones, with releases that
+// cannot be read (OB-109): each says so, never waits on its placeholders
+// or says the releases are not read yet (hard rule 4).
+scenario("the Milestones menu and button whose releases cannot be read say so, never a placeholder", async (p, check) => {
+  const said = "The releases cannot be read now.", btn = () => p.d.getElementById("obeya-milestones");
+  await p.goto("/");
+  check("read whole, the button names the current release", await p.until(() => /Current 0\.8/.test(btn().textContent)));
+  await p.goto("/", "releases-unread");
+  check("the button says its releases cannot be read", !!await p.until(() => btn().getAttribute("aria-label") === "Milestones. " + said && /Unreadable/.test(btn().textContent)));
+  check("it reads Unreadable, never a current one, with the sentence as its title", btn().querySelector(".obeya-live-tag")?.textContent === "Unreadable" && btn().title === said);
+  check("and never that they are not read yet", !/not read yet/.test(btn().getAttribute("aria-label") + btn().title));
+  btn().click();
+  const none = await p.until(() => p.all("#obeya-mega p.obeya-col-none").find((x) => x.textContent === said));
+  check("the menu says the releases cannot be read", !!none);
+  check("no placeholder is left waiting for them", !p.all("#obeya-mega .obeya-skel, #obeya-mega .obeya-head-skel").length);
+  check("no release is shown it cannot read", !p.all("#obeya-mega .obeya-rel-col").length);
+});
+
 // ---- Chats ----
 
 scenario("a ticket's actions sit under the message box", async (p, check) => {
