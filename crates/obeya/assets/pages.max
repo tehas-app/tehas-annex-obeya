@@ -408,36 +408,61 @@
 # compiles under the v flag, as a browser reads it, so the browser holds a
 # name to it (it dropped the old one); the same names are taken. Commands
 # and its island by the 3 bytes it costs.
+# Raised for OB-105, as the owner's ruling of 2026-11-26 allows a needed
+# correctness change: OB-105: the board's model reads no clock or zone, hard
+# rule 5; the owner, 2026-11-26. A release roll's stamp is parsed where the
+# page reads the zone and the clock (stamp, in obeya-parts.render.js, which
+# the first view loads) and handed to the models in Local. Only an RFC
+# 3339 stamp whose date and time exist is read: one without its zone, a
+# legacy form or an impossible date (never rolled over) is no time, hard
+# rule 4. The first view by 524 bytes of script. The board grows by 110
+# inside its lines. Re-measured on v2 977bb49: the first view is 524 over
+# v2's 216756, so its line is 217280; the total (634 over v2's 408413) and
+# the board (110 over v2's 45185) grow inside v2's lines, which hold.
+# Raised for OB-114, as the owner's ruling of 2026-11-26 allows a needed
+# correctness change: OB-114: the list's model reads no locale, hard rule
+# 5; the owner, 2026-11-26. The list sorted words by localeCompare with no
+# locale, the browser's collation read inside a model. The page builds an
+# Intl.Collator for the person's locale (compare, in obeya-parts.render.js,
+# which the first view loads) and hands its compare to the models in
+# Local. The first view by 138 bytes of script. The total grows by 162,
+# the list and its island by 24 each, inside their lines. Re-measured on
+# v2 977bb49 with OB-105 under it: the same 138, so the line is 217418.
 # Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
 # feature: OB-57: a ticket list whose releases cannot be read says so,
 # hard rule 4; the owner, 2026-11-26. The first view grows by 143 bytes of
-# script over the base, 216756, which had none to spare (the page state's
-# placesUnread, read from the tickets answer and the live news). The list's
-# line and its words fit under their own lines. Its fix round, the same
-# ruling: the top search's ticket hits name their release unreadable, and a
-# refresh that loses the releases tells no ticket it moved release, hard
-# rule 4; the owner, 2026-11-26. The first view does not grow. The search
-# (its island and its part) by their measured 34 bytes each; the list,
-# which shares search's model, costs 34, 10 over its line, raised by those
-# 10; the presses (acts) by its measured 148. Re-measured on v2 977bb49
-# and again on v2 e31acea: the same costs (first view +143, acts +148,
-# search and its island +34 each, the list 10 over its line).
+# script over the base (the page state's placesUnread, read from the tickets
+# answer and the live news). The list's line and its words fit under their
+# own lines. Its fix round, the same ruling: the top search's ticket hits
+# name their release unreadable, and a refresh that loses the releases
+# tells no ticket it moved release, hard rule 4; the owner, 2026-11-26.
+# The first view does not grow. The search (its island and its part) by
+# their measured 34 bytes each; the list, which shares search's model,
+# costs 34, 10 over its line, raised by those 10; the presses (acts) by
+# its measured 148. Re-measured on v2 977bb49, e31acea and 44cba6c: the
+# same costs (first view +143 over the line under it, so its line is
+# 217561; acts +148; search and its island +34 each; the list its own 34
+# over the base's 15918, so its line is 15952; the total its own 398 over
+# the base's 409341, so its line is 409739; the room the list and the
+# total held at e31acea was spent by OB-105 and OB-114 on v2).
 # Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
 # feature: OB-109: every view that waits on the releases says why they
 # failed, never a placeholder that waits for them (Tickets by release, the
 # Milestones menu, the top bar's Milestones): a failed read says they
 # cannot be read, the server's own sentence stays; hard rule 4; the owner,
-# 2026-11-26. Measured over the base, re-measured on v2 977bb49: the first
-# view grows by 362 bytes (the top bar's model and render, the sentence and
-# releasesSaid in obeya-text.js) and is raised by those 362; the list by
-# 224 (lazy, which had no room, raised by those 224; its island by 141);
-# the menu (lazy mega and island mega) by 54 each, raised by 28; the top
-# bar's island by 130, raised by 81; the dock, which imports the menu's
-# model, by 54, raised by 33; the total by 640, raised by 242. Each rest is
-# in the room under its line.
+# 2026-11-26. Measured over the base, re-measured on v2 977bb49 and on
+# v2 44cba6c (through OB-57 df753b6): the first view grows by 362 bytes
+# (the top bar's model and render, the sentence and releasesSaid in
+# obeya-text.js), so its line is 217923; the list by 224 over the line
+# under it, so its line is 16176 (its island by its own 141, raised to 10685 over the base's 10520, the rest of the room under it spent by OB-114); the
+# menu (lazy mega and island mega) by 54 each, raised to 15484 and 9654;
+# the top bar's island by 130, raised to 3680; the dock, which imports the
+# menu's model, by 54, raised to 10264; the total by 640 over the line
+# under it, so its line is 410379. Each rest is in the room under its
+# line.
 library solid 123689
-page obeya 217261 59699
-total obeya 409583 111409
+page obeya 217923 59699
+total obeya 410379 111409
 lazy account 4507
 lazy acts 41086
 lazy board 46344
@@ -448,7 +473,7 @@ lazy dock 10264
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 16152
+lazy list 16176
 lazy log 17889
 lazy mega 15484
 lazy preview 3639
@@ -464,7 +489,7 @@ island chat 33803
 island commands 3463
 island composer 10483
 island dock 3237
-island list 10661
+island list 10685
 island log 11527
 island mega 9654
 island search 5369

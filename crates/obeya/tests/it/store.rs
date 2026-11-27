@@ -1110,7 +1110,7 @@ fn records_are_stored_as_they_always_were() {
     let sent_as = |press: &str, answer: &str, refused: Option<Option<serde_json::Value>>| {
         RecordData::Sent(Sent {
             n: 431,
-            press: obeya_core::asks::AsCame::of(&serde_json::json!({"kind": press})),
+            press: obeya_core::asks::AsCame::of(serde_json::json!({"kind": press})),
             answer: answer.to_owned(),
             refused,
         })

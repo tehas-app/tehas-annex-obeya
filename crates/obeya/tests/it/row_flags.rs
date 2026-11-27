@@ -21,7 +21,7 @@ fn reserved_row() -> Value {
         "issue": 433,
         "title": "Issue 433",
         "url": "https://github.com/acme/acme-web/issues/433",
-        "author": "janit",
+        "author": "jules",
         "createdAt": 1793781600,
         "state": {"kind": "in_review", "says": "Waiting for a merge", "tone": "wait"},
         "hold": null,

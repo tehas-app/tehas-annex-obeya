@@ -4,7 +4,7 @@
 //! as the ticket allows it now; a move, a point, a change and a draft's
 //! shape.
 
-use crate::answers::{self, Pin, Question, View};
+use crate::answers::{self, Pin, View};
 use crate::asks::PressKind;
 use crate::decide::{blueprint, filing, presses, releases, skills, state, text, tickets::Ticket};
 
@@ -157,22 +157,34 @@ pub struct Pressable {
 }
 
 /// A press of `kind` checked against what the ticket allows now, from its
-/// view as read (`got`, none with no live session). Any yes is read by key,
-/// whether or not it reads as a view. An answer is one the question
-/// offers, by its label word for word (D26); a press the factory has not
-/// acted on yet is not offered again (D16).
+/// view read whole (`got`, none with no live session). A view that does
+/// not read at all refuses the press as unreadable: what cannot be checked
+/// is never offered (rule 4, the beta boss's F1 of 2026-11-26). A list
+/// that reads and does not name this kind offers it enabled, as before,
+/// for industry to keep or refuse. An answer is one the question offers,
+/// by its label word for word (D26); a press the factory has not acted on
+/// yet is not offered again (D16).
 pub fn press_checked(
     kind: PressKind,
     choice: Option<&str>,
     got: Option<&answers::Ticket>,
 ) -> Result<Pressable, No> {
-    let listed = got.map(|t| t.doc.listed()).unwrap_or_default();
-    // A press as the document lists it among its actions.
-    let action_of = |k: PressKind| listed.iter().find(|a| a.kind == k);
+    let read: Option<&View> = match got {
+        None => None,
+        Some(t) => Some(
+            t.view
+                .as_ref()
+                .ok_or_else(|| No::why("that ticket's view could not be read"))?,
+        ),
+    };
+    // A press as the view lists it among its actions, each read as an
+    // `Action` by its word.
+    let action_of = |k: PressKind| {
+        read.and_then(|r| r.actions.iter().find(|a| PressKind::of(&a.kind) == Some(k)))
+    };
     if kind == PressKind::Reply && action_of(PressKind::Reply).is_none() {
         return Err(No::why("no question of the planner waits for a reply"));
     }
-    let read: Option<&View> = got.and_then(|t| t.view.as_ref());
     let waiting = read.and_then(View::waiting);
     let answered = choice.filter(|_| kind == PressKind::Answer);
     if presses::waits_already(waiting.as_ref(), kind, answered) {
@@ -184,8 +196,12 @@ pub fn press_checked(
         });
     }
     if kind == PressKind::Answer {
-        let asked: Option<Question> = got.and_then(|t| t.doc.question());
-        if !asked.is_some_and(|q| choice.is_some_and(|c| q.choice_of(c).is_some())) {
+        let ok = read.is_some_and(|r| {
+            r.question
+                .as_ref()
+                .is_some_and(|q| choice.is_some_and(|c| q.choice_of(c).is_some()))
+        });
+        if !ok {
             return Err(No::why("give one of the question's choices word for word"));
         }
     }

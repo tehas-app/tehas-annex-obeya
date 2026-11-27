@@ -6,20 +6,20 @@ Scripts: `/tmp/claude-1000/-mnt-bulk-work-tehas-obeya/dd899e63-7564-4042-8127-ba
 
 | Repository | Issues | Comments | Dates | Who comments |
 | --- | --- | --- | --- | --- |
-| tehas-industry | 670 (279 open, 391 closed) | 930 | 2026-10-18 to 11-21 | tehas-app 381, janit 356, tehas-app-millwright 185, janit-or 8 |
-| tehas-monozukuri (tehas-lab) | 84 (58 open) | 270 | 10-18 to 11-19 | tehas-app 183, janit 57, millwright 30 |
-| cypress-realworld-app | 33 (17 open) | 91 | 11-20 only | tehas-app 73, janit 18 |
-| tehas-billet | 11 | 26 | 10-17 to 11-02 | janit-or 12, janit 10, tehas-app 4 |
-| buzzword-buster | 9 (all open) | 19 | 11-21 only | tehas-app 14, janit 5 |
-| tehas-obeya | 5 | 3 | 11-19 to 11-21 | janit |
-| tehas-settings 8, tehas-plugin-floorplan 9, tehas-e2e 2, tehas-yokoten 2 | 21 | 2 | | janit |
+| tehas-industry | 670 (279 open, 391 closed) | 930 | 2026-10-18 to 11-21 | tehas-app 381, jules 356, tehas-app-millwright 185, jules-or 8 |
+| tehas-monozukuri (tehas-lab) | 84 (58 open) | 270 | 10-18 to 11-19 | tehas-app 183, jules 57, millwright 30 |
+| cypress-realworld-app | 33 (17 open) | 91 | 11-20 only | tehas-app 73, jules 18 |
+| tehas-billet | 11 | 26 | 10-17 to 11-02 | jules-or 12, jules 10, tehas-app 4 |
+| buzzword-buster | 9 (all open) | 19 | 11-21 only | tehas-app 14, jules 5 |
+| tehas-obeya | 5 | 3 | 11-19 to 11-21 | jules |
+| tehas-settings 8, tehas-plugin-floorplan 9, tehas-e2e 2, tehas-yokoten 2 | 21 | 2 | | jules |
 
 Limits of this data, which shape every number below:
 
 - **One person.** Every human comment is from the owner's two accounts. There is no second, non-technical voice. Many of the owner's comments were written in agent sessions ("Triage 2026-11-13 (with Claude Code)").
 - **Industry is mostly built by hand.** Of 401 person-filed industry tickets, 253 are shipped, but only 43 ever had a factory cycle on them (358 have no cycle comment). The factory-run picture comes mainly from tehas-monozukuri, cypress-realworld-app and buzzword-buster, plus about 53 industry tickets.
-- **Ticks are not timestamped.** A ticked box is an edit of the factory's comment. Tick counts read from comment text undercount: only 6 park boxes read as ticked, but 15 cycle starts say "authorized by @janit's retry tick".
-- **Comments written by a press** are visible: "janit asked for a plan." (3), "janit assigned this to be worked on." (6), "janit answered: End this planning session" (4), "Held by janit: ..." (1). All from 11-20 and 11-21. Obeya's own use is two days old in this data.
+- **Ticks are not timestamped.** A ticked box is an edit of the factory's comment. Tick counts read from comment text undercount: only 6 park boxes read as ticked, but 15 cycle starts say "authorized by @jules's retry tick".
+- **Comments written by a press** are visible: "jules asked for a plan." (3), "jules assigned this to be worked on." (6), "jules answered: End this planning session" (4), "Held by jules: ..." (1). All from 11-20 and 11-21. Obeya's own use is two days old in this data.
 
 ## 2. Candidate skills, ranked
 
@@ -118,7 +118,7 @@ Monozukuri #131, #133 and #123 are a cluster of their own: three cycles died in 
 | Owner decision put on record | 18 | "Owner decision 7, 2026-11-13: the bridge menu is the one link" |
 | The other repository's side was filed | 10 | "Factory side filed: tehas-app/tehas#1872" |
 | Related ticket or scope note | 9 | "Related: #328 overlaps; whichever lands first, check the other." |
-| Written by a press | 14 | "janit asked for a plan." |
+| Written by a press | 14 | "jules asked for a plan." |
 | Superseded, withdrawn, moved to a release | 5 | "Moved to v2.1.0." |
 | Status question, complaint, "what does this mean" | 0 | |
 
