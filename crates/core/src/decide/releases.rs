@@ -110,7 +110,7 @@ impl Places {
 /// still move within it or out.
 pub fn epic_refused(epic: Option<u64>, from: Option<Slot>, to: Slot) -> Option<String> {
     let e = epic?;
-    (to == Slot::Current && from != Some(Slot::Current)).then(|| {
+    (needs_place(epic, to) && from != Some(Slot::Current)).then(|| {
         format!(
             "Epic #{e} goes to the next release or later: the current release takes bugs and chores only."
         )
@@ -120,8 +120,7 @@ pub fn epic_refused(epic: Option<u64>, from: Option<Slot>, to: Slot) -> Option<S
 /// Whether a move to `to` can be judged only with the slot the ticket is
 /// in now: an epic's move to current, which [`epic_refused`] allows only
 /// within current. With the releases unread such a move is refused, never
-/// guessed (OB-108, hard rule 4). The rule is written twice, here and in
-/// `epic_refused`, until OB-116 folds it.
+/// guessed (OB-108, hard rule 4).
 pub fn needs_place(epic: Option<u64>, to: Slot) -> bool {
     epic.is_some() && to == Slot::Current
 }

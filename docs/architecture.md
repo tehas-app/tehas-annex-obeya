@@ -835,10 +835,10 @@ helper "the releases cannot be read just now" beside the list and each
 ticket's release "cannot be read", and refuses a list by release; a
 ticket read from the list alone says its release the same way; and an
 epic's move to the current release, which `epic_refused` judges by where
-the epic is now (`decide::releases::needs_place`, the rule written
-twice until OB-116 folds it), is refused as unread in
-`decide::offers::move_of`, where OB-17 moved the move rule, never with a
-reason guessed from no release. Held by
+the epic is now (`decide::releases::needs_place`, the one owner of
+that rule, which `epic_refused` calls since OB-116), is refused as
+unread in `decide::offers::move_of`, where OB-17 moved the move rule,
+never with a reason guessed from no release. Held by
 `the_list_tool_says_releases_that_cannot_be_read_never_no_release` and
 `a_move_of_an_epic_whose_release_cannot_be_read_is_refused_as_unread`
 (`tests/it/turn.rs`), `only_an_epics_move_to_current_needs_its_place`
