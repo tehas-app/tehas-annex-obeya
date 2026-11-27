@@ -146,7 +146,7 @@ fn every_answer_reads_as_its_type() {
         .collect();
     for s in &stages {
         assert!(
-            ["open", "review", "underway", "finished"].contains(s),
+            decide::state::BoardStage::of(s).is_some(),
             "a stage the page draws: {s}"
         );
     }
