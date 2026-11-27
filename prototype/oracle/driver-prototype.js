@@ -6,8 +6,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { JSDOM, VirtualConsole } from "jsdom";
+import { JSDOM } from "jsdom";
 import { waits } from "./poll.js";
+import { reporter, standIns } from "./harness.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = fs.readFileSync(path.join(HERE, "..", "index.html"), "utf8");
@@ -25,10 +26,8 @@ export const name = "prototype";
  * records what was copied.
  */
 export async function load(route = "/") {
-  const errors = [];
+  const { errors, vc } = reporter();
   const copied = [];
-  const vc = new VirtualConsole();
-  vc.on("jsdomError", (e) => errors.push(e.message));
   let dom = null;
   const boot = (url) => {
     if (dom) dom.window.close();
@@ -37,20 +36,7 @@ export async function load(route = "/") {
       pretendToBeVisual: true,
       url,
       virtualConsole: vc,
-      beforeParse(w) {
-        w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-        w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
-        w.matchMedia = () => ({ matches: false, addEventListener() {} });
-        w.Element.prototype.scrollIntoView = function () {};
-        // No layout here, so nothing to observe.
-        w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
-        w.Element.prototype.animate = function () { const a = { onfinish: null, cancel() {} }; setTimeout(() => a.onfinish && a.onfinish(), 10); return a; };
-        w.document.execCommand = (cmd) => {
-          const f = w.document.querySelector("textarea.obeya-copy-field[readonly]");
-          if (cmd === "copy" && f) copied.push(f.value);
-          return cmd === "copy";
-        };
-      },
+      beforeParse(w) { standIns(w, { copied }); },
     });
   };
   boot(BASE + "#" + route);
