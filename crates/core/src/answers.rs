@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::asks::{Choice, PressKind};
+use crate::asks::Choice;
 use crate::decide::blueprint::Pressed;
 use crate::decide::frozen::Progress;
 use crate::decide::releases::Slot;
@@ -25,16 +25,6 @@ where
     T: Deserialize<'de>,
 {
     Option::<T>::deserialize(d)
-}
-
-/// A field that must be there but may not read: None then, and the rest of
-/// the answer still reads. Missing, it is unreadable as any other field.
-fn lenient<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: DeserializeOwned,
-{
-    Ok(read(&Value::deserialize(d)?))
 }
 
 /// `value` read as `T`, or None: what cannot be read is unreadable.
@@ -150,9 +140,10 @@ pub struct Row {
     pub pinned: bool,
     pub asked: bool,
     /// The preview of its pull request, as the factory reports it (A22).
-    /// Always there; one that does not read is none: a link to try a
-    /// change is never guessed, and the row still reads.
-    #[serde(deserialize_with = "lenient")]
+    /// Always there; null is none. One that is there and does not read is
+    /// `Fail::Unreadable` with the row (A6, OB-46): the list says it could
+    /// not be read, and no link to try a change is guessed.
+    #[serde(deserialize_with = "present")]
     pub preview: Option<Preview>,
 }
 
@@ -390,8 +381,11 @@ pub struct Offer {
     #[serde(deserialize_with = "present")]
     pub uat: Option<Preview>,
     /// Whether it rolls forward on its own (tehas-industry#1512, D13).
-    /// Always there; one that does not read is none.
-    #[serde(deserialize_with = "lenient")]
+    /// Always there; null is none. One that is there and does not read is
+    /// `Fail::Unreadable` with the answer (A6, OB-46): the page says the
+    /// presses cannot be read, never that they roll or do not. What does
+    /// read but does not hang together is `plain_presses`' to leave out.
+    #[serde(deserialize_with = "present")]
     pub roll: Option<Roll>,
 }
 
@@ -521,9 +515,10 @@ pub struct View {
     pub walk: Walk,
     pub millwright: Millwright,
     /// The press the factory has not acted on yet (D16), null when none
-    /// waits. Always there; one that does not read is none: the press is
-    /// then offered as before, and industry refuses a repeat.
-    #[serde(deserialize_with = "lenient")]
+    /// waits. Always there; one that is there and does not read is
+    /// `Fail::Unreadable` with the view (A6, OB-46): the view is shown as
+    /// unreadable, never a press offered again that may already be sent.
+    #[serde(deserialize_with = "present")]
     pub pending: Option<Pending>,
     /// Industry could not read the pull requests that close the ticket, so
     /// it sends none: the page says they cannot be read, never that there
@@ -829,6 +824,239 @@ pub struct Skill {
     pub sha256: String,
 }
 
+/// A JSON field or document in the order it came, read and written by
+/// name: what an industry event holds beyond its named fields, and what a
+/// debug event holds. Values stay inside it: a reader never takes one, and
+/// what a writer puts back keeps the place it came from, so the JSON the
+/// debug output writes is the bytes the answer was. Obeya's Rust reads the
+/// named fields beside it, never through here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fields {
+    val: Value,
+}
+
+impl Default for Fields {
+    fn default() -> Fields {
+        Fields {
+            val: Value::Object(Default::default()),
+        }
+    }
+}
+
+impl Fields {
+    /// The text under `name`, when the field is there and a string.
+    pub fn text(&self, name: &str) -> Option<&str> {
+        self.val.get(name).and_then(Value::as_str)
+    }
+
+    /// The field under `name` as the debug output says it: a string as it
+    /// is, none or missing as "none", anything else as its JSON.
+    pub fn plain(&self, name: &str) -> String {
+        self.at(name).plain_it()
+    }
+
+    /// This field itself, in the same words: a string as it is, null as
+    /// "none", anything else as its JSON.
+    pub fn plain_it(&self) -> String {
+        match &self.val {
+            Value::Null => "none".to_owned(),
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        }
+    }
+
+    /// Whether `name` is there and not null.
+    pub fn present(&self, name: &str) -> bool {
+        self.val.get(name).is_some_and(|v| !v.is_null())
+    }
+
+    /// Whether `name` is the JSON `true`.
+    pub fn truthy(&self, name: &str) -> bool {
+        self.val.get(name) == Some(&Value::Bool(true))
+    }
+
+    /// Whether `name` holds an object.
+    pub fn is_object(&self, name: &str) -> bool {
+        self.val.get(name).is_some_and(Value::is_object)
+    }
+
+    /// The field under `name`, when it is there.
+    pub fn get(&self, name: &str) -> Option<Fields> {
+        self.val.get(name).cloned().map(|val| Fields { val })
+    }
+
+    /// The items of this field itself, when it is an array.
+    pub fn items(&self) -> Option<Vec<Fields>> {
+        self.val
+            .as_array()
+            .map(|a| a.iter().cloned().map(|val| Fields { val }).collect())
+    }
+
+    /// The items of `name`, when it is an array.
+    pub fn array(&self, name: &str) -> Option<Vec<Fields>> {
+        self.val
+            .get(name)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().cloned().map(|val| Fields { val }).collect())
+    }
+
+    /// `name` as JSON text, `null` when it is not there: as the debug
+    /// output has always printed a value it did not name.
+    pub fn json_of(&self, name: &str) -> String {
+        self.get(name)
+            .map_or_else(|| "null".to_owned(), |v| v.json())
+    }
+
+    /// `name` becomes `value`: in place when it was there, last when it
+    /// was not, as a set of fields writes.
+    pub fn set(&mut self, name: &str, value: &impl Serialize) {
+        let written = serde_json::to_value(value).unwrap_or(Value::Null);
+        if !self.val.is_object() {
+            self.val = Value::Object(Default::default());
+        }
+        if let Value::Object(map) = &mut self.val {
+            map.insert(name.to_owned(), written);
+        }
+    }
+
+    /// The fields of `other`, in their order: one that was there keeps its
+    /// place and takes the new value, a new one comes last.
+    pub fn extend(&mut self, other: &Fields) {
+        let Value::Object(theirs) = &other.val else {
+            return;
+        };
+        if !self.val.is_object() {
+            self.val = Value::Object(Default::default());
+        }
+        if let Value::Object(mine) = &mut self.val {
+            for (k, v) in theirs {
+                mine.insert(k.clone(), v.clone());
+            }
+        }
+    }
+
+    /// These fields out of it.
+    pub fn drop_keys(&mut self, names: &[&str]) {
+        if let Value::Object(map) = &mut self.val {
+            for k in names {
+                map.remove(*k);
+            }
+        }
+    }
+
+    /// This field as JSON: the bytes the debug output writes.
+    pub fn json(&self) -> String {
+        self.val.to_string()
+    }
+
+    /// A field holding `null`, as a key missing from an answer reads.
+    pub fn null() -> Fields {
+        Fields { val: Value::Null }
+    }
+
+    /// Whether this field itself is an object.
+    pub fn is_object_it(&self) -> bool {
+        self.val.is_object()
+    }
+
+    /// The `i`-th item of this array, `null` when it is not there.
+    pub fn item(&self, i: usize) -> Fields {
+        Fields {
+            val: self.val.get(i).cloned().unwrap_or(Value::Null),
+        }
+    }
+
+    /// The field under `name`, `null` when it is not there: a key the
+    /// reader does not name holds null, as it did under the brackets.
+    pub fn at(&self, name: &str) -> Fields {
+        Fields {
+            val: self.val.get(name).cloned().unwrap_or(Value::Null),
+        }
+    }
+
+    /// The field under `name` read as `T`, or None: the typed twin of a
+    /// field the answer names.
+    pub fn read_as<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
+        self.val.get(name).and_then(read)
+    }
+
+    /// `inner` of the object under `name`, when both are there: the value
+    /// keeps its place, as it did under the two keys.
+    pub fn set_in(&mut self, name: &str, inner: &str, value: &impl Serialize) {
+        let written = serde_json::to_value(value).unwrap_or(Value::Null);
+        if let Some(Value::Object(outer)) = self.val.get_mut(name) {
+            outer.insert(inner.to_owned(), written);
+        }
+    }
+
+    /// The fields of a JSON text. Text that is not an object holds none,
+    /// as an answer that cannot be read holds none.
+    pub fn parse(text: &str) -> Fields {
+        match serde_json::from_str(text) {
+            Ok(val @ Value::Object(_)) => Fields { val },
+            _ => Fields::default(),
+        }
+    }
+
+    /// Every string in it masked by `mask_text`, and the value of a field
+    /// whose name `names` calls a secret hidden whole, with `hidden` in
+    /// its place, when it is a string, number or boolean: the rules the
+    /// debug output has always kept, the field names left as they are.
+    pub fn mask(
+        &mut self,
+        names: &dyn Fn(&str) -> bool,
+        hidden: &str,
+        mask_text: &dyn Fn(&str) -> String,
+    ) {
+        Marker { v: &mut self.val }.keep(names, hidden, mask_text);
+    }
+}
+
+/// A field of a document, one place deep at a time, while it is masked.
+struct Marker<'a> {
+    v: &'a mut Value,
+}
+
+impl Marker<'_> {
+    /// The rules the debug output has always kept, at every depth: every
+    /// string masked, the value of a field whose name `names` calls a
+    /// secret hidden whole with `hidden` when it is a string, number or
+    /// boolean, and its place otherwise gone deeper into.
+    fn keep(self, names: &dyn Fn(&str) -> bool, hidden: &str, mask_text: &dyn Fn(&str) -> String) {
+        match self.v {
+            Value::String(s) => *s = mask_text(s),
+            Value::Array(items) => {
+                for it in items {
+                    Marker { v: it }.keep(names, hidden, mask_text);
+                }
+            }
+            Value::Object(fields) => {
+                for (k, f) in fields.iter_mut() {
+                    if names(k) && matches!(f, Value::String(_) | Value::Number(_) | Value::Bool(_))
+                    {
+                        *f = Value::String(hidden.to_owned());
+                    } else {
+                        Marker { v: f }.keep(names, hidden, mask_text);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Serialize for Fields {
+    fn serialize<S: serde::ser::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.val.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Fields {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Value::deserialize(deserializer).map(|val| Fields { val })
+    }
+}
+
 /// `GET /obeya/f/<f>/ticket/<n>/debug` (D17): a ticket's flow, verbatim,
 /// oldest first, as industry read it from the tracker, its own records and
 /// the factory API. Each event is `{"at", "who", "kind", ...}`; a kind
@@ -852,7 +1080,14 @@ pub struct FlowEvent {
     pub who: Option<String>,
     pub kind: String,
     #[serde(flatten)]
-    pub rest: serde_json::Map<String, Value>,
+    rest: Fields,
+}
+
+impl FlowEvent {
+    /// The fields beyond the named ones, as industry gave them.
+    pub fn rest(&self) -> &Fields {
+        &self.rest
+    }
 }
 
 /// `GET /obeya/f/<f>/report`: whether the person may file a debug output in
@@ -877,29 +1112,31 @@ pub struct Reported {
 // ------------------------------------------------- answers at the port
 
 /// Industry's JSON of an answer as it came, for the page and the helper to
-/// be shown. Serialize-only and opaque: Obeya's Rust reads the typed twin
-/// beside it. Its edits are the ones Obeya makes before showing it.
+/// be shown. Obeya's Rust reads the typed twin beside it and the fields
+/// within it by name. Its edits are the ones Obeya makes before showing it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(transparent)]
-pub struct Verbatim(Value);
+pub struct Verbatim {
+    doc: Fields,
+}
 
 impl Verbatim {
     /// The document in `bytes`, industry's JSON. Bytes that are not JSON
     /// are `Fail::Unreadable`: never read as an empty answer.
     pub fn parse(bytes: &[u8]) -> Result<Verbatim, Fail> {
         serde_json::from_slice(bytes)
-            .map(Verbatim)
+            .map(|doc| Verbatim { doc })
             .map_err(|_| Fail::Unreadable)
     }
 
     /// The document read as `T`, or None.
     pub fn read<T: DeserializeOwned>(&self) -> Option<T> {
-        read(&self.0)
+        read(&self.doc.val)
     }
 
     /// Industry's own sentence in it, when it gave one.
     pub fn said(&self) -> Option<&str> {
-        self.0["error"].as_str()
+        self.doc.val["error"].as_str()
     }
 
     /// The sentences of a ticket view that are industry's (N6, N7 act),
@@ -917,11 +1154,14 @@ impl Verbatim {
                 v[key] = Value::from(plain);
             }
         };
-        let v = &mut self.0;
-        if let Some(state) = v
-            .get_mut("state")
-            .filter(|s| !is_held(s["kind"].as_str().unwrap_or("")))
-        {
+        let v = &mut self.doc.val;
+        // The state's kind read as text: one that does not read decides
+        // nothing, and its sentence is left as industry sent it.
+        if let Some(state) = v.get_mut("state").filter(|s| {
+            s.get("kind")
+                .and_then(Value::as_str)
+                .is_some_and(|k| !is_held(k))
+        }) {
             at(state, "says");
         }
         at(v, "lock");
@@ -962,7 +1202,7 @@ impl Verbatim {
 
     /// An answer's `said` and `error`, in Obeya's words.
     pub fn plain_answer(&mut self) {
-        let v = &mut self.0;
+        let v = &mut self.doc.val;
         if v.is_object() {
             for key in ["said", "error"] {
                 if let Some(s) = v.get(key).and_then(Value::as_str) {
@@ -980,7 +1220,7 @@ impl Verbatim {
     /// that does not read, or does not hang together, is left out of its
     /// offer: the page then says nothing of it, never that it rolls (D13).
     pub fn plain_presses(&mut self) {
-        let body = &mut self.0;
+        let body = &mut self.doc.val;
         if let Some(b) = body.as_object_mut() {
             let r = b.entry("release").or_insert(Value::Null);
             if !read::<Offers>(r).is_some_and(|o| o.sound()) {
@@ -1010,28 +1250,33 @@ impl Verbatim {
     /// words, as `LeftOut` reads it. A list that does not read is left as
     /// it came, for the answer is unreadable then and never passed on.
     pub fn plain_left_out(&mut self) {
-        if let Some(l) = self.0.get("left_out").and_then(read::<Vec<LeftOut>>)
+        if let Some(l) = self.doc.val.get("left_out").and_then(read::<Vec<LeftOut>>)
             && let Ok(v) = serde_json::to_value(l)
         {
-            self.0["left_out"] = v;
+            self.doc.val["left_out"] = v;
         }
     }
 
-    /// The JSON, for the readers that still read it by key. The written
-    /// floor of `untyped-signatures` (`docs/plans/2026-11-21-o4-o5-ports.md`,
-    /// "The readers of `Verbatim::as_json`"), until steps O6 and O8.
-    pub fn as_json(&self) -> &Value {
-        &self.0
+    /// The document's fields, to be read by name and written back as they
+    /// came: what the page and the helper show is the JSON of these.
+    pub fn fields(&self) -> &Fields {
+        &self.doc
+    }
+
+    /// The document's fields, taken: for a view the page will carry on
+    /// writing, the fields kept in the order they came.
+    pub fn into_fields(self) -> Fields {
+        self.doc
     }
 
     /// The ticket finished, when its view says it is done: None when it is
     /// not, or does not say.
     pub fn finished(&self) -> Option<Finished> {
-        let kind = self.0["state"]["kind"].as_str()?;
+        let kind = self.doc.val["state"]["kind"].as_str()?;
         if crate::decide::state::stage(kind) != Some(crate::decide::state::Stage::Ship) {
             return None;
         }
-        let spans: Vec<i64> = self.0["progress"]["detail"]["rows"]
+        let spans: Vec<i64> = self.doc.val["progress"]["detail"]["rows"]
             .as_array()
             .into_iter()
             .flatten()
@@ -1048,7 +1293,7 @@ impl Verbatim {
     /// The facts of industry's progress box: what it is doing, the step,
     /// the turn, the round and since when. What cannot be read stays None.
     pub fn progress(&self) -> Progress {
-        let d = &self.0["progress"]["detail"];
+        let d = &self.doc.val["progress"]["detail"];
         let parts: Vec<&Value> = d["rows"]
             .as_array()
             .into_iter()
@@ -1097,7 +1342,7 @@ impl Verbatim {
     /// Everyone's presses in a ticket's chat, as industry lists them there,
     /// each with an integer time.
     pub fn presses(&self) -> Vec<Pressed> {
-        self.0["chat"]
+        self.doc.val["chat"]
             .as_array()
             .into_iter()
             .flatten()
@@ -1111,52 +1356,23 @@ impl Verbatim {
             .collect()
     }
 
-    /// The presses the document lists among its actions, each read by its
-    /// word as a `PressKind`, whether or not the rest reads as a view: one
-    /// whose word is no press is left out, and one whose `enabled` is not a
-    /// boolean is not offered.
-    pub fn listed(&self) -> Vec<Listed> {
-        self.0["actions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|a| {
-                Some(Listed {
-                    kind: a["kind"].as_str().and_then(PressKind::of)?,
-                    enabled: a["enabled"].as_bool().unwrap_or(false),
-                    why: a["why"].as_str().map(str::to_owned),
-                })
-            })
-            .collect()
-    }
-
-    /// The question the document asks, when it reads as one, whether or
-    /// not the rest reads as a view.
-    pub fn question(&self) -> Option<Question> {
-        read(&self.0["question"])
-    }
-
     /// A close's answer (D15), as industry sends it: the ticket's view
     /// after it, with industry's sentence beside the view's own fields as
     /// `said`. The sentence and the document without it; None when `said`
     /// is not text, or not there. Whether the rest reads as a view is
     /// `industry::read::close`'s.
     pub fn closed(&self) -> Option<(String, Verbatim)> {
-        let mut view = self.0.clone();
+        let mut view = self.doc.val.clone();
         match view.as_object_mut()?.remove("said") {
-            Some(Value::String(said)) => Some((said, Verbatim(view))),
+            Some(Value::String(said)) => Some((
+                said,
+                Verbatim {
+                    doc: Fields { val: view },
+                },
+            )),
             _ => None,
         }
     }
-}
-
-/// A press a ticket's document lists among its actions: whether it is
-/// offered now, and why not, as industry says it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Listed {
-    pub kind: PressKind,
-    pub enabled: bool,
-    pub why: Option<String>,
 }
 
 /// A small count in a view, or None.
@@ -1261,17 +1477,11 @@ pub struct Piece {
     pub offset: u64,
     pub next: u64,
     pub text: String,
-    /// Always there; one that is not a whole number reads as none (then
-    /// `next`), as `decide::console::session_piece` reads it.
-    #[serde(deserialize_with = "lenient_u64")]
+    /// Always there; null is none, and `session_piece` then says `next`.
+    /// One that is there and is not a whole number is `Fail::Unreadable`
+    /// with the piece (A6, OB-46): a console's line count is not guessed.
+    #[serde(deserialize_with = "present")]
     pub size: Option<u64>,
-}
-
-fn lenient_u64<'de, D>(d: D) -> Result<Option<u64>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Value::deserialize(d)?.as_u64())
 }
 
 /// A hint on industry's stream: something changed, read it again.
@@ -1280,10 +1490,11 @@ pub enum Hint {
     Tickets,
     Queue,
     Releases,
-    /// The ticket it names, when its data reads.
-    Ticket(Option<u64>),
-    /// The refill, when its data reads.
-    Refill(Option<RefillHint>),
+    /// The ticket it names. An event whose data does not read is no hint
+    /// at all (A6, OB-46): Obeya never refreshes for a ticket it guessed.
+    Ticket(u64),
+    /// The refill, as its data read.
+    Refill(RefillHint),
     SignedOut,
     /// A factory event, by its name in `FACTORY_EVENTS`, with its envelope
     /// as the text it came as: one line of JSON, an object.
@@ -1294,4 +1505,167 @@ pub enum Hint {
     /// Any other kind, `chat` among them, passed on and passed over where
     /// it is read, as today.
     Other,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn set_writes_a_field_and_keeps_the_others() {
+        let mut f = Fields::parse(r#"{"b":1,"a":2}"#);
+        f.set("c", &3);
+        assert_eq!(f.json(), r#"{"b":1,"a":2,"c":3}"#);
+        // One that was there keeps its place and takes the new value.
+        f.set("b", &"x");
+        assert_eq!(f.json(), r#"{"b":"x","a":2,"c":3}"#);
+    }
+
+    #[test]
+    fn a_document_that_is_not_an_object_holds_none_and_takes_writes_as_a_new_object() {
+        // `Fields::parse` only ever holds an object; a document that came
+        // from bytes may be anything, and the page passes it through as it
+        // came. A write turns it into an object of its one field: the page
+        // is served what the server can vouch for.
+        let s = Verbatim::parse(r#""as it came""#.as_bytes())
+            .unwrap()
+            .into_fields();
+        assert_eq!(s.json(), r#""as it came""#);
+        assert!(!s.is_object_it());
+        let mut f = Verbatim::parse(b"[1,2]").unwrap().into_fields();
+        assert_eq!(f.json(), "[1,2]", "a list is left as it came");
+        f.drop_keys(&["a"]);
+        assert_eq!(f.json(), "[1,2]", "a named key of a list removes nothing");
+        f.set("tryIt", &true);
+        assert_eq!(f.json(), r#"{"tryIt":true}"#);
+    }
+
+    #[test]
+    fn set_in_writes_only_when_the_outer_field_is_an_object() {
+        let mut f = Fields::parse(r#"{"state":{"kind":"built"},"lock":null,"n":3}"#);
+        f.set_in("state", "kind", &"running");
+        assert_eq!(
+            f.json(),
+            r#"{"state":{"kind":"running"},"lock":null,"n":3}"#
+        );
+        // A null, a number, a string or no field at all: nothing is written
+        // into them, and none is made of them.
+        f.set_in("lock", "kind", &"x");
+        f.set_in("n", "kind", &"x");
+        f.set_in("text", "kind", &"x");
+        f.set_in("missing", "kind", &"x");
+        assert_eq!(
+            f.json(),
+            r#"{"state":{"kind":"running"},"lock":null,"n":3}"#
+        );
+    }
+
+    #[test]
+    fn drop_keys_removes_only_named_fields_of_an_object() {
+        let mut f = Fields::parse(r#"{"preview":1,"a":2,"previewz":3}"#);
+        f.drop_keys(&["preview", "missing"]);
+        // The named keys go, the rest stay with their values: a key of a
+        // like name is never dropped with them.
+        assert_eq!(
+            serde_json::from_str::<serde_json::Map<String, Value>>(&f.json()).unwrap(),
+            serde_json::from_str::<serde_json::Map<String, Value>>(r#"{"a":2,"previewz":3}"#)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn a_field_that_must_be_there_fails_the_answer_when_it_does_not_read() {
+        use serde_json::json;
+        let view = |v: Value| read::<View>(&v);
+        let base = json!({
+            "issue": 7, "title": "t", "url": null,
+            "state": {"kind": "built", "says": "Building.", "phase": null},
+            "lock": null, "question": null, "actions": [], "logbook": [],
+            "text": "", "walk": {"may_withdraw": false, "may_change": false},
+            "millwright": {"ask": null, "acts": []}, "pending": null,
+        });
+        assert!(view(base.clone()).is_some(), "the whole view reads");
+        // A state without what it must say is unreadable, never a state
+        // with a blank to say (A6, OB-46).
+        let mut no_says = base.clone();
+        no_says["state"].as_object_mut().unwrap().remove("says");
+        assert!(view(no_says).is_none());
+        let mut says_5 = base.clone();
+        says_5["state"]["says"] = json!(5);
+        assert!(view(says_5).is_none());
+        // A pending that does not read is unreadable with the view: the
+        // press is never offered again on a guess (D16, A6).
+        let mut odd_pending = base.clone();
+        odd_pending["pending"] = json!({"kind": 3});
+        assert!(view(odd_pending).is_none());
+        let mut null_pending = base.clone();
+        null_pending["pending"] = json!(null);
+        assert_eq!(
+            view(null_pending).map(|v| v.pending),
+            Some(None),
+            "null waits nothing"
+        );
+        // A press rule without its enabled does not read: no enabled is
+        // made of it, so no press can be offered from it.
+        let mut rule = base.clone();
+        rule["actions"] = json!([{"kind": crate::asks::PressKind::Hold.word(), "why": null}]);
+        assert!(view(rule).is_none());
+    }
+
+    #[test]
+    fn read_as_reads_a_field_as_its_own_type_or_none() {
+        let f = Fields::parse(r#"{"state":{"kind":"built","says":"Building."},"n":3}"#);
+        #[derive(serde::Deserialize, PartialEq, Debug)]
+        struct St {
+            kind: String,
+        }
+        assert_eq!(
+            f.read_as::<St>("state"),
+            Some(St {
+                kind: "built".to_owned()
+            })
+        );
+        // A field that is there and does not read is none, as a missing
+        // one is: the reader says its own unreadable, never a guess.
+        assert_eq!(f.read_as::<St>("n"), None);
+        assert_eq!(f.read_as::<St>("missing"), None);
+    }
+
+    #[test]
+    fn present_asks_only_whether_a_field_is_there_and_not_null() {
+        let f = Fields::parse(r#"{"a":1,"b":null}"#);
+        assert!(f.present("a"));
+        assert!(!f.present("b"), "a null is not there");
+        assert!(!f.present("missing"));
+    }
+
+    #[test]
+    fn mask_hides_named_secrets_whole_and_masks_every_string() {
+        let mut f = Fields::parse(
+            r#"{"token":"abc","port":80,"on":true,"deep":{"token":"x","note":"a Bearer key","keep":{"token":{"object":1}}}}"#,
+        );
+        f.mask(
+            &|k| matches!(k, "token" | "port" | "on"),
+            "[hidden]",
+            &|s| s.replace("Bearer", "[gone]"),
+        );
+        // A secret's string, number and boolean go whole, and only a
+        // secret's; an object under a secret name keeps its place and is
+        // gone deeper into, and every string is masked, secret-named or
+        // not.
+        assert_eq!(
+            f.json(),
+            r#"{"token":"[hidden]","port":"[hidden]","on":"[hidden]","deep":{"token":"[hidden]","note":"a [gone] key","keep":{"token":{"object":1}}}}"#
+        );
+    }
+
+    #[test]
+    fn plain_says_a_field_as_the_debug_output_says_it() {
+        let f = Fields::parse(r#"{"s":"word","n":3,"list":[1],"nul":null}"#);
+        assert_eq!(f.plain("s"), "word", "a string as it is");
+        assert_eq!(f.plain("n"), "3", "a number as its JSON");
+        assert_eq!(f.plain("list"), "[1]", "anything else as its JSON");
+        assert_eq!(f.plain("nul"), "none");
+        assert_eq!(f.plain("missing"), "none");
+    }
 }

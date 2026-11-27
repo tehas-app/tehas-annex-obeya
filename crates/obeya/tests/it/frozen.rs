@@ -459,6 +459,35 @@ async fn a_question_about_work_being_built_is_answered_with_an_estimate() {
     assert_eq!(w.industry.calls(&Ask::Ticket(409)).len(), 1);
 }
 
+#[tokio::test]
+async fn the_progress_of_a_view_that_does_not_read_says_nothing_of_its_state() {
+    // The progress is read by key, and the state's word only as read: a
+    // state that does not read gives the helper null says, never a stage
+    // of the server's making (rule 4).
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    with_finished(&w);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let mut v = crate::common::view(440, "running", "Being worked on", json!([]));
+    v["state"]["says"] = json!(7);
+    v["progress"] = json!({"stages": [], "detail": {"at": 3, "tone": "prod", "ask": false, "ticks": null, "rows": [
+        [{"kind": "what", "text": "Writing the code"}]]}});
+    w.industry.set(Ask::Ticket(440), v);
+    w.model
+        .push(calls("", &[("read_progress", json!({"number": 440}))]));
+    w.model.says("It is being built.");
+    open(&w, &c, 440).await;
+    let results = tool_results(&w);
+    assert!(
+        results[0].get("says").is_some_and(|v| v.is_null()),
+        "says is null, not missing and not guessed: {}",
+        results[0]
+    );
+    // The progress itself still reaches the helper, read by key.
+    assert!(results[0]["say"].is_string(), "{}", results[0]);
+}
+
 /// The whole progress object the helper reads, as bytes: its keys in this
 /// order, a step as `{at,total}`, a round as `{at,limit}`, and null for what
 /// the box does not say.
