@@ -129,7 +129,7 @@ async fn a_frozen_ticket_gets_no_hold_button() {
             431,
             "needs_person",
             "Stopped, needs a person",
-            json!([{"kind": "retry", "enabled": true}]),
+            json!([{"kind": "retry", "enabled": true, "why": null}]),
         ),
     );
     w.model.push(calls(
@@ -173,7 +173,7 @@ async fn a_hold_the_helper_proposes_shows_every_word_it_posts() {
             457,
             "queued",
             "Waiting its turn",
-            json!([{"kind": "hold", "enabled": true}]),
+            json!([{"kind": "hold", "enabled": true, "why": null}]),
         ),
     );
     w.model.push(calls(
@@ -468,9 +468,9 @@ async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
     assert_eq!(
         sent.last().unwrap().sent,
         Sent::Move(MoveAsk {
-            pin: AsCame::of(&json!({"issue": 457})),
+            pin: AsCame::of(json!({"issue": 457})),
             // The stored offer's word, as it came (owner's call 5).
-            to: Place::AsCame(AsCame::of(&json!("next"))),
+            to: Place::AsCame(AsCame::of(json!("next"))),
             at: None,
             basis: None,
         })
@@ -560,7 +560,10 @@ async fn propose_with(
                 457,
                 "queued",
                 "Waiting its turn",
-                json!([{"kind": "hold", "enabled": true}, {"kind": "top", "enabled": true}]),
+                json!([
+                    {"kind": "hold", "enabled": true, "why": null},
+                    {"kind": "top", "enabled": true, "why": null},
+                ]),
             ),
         ),
     }
@@ -631,6 +634,115 @@ async fn a_press_on_a_ticket_that_cannot_be_read_is_never_offered_unchecked() {
             "{labels:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_press_whose_rule_does_not_read_is_refused_as_unreadable() {
+    // A rule without its enabled to read is not a disabled, and no
+    // enabled of the server's making: the view no longer reads whole, so
+    // the press is refused as unreadable, and no button is offered
+    // (rule 4, A6, OB-46).
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let mut v = crate::common::view(457, "queued", "Waiting its turn", json!([]));
+    v["actions"] = json!([{"kind": "hold", "why": null}]);
+    w.industry.set(Ask::Ticket(457), v);
+    w.model.push(calls(
+        "",
+        &[(
+            "propose_press",
+            json!({"number": 457, "kind": "hold", "reason": "Wait for the copy"}),
+        )],
+    ));
+    w.model
+        .says("The press rules do not read, so nothing is offered.");
+    let cid = chat_with(&w, &c, "Hold the console work").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let told: Vec<Value> = results(&asked[1])
+        .iter()
+        .map(|r| serde_json::from_str(r).unwrap())
+        .collect();
+    assert_eq!(
+        told[0]["error"], "that ticket's view could not be read",
+        "{told:?}"
+    );
+    let l = lines(&w, &c, &cid).await;
+    let labels: Vec<&str> = l.last().unwrap()["choices"]["items"]
+        .as_array()
+        .map(|items| items.iter().map(|i| i["label"].as_str().unwrap()).collect())
+        .unwrap_or_default();
+    assert!(!labels.iter().any(|l| l.starts_with("Hold")), "{labels:?}");
+}
+
+#[tokio::test]
+async fn an_answer_to_a_question_that_does_not_read_is_refused() {
+    // The choices are read as the question's own type: a question that
+    // does not read makes the whole view unreadable, and the answer is
+    // refused as unreadable, never matched against a guess (rule 4).
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let mut v = crate::common::view(457, "question", "Waiting on an answer", json!([]));
+    v["question"] = json!({"answers": 3, "why": null});
+    w.industry.set(Ask::Ticket(457), v);
+    w.model.push(calls(
+        "",
+        &[(
+            "propose_press",
+            json!({"number": 457, "kind": "answer", "choice": "Merge as it is"}),
+        )],
+    ));
+    w.model.says("The question does not read.");
+    chat_with(&w, &c, "Answer it this way").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let told: Vec<Value> = results(&asked[1])
+        .iter()
+        .map(|r| serde_json::from_str(r).unwrap())
+        .collect();
+    assert_eq!(
+        told[0]["error"], "that ticket's view could not be read",
+        "{told:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_ticket_part_that_does_not_read_is_null_to_the_model_never_a_guess() {
+    // The ticket data of the turn's first words: a state that does not
+    // read reaches the model as null says and a null text, and the
+    // session and turn it would have carried go with it, never a kind of
+    // the server's making (rule 4). The brief marks the view unreadable,
+    // so a null `pending` is never read by the model as "nothing waits"
+    // (the beta boss's F1 of 2026-11-26).
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    let mut v = crate::common::view(457, "queued", "Waiting its turn", json!([]));
+    v["state"]["says"] = json!(7);
+    v["text"] = json!(null);
+    w.industry.set(Ask::Ticket(457), v);
+    w.model.says("It waits its turn.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/457"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let prompt = asked[0][0].text().to_owned();
+    const AT: &str = "The ticket now, as data: ";
+    let at = prompt.find(AT).expect("the ticket data is given");
+    let brief: Value =
+        serde_json::from_str(prompt[at + AT.len()..].lines().next().unwrap()).unwrap();
+    assert_eq!(brief["says"], Value::Null, "{brief}");
+    assert_eq!(brief["text"], Value::Null, "{brief}");
+    assert_eq!(brief["unreadable"], json!(true), "{brief}");
+    assert!(
+        brief.get("session").is_none() && brief.get("turn").is_none(),
+        "{brief}"
+    );
 }
 
 #[tokio::test]

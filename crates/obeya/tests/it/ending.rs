@@ -52,7 +52,7 @@ async fn ask(i: &dyn Industry, name: &str, session: &str) -> Option<Down> {
         session,
         factory: "acme",
     };
-    let pin = AsCame::of(&json!({"issue": 431}));
+    let pin = AsCame::of(json!({"issue": 431}));
     let text = |s: &str| s.to_owned();
     fn down<T>(r: Result<T, Fail>) -> Option<Down> {
         match r {
@@ -78,7 +78,7 @@ async fn ask(i: &dyn Industry, name: &str, session: &str) -> Option<Down> {
             i.apply(
                 on,
                 &ApplyAsk {
-                    basis: AsCame::of(&Value::Null),
+                    basis: AsCame::of(Value::Null),
                 },
             )
             .await,

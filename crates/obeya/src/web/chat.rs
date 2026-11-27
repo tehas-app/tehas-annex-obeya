@@ -18,7 +18,9 @@ use super::{App, Out, Who, error, store_failed};
 use crate::live::News;
 use crate::tools::{self, NOT_SHARED};
 use crate::turn::{self, Mode};
-use obeya_core::answers::{self, Board, Hint, RefillHint, ReleasesAnswer, Ticket, Verbatim};
+use obeya_core::answers::{
+    self, Board, Fields, Hint, Preview, RefillHint, ReleasesAnswer, Ticket, Verbatim,
+};
 use obeya_core::asks::{AnswerAsk, AsCame, ChangeAsk, MoveAsk, Place, Press, PressKind};
 use obeya_core::decide;
 use obeya_core::decide::news;
@@ -604,7 +606,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
 #[derive(Serialize)]
 #[serde(transparent)]
 pub(super) struct PageView {
-    doc: Value,
+    doc: Fields,
 }
 
 /// What a press or a close answers the page: the sentence said, and the
@@ -645,34 +647,36 @@ pub(super) const NOT_A_PRESS: &str = "That is not a press.";
 
 /// The page's view of a ticket from industry: its answer with Obeya's
 /// stage and frozen added, and where to try it in place of the preview:
-/// whenever its preview is up, at any stage (D40).
-pub(super) fn with_stage(app: &App, factory: &str, n: u64, view: Verbatim) -> PageView {
+/// whenever its preview is up, at any stage (D40). `state` is the very
+/// one the caller read from this answer: an answer that does not read as
+/// a view never reaches here, so the server writes no kind, stage or
+/// frozen of its own guessing (rule 4, the beta boss's F4 of 2026-11-26).
+pub(super) fn with_stage(
+    app: &App,
+    factory: &str,
+    n: u64,
+    state: &obeya_core::answers::ViewState,
+    view: Verbatim,
+) -> PageView {
     let mut plain = view;
     plain.plain_view();
-    let mut v = plain.as_json().clone();
-    let kind = decide::state::kind_of(
-        v["state"]["kind"].as_str().unwrap_or(""),
-        v["state"]["phase"].as_str(),
-    );
-    if let Some(o) = v.as_object_mut() {
-        let preview = o
-            .remove("preview")
-            .and_then(|p| obeya_core::answers::read(&p));
+    let mut doc = plain.into_fields();
+    // A document that is not an object is passed through as it came.
+    if doc.is_object_it() {
+        let preview = doc.read_as::<Preview>("preview");
         let link = decide::tickets::try_it(preview.as_ref());
-        o.insert("tryIt".to_owned(), json!(link));
-    }
-    if v.is_object() {
-        if v["state"].is_object() {
-            // The page names a plugin's phase by Obeya's kind, as on the list.
-            v["state"]["kind"] = json!(kind);
-        }
-        v["stage"] = json!(decide::state::stage(&kind));
+        doc.drop_keys(&["preview"]);
+        doc.set("tryIt", &link);
+        // The page names a plugin's phase by Obeya's kind, as on the list.
+        let kind = state.obeya_kind();
+        doc.set_in("state", "kind", &kind);
+        doc.set("stage", &decide::state::stage(&kind));
         let listed = app.ticket(factory, n);
         let frozen =
             decide::state::frozen_now(&kind, listed.as_ref().map(|t| (t.frozen, t.kind.as_str())));
-        v["frozen"] = json!(frozen);
+        doc.set("frozen", &frozen);
     }
-    PageView { doc: v }
+    PageView { doc }
 }
 
 /// A person's press on ticket `n`, made now through industry's own press
@@ -821,7 +825,7 @@ async fn press_sent(
         ..LineData::default()
     };
     pressed(app, who, factory, n, (&said, data, waits), here);
-    let view = with_stage(app, factory, n, answer.doc);
+    let view = with_stage(app, factory, n, &answer.read.state, answer.doc);
     Ok(Done { said, view })
 }
 
@@ -934,7 +938,7 @@ pub(super) async fn close(
         None,
     );
     let said = obeya_core::plain::sentence(&decide::closing::close_said(&closed.said));
-    let view = with_stage(app, factory, n, closed.view.doc);
+    let view = with_stage(app, factory, n, &closed.view.read.state, closed.view.doc);
     Ok(Done { said, view })
 }
 
@@ -1284,8 +1288,8 @@ pub(super) async fn choose(
             // The stored offer's pin and slot go as they came, and a yes of
             // any shape is the move made (owner's call 5).
             let ask = MoveAsk {
-                pin: AsCame::of(&json!(pin)),
-                to: Place::AsCame(AsCame::of(&json!(to))),
+                pin: AsCame::of(json!(pin)),
+                to: Place::AsCame(AsCame::of(json!(to))),
                 at: None,
                 basis: None,
             };
@@ -1768,16 +1772,16 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
             }
         }
         Hint::Releases => app.hub.to_factory(factory, News::ReleasesChanged),
+        // A hint only names what its data read as, in the adapter: a
+        // ticket event whose data did not read never became this hint.
         Hint::Ticket(n) => {
-            if let Some(n) = n {
-                app.hub.to_factory(factory, News::TicketChanged { n });
-                millwright_round(app, factory, session, n).await;
-            }
+            app.hub.to_factory(factory, News::TicketChanged { n });
+            millwright_round(app, factory, session, n).await;
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
                 return false;
             }
         }
-        Hint::Refill(Some(r)) => refill(app, factory, &r),
+        Hint::Refill(r) => refill(app, factory, &r),
         Hint::SignedOut => return false,
         // To the person's own pages, as each person's stream from industry
         // carries it once: to the factory's it would come once a person.
@@ -1785,9 +1789,8 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
             app.hub
                 .to_person(login, factory, News::Factory { name, envelope });
         }
-        // A refill that does not read is passed over, never guessed, and
-        // so is a kind Obeya does not act on.
-        Hint::Refill(None) | Hint::Other => {}
+        // A kind Obeya does not act on is passed over.
+        Hint::Other => {}
     }
     true
 }

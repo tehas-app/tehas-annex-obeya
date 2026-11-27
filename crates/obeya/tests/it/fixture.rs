@@ -831,7 +831,7 @@ async fn a_press_tells_the_ticket_alone_and_leaves_the_basis() {
     while let Ok(h) = hints.try_recv() {
         heard.push(h);
     }
-    assert_eq!(heard, [a::Hint::Ticket(Some(fixture::BLUEPRINTED))]);
+    assert_eq!(heard, [a::Hint::Ticket(fixture::BLUEPRINTED)]);
     let (_, after) = fx.call(Method::GET, &format!("{F}/releases"), None).await;
     assert_eq!(after["basis"], before["basis"]);
 }
@@ -867,7 +867,7 @@ async fn the_change_a_press_sets_going_tells_what_a_sync_pass_tells() {
     assert_eq!(
         heard,
         [
-            a::Hint::Ticket(Some(425)),
+            a::Hint::Ticket(425),
             a::Hint::Queue,
             a::Hint::Tickets,
             a::Hint::Releases
@@ -908,7 +908,7 @@ async fn the_blueprint_take_up_tells_what_a_sync_pass_tells() {
     assert_eq!(
         heard,
         [
-            a::Hint::Ticket(Some(fixture::BLUEPRINTED)),
+            a::Hint::Ticket(fixture::BLUEPRINTED),
             a::Hint::Queue,
             a::Hint::Tickets,
             a::Hint::Releases
@@ -1634,17 +1634,18 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
         .flow(on, fixture::BLUEPRINTED)
         .await
         .unwrap();
-    let presses: Vec<(&Value, &Value)> = flow
+    let presses: Vec<(String, String)> = flow
         .events
         .iter()
-        .filter(|e| e.kind == "press" && e.rest["refused"].is_null())
-        .map(|e| (&e.rest["words"], &e.rest["wrote"]))
+        .filter(|e| e.kind == "press" && !e.rest().present("refused"))
+        .map(|e| (e.rest().json_of("words"), e.rest().json_of("wrote")))
         .collect();
-    let (end, update) = (
-        json!("alice answered: end"),
-        json!("alice answered: update"),
+    let (end, update, none) = (
+        "\"alice answered: end\"".to_owned(),
+        "\"alice answered: update\"".to_owned(),
+        "null".to_owned(),
     );
-    assert_eq!(presses, [(&end, &Value::Null), (&update, &Value::Null)]);
+    assert_eq!(presses, [(end.clone(), none.clone()), (update, none)]);
     assert!(flow.events.iter().all(|e| e.kind != "edit"));
 }
 
@@ -2163,7 +2164,7 @@ async fn a_taken_press_sends_the_ticket_hint() {
         )
         .await;
     assert_eq!(status, 200, "{got}");
-    assert_eq!(hints.try_recv().ok(), Some(a::Hint::Ticket(Some(431))));
+    assert_eq!(hints.try_recv().ok(), Some(a::Hint::Ticket(431)));
 }
 
 /// Industry's change and text routes answer a ticket frozen by the synced
