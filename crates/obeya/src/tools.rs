@@ -15,6 +15,7 @@ use crate::web::App;
 use obeya_core::answers::{EntryKind, Verbatim};
 use obeya_core::asks::PressKind;
 use obeya_core::decide::blueprint::Pressed;
+use obeya_core::decide::offers::{self, No};
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Stage;
 use obeya_core::decide::{self, tickets::Ticket};
@@ -25,24 +26,17 @@ use obeya_store::{
     Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
 };
 
-/// The most proposals one turn makes.
-const PROPOSALS_MAX: usize = 3;
-const CHOICE_CHARS: usize = 60;
 const LIST_MAX: usize = 40;
 const CHAT_LINES: usize = 24;
 pub(crate) const NOT_SHARED: &str = "Chats are one-to-one, so that chat is not shared here.";
 /// A tool's answer when the person's own store cannot be read: never an
 /// empty chat or "not here".
 const CHATS_UNREAD: &str = "the person's chats cannot be read just now";
-/// What the helper is told of the releases when they cannot be read, and
-/// of each ticket's release then, never that it is in none (OB-108).
-const PLACES_UNREAD: &str = "the releases cannot be read just now";
+/// What the helper is told of each ticket's release when the releases
+/// cannot be read, never that it is in none (OB-108).
 const PLACE_UNREAD: &str = "cannot be read";
 /// Where every read result says it came from.
 const SOURCE: &str = "obeya";
-/// What the helper does instead of a point or a change while a blueprint
-/// session is open (D16).
-const ANSWER_THE_PLANNER: &str = "when the person asked to answer the planner, offer their own words with propose_press, kind reply";
 
 /// What a turn is about, and who it is for.
 pub(crate) struct Ctx<'a> {
@@ -435,15 +429,6 @@ impl What {
         })
     }
 
-    /// Why the tool did nothing, and what the helper does instead.
-    fn refused_next(why: impl Into<String>, next: &'static str) -> What {
-        What::Refused(Refused {
-            error: why.into(),
-            say: None,
-            next: Some(next),
-        })
-    }
-
     fn proposed() -> What {
         What::Proposed {
             proposed: true,
@@ -465,6 +450,18 @@ impl What {
             offered: true,
             title,
         }
+    }
+}
+
+/// An offer the rules refused: why, and what the helper says or does
+/// instead.
+impl From<No> for What {
+    fn from(no: No) -> What {
+        What::Refused(Refused {
+            error: no.error,
+            say: no.say,
+            next: no.next,
+        })
     }
 }
 
@@ -667,8 +664,8 @@ async fn answer(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args) -> Wha
         Tool::ReadProgress => read_progress(ctx, args).await,
         Tool::KeepForLater => keep_for_later(ctx),
         Tool::ProposePlan => {
-            if left.offers.len() >= PROPOSALS_MAX {
-                return What::refused("three proposals are enough for one answer");
+            if let Err(no) = offers::room(left.offers.len()) {
+                return no.into();
             }
             left.offers.push(Offer {
                 label: "Open the releases with a plan".to_owned(),
@@ -679,22 +676,13 @@ async fn answer(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args) -> Wha
             What::proposed()
         }
         Tool::DraftTicket => draft_ticket(ctx, left, args),
-        Tool::OfferChoices => {
-            let list: Vec<String> = args
-                .texts("choices")
-                .into_iter()
-                .map(|c| c.trim().to_owned())
-                .filter(|c| !c.is_empty())
-                .collect();
-            if list.is_empty()
-                || list.len() > 3
-                || list.iter().any(|c| c.chars().count() > CHOICE_CHARS)
-            {
-                return What::refused("give one to three choices of at most 60 characters each");
+        Tool::OfferChoices => match offers::choices(&args.texts("choices")) {
+            Ok(list) => {
+                left.choices = Some(list);
+                What::offered(None)
             }
-            left.choices = Some(list);
-            What::offered(None)
-        }
+            Err(no) => no.into(),
+        },
         Tool::PointToChat => {
             let cid = args.text("cid").unwrap_or("");
             match own_chat(ctx, cid) {
@@ -750,9 +738,7 @@ fn these_lines(ctx: &Ctx<'_>) -> Result<Vec<obeya_store::Line>, Unread> {
 /// Whether ticket `t` is this chat's to change: its own ticket, or a ticket
 /// of its epic.
 fn here(ctx: &Ctx<'_>, t: &Ticket) -> Result<bool, Unread> {
-    Ok(this_chat(ctx)?
-        .and_then(|c| c.ticket)
-        .is_some_and(|a| a == t.n || t.epic == Some(a)))
+    Ok(offers::here(this_chat(ctx)?.and_then(|c| c.ticket), t))
 }
 
 fn own_chat(ctx: &Ctx<'_>, cid: &str) -> Result<Option<String>, Unread> {
@@ -835,7 +821,7 @@ fn list_tickets(ctx: &Ctx<'_>, args: &Args) -> What {
     let unread = ctx.app.places_unread_of(ctx.factory);
     // No ticket's release is known, so none is found in one.
     if unread && release.is_some() {
-        return What::refused(PLACES_UNREAD);
+        return What::refused(offers::PLACES_UNREAD);
     }
     let list: Vec<Row> = ctx
         .app
@@ -850,7 +836,7 @@ fn list_tickets(ctx: &Ctx<'_>, args: &Args) -> What {
     What::Tickets(read(Tickets {
         tickets: list,
         left_out: ctx.app.left_out_of(ctx.factory),
-        releases: unread.then_some(PLACES_UNREAD),
+        releases: unread.then_some(offers::PLACES_UNREAD),
     }))
 }
 
@@ -1001,8 +987,8 @@ fn person_said(ctx: &Ctx<'_>) -> Result<Vec<String>, Unread> {
 }
 
 async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
-    if left.offers.len() >= PROPOSALS_MAX {
-        return What::refused("three proposals are enough for one answer");
+    if let Err(no) = offers::room(left.offers.len()) {
+        return no.into();
     }
     let Some(n) = number(args) else {
         return What::refused("give a ticket number");
@@ -1013,59 +999,43 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return What::refused("that ticket is not one of the factory's open tickets");
     };
-    if t.frozen && decide::presses::frozen_refuses(kind) {
-        return What::refused(
-            "the ticket is frozen while it or its epic is being blueprinted or built, so it is not held",
-        );
-    }
-    // D5: the person may move frozen work, but the helper does not offer to.
-    if t.frozen && kind == PressKind::Top {
-        return What::refused(
-            "work in progress is never pulled from the production line, so it is not offered a move",
-        );
-    }
-    // D14: a hold posts its reason in one press, with no label to say what
-    // shaped it.
-    if ctx.shaping.shaped() && kind == PressKind::Hold {
-        return What::refused(decide::skills::shaped_refused(n, &ctx.shaping.labels));
+    if let Err(no) = offers::press_on(&t, kind, ctx.shaping) {
+        return no.into();
     }
     let mut action = Act::of(kind.word());
     if kind == PressKind::Hold {
-        let reason = args.text("reason").unwrap_or("").trim();
-        if reason.is_empty() || reason.chars().count() > decide::limits::HOLD_REASON_CHARS {
-            return What::refused("a hold needs a reason of one line");
+        match offers::hold_reason(args.text("reason")) {
+            Ok(reason) => action.reason = Some(reason),
+            Err(no) => return no.into(),
         }
-        action.reason = Some(reason.to_owned());
     }
     let choice = args.text("choice").map(str::trim).filter(|c| !c.is_empty());
     if kind == PressKind::Answer {
-        let Some(c) = choice else {
-            return What::refused("an answer needs one of the question's choices");
-        };
-        action.choice = Some(c.to_owned());
+        match offers::answer_choice(choice) {
+            Ok(c) => action.choice = Some(c.to_owned()),
+            Err(no) => return no.into(),
+        }
     }
     // A reply sends the person's own words to the planner, quoted from what
     // they wrote here, never the helper's.
     let words = args.text("words").and_then(decide::blueprint::reply_of);
     if kind == PressKind::Reply {
-        let Some(w) = &words else {
-            return What::refused("a reply to the planner needs the person's own words");
+        let w = match offers::reply_words(words.as_ref()) {
+            Ok(w) => w,
+            Err(no) => return no.into(),
         };
         let said = match person_said(ctx) {
             Ok(said) => said,
             Err(Unread) => return What::refused(CHATS_UNREAD),
         };
         let said: Vec<&str> = said.iter().map(String::as_str).collect();
-        if !decide::blueprint::own_words(w, &said) {
-            return What::refused(
-                "a reply to the planner carries only the person's own words, quoted as they wrote them in this chat",
-            );
+        if let Err(no) = offers::reply_own(w, &said) {
+            return no.into();
         }
         action.text = Some(w.clone());
     }
     // Checked against what the ticket allows now. A read that fails offers
     // nothing, never a press unchecked (hard rule 4).
-    // Any yes is read by key, whether or not it reads as a view.
     let got = match &ctx.session {
         Some(session) => {
             let on = On {
@@ -1082,68 +1052,26 @@ async fn propose_press(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
         }
         None => None,
     };
-    let view = got.as_ref().map(|t| t.doc.as_json());
-    // A press as the view lists it among its actions, each read by its word
-    // as a PressKind.
-    let action_of = |k: PressKind| {
-        view.and_then(|v| v["actions"].as_array()).and_then(|l| {
-            l.iter()
-                .find(|x| x["kind"].as_str().and_then(PressKind::of) == Some(k))
-        })
+    let pressable = match offers::press_checked(kind, choice, got.as_ref()) {
+        Ok(p) => p,
+        Err(no) => return no.into(),
     };
-    if kind == PressKind::Reply && action_of(PressKind::Reply).is_none() {
-        return What::refused("no question of the planner waits for a reply");
-    }
-    // A press the factory has not acted on yet is not offered again (D16).
-    let read = got.as_ref().and_then(|t| t.view.as_ref());
-    let waiting = read.and_then(|v| v.waiting());
-    let answered = choice.filter(|_| kind == PressKind::Answer);
-    if decide::presses::waits_already(waiting.as_ref(), kind, answered) {
-        let what = decide::presses::pending_said(kind, answered);
-        return What::Refused(Refused {
-            error: format!("{} {what}", decide::presses::SENT_ALREADY),
-            say: Some(what),
-            next: Some("say it is sent and waits for the factory; offer nothing for it"),
-        });
-    }
-    // An answer is one the question offers, by its label word for word,
-    // read now, never the helper's own words (D26).
-    if kind == PressKind::Answer {
-        let asked = view.as_ref().and_then(|v| {
-            obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"])
-        });
-        if !asked.is_some_and(|q| choice.is_some_and(|c| q.choice_of(c).is_some())) {
-            return What::refused("give one of the question's choices word for word");
-        }
-    }
-    let (mut enabled, mut why) = (true, None);
-    if let Some(rule) = action_of(kind) {
-        enabled = rule["enabled"].as_bool().unwrap_or(false);
-        why = rule["why"].as_str().map(obeya_core::plain::sentence);
-    }
     left.offers.push(Offer {
-        label: decide::presses::press_label(
-            kind,
-            match kind {
-                PressKind::Hold => action.reason.as_deref(),
-                PressKind::Reply => words.as_deref(),
-                _ => choice,
-            },
-        ),
+        label: offers::press_label(kind, action.reason.as_deref(), words.as_deref(), choice),
         action: Action::Press { n, act: action },
-        enabled,
-        why,
+        enabled: pressable.enabled,
+        why: pressable.why,
     });
     What::Proposed {
         proposed: true,
-        enabled: Some(enabled),
+        enabled: Some(pressable.enabled),
         say: None,
     }
 }
 
 fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
-    if left.offers.len() >= PROPOSALS_MAX {
-        return What::refused("three proposals are enough for one answer");
+    if let Err(no) = offers::room(left.offers.len()) {
+        return no.into();
     }
     let Some(n) = number(args) else {
         return What::refused("give a ticket number");
@@ -1154,33 +1082,13 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return What::refused("that ticket is not one of the factory's open tickets");
     };
-    if t.frozen {
-        return What::refused("work in progress is never pulled from the production line");
-    }
-    let pin = match (t.is_epic, t.epic) {
-        (true, _) => Pin::Epic(n),
-        (false, Some(e)) => Pin::Epic(e),
-        (false, None) => Pin::Issue(n),
-    };
-    let epic = match pin {
-        Pin::Epic(e) => Some(e),
-        Pin::Issue(_) => None,
-    };
-    if decide::releases::needs_place(epic, to) && ctx.app.places_unread_of(ctx.factory) {
-        return What::refused(PLACES_UNREAD);
-    }
-    if let Some(why) =
-        decide::releases::epic_refused(epic, t.release.as_deref().and_then(Slot::of), to)
-    {
-        return What::refused(why);
-    }
-    let label = match to {
-        Slot::Current => "Move it to the current release, as a patch",
-        Slot::Next => "Move it to the next release",
-        Slot::Backlog => "Move it to the backlog",
+    let pin = match offers::move_of(&t, to, ctx.app.places_unread_of(ctx.factory)) {
+        Ok(obeya_core::answers::Pin::Epic(e)) => Pin::Epic(e),
+        Ok(obeya_core::answers::Pin::Issue(i)) => Pin::Issue(i),
+        Err(no) => return no.into(),
     };
     left.offers.push(Offer {
-        label: label.to_owned(),
+        label: offers::move_label(to).to_owned(),
         action: Action::Move {
             pin,
             to: to.word().to_owned(),
@@ -1195,11 +1103,10 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
 /// A point for the ticket's text, offered as a press. The chat's own
 /// ticket only, or a part of the chat's epic, and never a frozen one.
 fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
-    if left.offers.len() >= PROPOSALS_MAX {
-        return What::refused("three proposals are enough for one answer");
-    }
-    if left.adds.is_some() {
-        return What::refused("one point for the text is enough for one answer");
+    if let Err(no) =
+        offers::room(left.offers.len()).and_then(|()| offers::one_point(left.adds.is_some()))
+    {
+        return no.into();
     }
     let Some(n) = number(args) else {
         return What::refused("give a ticket number");
@@ -1207,26 +1114,13 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return What::refused("that ticket is not one of the factory's open tickets");
     };
-    match here(ctx, &t) {
-        Ok(true) => {}
-        Ok(false) => {
-            return What::refused(
-                "only this chat's ticket, or a ticket of its epic, takes a point from it",
-            );
-        }
+    let here = match here(ctx, &t) {
+        Ok(here) => here,
         Err(Unread) => return What::refused(CHATS_UNREAD),
-    }
-    if t.frozen {
-        return What::refused(decide::text::text_frozen(n, &t.kind));
-    }
-    // The planner reads the text only when its session begins (D16).
-    if decide::state::blueprint_open(&t.kind) {
-        return What::refused_next(decide::text::session_text(n), ANSWER_THE_PLANNER);
-    }
-    let Some(point) = args.text("point").and_then(decide::text::point_of) else {
-        return What::refused(
-            "give the point as one or two plain sentences of at most 500 characters",
-        );
+    };
+    let point = match offers::point_on(&t, here, args.text("point")) {
+        Ok(point) => point,
+        Err(no) => return no.into(),
     };
     left.offers.push(Offer {
         label: decide::text::ADD_TO_TICKET.to_owned(),
@@ -1249,11 +1143,10 @@ fn propose_text(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
 /// a change first. This chat's ticket, or a ticket of its epic, which the
 /// person may change, and never a frozen one: its request is kept instead.
 async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
-    if left.offers.len() >= PROPOSALS_MAX {
-        return What::refused("three proposals are enough for one answer");
-    }
-    if left.edit.is_some() {
-        return What::refused("one change to the text is enough for one answer");
+    if let Err(no) =
+        offers::room(left.offers.len()).and_then(|()| offers::one_change(left.edit.is_some()))
+    {
+        return no.into();
     }
     let Some(n) = number(args) else {
         return What::refused("give a ticket number");
@@ -1261,23 +1154,12 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return What::refused("that ticket is not one of the factory's open tickets");
     };
-    match here(ctx, &t) {
-        Ok(true) => {}
-        Ok(false) => {
-            return What::refused(
-                "only this chat's ticket, or a ticket of its epic, is changed from it",
-            );
-        }
+    let here = match here(ctx, &t) {
+        Ok(here) => here,
         Err(Unread) => return What::refused(CHATS_UNREAD),
-    }
-    if t.frozen {
-        return What::refused_next(
-            decide::text::text_frozen(n, &t.kind),
-            "keep the request for when that work is done, with keep_for_later",
-        );
-    }
-    if decide::state::blueprint_open(&t.kind) {
-        return What::refused_next(decide::text::session_text(n), ANSWER_THE_PLANNER);
+    };
+    if let Err(no) = offers::change_on(&t, here) {
+        return no.into();
     }
     let Some(session) = &ctx.session else {
         return What::refused("the factory's records cannot be reached just now");
@@ -1299,17 +1181,9 @@ async fn propose_change(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
         }
         Err(_) => return What::refused("that ticket could not be read"),
     };
-    if !view.walk.may_change {
-        return What::refused(decide::text::not_yours(n));
-    }
-    let edit = match decide::text::edit_of(
-        &view.title,
-        &view.text,
-        args.text("title"),
-        args.text("body").unwrap_or(""),
-    ) {
+    let edit = match offers::change_of(n, &view, args.text("title"), args.text("body")) {
         Ok(e) => e,
-        Err(why) => return What::refused(why),
+        Err(no) => return no.into(),
     };
     left.offers.push(Offer {
         label: decide::text::CHANGE_TICKET.to_owned(),
@@ -1449,36 +1323,21 @@ fn keep_for_later(ctx: &Ctx<'_>) -> What {
 
 fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     let kind = args.text("kind").unwrap_or("");
-    if !matches!(kind, "idea" | "problem") {
-        return What::refused("a draft is an idea or a problem");
-    }
     let title = args.text("title").unwrap_or("").trim();
     let body = args.text("body").unwrap_or("").trim();
-    if !decide::text::is_title(title) {
-        return What::refused(decide::text::title_refused());
-    }
-    if body.chars().count() > decide::text::TEXT_CHARS {
-        return What::refused("the body is too long");
-    }
     let given = args.items("subs");
-    let mut parts = Vec::new();
-    for s in &given {
-        let t = s.text("title").unwrap_or("").trim();
-        let b = s.text("body").unwrap_or("").trim();
-        if !decide::text::is_title(t) {
-            return What::refused(format!(
-                "give each sub-ticket a title of one line, at most {} characters",
-                decide::text::TITLE_CHARS
-            ));
-        }
-        if b.chars().count() > decide::text::TEXT_CHARS {
-            return What::refused("a sub-ticket's body is too long");
-        }
-        parts.push((t, b));
-    }
-    let shape = match decide::filing::draft_shape(kind, &parts) {
+    let parts: Vec<(&str, &str)> = given
+        .iter()
+        .map(|s| {
+            (
+                s.text("title").unwrap_or("").trim(),
+                s.text("body").unwrap_or("").trim(),
+            )
+        })
+        .collect();
+    let shape = match offers::draft_of(kind, title, body, &parts) {
         Ok(s) => s,
-        Err(why) => return What::refused(why),
+        Err(no) => return no.into(),
     };
     let subs: Vec<Sub> = parts
         .iter()
@@ -1491,7 +1350,7 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     let epic = args.number("epic").filter(|e| {
         ctx.app
             .ticket(ctx.factory, *e)
-            .is_some_and(|t| t.is_epic || !t.parts.is_empty())
+            .is_some_and(|t| offers::takes_parts(&t))
     });
     left.drafted = Some(Draft {
         kind: kind.to_owned(),
@@ -1506,15 +1365,9 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
             labels: ctx.shaping.labels.clone(),
         }),
     });
-    match shape {
-        decide::filing::Shape::One => What::Drafted {
-            drafted: true,
-            shape: "one ticket".to_owned(),
-        },
-        decide::filing::Shape::Epic(n) => What::Drafted {
-            drafted: true,
-            shape: format!("an epic of {n} tickets"),
-        },
+    What::Drafted {
+        drafted: true,
+        shape: offers::shape_said(shape),
     }
 }
 
@@ -1560,7 +1413,11 @@ mod tests {
             json!({"error": "e", "say": "s", "next": "n"}).to_string()
         );
         assert_eq!(
-            written(What::refused_next("e", "n")),
+            written(What::from(No {
+                error: "e".into(),
+                say: None,
+                next: Some("n"),
+            })),
             json!({"error": "e", "next": "n"}).to_string()
         );
         assert_eq!(
