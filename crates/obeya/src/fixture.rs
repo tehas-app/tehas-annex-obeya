@@ -972,6 +972,15 @@ struct SentBoard {
     left_out: Option<Vec<LeftOutRow>>,
 }
 
+/// The releases refused with the board beside industry's sentence
+/// (`{"board": "refused"}`, OB-107): a shape industry never sends.
+#[derive(Serialize)]
+struct SentRefusedBoard {
+    #[serde(flatten)]
+    board: SentBoard,
+    error: &'static str,
+}
+
 #[derive(Serialize)]
 struct SentSlot {
     slot: &'static str,
@@ -2768,6 +2777,13 @@ pub struct World {
     /// Whether the person's chats cannot be searched in this world, as when
     /// memory fails (`{"search": "unread"}`).
     search_down: AtomicBool,
+    /// Whether industry refuses the releases with a 409 whose body is the
+    /// board beside its error (`{"board": "refused"}`, OB-107): a refusal
+    /// that must not be read as a board (A10). For `/status` only: the
+    /// built board then reads as unreadable and the tickets have no places,
+    /// which the prototype does not show, so no scenario opens the board
+    /// under it.
+    board_refused: AtomicBool,
     /// Until when, in the world's milliseconds, industry's stream cannot be
     /// reached (`{"lost": ms}`); and what ends the stream open at the time.
     lost_until: AtomicI64,
@@ -2798,6 +2814,7 @@ impl World {
             generation: AtomicU64::new(0),
             last: Mutex::new(None),
             search_down: AtomicBool::new(false),
+            board_refused: AtomicBool::new(false),
             lost_until: AtomicI64::new(0),
             flap: AtomicBool::new(false),
             cut: watch::Sender::new(0),
@@ -2819,6 +2836,11 @@ impl World {
     /// Whether a search of the person's chats fails in this world.
     pub fn set_search_down(&self, down: bool) {
         self.search_down.store(down, Ordering::Relaxed);
+    }
+
+    /// Whether industry refuses the releases with the board in its no.
+    pub fn set_board_refused(&self, refused: bool) {
+        self.board_refused.store(refused, Ordering::Relaxed);
     }
 
     /// Whether industry's releases cannot be read in this world.
@@ -3170,15 +3192,17 @@ impl World {
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
 /// a search of the person's chats that cannot be read; `{"lost": ms}`,
 /// industry's stream out of reach for that many milliseconds, with
-/// `"flap": true` one that opens and drops at once meanwhile; `{"releases":
-/// "unread"}`, releases that cannot be read beside tickets that can
-/// (OB-57). A body that cannot be read is the plain sample.
+/// `"flap": true` one that opens and drops at once meanwhile; `{"board":
+/// "refused"}`, releases refused with the board beside the error (OB-107);
+/// `{"releases": "unread"}`, releases that cannot be read beside tickets
+/// that can (OB-57). A body that cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
     first: bool,
     debug: bool,
     reporter: bool,
     search_down: bool,
+    board_refused: bool,
     lost: i64,
     flap: bool,
     releases_down: bool,
@@ -3217,6 +3241,7 @@ impl ResetAsk {
             debug: b["experimental"] == "on",
             reporter: b["report"] != "none",
             search_down: b["search"] == "unread",
+            board_refused: b["board"] == "refused",
             lost: b["lost"].as_i64().unwrap_or(0),
             flap: b["flap"] == true,
             releases_down: b["releases"] == "unread",
@@ -3257,13 +3282,14 @@ impl Fixture for World {
         }
     }
 
-    /// The debug, search and releases settings are set ahead of the seed,
-    /// which reads none of them.
+    /// The debug, search, board and releases settings are set ahead of the
+    /// seed, which reads none of them.
     fn reset_from(&self, asked: &[u8], now: i64) -> bool {
         let a = ResetAsk::of(asked);
         self.reset(a.sample, now);
         self.set_debug(a.debug, a.reporter);
         self.set_search_down(a.search_down);
+        self.set_board_refused(a.board_refused);
         self.lose_stream(a.lost, a.flap);
         self.set_releases_down(a.releases_down);
         a.first
@@ -3523,6 +3549,20 @@ impl World {
         }
         if self.releases_down.load(Ordering::Relaxed) {
             return refused(503, "The releases cannot be read just now.");
+        }
+        // A shape made up to test the reader, never one industry sends: its
+        // refusals are `{"error"}` alone, and its read of the releases never
+        // answers 409 with a board.
+        if self.board_refused.load(Ordering::Relaxed) {
+            let why = "The releases changed since you last looked.";
+            let no = SentRefusedBoard {
+                board: self.lock().board(),
+                error: why,
+            };
+            return Said {
+                error: Some(why.into()),
+                ..reply(409, &no)
+            };
         }
         reply(200, &self.lock().board())
     }

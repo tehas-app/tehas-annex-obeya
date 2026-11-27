@@ -41,7 +41,9 @@
 //                       in part (OB-66); with "stream-lost", of industry's
 //                       stream out of reach for REACH.out; with
 //                       "releases-unread", of releases that cannot be read
-//                       beside tickets that can (OB-57)
+//                       beside tickets that can (OB-57); with
+//                       "board-refused", of releases refused with the
+//                       board beside the error (OB-107)
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -2029,6 +2031,28 @@ scenario("a shared command names who made it, never the chat it was made in", as
   check("running it says who made it, and no chat", !!ran && ran[0] === "Ran /check (from @bobby)");
   await p.say("/commands");
   check("the commands list says who made it, and no chat", chatless(await p.find(".obeya-cmd-row", "/check")));
+});
+
+scenario("/status says how the next release stands, as industry's board has it", async (p, check) => {
+  await p.drawn();
+  await p.say("/status");
+  const said = await p.reply("/status");
+  check("the next release's tickets finished of all, and the urgent ones", !!said && said.querySelector(".obeya-md").textContent.trim() === "0.9 Ripeä Ilves: 6 of 13 tickets finished. Urgent: #418.");
+  await p.goto("/", "left-out");
+  await p.say("/status");
+  const part = await p.reply("/status");
+  check("the tickets that cannot be read are said, never counted as finished", !!part && part.querySelector(".obeya-md").textContent.trim() === "0.9 Ripeä Ilves: 6 of 13 tickets finished. Urgent: #418. 2 tickets cannot be read now.");
+});
+
+// The owner's answer A10 (OB-59): a refusal is said as unread, even when its
+// body holds a board, and no board is guessed from it (hard rule 4).
+scenario("a refusal is not shown as a board", async (p, check) => {
+  await p.goto("/", "board-refused");
+  await p.say("/status");
+  const said = await p.reply("/status");
+  const text = said ? said.querySelector(".obeya-md").textContent.trim() : "";
+  check("it says the release cannot be read", text === "How the next release stands could not be read just now.");
+  check("and gives no numbers of a board", !/of \d+ tickets finished|Urgent:/.test(text));
 });
 
 scenario("markdown, links and copying", async (p, check) => {

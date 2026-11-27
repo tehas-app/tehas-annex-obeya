@@ -2877,6 +2877,27 @@ function hello(c) {
 }
 const needsMe = "<p>Three things need you:</p><ul><li><b>#418</b> needs a decision on how rate limits count.</li><li><b>#431</b> paused on a check.</li><li><b>#425</b> is ready to start once approved.</li></ul><p>Pick one under <b>Needs you</b> to go through it.</p>";
 const release = "<p><b>0.9 Ripeä Ilves</b>: 7 of 13 tickets finished.</p><ul><li>Dark mode needs a final review.</li><li>The ticket wizard has 3 pieces left.</li><li>Rate limits wait on one decision from you.</li></ul>";
+// /status, as the built status line says it from industry's board: the next
+// release's tickets finished of all, the urgent ones not finished, and those
+// that cannot be read, said as such and never counted as finished. The sample
+// of releases refused with the board beside the error (?sample=board-refused,
+// OB-107) is said as unread: a refusal is never read as a board (A10, hard
+// rule 4). The sample is for /status only: the built board then reads as
+// unreadable and the tickets have no places, which is not shown here, so no
+// scenario opens the board under it.
+const BOARD_REFUSED = new URLSearchParams(location.search).get("sample") === "board-refused";
+function statusLine() {
+  if (BOARD_REFUSED || NO_RELEASES) return "How the next release stands could not be read just now.";
+  const tickets = ORDER[1].filter((n) => TICKETS[n] && isOpen(n));
+  const read = tickets.filter((n) => TICKETS[n][1] !== "unread");
+  const done = read.filter((n) => TICKETS[n][1] === "ship").length;
+  let out = "**" + RELEASES[1].name + "**: " + done + " of " + tickets.length + " tickets finished.";
+  const urgent = read.filter((n) => isUrgent(n) && TICKETS[n][1] !== "ship");
+  if (urgent.length) out += " Urgent: " + urgent.map((n) => "#" + n).join(", ") + ".";
+  const unread = tickets.length - read.length + LEFT_OUT.length;
+  if (unread) out += " " + unread + (unread === 1 ? " ticket cannot" : " tickets cannot") + " be read now.";
+  return out;
+}
 function ask(q, answer) { name(q); me(q); think((c) => bot(answer, c)); }
 // A new chat takes its name from its first words.
 function name(text) {
@@ -5390,7 +5411,7 @@ function suggestFor(c, tickets) {
 const BUILTIN = [
   { name: "new", text: "Start a new ticket", run: () => { const c = current; wizard(c); } },
   { name: "needs", text: "What needs me", run: (c) => think((c) => bot(needsMe, c)) },
-  { name: "status", text: "How the next release is going", run: (c) => think((c) => bot(release, c)) },
+  { name: "status", text: "How the next release is going", run: (c) => think((c) => bot(statusLine(), c)) },
   { name: "find", text: "Search chats and tickets: /find words", run: (c, arg) => { const q2 = $("obeya-q"); document.body.classList.add("obeya-search-open"); q2.value = arg || ""; q2.focus(); q2.dispatchEvent(new Event("input")); } },
   { name: "define", text: "Define a command: /define name: what it does", run: (c, arg) => defineFromChat(c, arg) },
   { name: "commands", text: "See and manage commands", run: () => showCommands() },
