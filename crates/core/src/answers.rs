@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::asks::Choice;
+use crate::asks::{Choice, PressKind};
 use crate::decide::blueprint::Pressed;
 use crate::decide::frozen::Progress;
 use crate::decide::releases::Slot;
@@ -1121,6 +1121,31 @@ impl Verbatim {
             .collect()
     }
 
+    /// The presses the document lists among its actions, each read by its
+    /// word as a `PressKind`, whether or not the rest reads as a view: one
+    /// whose word is no press is left out, and one whose `enabled` is not a
+    /// boolean is not offered.
+    pub fn listed(&self) -> Vec<Listed> {
+        self.0["actions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| {
+                Some(Listed {
+                    kind: a["kind"].as_str().and_then(PressKind::of)?,
+                    enabled: a["enabled"].as_bool().unwrap_or(false),
+                    why: a["why"].as_str().map(str::to_owned),
+                })
+            })
+            .collect()
+    }
+
+    /// The question the document asks, when it reads as one, whether or
+    /// not the rest reads as a view.
+    pub fn question(&self) -> Option<Question> {
+        read(&self.0["question"])
+    }
+
     /// A close's answer (D15), as industry sends it: the ticket's view
     /// after it, with industry's sentence beside the view's own fields as
     /// `said`. The sentence and the document without it; None when `said`
@@ -1133,6 +1158,15 @@ impl Verbatim {
             _ => None,
         }
     }
+}
+
+/// A press a ticket's document lists among its actions: whether it is
+/// offered now, and why not, as industry says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub kind: PressKind,
+    pub enabled: bool,
+    pub why: Option<String>,
 }
 
 /// A small count in a view, or None.
