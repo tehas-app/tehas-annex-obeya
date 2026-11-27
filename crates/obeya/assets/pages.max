@@ -428,8 +428,6 @@
 # Local. The first view by 138 bytes of script. The total grows by 162,
 # the list and its island by 24 each, inside their lines. Re-measured on
 # v2 977bb49 with OB-105 under it: the same 138, so the line is 217418.
-library solid 123689
-page obeya 217561 59699
 # Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
 # feature: OB-57: a ticket list whose releases cannot be read says so,
 # hard rule 4; the owner, 2026-11-26. The first view grows by 143 bytes of
@@ -444,7 +442,13 @@ page obeya 217561 59699
 # 10; the presses (acts) by its measured 148. Re-measured on v2 977bb49
 # and again on v2 e31acea: the same costs (first view +143, acts +148,
 # search and its island +34 each, the list 10 over its line).
-total obeya 409341 111409
+# Re-measured on the re-merge to v2 44cba6c6, 2026-11-27: the same
+# costs; the total grows to its measured 409739, 398 over v2's line, and
+# the list to its measured 15952, as OB-105 and OB-114 grew the page
+# under these lines; the first view line is v2's 217418 plus the 143.
+library solid 123689
+page obeya 217561 59699
+total obeya 409739 111409
 lazy account 4507
 lazy acts 41086
 lazy board 46344
@@ -455,7 +459,7 @@ lazy dock 10231
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 15928
+lazy list 15952
 lazy log 17889
 lazy mega 15456
 lazy preview 3639
