@@ -33,7 +33,7 @@ const ON: On<'static> = On {
 };
 
 /// Every pinned case, in the order of the port's methods.
-const CASES: [&str; 80] = [
+const CASES: [&str; 81] = [
     // the person
     "take",
     "who",
