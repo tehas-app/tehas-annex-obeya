@@ -442,9 +442,16 @@
 # the first view grows by 40 bytes (the top bar's model), the top bar's
 # island by 40, the list (lazy and island) by 16 each, the total by 56;
 # each line, which had no room, is raised by exactly that.
+# Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
+# feature: OB-123: the hello asks after the next release only once its
+# releases are read, never a guess while they load, cannot be read or none
+# is planned; hard rule 4; the owner, 2026-11-26. Measured over OB-120: the
+# first view's script grows by 15 bytes (the chat's model and render), the
+# total by 15; each line, which had no room, is raised by exactly that. The
+# chat's island fits under its own line.
 library solid 123689
-page obeya 217301 59699
-total obeya 409639 111409
+page obeya 217316 59699
+total obeya 409654 111409
 lazy account 4507
 lazy acts 41086
 lazy board 46344

@@ -97,7 +97,7 @@ export function model(s, _p, now, z) {
     m.hello = {
       greet: h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening", login: s.login,
       says: (n ? (NUM[n] || n) + (n === 1 ? " thing needs" : " things need") : "Nothing needs") + " you, and " + (w ? (NUM[w] || w).toString().toLowerCase() + (w === 1 ? " ticket is" : " tickets are") : "no ticket is") + " being worked on.",
-      release: next && next.title ? "How is " + minor(next.title) + " going?" : "How is the next release going?",
+      release: !s.placesUnread && next?.title ? "How is " + minor(next.title) + " going?" : null,
     };
   }
   if (c) {
