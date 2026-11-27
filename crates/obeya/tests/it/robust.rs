@@ -89,7 +89,7 @@ fn an_unreadable_yes_is_a_failure_never_an_empty_answer() {
     }
     // Truly empty: JSON that holds nothing is an answer, not a failure.
     let empty = Verbatim::parse(b"{}").expect("JSON");
-    assert_eq!(empty.as_json(), &json!({}));
+    assert_eq!(empty.fields().json(), "{}");
     let t = read::ticket(200, b"{}").expect("an empty document reads");
     assert_eq!((t.view, t.doc), (None, empty));
     // A no keeps its status when its body is not JSON, and says nothing.
@@ -903,7 +903,7 @@ async fn a_drag_names_the_board_it_was_made_on_and_is_not_replayed() {
     assert_eq!(
         seen.last().unwrap().sent,
         Sent::Move(MoveAsk {
-            pin: AsCame::of(&json!({"issue": 431})),
+            pin: AsCame::of(json!({"issue": 431})),
             to: Place::Slot(Slot::Next),
             at: Some(1),
             basis: Some("0123456789abcdef".to_owned()),
@@ -1050,8 +1050,9 @@ async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
     let mut said = offers_rolling();
     said["minor"]["roll"]["why"] = json!("#407 is closed, but change #77 for it is still open.");
     assert_eq!(r.body["release"], said);
-    // Malformed, or not hanging together: that offer's roll is left out,
-    // and the presses still read.
+    // A roll that does not read is unreadable with the answer: both
+    // presses off, the page says they cannot be read, never a silent
+    // no-roll that hides a renamed field (A6, OB-46).
     let roll = |v: Value| {
         let mut o = offers_rolling();
         o["minor"]["roll"] = v;
@@ -1061,14 +1062,23 @@ async fn a_release_roll_reads_whole_or_is_left_out_never_on() {
         json!("prepare"),
         json!({"mode": "release", "state": "due", "at": null, "why": null, "auto": false}),
         json!({"mode": "prepare", "state": "ready", "at": null, "why": null, "auto": false}),
-        json!({"mode": "off", "state": "prepared", "at": null, "why": null, "auto": false}),
-        json!({"mode": "prepare", "state": "waiting", "at": null, "why": null, "auto": false}),
         json!({"mode": "prepare", "state": "due", "why": null, "auto": false}),
         json!({"mode": "prepare", "state": "due", "at": 5, "why": null, "auto": false}),
         // Industry 2.0 says on every roll whether it prepared the bump.
         json!({"mode": "prepare", "state": "prepared", "at": null, "why": null}),
         json!({"mode": "prepare", "state": "prepared", "at": null, "why": null, "auto": "yes"}),
         json!({"mode": "prepare", "state": "prepared", "at": null, "why": null, "auto": null}),
+    ] {
+        let r = read(roll(bad.clone())).await;
+        assert_eq!(r.status, 200, "{bad}");
+        assert!(r.body["release"].is_null(), "{bad}: {}", r.body["release"]);
+        assert!(r.body["slots"].is_array());
+    }
+    // Reads but does not hang together: that offer's roll is left out,
+    // and the presses still read (D13).
+    for bad in [
+        json!({"mode": "off", "state": "prepared", "at": null, "why": null, "auto": false}),
+        json!({"mode": "prepare", "state": "waiting", "at": null, "why": null, "auto": false}),
     ] {
         let r = read(roll(bad.clone())).await;
         assert_eq!(r.status, 200, "{bad}");
