@@ -34,9 +34,9 @@ export const mount = viewOn((props, ctx, host) => {
   let stream = null;
   let near = true;
 
-  /** The greeting of a new chat: the person by login, what needs them, and three ways to start. @param {Hello} h */
+  /** The greeting of a new chat: the person by login, what needs them, and the ways to start. @param {Hello} h */
   const hello = (h) => html`<div class="obeya-hello">${face("obeya-hello-face")}<h1>${h.greet + ", "}<span class="obeya-mention">${"@" + h.login}</span><span class="obeya-period">.</span></h1><p>${h.says}</p>
-    <div class="obeya-starts">${STARTS.map(([cls, ic, title, sub]) => html`<button class=${"obeya-start " + cls} type="button" onClick=${press(() => emit("start", { text: title || h.release }))}><span class="obeya-ic">${icon(ic)}</span><b>${title || h.release}</b><small>${sub}</small></button>`)}</div></div>`;
+    <div class="obeya-starts">${STARTS.filter((x) => x[2] || h.release).map(([cls, ic, title, sub]) => html`<button class=${"obeya-start " + cls} type="button" onClick=${press(() => emit("start", { text: title || h.release }))}><span class="obeya-ic">${icon(ic)}</span><b>${title || h.release}</b><small>${sub}</small></button>`)}</div></div>`;
 
   /**
    * The header: the title on its own line, the filed ticket's id leading
