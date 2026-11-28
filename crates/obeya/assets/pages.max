@@ -523,6 +523,14 @@
 # total by 15; each line, which had no room, is raised by exactly that. The
 # chat's island fits under its own line.
 library solid 123689
+# Raised for OB-73, the charter's gate blocker: a damaged draft is kept
+# as stored and shown unreadable, and what cannot be read is never
+# guessed (hard rule 4). The page says the saved draft could not be
+# read: the first view by 539 bytes of script, the total by 539, and
+# the draft card by 342. The owner's ruling of 2026-11-26 says a needed
+# fail-closed or correctness feature may raise its own line by its
+# measured cost, with this why; the owner confirmed this raise for the
+# charter on 2026-11-28.
 page obeya 219783 59699
 total obeya 412853 111751
 # Raised for OB-88, a correctness fix under the owner's ruling of

@@ -249,9 +249,11 @@ fn spec(tool: Tool) -> ToolSpec {
                 ),
                 (
                     "body",
-                    Param::about(
-                        "The ticket's whole text as it would be, at most 20,000 characters.",
-                    ),
+                    Param::about(concat!(
+                        "The ticket's whole text as it would be, at most ",
+                        obeya_core::text_chars!(),
+                        " characters.",
+                    )),
                 ),
             ],
             &["number", "body"],

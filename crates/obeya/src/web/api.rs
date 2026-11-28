@@ -661,7 +661,7 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
         },
     };
     let Some(t) = known else {
-        return error(StatusCode::NOT_FOUND, "There is no such open ticket here.");
+        return error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET);
     };
     let kind = if t.is_epic {
         ChatKind::Epic
@@ -711,7 +711,7 @@ async fn session_log(app: &Arc<App>, who: &Who, f: &str, n: u64, q: Option<&str>
             None => error(StatusCode::BAD_GATEWAY, super::DOWN),
         },
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
-            error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
+            error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET)
         }
         Err(Fail::Down(d)) => app.down(who, d),
         Err(Fail::Unreadable | Fail::Refused(_)) => error(StatusCode::BAD_GATEWAY, super::DOWN),
@@ -729,7 +729,7 @@ async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
             ok(&chat::with_stage(app, f, n, &a.read.state, a.doc))
         }
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
-            error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
+            error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET)
         }
         Err(Fail::Down(d)) => app.down(who, d),
         Err(Fail::Unreadable | Fail::Refused(_)) => error(StatusCode::BAD_GATEWAY, super::DOWN),
@@ -1662,7 +1662,7 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
 /// would not change the rest.
 fn comment_refused(r: &Refusal) -> R {
     match r.why {
-        Why::Missing => error(StatusCode::NOT_FOUND, "There is no such open ticket here."),
+        Why::Missing => error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
         Why::Invalid | Why::Forbidden | Why::Conflict | Why::TooLarge => error(
             StatusCode::CONFLICT,
             &r.sentence_or("That is not allowed now."),

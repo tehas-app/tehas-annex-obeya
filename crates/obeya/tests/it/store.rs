@@ -424,6 +424,70 @@ fn removing_a_chat_takes_everything_of_it() {
     assert!(p.files("k7m2q9x4a", &["f1".to_owned()]).unwrap().is_empty());
 }
 
+/// The audit's proof, flipped (OB-77g, hard rule 4): with the person's
+/// files folder 0500 the removal cannot take the bytes it is responsible
+/// for, so it says failure and nothing is deleted; a retry after the
+/// folder opens again takes the chat, its rows and its bytes together.
+#[test]
+fn a_removal_that_cannot_take_its_files_fails_and_a_retry_takes_everything() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.add_file("k7m2q9x4a", "f1", "a.txt", "text/plain", b"abc", 5)
+        .unwrap();
+    let files = dir
+        .path()
+        .join("people")
+        .join(obeya_store::key_of("alice"))
+        .join("files");
+    assert!(files.join("f1").is_file());
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(
+        s.remove_chat("alice", "acme", "k7m2q9x4a"),
+        Err(StoreFail::Unwritable)
+    );
+    // The chat, its file's row and its bytes all stand: a removal whose
+    // bytes stay behind says nothing was removed.
+    assert!(p.chat("acme", "k7m2q9x4a").unwrap().is_some());
+    assert_eq!(p.files("k7m2q9x4a", &["f1".to_owned()]).unwrap().len(), 1);
+    assert!(files.join("f1").is_file());
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(s.remove_chat("alice", "acme", "k7m2q9x4a").unwrap().done);
+    assert!(p.chat("acme", "k7m2q9x4a").unwrap().is_none());
+    assert!(!files.join("f1").exists());
+}
+
+/// The same for a clearing (OB-77g): with the person's files folder 0500
+/// the clearing cannot take the bytes, so it says failure and the history
+/// stands; a retry after the folder opens again clears everything, bytes
+/// included.
+#[test]
+fn a_clearing_that_cannot_take_its_files_fails_and_a_retry_clears_it() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.add_chat(&chat("k7m2q9x4b", "beta")).unwrap();
+    p.add_file("k7m2q9x4a", "f1", "a.txt", "text/plain", b"abc", 5)
+        .unwrap();
+    let files = dir
+        .path()
+        .join("people")
+        .join(obeya_store::key_of("alice"))
+        .join("files");
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(s.clear("alice"), Err(StoreFail::Unwritable));
+    // Nothing went: both chats and the bytes stand for a retry.
+    assert_eq!(p.chats("acme").unwrap().len(), 1);
+    assert_eq!(p.chats("beta").unwrap().len(), 1);
+    assert!(files.join("f1").is_file());
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(s.clear("alice").unwrap().done.chats, 2);
+    assert!(p.chats("acme").unwrap().is_empty() && p.chats("beta").unwrap().is_empty());
+    assert!(!files.join("f1").exists());
+}
+
 #[test]
 fn clearing_keeps_anchors_commands_and_the_tour() {
     let dir = TestDir::new();
