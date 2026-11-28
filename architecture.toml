@@ -720,37 +720,37 @@ why = "Added by O7.5 (branch obeya-v2-o7-5) at 0, as the O7 re-plan of 2026-11-2
 [[check]]
 id = "facade"
 rule = "R9"
-what = "the e2e face: Obeya's crates re-export another crate of Obeya only on the face's lines, which keep tehas-e2e's paths valid while the crates split"
+what = "no crate of Obeya re-exports another crate of Obeya: every item is named at the crate that owns it"
 pattern = '^\s*pub use obeya_'
 files = ["crates/*/src/**/*.rs", "crates/*/build.rs"]
 comment = "//"
-max = 5
-why = "Added by O7.4 (branch obeya-v2-o7-4) at 2, as the O7 re-plan of 2026-11-24 says (R9, expand then contract): lib.rs's `pub use obeya_core::{answers, decide};` and industry.rs's `pub use obeya_core::outcomes::Fail;`, the paths tehas-e2e uses (tests/it/e2e_seam.rs holds them, unchanged). O7.5 and O7.7 raise it to 4 and 5 with a why each; one later pull request takes it to 0 once tehas-e2e names the crates. O7.5 (branch obeya-v2-o7-5) raised it 2 to 4, as the re-plan says: lib.rs's `pub use obeya_port::Secret;` and industry.rs's `pub use obeya_port::industry::{Industry, On};`, tehas-e2e's paths obeya::Secret and obeya::industry::{Industry, On} (tests/it/e2e_seam.rs, unchanged). Obeya's own code and tests name obeya_port directly (face-only-e2e). O7.7 (branch obeya-v2-o7-7) raised it 4 to 5, as the re-plan says: industry.rs's `pub use obeya_adapters::industry::{http::HttpIndustry, read};`, tehas-e2e's paths obeya::industry::HttpIndustry and obeya::industry::read::{ticket, tickets} (tests/it/e2e_seam.rs, unchanged), now that http.rs and read.rs live in obeya-adapters. industry.rs is the face alone; Obeya's own code and tests name obeya_adapters directly. The face is whole at 5: lib.rs's two lines and industry.rs's three. OB-60b (branch ob-60b) added crates/*/build.rs to files, so the build script, which sits beside src and outside the glob before, is counted as the program's code is (ARCH, R1: knowledge with two owners); the count does not move."
+max = 0
+why = "Added by O7.4 (branch obeya-v2-o7-4) at 2, as the O7 re-plan of 2026-11-24 says (R9, expand then contract): lib.rs's `pub use obeya_core::{answers, decide};` and industry.rs's `pub use obeya_core::outcomes::Fail;`, the paths tehas-e2e used (tests/it/e2e_seam.rs held them). O7.5 (branch obeya-v2-o7-5) raised it 2 to 4 and O7.7 (branch obeya-v2-o7-7) 4 to 5, each with a why: the e2e face whole at five lines, lib.rs's two and industry.rs's three. tehas-e2e moved to the crates' own paths (tehas-e2e #53, re-pinned at #58), and OB-19 (branch ob-19) took the face away, 5 to 0: lib.rs's two lines, industry.rs's three, and industry.rs with them. The check stays as the guard that no cross-crate `pub use` returns now that the face is gone. OB-60b (branch ob-60b) added crates/*/build.rs to files, so the build script, which sits beside src and outside the glob before, is counted as the program's code is (ARCH, R1: knowledge with two owners)."
 
 [[check]]
 id = "face-only-e2e"
 rule = "R9"
-what = "Obeya's own code and tests do not go through the e2e face: they name obeya_core's modules and outcomes::Fail, obeya_port's Secret, Industry and On, and obeya_adapters' HttpIndustry, read and http, by the crate, never as crate::answers, obeya::decide, industry::Fail, obeya::Secret, industry::On, obeya::industry::HttpIndustry or industry::read"
+what = "Obeya's own code and tests name nothing of the retired e2e face: they name obeya_core's modules and outcomes::Fail, obeya_port's Secret, Industry and On, and obeya_adapters' HttpIndustry, read and http, by the crate, never as crate::answers, obeya::decide, industry::Fail, obeya::Secret, industry::On, obeya::industry::HttpIndustry or industry::read"
 pattern = '\b(crate|obeya)::(answers|decide|Secret)\b|\b(crate|obeya)::industry::(\{[^}]*\b)?(Fail|Industry|On|HttpIndustry|read|http)\b|\bsuper::(\{[^}]*\b)?(Fail|Industry|On|HttpIndustry|read|http)\b'
 files = ["crates/obeya/src/**/*.rs", "crates/obeya/tests/it/**/*.rs"]
-allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/industry.rs", "crates/obeya/tests/it/e2e_seam.rs"]
+allowed = []
 comment = "//"
 max = 0
-why = "Added by O7.4 (branch obeya-v2-o7-4) at 0, as the O7 re-plan of 2026-11-24 says: the face is tehas-e2e's alone, so taking it away later moves no line of Obeya's own. A grouped import wrapped over several lines is counted by face-only-e2e-lists. O7.5 (branch obeya-v2-o7-5) adds the face's new names, Secret, Industry and On, a new scope: still 0, as the program and its tests name obeya_port::Secret and obeya_port::industry::{Industry, On}. O7.7 (branch obeya-v2-o7-7) adds the face's last names, HttpIndustry, read and http, as O7.5 did for its own: still 0, as the program and its tests name obeya_adapters::industry::{http, read} and HttpIndustry by the crate."
+why = "Added by O7.4 (branch obeya-v2-o7-4) at 0: the face was tehas-e2e's alone, so taking it away moved no line of Obeya's own; O7.5 and O7.7 widened the names to the face's whole set, both twins still 0. OB-19 (branch ob-19) took the face away and kept the two twins as the guard that no face path returns in Obeya's own src and tests/it: the shared script keeps every check the base has, so the checks stay at 0 and their allowed lists empty, since the face's files are gone with it (lib.rs's two re-export lines, industry.rs and the seam test's face imports). That empties `allowed`, a rescope, so this why is new by rule."
 
 [[check]]
 id = "face-only-e2e-lists"
 rule = "R9"
-what = "Obeya's own code and tests import nothing of the e2e face in a `use crate::{...};`, `use obeya::{...};` or `use super::{...};` list, read whole when rustfmt wraps it over several lines"
+what = "Obeya's own code and tests import nothing of the retired e2e face in a `use crate::{...};`, `use obeya::{...};` or `use super::{...};` list, read whole when rustfmt wraps it over several lines"
 mode = "spans"
 start = '\buse\s+(crate|obeya|super)::(industry::)?\{'
 end = ';'
 pattern = '\b(answers|decide|Fail|Secret|Industry|On|HttpIndustry|read|http)\b'
 files = ["crates/obeya/src/**/*.rs", "crates/obeya/tests/it/**/*.rs"]
-allowed = ["crates/obeya/src/lib.rs", "crates/obeya/src/industry.rs", "crates/obeya/tests/it/e2e_seam.rs"]
+allowed = []
 comment = "//"
 max = 0
-why = "Added by O7.4 (branch obeya-v2-o7-4) at 0, the twin of face-only-e2e: that check reads one line at a time, so a list rustfmt wraps would hide its names from it. O7.5 (branch obeya-v2-o7-5) adds Secret, Industry and On, as face-only-e2e's; still 0. O7.7 (branch obeya-v2-o7-7) adds HttpIndustry, read and http, as face-only-e2e's; still 0."
+why = "Added by O7.4 (branch obeya-v2-o7-4) at 0, the twin of face-only-e2e: that check reads one line at a time, so a list rustfmt wraps would hide its names from it; O7.5 and O7.7 widened the names as face-only-e2e's, still 0. OB-19 (branch ob-19) kept it beside face-only-e2e as the guard that no face path returns: the shared script keeps every check the base has, so it stays at 0 with `allowed` emptied with the face's files (a rescope, hence the new why shared with its twin)."
 
 [[check]]
 id = "program-fixture"
