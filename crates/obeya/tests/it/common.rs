@@ -1333,6 +1333,15 @@ impl Shared for FakeStore {
                 .watch
                 .retain(|(k, _, _, c)| !(*k == key && *c == cid));
         }
+        // The real store checkpoints after a removal that removed
+        // something, and answers `after: None` for a removal of nothing
+        // (shared.rs's `if out.done`, person.rs's `gone.then`).
+        if !done {
+            return Ok(Removal {
+                done: false,
+                after: None,
+            });
+        }
         Ok(self.after(Removal { done, after: None }))
     }
 
@@ -1592,11 +1601,16 @@ impl Lines for FakeStore {
 
     fn line(&self, login: &str, cid: &str, seq: u64) -> Result<Option<Line>, StoreFail> {
         self.ask(login, false)?;
+        // The file numbers lines from 1 (`WHERE seq = ?2`): seq 0 is a
+        // line that is not there, never the first one.
+        let Some(idx) = seq.checked_sub(1) else {
+            return Ok(None);
+        };
         Ok(self
             .rows(login)
             .lines
             .get(cid)
-            .and_then(|rows| rows.get(seq.saturating_sub(1) as usize))
+            .and_then(|rows| rows.get(idx as usize))
             .map(|r| FakeStore::line_of(seq, r)))
     }
 
@@ -1651,10 +1665,11 @@ impl Lines for FakeStore {
         if !rows.chats.iter().any(|c| c.chat.cid == cid) {
             return Err(StoreFail::Unwritable);
         }
-        if let Some(r) = rows
-            .lines
-            .get_mut(cid)
-            .and_then(|l| l.get_mut(seq.saturating_sub(1) as usize))
+        if let Some(idx) = seq.checked_sub(1)
+            && let Some(r) = rows
+                .lines
+                .get_mut(cid)
+                .and_then(|l| l.get_mut(idx as usize))
         {
             r.data = Some(data.written());
         }
@@ -1795,10 +1810,11 @@ impl Lines for FakeStore {
             return Ok(Err(Claim::Closed));
         };
         choices.chosen = Some(choice.to_owned());
-        if let Some(r) = rows
-            .lines
-            .get_mut(cid)
-            .and_then(|l| l.get_mut(seq.saturating_sub(1) as usize))
+        if let Some(idx) = seq.checked_sub(1)
+            && let Some(r) = rows
+                .lines
+                .get_mut(cid)
+                .and_then(|l| l.get_mut(idx as usize))
         {
             r.data = Some(line.data.written());
         }

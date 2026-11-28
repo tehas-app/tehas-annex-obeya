@@ -4,7 +4,7 @@ use obeya_core::asks::{
 };
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Refusal, Why};
-use obeya_port::store::{Fail as StoreFail, Ledger, Line, LineData, Speaker};
+use obeya_port::store::{Fail as StoreFail, Ledger, Line, LineData, Lines, Speaker};
 use serde_json::{Value, json};
 
 use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
@@ -1361,6 +1361,27 @@ async fn a_person_store_that_cannot_be_opened_is_never_an_empty_chat() {
         .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
         .await;
     assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_line_asked_by_seq_zero_answers_none_never_the_first_line() {
+    // The file numbers lines from 1 (`WHERE seq = ?2`), so seq 0 is no
+    // line at all; the fake answers it the same, over the same port
+    // (OB-77f review). The press-line route takes seq from the body.
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.store
+        .append(
+            "alice",
+            &cid,
+            1,
+            Speaker::Person,
+            "Hello",
+            LineData::default(),
+        )
+        .unwrap();
+    assert!(w.store.line("alice", &cid, 1).unwrap().is_some());
+    assert_eq!(w.store.line("alice", &cid, 0).unwrap(), None);
 }
 
 #[tokio::test]
