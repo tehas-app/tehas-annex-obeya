@@ -23,8 +23,11 @@
   .obeya-sub-text summary { cursor: pointer; font-size: 12px; color: var(--text-faint) }
   .obeya-sub-text :is(h1, h2, h3, h4) { margin: 6px 0 2px; font-size: 13px; font-weight: 600 }
   .obeya-draft-foot { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 20px 18px; border-top: var(--edge) solid var(--rule); background: var(--surface-quiet) }
+  /* A kept draft that does not read, said plainly where its card stands (OB-73). */
+  .obeya-draft-unread { margin: 4px 0 10px 46px; font-size: 13px; color: var(--text-quiet); background: var(--stage-stop-soft); border: var(--edge) solid var(--stage-stop); border-radius: 12px; padding: 8px 14px }
   @media (max-width: 900px) {
     .obeya-draft { margin-left: 0 }
+    .obeya-draft-unread { margin-left: 0 }
   }
   @media (max-width: 700px) {
     .obeya-draft { margin-left: 0; border-radius: 16px }

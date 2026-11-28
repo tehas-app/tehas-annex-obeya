@@ -5,7 +5,7 @@ use obeya_port::memory::{Doc, Find, Index as _};
 use obeya_port::store::Shared;
 use obeya_port::store::{
     Action, Chat, ChatKind, Choices, Command, Draft, Fail as StoreFail, Given, Line, LineData,
-    Queued, RecordData, RecordKind, Removal, Rest, Sent, Speaker, Stale, Use,
+    Queued, RecordData, RecordKind, Removal, Rest, Sent, Speaker, Stale, StoredDraft, Use,
 };
 use obeya_store::{PERSON_VERSION, Person, SHARED_VERSION, SqliteStore, StoreFailOf};
 
@@ -495,7 +495,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
     let p = s.person("alice").unwrap();
     let mut c = chat("k7m2q9x4a", "acme");
     c.pinned_at = Some(1);
-    c.draft = Some(Draft {
+    c.draft = Some(StoredDraft::Draft(Draft {
         kind: "idea".into(),
         title: "x".into(),
         body: String::new(),
@@ -504,7 +504,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
         subs: vec![],
         filed: None,
         shaped: None,
-    });
+    }));
     p.add_chat(&c).unwrap();
     p.add_chat(&chat("k7m2q9x4b", "beta")).unwrap();
     p.opened("acme", 431, 1).unwrap();
@@ -771,6 +771,58 @@ fn what_does_not_read_is_kept_as_it_was() {
     let l = p.line("k7m2q9x4a", 1).unwrap().unwrap();
     assert_eq!(l.data.queued, Some(Queued::Waiting));
     assert!(!l.data.unread());
+}
+
+/// Rule 4, the charter's O1: a kept draft whose text does not parse is
+/// kept as it was stored and reads unreadable, never no draft. The chat
+/// still reads, forgets and takes a new draft across it.
+#[test]
+fn a_damaged_draft_is_kept_and_reads_unreadable() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    let broken = "{ not json";
+    p.with(|db| {
+        db.execute(
+            "UPDATE chats SET draft = ?1 WHERE cid = 'k7m2q9x4a'",
+            [broken],
+        )
+    })
+    .unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert!(c.draft_unreadable(), "a damaged draft is never no draft");
+    assert_eq!(c.draft(), None, "and its users read it as none");
+    assert_eq!(c.summary(false, false).draft, "unreadable");
+    let kept: Option<String> = p
+        .with(|db| {
+            db.query_row("SELECT draft FROM chats WHERE cid = 'k7m2q9x4a'", [], |r| {
+                r.get(0)
+            })
+        })
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some(broken), "kept as it was stored");
+    // The chat's other reads and writes still work across it.
+    assert_eq!(p.chats("acme").unwrap().len(), 1);
+    s.forget("alice", "acme", "k7m2q9x4a").unwrap();
+    let d = Draft {
+        kind: "idea".into(),
+        title: "x".into(),
+        body: String::new(),
+        epic: None,
+        split: false,
+        subs: vec![],
+        filed: None,
+        shaped: None,
+    };
+    p.set_draft("k7m2q9x4a", Some(&d)).unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert_eq!(c.draft, Some(StoredDraft::Draft(d)));
+    assert_eq!(c.summary(false, false).draft, "open");
+    p.set_draft("k7m2q9x4a", None).unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert_eq!(c.draft, None);
+    assert_eq!(c.summary(false, false).draft, "none");
 }
 
 /// The page is sent a line's data beside its own fields, as stored, without
