@@ -160,6 +160,22 @@ struct Cache {
     pub at: i64,
 }
 
+/// The factory's tickets, the ones left out and whether the releases were
+/// unread, all from one read of the cache (OB-118, hard rule 4): a refresh
+/// between two reads never pairs one read's rows with another's flag.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TicketsRead {
+    pub list: Vec<Ticket>,
+    pub left_out: Vec<LeftOut>,
+    pub places_unread: bool,
+}
+
+impl TicketsRead {
+    pub(crate) fn ticket(&self, n: u64) -> Option<&Ticket> {
+        self.list.iter().find(|t| t.n == n)
+    }
+}
+
 /// Who is asking, once their session is known.
 #[derive(Clone)]
 pub struct Who {
@@ -1007,23 +1023,18 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// The tickets industry could not read at the last read (OB-66).
-    pub(crate) fn left_out_of(&self, factory: &str) -> Vec<LeftOut> {
+    /// The last read of the factory's tickets, whole, under one lock.
+    pub(crate) fn tickets_read_of(&self, factory: &str) -> TicketsRead {
         self.tickets
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(factory)
-            .map(|c| c.left_out.clone())
+            .map(|c| TicketsRead {
+                list: c.list.clone(),
+                left_out: c.left_out.clone(),
+                places_unread: c.places_unread,
+            })
             .unwrap_or_default()
-    }
-
-    /// Whether the releases could not be read at the last read (OB-57).
-    pub(crate) fn places_unread_of(&self, factory: &str) -> bool {
-        self.tickets
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(factory)
-            .is_some_and(|c| c.places_unread)
     }
 
     pub(crate) fn ticket(&self, factory: &str, n: u64) -> Option<Ticket> {

@@ -752,11 +752,11 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> What {
     let Some(n) = number(args) else {
         return What::refused("give a ticket number");
     };
-    let known = ctx.app.ticket(ctx.factory, n);
     let Some(session) = &ctx.session else {
-        return match known {
+        let cache = ctx.app.tickets_read_of(ctx.factory);
+        return match cache.ticket(n) {
             Some(t) => What::Listed(read(Listed {
-                ticket: Row::of(&t, ctx.app.places_unread_of(ctx.factory)),
+                ticket: Row::of(t, cache.places_unread),
                 note: "only the list's facts could be read",
             })),
             None => What::refused("that ticket could not be read"),
@@ -821,14 +821,14 @@ fn list_tickets(ctx: &Ctx<'_>, args: &Args) -> What {
     let words = args.text("words").unwrap_or("").to_lowercase();
     let stage = args.text("stage").and_then(Stage::parse);
     let release = args.text("release");
-    let unread = ctx.app.places_unread_of(ctx.factory);
+    let cache = ctx.app.tickets_read_of(ctx.factory);
+    let unread = cache.places_unread;
     // No ticket's release is known, so none is found in one.
     if unread && release.is_some() {
         return What::refused(offers::PLACES_UNREAD);
     }
-    let list: Vec<Row> = ctx
-        .app
-        .tickets_of(ctx.factory)
+    let list: Vec<Row> = cache
+        .list
         .iter()
         .filter(|t| words.is_empty() || t.title.to_lowercase().contains(&words))
         .filter(|t| stage.is_none() || t.stage == stage)
@@ -838,7 +838,7 @@ fn list_tickets(ctx: &Ctx<'_>, args: &Args) -> What {
         .collect();
     What::Tickets(read(Tickets {
         tickets: list,
-        left_out: ctx.app.left_out_of(ctx.factory),
+        left_out: cache.left_out,
         releases: unread.then_some(offers::PLACES_UNREAD),
     }))
 }
@@ -1080,10 +1080,11 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     let Some(to) = args.text("to").and_then(Slot::of) else {
         return What::refused("a release is current, next or backlog");
     };
-    let Some(t) = ctx.app.ticket(ctx.factory, n) else {
+    let cache = ctx.app.tickets_read_of(ctx.factory);
+    let Some(t) = cache.ticket(n) else {
         return What::refused("that ticket is not one of the factory's open tickets");
     };
-    let pin = match offers::move_of(&t, to, ctx.app.places_unread_of(ctx.factory)) {
+    let pin = match offers::move_of(t, to, cache.places_unread) {
         Ok(obeya_core::answers::Pin::Epic(e)) => Pin::Epic(e),
         Ok(obeya_core::answers::Pin::Issue(i)) => Pin::Issue(i),
         Err(no) => return no.into(),
