@@ -1463,13 +1463,17 @@ impl App {
     /// None when the store or the search by words cannot be read: never
     /// nothing found. A search by meaning that fails leaves out only the
     /// related hits, since the words were found without it.
-    pub(crate) fn search_messages(
+    pub fn search_messages(
         &self,
         login: &str,
         factory: &str,
         words: &str,
         limit: usize,
     ) -> Option<Vec<Hit>> {
+        // Fail closed, as the comment above promises: a person whose store
+        // cannot be opened is None before anything is asked, not an empty
+        // list that reads as nothing found. The opening is the point.
+        self.stores.person(login).ok()?;
         let mut out: Vec<Hit> = Vec::new();
         let exact = self.memory.search_words(login, words, limit * 2).ok()?;
         let near = self
