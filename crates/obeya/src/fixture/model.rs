@@ -738,7 +738,7 @@ pub fn seed(
 
     let line =
         |cid: &str, at: i64, who: Speaker, text: &str, data: LineData| -> Result<(), String> {
-            let (l, _) = p.append(cid, at, who.clone(), text, data)?;
+            let (l, _) = stores.append(LOGIN, cid, at, who.clone(), text, data)?;
             if who != Speaker::Status {
                 memory
                     .add(
@@ -1016,8 +1016,8 @@ pub fn seed(
             now,
         )?
         .ok_or_else(|| format!("the chat id {OTHER_CHAT} cannot be used"))?;
-    let other = stores.person(OTHER)?;
-    other.append(
+    stores.append(
+        OTHER,
         &c.cid,
         h(5),
         Speaker::Person,

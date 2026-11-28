@@ -3,11 +3,95 @@
 
 use std::os::unix::fs::OpenOptionsExt as _;
 
-use obeya_port::store::{Claim, Draft, File, Line, LineData, Speaker};
+use obeya_port::store::{Claim, Draft, File, Line, LineData, Lines, Speaker};
 use rusqlite::{OptionalExtension as _, params};
 use serde_json::json;
 
 use crate::*;
+
+/// The lines part answers its port (OB-77d, R2): the adapter opens the
+/// person's own file by login, as its `Store` does, and keeps and reads
+/// the line rows and the attachment rows there. An attachment's bytes
+/// rest in the person's own folder, which only this adapter names.
+impl Lines for SqliteStore {
+    fn lines(&self, login: &str, cid: &str) -> Result<Vec<Line>, StoreFail> {
+        self.person(login)?.lines(cid)
+    }
+
+    fn line(&self, login: &str, cid: &str, seq: u64) -> Result<Option<Line>, StoreFail> {
+        self.person(login)?.line(cid, seq)
+    }
+
+    fn append(
+        &self,
+        login: &str,
+        cid: &str,
+        at: i64,
+        who: Speaker,
+        text: &str,
+        data: LineData,
+    ) -> Result<(Line, u32), StoreFail> {
+        self.person(login)?.append(cid, at, who, text, data)
+    }
+
+    fn set_line_data(
+        &self,
+        login: &str,
+        cid: &str,
+        seq: u64,
+        data: &LineData,
+    ) -> Result<u32, StoreFail> {
+        self.person(login)?.set_line_data(cid, seq, data)
+    }
+
+    fn append_all(
+        &self,
+        login: &str,
+        cid: &str,
+        at: i64,
+        lines: &[(Speaker, &str, LineData)],
+        draft: Option<(&Draft, Option<&str>)>,
+    ) -> Result<Vec<Line>, StoreFail> {
+        self.person(login)?.append_all(cid, at, lines, draft)
+    }
+
+    fn cut_turns(
+        &self,
+        login: &str,
+        at: i64,
+        line: (Speaker, &str, &LineData),
+    ) -> Result<Vec<String>, StoreFail> {
+        self.person(login)?.cut_turns(at, line)
+    }
+
+    fn claim_choice(
+        &self,
+        login: &str,
+        cid: &str,
+        seen: u32,
+        seq: u64,
+        choice: &str,
+    ) -> Result<Result<(Line, u32), Claim>, StoreFail> {
+        self.person(login)?.claim_choice(cid, seen, seq, choice)
+    }
+
+    fn add_file(
+        &self,
+        login: &str,
+        cid: &str,
+        id: &str,
+        name: &str,
+        kind: &str,
+        bytes: &[u8],
+        at: i64,
+    ) -> Result<(), StoreFail> {
+        self.person(login)?.add_file(cid, id, name, kind, bytes, at)
+    }
+
+    fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, StoreFail> {
+        self.person(login)?.files(cid, ids)
+    }
+}
 
 fn line_of(r: &rusqlite::Row) -> rusqlite::Result<Line> {
     let data: Option<String> = r.get(4)?;

@@ -1245,7 +1245,7 @@ impl App {
     /// The page's view of one chat. None, and the server logs why, when
     /// its lines cannot be read: never a chat with no open question.
     fn summary(&self, login: &str, c: &Chat) -> Option<Summary> {
-        let lines = self.stores.person(login).and_then(|p| p.lines(&c.cid));
+        let lines = self.stores.lines(login, &c.cid);
         match lines {
             Ok(l) => Some(c.summary(self.busy(login, &c.cid), open_choice(&l))),
             Err(e) => {
@@ -1279,11 +1279,10 @@ impl App {
         let tickets = self.tickets_of(factory);
         let read = || -> Result<_, String> {
             let watched = self.stores.watched(login, factory)?;
-            let p = self.stores.person(login)?;
             let chats = self.stores.chats(login, factory)?;
             let open = chats
                 .iter()
-                .map(|c| p.lines(&c.cid).map(|l| open_choice(&l)))
+                .map(|c| self.stores.lines(login, &c.cid).map(|l| open_choice(&l)))
                 .collect::<Result<Vec<bool>, _>>()?;
             Ok((watched, chats, open))
         };
@@ -1328,8 +1327,9 @@ impl App {
         text: &str,
         data: LineData,
     ) -> Result<Line, String> {
-        let p = self.stores.person(login)?;
-        let (line, _) = p.append(cid, self.now(), who, text, data)?;
+        let (line, _) = self
+            .stores
+            .append(login, cid, self.now(), who, text, data)?;
         self.kept(login, factory, cid, &line);
         self.send_chat(login, factory, cid);
         Ok(line)
@@ -1345,8 +1345,9 @@ impl App {
         lines: &[(Speaker, &str, LineData)],
         draft: Option<(&Draft, Option<&str>)>,
     ) -> Result<Vec<Line>, String> {
-        let p = self.stores.person(login)?;
-        let kept = p.append_all(cid, self.now(), lines, draft)?;
+        let kept = self
+            .stores
+            .append_all(login, cid, self.now(), lines, draft)?;
         for line in &kept {
             self.kept(login, factory, cid, line);
         }
@@ -1382,11 +1383,7 @@ impl App {
     /// A line's data changed: kept and sent.
     pub(crate) fn update_line(&self, login: &str, factory: &str, cid: &str, line: &Line) {
         // A line not kept is not sent, and its failure is said.
-        match self
-            .stores
-            .person(login)
-            .and_then(|p| p.set_line_data(cid, line.seq, &line.data))
-        {
+        match self.stores.set_line_data(login, cid, line.seq, &line.data) {
             Ok(_) => self.send_line(login, factory, cid, line),
             Err(e) => self.unkept(cid, "a change to a line", Err::<(), _>(e)),
         }

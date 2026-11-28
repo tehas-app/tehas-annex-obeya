@@ -32,7 +32,6 @@ use obeya_port::store::{
     Act, Action, Chat, ChatKind, Choice, Choices, Command, EditState, Internal, Line, LineData,
     Pressed, Queued, RecordData, Sent, Speaker, Status,
 };
-use obeya_store::Person;
 
 /// What the helper says when the person's own store cannot be read: never
 /// an empty chat, "not shared" or "no such command".
@@ -152,10 +151,6 @@ pub(super) async fn respond(
     text: String,
 ) -> bool {
     tokio::time::sleep(app.delay()).await;
-    let Ok(p) = app.stores.person(&login) else {
-        helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
-        return false;
-    };
     let chat = match app.stores.chat(&login, &factory, &cid) {
         Ok(Some(chat)) => chat,
         Ok(None) => return false,
@@ -251,7 +246,10 @@ pub(super) async fn respond(
         return false;
     }
     if !wrote && own.is_empty() {
-        let (Ok(lines), Ok(chats)) = (p.lines(&cid), app.stores.chats(&login, &factory)) else {
+        let (Ok(lines), Ok(chats)) = (
+            app.stores.lines(&login, &cid),
+            app.stores.chats(&login, &factory),
+        ) else {
             helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
             return false;
         };
@@ -521,12 +519,9 @@ fn tell_millwright_in(
     n: Option<u64>,
     acts: &[answers::Act],
 ) {
-    let Ok(p) = app.stores.person(login) else {
-        return;
-    };
     // Lines that cannot be read are logged: read as none, every act would
     // be told again.
-    let lines = match p.lines(cid) {
+    let lines = match app.stores.lines(login, cid) {
         Ok(lines) => lines,
         Err(e) => {
             eprintln!("tehas-obeya: the millwright's notes: {e}");
@@ -1215,14 +1210,16 @@ pub(super) const CLOSED: &str = "That choice is no longer open.";
 /// The choice `choice` in line `seq` is one the line offers and may be
 /// pressed, whether or not it is chosen yet: that is the claim's to say.
 pub(super) fn choosable(
-    p: &obeya_store::Person,
+    app: &App,
+    login: &str,
     cid: &str,
     seq: u64,
     choice: &str,
 ) -> Result<(), Response<Out>> {
     let gone = || error(StatusCode::CONFLICT, CLOSED);
-    let line = p
-        .line(cid, seq)
+    let line = app
+        .stores
+        .line(login, cid, seq)
         .map_err(|_| store_failed())?
         .ok_or_else(gone)?;
     let it = line
@@ -1336,7 +1333,7 @@ pub(super) async fn choose(
                 return Err(gone());
             };
             let moved = match seq {
-                Some(s) => p.line(cid, s).map_err(|_| store_failed())?,
+                Some(s) => app.stores.line(login, cid, s).map_err(|_| store_failed())?,
                 None => None,
             }
             .map(|l| l.text)
@@ -1401,8 +1398,9 @@ pub(super) async fn choose(
                 .stores
                 .chat(login, factory, cid)
                 .map_err(|_| store_failed())?;
-            let text = p
-                .line(cid, seq)
+            let text = app
+                .stores
+                .line(login, cid, seq)
                 .map_err(|_| store_failed())?
                 .map(|l| l.text)
                 .unwrap_or_default();
@@ -1498,9 +1496,9 @@ fn login_of(app: &App, key: &str) -> Option<String> {
     })
 }
 
-/// Each chat about ticket `n`, once each: the person's login, their store
-/// and the chat's id, and whether it is the ticket's own chat.
-fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, Arc<Person>, String, bool)> {
+/// Each chat about ticket `n`, once each: the person's login, the chat's
+/// id, and whether it is the ticket's own chat.
+fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, String, bool)> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for (key, cid) in watchers(app, factory, n) {
@@ -1508,9 +1506,6 @@ fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, Arc<Person>, St
             continue;
         }
         let Some(login) = login_of(app, &key) else {
-            continue;
-        };
-        let Ok(p) = app.stores.person(&login) else {
             continue;
         };
         let chat = match app.stores.chat(&login, factory, &cid) {
@@ -1523,7 +1518,7 @@ fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, Arc<Person>, St
             }
         };
         let direct = chat.kind == ChatKind::Ticket && chat.ticket == Some(n);
-        out.push((login, p, cid, direct));
+        out.push((login, cid, direct));
     }
     out
 }
@@ -1543,12 +1538,12 @@ fn headed(direct: bool, title: &str, said: String) -> String {
 fn tell_status(
     app: &App,
     factory: &str,
-    at: (&str, &Person, &str),
+    at: (&str, &str),
     text: &str,
     status: Status,
     unread: &str,
 ) -> bool {
-    let (login, _p, cid) = at;
+    let (login, cid) = at;
     let data = LineData {
         status: Some(status),
         ..LineData::default()
@@ -1590,7 +1585,7 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
     let link = ticket
         .and_then(|t| t.try_it)
         .filter(|_| decide::state::is_ready(to));
-    for (login, p, cid, direct) in chats_about(app, factory, n) {
+    for (login, cid, direct) in chats_about(app, factory, n) {
         let said = if decide::state::is_ready(to) {
             news::ready_said(n, link.as_ref())
         } else {
@@ -1608,7 +1603,7 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
             preview_up: None,
         };
         let text = headed(direct, &title, said);
-        let at = (login.as_str(), &*p, cid.as_str());
+        let at = (login.as_str(), cid.as_str());
         if !tell_status(
             app,
             factory,
@@ -1626,7 +1621,7 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
             && !decide::state::own_frozen(to)
             && app.ticket(factory, n).is_none_or(|t| !t.frozen)
         {
-            catch_up(app, factory, (&login, &p, &cid));
+            catch_up(app, factory, (&login, &cid));
         }
     }
     // The work on `n` ended, so its epic's other tickets may be free too:
@@ -1642,9 +1637,9 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
                 if app.ticket(factory, k).is_none_or(|t| t.frozen) {
                     continue;
                 }
-                for (login, p, cid, direct) in chats_about(app, factory, k) {
+                for (login, cid, direct) in chats_about(app, factory, k) {
                     if direct {
-                        catch_up(app, factory, (&login, &p, &cid));
+                        catch_up(app, factory, (&login, &cid));
                     }
                 }
             }
@@ -1654,9 +1649,9 @@ pub(super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, t
 
 /// The lines kept in a chat while its ticket was frozen, answered together
 /// by one turn, once the ticket is no longer frozen.
-fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
-    let (login, p, cid) = at;
-    let lines = match p.lines(cid) {
+fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &str)) {
+    let (login, cid) = at;
+    let lines = match app.stores.lines(login, cid) {
         Ok(lines) => lines,
         Err(e) => {
             eprintln!("tehas-obeya: what was kept for later: {e}");
@@ -1689,10 +1684,10 @@ fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &Person, &str)) {
 /// address since the ticket became ready (A22).
 pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::tickets::TryIt) {
     let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
-    for (login, p, cid, direct) in chats_about(app, factory, n) {
+    for (login, cid, direct) in chats_about(app, factory, n) {
         // Lines that cannot be read are logged and not told: read as none,
         // the address would be told again.
-        let lines = match p.lines(&cid) {
+        let lines = match app.stores.lines(&login, &cid) {
             Ok(lines) => lines,
             Err(e) => {
                 eprintln!("tehas-obeya: a chat about #{n}: {e}");
@@ -1728,7 +1723,7 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::t
             preview_up: Some(true),
         };
         let text = headed(direct, &title, news::ready_said(n, Some(link)));
-        let at = (login.as_str(), &*p, cid.as_str());
+        let at = (login.as_str(), cid.as_str());
         tell_status(app, factory, at, &text, data, Stage::Review.name());
     }
 }

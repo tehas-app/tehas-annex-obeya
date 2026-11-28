@@ -569,9 +569,6 @@ fn make_chat(
 }
 
 fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
-    let Ok(p) = app.stores.person(&who.login) else {
-        return store_failed();
-    };
     // The blank chat already there is the new one; chats that cannot be
     // read make none beside them.
     let Ok(chats) = app.stores.chats(&who.login, f) else {
@@ -582,7 +579,7 @@ fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
         if c.kind != ChatKind::Wizard || c.title.is_some() {
             continue;
         }
-        match p.lines(&c.cid) {
+        match app.stores.lines(&who.login, &c.cid) {
             Ok(l) if l.is_empty() => {
                 blank = Some(c);
                 break;
@@ -609,8 +606,8 @@ fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
 
 /// A chat with its lines; lines that cannot be read fail the answer, never
 /// an empty chat.
-fn chat_json(app: &App, p: &obeya_store::Person, login: &str, c: &Chat) -> R {
-    let (Ok(lines), Some(chat)) = (p.lines(&c.cid), app.summary(login, c)) else {
+fn chat_json(app: &App, login: &str, c: &Chat) -> R {
+    let (Ok(lines), Some(chat)) = (app.stores.lines(login, &c.cid), app.summary(login, c)) else {
         return store_failed();
     };
     ok(&json!({"chat": chat, "lines": lines, "busy": app.busy(login, &c.cid)}))
@@ -632,7 +629,7 @@ fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<(Arc<obeya_store::Per
 
 fn chat_view(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
     match own(app, who, f, cid) {
-        Ok((p, c)) => chat_json(app, &p, &who.login, &c),
+        Ok((_, c)) => chat_json(app, &who.login, &c),
         Err(r) => r,
     }
 }
@@ -647,7 +644,7 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
         ));
     }
     match app.stores.chat_about(&who.login, f, n) {
-        Ok(Some(c)) => return chat_json(app, &p, &who.login, &c),
+        Ok(Some(c)) => return chat_json(app, &who.login, &c),
         Ok(None) => {}
         // A chat that cannot be read is not made again beside it.
         Err(_) => return store_failed(),
@@ -691,7 +688,7 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
         .ok()
         .flatten()
         .unwrap_or(c);
-    chat_json(app, &p, &who.login, &c)
+    chat_json(app, &who.login, &c)
 }
 
 /// The console of the work on ticket `n`, a piece at a time, as industry
@@ -774,7 +771,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     }
     // The files are read before the version moves, so a failure leaves
     // the chat as it was for a try again.
-    let Ok(files) = p.files(cid, &ids) else {
+    let Ok(files) = app.stores.files(&who.login, cid, &ids) else {
         return store_failed();
     };
     if files.len() != ids.len() {
@@ -873,10 +870,9 @@ fn limit_word(r: decide::limits::Refusal) -> &'static str {
 }
 
 async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (p, _) = match own(app, who, f, cid) {
-        Ok(x) => x,
-        Err(r) => return r,
-    };
+    if let Err(r) = own(app, who, f, cid) {
+        return r;
+    }
     let version = match version_of(body) {
         Ok(v) => v,
         Err(r) => return r,
@@ -886,13 +882,16 @@ async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
         Err(r) => return r,
     };
     let choice = choice.as_str();
-    if let Err(r) = chat::choosable(&p, cid, seq, choice) {
+    if let Err(r) = chat::choosable(app, &who.login, cid, seq, choice) {
         return r;
     }
     // Not the whole chat's version: a press depends only on its choice
     // being open, and the page may not yet have heard of a change that
     // came with the choice (decide::choices::choice_press).
-    let line = match p.claim_choice(cid, version, seq, choice) {
+    let line = match app
+        .stores
+        .claim_choice(&who.login, cid, version, seq, choice)
+    {
         Ok(Ok((line, _))) => line,
         Ok(Err(Claim::Stale(v))) => return stale(v),
         Ok(Err(Claim::Closed)) => return error(StatusCode::CONFLICT, chat::CLOSED),
@@ -914,10 +913,9 @@ async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
 }
 
 async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (p, _) = match own(app, who, f, cid) {
-        Ok(x) => x,
-        Err(r) => return r,
-    };
+    if let Err(r) = own(app, who, f, cid) {
+        return r;
+    }
     let version = match version_of(body) {
         Ok(v) => v,
         Err(r) => return r,
@@ -926,7 +924,7 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) 
         Ok(a) => a,
         Err(r) => return r,
     };
-    let line = match p.line(cid, seq) {
+    let line = match app.stores.line(&who.login, cid, seq) {
         Ok(Some(l)) => l,
         Ok(None) => return not_here(),
         Err(_) => return store_failed(),
@@ -959,8 +957,8 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) 
 /// The draft line of a chat: the last one with a draft card. Lines that
 /// cannot be read give none, and the server logs it: the draft itself is
 /// kept, and its card shows it when the chat is read again.
-fn draft_line(p: &obeya_store::Person, cid: &str) -> Option<Line> {
-    match p.lines(cid) {
+fn draft_line(app: &App, login: &str, cid: &str) -> Option<Line> {
+    match app.stores.lines(login, cid) {
         Ok(lines) => lines.into_iter().rev().find(|l| l.data.draft.is_some()),
         Err(e) => {
             eprintln!("tehas-obeya: chat {cid}: {e}");
@@ -970,7 +968,7 @@ fn draft_line(p: &obeya_store::Person, cid: &str) -> Option<Line> {
 }
 
 fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (p, c) = match own(app, who, f, cid) {
+    let (_, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -1005,7 +1003,7 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     if app.stores.set_draft(&who.login, cid, Some(&d)).is_err() {
         return store_failed();
     }
-    if let Some(mut l) = draft_line(&p, cid) {
+    if let Some(mut l) = draft_line(app, &who.login, cid) {
         l.data.draft = Some(d.clone());
         app.update_line(&who.login, f, cid, &l);
     }
@@ -1051,7 +1049,7 @@ async fn file(
     body: &Body,
     st: &crate::session::Standing,
 ) -> R {
-    let (p, c) = match own(app, who, f, cid) {
+    let (_, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -1144,7 +1142,7 @@ async fn file(
             app.stores.watch(&who.login, f, t, cid),
         );
     }
-    if let Some(mut l) = draft_line(&p, cid) {
+    if let Some(mut l) = draft_line(app, &who.login, cid) {
         l.data.draft = Some(d);
         app.update_line(&who.login, f, cid, &l);
     }
@@ -1296,10 +1294,9 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     if !app.config.obeya.attachments {
         return error(StatusCode::NOT_FOUND, "Attachments are off here.");
     }
-    let (p, _) = match own(app, who, f, cid) {
-        Ok(x) => x,
-        Err(r) => return r,
-    };
+    if let Err(r) = own(app, who, f, cid) {
+        return r;
+    }
     let UploadBody { name, data } = match asked(body, NOT_READ) {
         Ok(a) => a,
         Err(r) => return r,
@@ -1333,7 +1330,11 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         return store_failed();
     };
     let kind = kind_of(name);
-    if p.add_file(cid, &id, name, kind, &bytes, app.now()).is_err() {
+    if app
+        .stores
+        .add_file(&who.login, cid, &id, name, kind, &bytes, app.now())
+        .is_err()
+    {
         return store_failed();
     }
     json_reply(
@@ -1368,7 +1369,7 @@ fn as_comment(login: &str, c: &Chat, lines: &[Line]) -> String {
 }
 
 async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (p, c) = match own(app, who, f, cid) {
+    let (_, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -1385,7 +1386,7 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
             );
         };
         // Lines that cannot be read post no logbook entry, never an empty one.
-        let Ok(lines) = p.lines(cid) else {
+        let Ok(lines) = app.stores.lines(&who.login, cid) else {
             return store_failed();
         };
         let text = as_comment(&who.login, &c, &lines);
@@ -1522,9 +1523,6 @@ async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     };
     // What cannot be asked is no: filing then does not show.
     let report = can.ok().filter(|r| r.can);
-    let Ok(p) = app.stores.person(&who.login) else {
-        return store_failed();
-    };
     let Ok(chats) = app.stores.chats(&who.login, f) else {
         return store_failed();
     };
@@ -1534,7 +1532,7 @@ async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
         .into_iter()
         .filter(|c| c.ticket == Some(n) || c.filed == Some(n))
         .map(|c| {
-            let lines = p.lines(&c.cid)?;
+            let lines = app.stores.lines(&who.login, &c.cid)?;
             let records = app.stores.records(&who.login, &c.cid)?;
             Ok((c, lines, records))
         })
