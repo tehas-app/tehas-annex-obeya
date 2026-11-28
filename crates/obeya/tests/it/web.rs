@@ -1421,6 +1421,20 @@ async fn a_command_read_from_an_unopenable_store_is_refused_not_none() {
 }
 
 #[tokio::test]
+async fn a_search_with_the_store_unopenable_is_never_nothing_found() {
+    // Fail closed (hard rule 4): with the person's store unopenable and a
+    // words search that finds nothing in memory, the search says it cannot
+    // be read, it does not answer an empty list as if nothing matched.
+    let (w, _c) = signed_in().await;
+    w.store.play(StorePlay::Person(StoreFail::Corrupt));
+    assert!(
+        w.app
+            .search_messages("alice", "acme", "purple marmalade Tuesday", 10)
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn a_chat_that_cannot_be_read_is_never_a_chat_not_here() {
     let (w, c) = signed_in().await;
     let (cid, _) = new_chat(&w, &c).await;
