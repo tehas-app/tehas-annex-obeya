@@ -19,7 +19,7 @@ export const mount = viewOn((props, ctx) => {
         html`<td class=${x.cols[i].cls || null}>${typeof v != "object" ? String(v) : "tag" in v ? html`<span class=${"obeya-tag " + v.cls}>${v.tag}</span>` : [v.mark[0], v.mark[1] ? html`<mark>${v.mark[1]}</mark>` : null, v.mark[2]]}</td>`)}</tr>`)}</tbody></table>`;
   /** @param {ListModel} x */
   const body = (x) => !x.open ? null : x.down ? html`<p class="obeya-list-none">${x.down}</p>` : !x.ready ? skeleton(8, "obeya-list-skel")
-    : [leftOutLine(x.leftOut), !x.rows.length ? html`<p class="obeya-list-none">Nothing matches that filter.</p>` : table(x)];
+    : [leftOutLine(x.leftOut), x.places && html`<p class="obeya-no-comments">${x.places}</p>`, !x.rows.length ? html`<p class="obeya-list-none">Nothing matches that filter.</p>` : table(x)];
   createEffect(() => m().filter, (f) => { if (filter && f !== undefined && filter.value !== f) filter.value = f; });
   return html`<div class="obeya-list-head">
       <h2 id="obeya-list-title">${() => m().title}<small>${() => m().sub}</small></h2>

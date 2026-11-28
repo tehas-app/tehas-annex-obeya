@@ -9,10 +9,9 @@
 use std::collections::BTreeSet;
 
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::web::App;
-use obeya_core::answers::{EntryKind, Verbatim};
+use obeya_core::answers::EntryKind;
 use obeya_core::asks::PressKind;
 use obeya_core::decide::blueprint::Pressed;
 use obeya_core::decide::offers::{self, No};
@@ -32,6 +31,9 @@ pub(crate) const NOT_SHARED: &str = "Chats are one-to-one, so that chat is not s
 /// A tool's answer when the person's own store cannot be read: never an
 /// empty chat or "not here".
 const CHATS_UNREAD: &str = "the person's chats cannot be read just now";
+/// What the helper is told of each ticket's release when the releases
+/// cannot be read, never that it is in none (OB-108).
+const PLACE_UNREAD: &str = "cannot be read";
 /// Where every read result says it came from.
 const SOURCE: &str = "obeya";
 
@@ -505,6 +507,10 @@ struct Tickets {
     /// the helper never takes the list as whole.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     left_out: Vec<obeya_core::answers::LeftOut>,
+    /// Said when the releases cannot be read, absent when they were
+    /// (OB-108), so no ticket is taken as in no release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    releases: Option<&'static str>,
 }
 
 /// One of the factory's open tickets, as the list has it.
@@ -527,13 +533,18 @@ struct Row {
 }
 
 impl Row {
-    fn of(t: &Ticket) -> Row {
+    /// The row of `t`, its release said unread when the releases were.
+    fn of(t: &Ticket, places_unread: bool) -> Row {
         Row {
             number: t.n,
             title: t.title.clone(),
             stage: t.stage,
             says: t.says.clone(),
-            release: t.release.clone(),
+            release: if places_unread {
+                Some(PLACE_UNREAD.to_owned())
+            } else {
+                t.release.clone()
+            },
             urgent: t.urgent,
             frozen: t.frozen,
             epic: t.epic,
@@ -554,8 +565,8 @@ struct TicketRead {
 
 /// A ticket as its view shows it: its title, what its state says and its
 /// kind, the text and the last comments as the view read them. The presses,
-/// the millwright and what it waits on go to the model as they came, from
-/// `Verbatim` (a pass-through floor item in docs/architecture.md, R4).
+/// the millwright and what it waits on go to the model as they came, in the
+/// fields of `Verbatim`.
 #[derive(Debug, Serialize)]
 struct Viewed {
     number: u64,
@@ -565,10 +576,10 @@ struct Viewed {
     stage: Option<Stage>,
     text: String,
     comments: Vec<Comment>,
-    actions: Value,
+    actions: obeya_core::answers::Fields,
     question: Option<Asked>,
-    millwright: Value,
-    waits: Value,
+    millwright: obeya_core::answers::Fields,
+    waits: obeya_core::answers::Fields,
     pending: Option<Pending>,
     blueprint: Option<Blueprint>,
 }
@@ -614,7 +625,7 @@ struct ChatLine {
 #[derive(Debug, Serialize)]
 struct ProgressRead {
     number: u64,
-    says: Value,
+    says: Option<String>,
     progress: decide::frozen::Progress,
     cannot: &'static str,
     estimate: decide::frozen::Estimate,
@@ -747,7 +758,7 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> What {
     let Some(session) = &ctx.session else {
         return match known {
             Some(t) => What::Listed(read(Listed {
-                ticket: Row::of(&t),
+                ticket: Row::of(&t, ctx.app.places_unread_of(ctx.factory)),
                 note: "only the list's facts could be read",
             })),
             None => What::refused("that ticket could not be read"),
@@ -766,8 +777,16 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> What {
     {
         Ok(mut a) => {
             a.doc.plain_view();
-            let v = a.doc.as_json();
-            let log = &a.read.logbook;
+            // The view read from the plained document, once: Obeya's words
+            // are `plain_view`'s own rule, applied once, and the state's
+            // sentence and the question's why come already in them. A
+            // plained document that does not read is refused as
+            // unreadable, never half-guessed (rule 4).
+            let Some(p) = a.doc.read::<obeya_core::answers::View>() else {
+                return What::refused("that ticket could not be read");
+            };
+            let v = a.doc.fields();
+            let log = &p.logbook;
             let comments: Vec<Comment> = log[log.len().saturating_sub(5)..]
                 .iter()
                 .map(|e| Comment {
@@ -775,27 +794,23 @@ async fn read_ticket(ctx: &Ctx<'_>, args: &Args) -> What {
                     text: e.text.clone(),
                 })
                 .collect();
-            let q = obeya_core::answers::read::<obeya_core::answers::Question>(&v["question"]);
-            let state = &a.read.state;
             What::Ticket(Box::new(read(TicketRead {
                 ticket: Viewed {
                     number: n,
-                    title: a.read.title.clone(),
-                    // In Obeya's words (`plain_view`), which the view holds
-                    // as text, as `a.read` does.
-                    says: v["state"]["says"]
-                        .as_str()
-                        .map_or_else(|| state.says.clone(), str::to_owned),
-                    kind: state.kind.clone(),
-                    stage: decide::state::stage(&state.kind),
-                    text: a.read.text.clone(),
+                    title: p.title.clone(),
+                    says: p.state.says.clone(),
+                    kind: p.state.kind.clone(),
+                    stage: decide::state::stage(&p.state.kind),
+                    text: p.text.clone(),
                     comments,
-                    actions: v["actions"].clone(),
-                    question: q.as_ref().map(Asked::of),
-                    millwright: v["millwright"].clone(),
-                    waits: v["waits"].clone(),
-                    pending: pending(&a.doc),
-                    blueprint: blueprint(&a.doc),
+                    question: p.question.as_ref().map(Asked::of),
+                    // Whole documents Obeya does not read, given to the
+                    // model as industry sent them (the pass-through list).
+                    actions: v.at("actions"),
+                    millwright: v.at("millwright"),
+                    waits: v.at("waits"),
+                    pending: pending(&p),
+                    blueprint: blueprint(&p),
                 },
             })))
         }
@@ -808,6 +823,11 @@ fn list_tickets(ctx: &Ctx<'_>, args: &Args) -> What {
     let words = args.text("words").unwrap_or("").to_lowercase();
     let stage = args.text("stage").and_then(Stage::parse);
     let release = args.text("release");
+    let unread = ctx.app.places_unread_of(ctx.factory);
+    // No ticket's release is known, so none is found in one.
+    if unread && release.is_some() {
+        return What::refused(offers::PLACES_UNREAD);
+    }
     let list: Vec<Row> = ctx
         .app
         .tickets_of(ctx.factory)
@@ -816,11 +836,12 @@ fn list_tickets(ctx: &Ctx<'_>, args: &Args) -> What {
         .filter(|t| stage.is_none() || t.stage == stage)
         .filter(|t| release.is_none() || t.release.as_deref() == release)
         .take(LIST_MAX)
-        .map(Row::of)
+        .map(|t| Row::of(t, unread))
         .collect();
     What::Tickets(read(Tickets {
         tickets: list,
         left_out: ctx.app.left_out_of(ctx.factory),
+        releases: unread.then_some(offers::PLACES_UNREAD),
     }))
 }
 
@@ -885,11 +906,9 @@ pub struct Pending {
     rule: &'static str,
 }
 
-/// The press that waits in a ticket's view, when the view reads as one and
-/// a press waits.
-pub fn pending(view: &Verbatim) -> Option<Pending> {
-    let v = view.read::<obeya_core::answers::View>()?;
-    let w = v.waiting()?;
+/// The press that waits in a ticket's view, when a press waits.
+pub fn pending(view: &obeya_core::answers::View) -> Option<Pending> {
+    let w = view.waiting()?;
     let say = if w.stale {
         decide::presses::stale_said(w.kind, w.label)
     } else {
@@ -932,29 +951,29 @@ impl Asked {
 /// The drafted text is industry's, as it came.
 #[derive(Debug, Serialize)]
 pub(crate) struct Blueprint {
-    drafted: Option<Value>,
+    drafted: Option<String>,
     about: String,
 }
 
 /// The blueprint a ticket's view offers, when it offers one.
-pub(crate) fn blueprint(view: &Verbatim) -> Option<Blueprint> {
-    let view = view.as_json();
-    let q = obeya_core::answers::read::<obeya_core::answers::Question>(&view["question"]);
-    let update = q
+pub(crate) fn blueprint(view: &obeya_core::answers::View) -> Option<Blueprint> {
+    let update = view
+        .question
         .as_ref()
         .and_then(|q| q.label_of(&obeya_core::asks::Choice::Update.word()))?;
-    let draft = view["logbook"].as_array().and_then(|l| {
-        l.iter()
-            .rev()
-            .find(|e| e["kind"] == EntryKind::Question.word())
-            .or_else(|| {
-                l.iter()
-                    .rev()
-                    .find(|e| e["kind"] != EntryKind::Opened.word())
-            })
-    });
+    let draft = view
+        .logbook
+        .iter()
+        .rev()
+        .find(|e| e.kind == EntryKind::Question.word())
+        .or_else(|| {
+            view.logbook
+                .iter()
+                .rev()
+                .find(|e| e.kind != EntryKind::Opened.word())
+        });
     Some(Blueprint {
-        drafted: draft.map(|e| e["text"].clone()),
+        drafted: draft.map(|e| e.text.clone()),
         about: format!(
             "The drafted blueprint is the factory's newest comment. The answer \"{update}\" makes it the ticket's text."
         ),
@@ -1066,7 +1085,7 @@ fn propose_move(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
     let Some(t) = ctx.app.ticket(ctx.factory, n) else {
         return What::refused("that ticket is not one of the factory's open tickets");
     };
-    let pin = match offers::move_of(&t, to) {
+    let pin = match offers::move_of(&t, to, ctx.app.places_unread_of(ctx.factory)) {
         Ok(obeya_core::answers::Pin::Epic(e)) => Pin::Epic(e),
         Ok(obeya_core::answers::Pin::Issue(i)) => Pin::Issue(i),
         Err(no) => return no.into(),
@@ -1215,7 +1234,6 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> What {
         }
         Err(_) => return What::refused("that ticket could not be read"),
     };
-    let view = got.doc.as_json();
     let p = got.doc.progress();
     let past = ctx.app.past_durations(ctx.factory, session).await;
     // From when the step or turn began: shorter than the whole run, so the
@@ -1238,7 +1256,7 @@ async fn read_progress(ctx: &Ctx<'_>, args: &Args) -> What {
     }
     What::Progress(Box::new(ProgressRead {
         number: n,
-        says: view["state"]["says"].clone(),
+        says: got.view.as_ref().map(|v| v.state.says.clone()),
         progress: p,
         cannot: decide::frozen::FROZEN_CANNOT,
         estimate: e,
@@ -1454,7 +1472,7 @@ mod tests {
     fn a_progress_read_is_marked_before_what_to_say() {
         let p = ProgressRead {
             number: 7,
-            says: json!("Building"),
+            says: Some("Building".into()),
             progress: decide::frozen::Progress::default(),
             cannot: "c",
             estimate: decide::frozen::estimate(&[], None, None),

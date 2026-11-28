@@ -53,6 +53,10 @@ pub enum News {
         /// The tickets industry could not read, absent when none (OB-66).
         #[serde(skip_serializing_if = "Vec::is_empty")]
         left_out: Vec<LeftOut>,
+        /// Whether the releases could not be read, absent when they were
+        /// (OB-57).
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        places_unread: bool,
     },
     /// The releases changed.
     #[serde(rename = "releases")]
@@ -316,6 +320,7 @@ mod tests {
                     tickets: vec![ticket.clone()],
                     generated_at: generated.clone(),
                     left_out: Vec::new(),
+                    places_unread: false,
                 },
                 json!({"kind": "tickets", "tickets": vec![ticket], "generatedAt": generated}),
                 concat!(
