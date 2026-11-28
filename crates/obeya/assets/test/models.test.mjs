@@ -278,6 +278,20 @@ test("chat: the hour and the day are the person's own, as the page hands them", 
   assert.deepEqual(days(cut, [mid - 3 * D, mid - D + H, mid - 1.5 * H, mid + H]).days, ["", "Yesterday", "", "Today"]);
 });
 
+// OB-123: the hello asks after the next release by its minor only once the
+// releases are read; while they load, cannot be read or none is planned it
+// offers no such start, never a guess (hard rule 4).
+test("chat: the hello's release start is the next release's, and only once it is read", () => {
+  const hi = (/** @type {any} */ p) => chat(state(p), {}, NOW, Z).hello.release;
+  assert.equal(hi({}), "How is 0.9 going?");
+  assert.equal(hi({ releases: null, releasesError: "" }), null, "loading");
+  assert.equal(hi({ releases: null, releasesError: DOWN }), null, "unread");
+  assert.equal(hi({ placesUnread: true }), null, "places unread");
+  assert.equal(hi({ releases: null, releasesError: "The releases are not made yet." }), null, "a server sentence");
+  assert.equal(hi({ releases: null, releasesError: "", noReleases: "This factory plans no releases." }), null, "no releases");
+  assert.equal(hi({ releases: { ...releases, slots: releases.slots.map((x) => (x.slot === "next" ? { ...x, title: null } : x)) } }), null, "a next release with no title");
+});
+
 test("chat: the greeting, then a ticket's progress and its lines", () => {
   const h = chat(state(), {}, NOW, Z);
   assert.equal(h.mode, "hello");

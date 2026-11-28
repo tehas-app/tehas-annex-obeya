@@ -2010,6 +2010,23 @@ scenario("a factory that plans no releases says so in each view, never a placeho
   check("every ticket is in no release", !!rows && at >= 0 && rows.every((r) => r.children[at].textContent === "No release"));
 });
 
+// The hello's start for the next release (OB-123): it asks by the next
+// release's minor once the releases are read, and is not offered while they
+// cannot be read or none is planned, never a guess (hard rule 4).
+scenario("the hello asks after the next release only once its releases are read", async (p, check) => {
+  const btn = () => p.d.getElementById("obeya-milestones");
+  const starts = () => p.all(".obeya-hello .obeya-start").map((b) => b.querySelector("b")?.textContent || "");
+  await p.goto("/");
+  check("read whole, it offers How is 0.9 going?", !!await p.until(() => starts().includes("How is 0.9 going?")));
+  for (const [sample, said] of [["releases-unread", "The releases cannot be read now."], ["no-releases", "This factory plans no releases."]]) {
+    await p.goto("/", sample);
+    check("the releases are known to be " + sample, !!await p.until(() => btn().getAttribute("aria-label") === "Milestones. " + said));
+    await p.one(".obeya-hello .obeya-start");
+    check("it offers no start about a release (" + sample + ")", !starts().some((t) => /release|How is/.test(t)) && !p.d.querySelector(".obeya-hello .obeya-s-build"));
+    check("the other starts stay (" + sample + ")", starts().join("|") === "Start a new ticket|What needs me?");
+  }
+});
+
 scenario("a chat that needs a decision keeps running in the background", async (p, check) => {
   await p.press(".obeya-start", "Start a new ticket");
   await p.press(".obeya-choice", "An idea");
