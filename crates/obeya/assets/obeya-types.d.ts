@@ -154,8 +154,13 @@ export type EditCard = { n: number; titleWas: string; title: string; was: string
 // The person's own zone, day and hour, which the page hands every model
 // (obeya-parts.render.js, useModel), so the models read no clock or locale:
 // the zone's offset in minutes at an instant, as getTimezoneOffset gives it,
-// an instant's date in words, and the hour on the page's clock.
-export type Local = { zone: (t: number) => number; date: (t: number) => string; hour: number };
+// an instant's date in words, the hour on the page's clock, a stamp
+// industry wrote (RFC 3339, which it always ends with Z) in milliseconds,
+// or null when it is missing, names no zone, is in another form, or names a
+// date or time that does not exist, so a stamp is never read in the
+// browser's own zone or rolled over (hard rule 4), and the order of two
+// words in the person's locale, as an Intl.Collator's compare gives it.
+export type Local = { zone: (t: number) => number; date: (t: number) => string; hour: number; stamp: (at: string | null) => number | null; compare: (a: string, b: string) => number };
 // An island's model, as useModel hands it what it reads.
 export type Model<M> = (s: State, props: Props, now: number, z: Local) => M;
 export type Hello = { greet: string; login: string; says: string; release: string };
@@ -221,8 +226,14 @@ export type Acts = { acts: string[] };
 
 // The open view changed under the person (obeya-acts.render.js, told): a
 // quiet note says what and who. From the ticket's row ("row"), its view
-// ("view"), or the board, each with its own before and after.
-export type Told = (P: Page, n: number, ...a: [Ticket | null, Ticket | null, "row"] | [Acts | null, Acts | null, "view"] | [null, null, "releases"]) => void;
+// ("view"), or the board, each with its own before and after. A row's
+// last two: whether the releases were unreadable before the news and after
+// it (obeya-page.js, rowNews; OB-115).
+export type Told = (P: Page, n: number, ...a: [Ticket | null, Ticket | null, "row", boolean, boolean] | [Acts | null, Acts | null, "view"] | [null, null, "releases"]) => void;
+// The tickets news in its order (obeya-page.js, rowNews): the open ticket's
+// row and whether the releases could be read, then the news lands, then
+// both again, told to the note when a ticket is open.
+export type RowNews = (n: number | null | undefined, lands: () => unknown, tell: (n: number, ...a: [Ticket | null, Ticket | null, "row", boolean, boolean]) => unknown) => Promise<void>;
 
 // The new chat's answer, a press as it is marked, and a choice in a line.
 export type NewChat = import("./obeya-routes.js").Answer<{ chat: Chat }>;

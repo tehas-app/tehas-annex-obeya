@@ -722,6 +722,31 @@ async fn a_ticket_chat_is_made_on_first_open_and_presses_go_to_industry() {
 }
 
 #[tokio::test]
+async fn a_state_that_does_not_read_makes_the_ticket_view_unreadable() {
+    // The page is never given a stage the server guessed: a state that
+    // does not read makes the ticket's view unreadable (rule 4, A6,
+    // OB-46), and the page is told so. A whole view whose state reads
+    // gets the stage, the kind and the frozen added, as the test above
+    // this one shows.
+    let (w, c) = signed_in().await;
+    let mut v = crate::common::view(431, "needs_person", "Stopped, needs a person", json!([]));
+    v["state"]["says"] = json!(7);
+    w.industry.set(Ask::Ticket(431), v);
+    let view = w
+        .call(Method::GET, &format!("{F}/t/431/view"), None, Some(&c))
+        .await;
+    assert_eq!(
+        (view.status, view.body["error"].as_str()),
+        (
+            502,
+            Some("Obeya cannot reach the factory's records just now. Try again soon.")
+        ),
+        "{}",
+        view.text
+    );
+}
+
+#[tokio::test]
 async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     let (w, c) = signed_in().await;
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
@@ -748,7 +773,7 @@ async fn a_frozen_ticket_is_not_held_and_its_comments_wait() {
     assert_eq!(
         w.industry.calls(&Ask::Move)[0].sent,
         Sent::Move(MoveAsk {
-            pin: AsCame::of(&json!({"issue": 440})),
+            pin: AsCame::of(json!({"issue": 440})),
             to: Place::Slot(Slot::Next),
             at: Some(0),
             basis: None,
@@ -1502,15 +1527,7 @@ async fn status_tells_how_the_next_release_stands() {
     // Next is the release worked toward; current only takes patches.
     let (w, c) = signed_in().await;
     let (cid, v) = new_chat(&w, &c).await;
-    w.call(
-        Method::POST,
-        &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/status", "files": [], "version": v})),
-        Some(&c),
-    )
-    .await;
-    w.app.settled().await;
-    let got = chat(&w, &c, &cid).await;
+    let got = status_said(&w, &c, &cid, u64::from(v)).await;
     assert_eq!(
         got["lines"][1]["text"],
         "**0.10 Utelias Saukko**: 0 of 1 tickets finished. Urgent: #431."
@@ -1530,18 +1547,48 @@ async fn status_counts_no_ticket_industry_could_not_read() {
     r["left_out"] = json!([{"issue": 455, "why": "more than the read takes"}]);
     w.industry.set(Ask::Releases, r);
     let (cid, v) = new_chat(&w, &c).await;
-    w.call(
-        Method::POST,
-        &format!("{F}/chats/{cid}/say"),
-        Some(json!({"text": "/status", "files": [], "version": v})),
-        Some(&c),
-    )
-    .await;
-    w.app.settled().await;
-    let got = chat(&w, &c, &cid).await;
+    let got = status_said(&w, &c, &cid, u64::from(v)).await;
     assert_eq!(
         got["lines"][1]["text"],
         "**0.10 Utelias Saukko**: 0 of 1 tickets finished. 2 tickets cannot be read now."
+    );
+}
+
+/// `/status` said in chat `cid` at `version`; the chat after it.
+async fn status_said(w: &World, c: &str, cid: &str, version: u64) -> Value {
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "/status", "files": [], "version": version})),
+        Some(c),
+    )
+    .await;
+    w.app.settled().await;
+    chat(w, c, cid).await
+}
+
+/// A refused read of the releases is said as unread: the board the status
+/// line told before is not told again, and no board is guessed from the
+/// refusal (the owner's answer A10, hard rule 4).
+#[tokio::test]
+async fn status_reads_no_board_from_a_refusal() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    let got = status_said(&w, &c, &cid, u64::from(v)).await;
+    assert_eq!(
+        got["lines"][1]["text"],
+        "**0.10 Utelias Saukko**: 0 of 1 tickets finished. Urgent: #431."
+    );
+    w.industry.fail(
+        Ask::Releases,
+        Refusal::new(Why::Conflict, Some("The releases changed.")),
+    );
+    let got = status_said(&w, &c, &cid, version(&got)).await;
+    let lines = got["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 4, "{got}");
+    assert_eq!(
+        lines[3]["text"],
+        "How the next release stands could not be read just now."
     );
 }
 
@@ -1667,7 +1714,7 @@ async fn releases_pass_through_with_industrys_reasons() {
     assert_eq!(
         w.industry.calls(&Ask::Apply)[0].sent,
         Sent::Apply(ApplyAsk {
-            basis: AsCame::of(&json!("x"))
+            basis: AsCame::of(json!("x"))
         })
     );
 }
@@ -2061,9 +2108,9 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     w.industry.hint(Hint::Releases).await;
-    w.industry.hint(Hint::Ticket(Some(431))).await;
-    // What does not read, and a kind Obeya does not act on, are passed over.
-    w.industry.hint(Hint::Refill(None)).await;
+    w.industry.hint(Hint::Ticket(431)).await;
+    // A kind Obeya does not act on is passed over; an event whose data
+    // does not read never became a hint at all (the adapter's own test).
     w.industry.hint(Hint::Other).await;
     let envelope = r#"{"api":1,"source":"acme","when":"after","key":"2026-11-18T11:50:00Z","at":"2026-11-18T11:50:00Z","event":"factory.limit-changed","data":{"state":"none"}}"#;
     w.industry
@@ -2073,10 +2120,10 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
         })
         .await;
     w.industry
-        .hint(Hint::Refill(Some(RefillHint {
+        .hint(Hint::Refill(RefillHint {
             release: "0.11 Next".to_owned(),
             tickets: vec![431],
-        })))
+        }))
         .await;
     let (said, _) = heard(&mut body).await;
     assert!(said.iter().any(|e| e.event == "releases"), "{said:?}");
@@ -2890,8 +2937,8 @@ async fn each_close_that_does_not_hold_is_refused_with_its_own_sentence() {
 
 /// The console of a ticket's work as the page reads it, as bytes: nothing
 /// to show, and a piece checked and cleaned. A piece's size is never less
-/// than where the next piece starts, and when industry's size does not
-/// read, the size is where the next piece starts.
+/// than where the next piece starts. A size that does not read makes the
+/// console unreadable, not a silent none (A6, OB-46).
 #[tokio::test]
 async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
     let (w, c) = signed_in().await;
@@ -2922,7 +2969,7 @@ async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
     );
     w.industry.set(
         Ask::Console(440),
-        json!({"run": "work-440-2", "live": false, "offset": 20, "next": 32, "size": "32",
+        json!({"run": "work-440-2", "live": false, "offset": 20, "next": 32, "size": 32,
             "text": "test result: ok"}),
     );
     let r = w
@@ -2940,6 +2987,29 @@ async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
             r#"{"run":"work-440-2","live":false,"offset":20,"next":32,"size":32,"text":"test result: ok"}"#
         )
     );
+    // A size that does not read is no piece: the console is unreadable,
+    // and the page is told so, never given a piece with a size of the
+    // server's making (A6, OB-46).
+    w.industry.set(
+        Ask::Console(440),
+        json!({"run": "work-440-2", "live": false, "offset": 20, "next": 32, "size": "32",
+            "text": "test result: ok"}),
+    );
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/t/440/session?offset=20"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (
+            502,
+            Some("Obeya cannot reach the factory's records just now. Try again soon.")
+        )
+    );
     let sent: Vec<Sent> = w
         .industry
         .calls(&Ask::Console(440))
@@ -2951,6 +3021,7 @@ async fn the_console_the_page_reads_is_written_key_by_key_in_order() {
         [
             Sent::Offset(None),
             Sent::Offset(Some(10)),
+            Sent::Offset(Some(20)),
             Sent::Offset(Some(20))
         ]
     );
@@ -3764,6 +3835,76 @@ async fn industrys_stream_that_opens_and_drops_is_not_told_as_back() {
         "{said:?}"
     );
     assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// A steady stream that then opens and drops at once, again and again, is
+/// told as out of reach once the run has gone on for the hang (4 s), as an
+/// unanswered ask is, though each ask opens it and hears the queue; and as
+/// back once one stays open for `STEADY` (OB-98).
+#[tokio::test(start_paused = true)]
+async fn industrys_stream_that_was_steady_and_then_opens_and_drops_is_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    assert!(reaches(&said).is_empty(), "{said:?}");
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    let start = tokio::time::Instant::now();
+    said.extend(told(&mut live, |e| e.event == "reach").await);
+    assert!(
+        start.elapsed() >= std::time::Duration::from_secs(4)
+            && start.elapsed() < std::time::Duration::from_secs(5),
+        "after {:?}: {said:?}",
+        start.elapsed()
+    );
+    assert!(w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) >= 4);
+    w.industry.hints_flap(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// Opens that drop at once, each after a slow read of the tickets, are
+/// told as out of reach all the same: the time open is counted from when
+/// the steady time starts, after the read, not from before it (OB-98).
+#[tokio::test(start_paused = true)]
+async fn industrys_stream_that_opens_and_drops_after_a_slow_read_is_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    assert!(reaches(&said).is_empty(), "{said:?}");
+    // Each read takes 6 s: the one as the stream opens and the one for the
+    // queue it sends, 12 s in all, more than `STEADY`, while the time from
+    // the steady time's start to the drop is 6 s, less than it.
+    w.industry.tickets_take(std::time::Duration::from_secs(6));
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    said.extend(told(&mut live, |e| e.event == "reach").await);
+    w.industry.tickets_take(std::time::Duration::ZERO);
+    w.industry.hints_flap(false);
+    said.extend(told(&mut live, |e| e.event == "reach" && e.data["error"] == "").await);
+    assert_eq!(reaches(&said), [UNREACHABLE, ""], "{said:?}");
+}
+
+/// One open that drops at once, then a stream that stays, is not told.
+#[tokio::test(start_paused = true)]
+async fn one_drop_of_industrys_stream_then_a_steady_one_is_not_told() {
+    let (w, c) = signed_in().await;
+    let mut live = stream(&w, &c).await;
+    asked(&w, 1).await;
+    let mut said = said_in(&mut live, std::time::Duration::from_secs(11)).await;
+    w.industry.hints_flap(true);
+    w.industry.hints_end();
+    asked(&w, 2).await;
+    w.industry.hints_flap(false);
+    said.extend(said_in(&mut live, std::time::Duration::from_secs(30)).await);
+    assert_eq!(
+        w.industry.streams.load(std::sync::atomic::Ordering::SeqCst),
+        3,
+        "{said:?}"
+    );
+    assert!(reaches(&said).is_empty(), "{said:?}");
 }
 
 /// A page whose stream missed events, as it was slow to read, is told how

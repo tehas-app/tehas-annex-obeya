@@ -29,7 +29,7 @@ use obeya_core::asks::{
     ApplyAsk, CommentAsk, FileAsk, MoveAsk, Place, ReleaseKind, ReportAsk, SubAsk,
 };
 use obeya_core::decide;
-use obeya_core::decide::releases::Slot;
+use obeya_core::decide::releases::{Slot, Write};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::On;
 use obeya_store::{
@@ -128,7 +128,7 @@ pub(super) async fn route(
             let f = (*f).to_owned();
             let st = match app.standing(&who, &f).await {
                 Ok(st) => st,
-                Err(r) => return r,
+                Err(s) => return super::shut(s),
             };
             factory(app, &who, &f, st, method, rest, q, &body).await
         }
@@ -280,11 +280,13 @@ async fn factory(
                 Ok(a) => ApplyAsk { basis: a.basis },
                 Err(r) => return r,
             };
-            let r = releases_reply(app, who, app.industry.apply(on(who, f), &ask).await);
-            if r.status() == StatusCode::OK {
-                app.hub.to_factory(f, News::ReleasesChanged);
-            }
-            r
+            written(
+                app,
+                who,
+                f,
+                Write::Apply,
+                app.industry.apply(on(who, f), &ask).await,
+            )
         }
         // The two presses of a release (D10), as the person: neither merges
         // on its own.
@@ -293,20 +295,12 @@ async fn factory(
             let Some(kind) = kind.and_then(|b| ReleaseKind::of(&b.kind)) else {
                 return bad("A release press names a minor or a patch.");
             };
-            let pressed = if *step == "prepare" {
-                app.industry.prepare(on(who, f), kind).await
+            let (write, pressed) = if *step == "prepare" {
+                (Write::Prepare, app.industry.prepare(on(who, f), kind).await)
             } else {
-                app.industry.release(on(who, f), kind).await
+                (Write::Release, app.industry.release(on(who, f), kind).await)
             };
-            let r = releases_reply(app, who, pressed);
-            // A refused release may still have changed the releases: an
-            // automatic bump whose release gained a ticket is closed (D13).
-            if r.status() == StatusCode::OK
-                || (*step == "release" && r.status() == StatusCode::CONFLICT)
-            {
-                app.hub.to_factory(f, News::ReleasesChanged);
-            }
-            r
+            written(app, who, f, write, pressed)
         }
         (&Method::POST, ["releases", "move"]) => {
             let sent = body.read::<MoveBody>();
@@ -325,11 +319,8 @@ async fn factory(
                 // someone else's is refused rather than made elsewhere.
                 basis: m.basis,
             };
-            let r = releases_reply(app, who, app.industry.move_unit(on(who, f), &ask).await);
-            if r.status() == StatusCode::OK {
-                app.hub.to_factory(f, News::ReleasesChanged);
-            }
-            r
+            let moved = app.industry.move_unit(on(who, f), &ask).await;
+            written(app, who, f, Write::Move, moved)
         }
         (&Method::POST, ["chats"]) => new_chat(app, who, f),
         (&Method::GET, ["chats", cid]) => chat_view(app, who, f, cid),
@@ -419,6 +410,15 @@ async fn factory(
         (&Method::GET, ["live"]) => live(app, who, f),
         _ => super::not_found(),
     }
+}
+
+/// A write to the releases answered as the page reads it, and the
+/// factory's pages told when industry's outcome changed the releases.
+fn written<T>(app: &App, who: &Who, f: &str, write: Write, r: Result<Answered<T>, Fail>) -> R {
+    if decide::releases::changed(write, &r) {
+        app.hub.to_factory(f, News::ReleasesChanged);
+    }
+    releases_reply(app, who, r)
 }
 
 /// A release answer as the page reads it: industry's document in Obeya's
@@ -718,7 +718,7 @@ async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     match app.industry.ticket(on, n).await.and_then(Ticket::read) {
         Ok(a) => {
             chat::tell_millwright(app, &who.login, f, n, &a.read.millwright.acts);
-            ok(&chat::with_stage(app, f, n, a.doc))
+            ok(&chat::with_stage(app, f, n, &a.read.state, a.doc))
         }
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
             error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
