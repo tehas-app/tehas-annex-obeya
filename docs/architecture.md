@@ -378,7 +378,7 @@ virtual workspace. It names every member and has no `default-members`.
 | --- | --- | --- | --- | --- |
 | `obeya-core` (`crates/core`) | Industry's answers and Obeya's asks as types (`answers`, `asks`); industry's sentences in Obeya's words (`plain`); the outcomes of an ask (`outcomes`: `Fail`, `Down`, `Refusal`, `Why`); the pure decisions (`decide` and its 20 modules, `related`, `bridge`); `digest` (`hex`, `sha256`, from lib.rs) | none | serde, serde_json, ring | O7.4 |
 | `obeya-port` (`crates/port`) | The ports in Obeya's terms: the `Industry` trait and `On`; the model port (`model`); memory's port (`Memory`, `memory::Fail`, `Doc`, `Hit`) and, since OB-15, memory's narrow store port (`memory::Index`, `Find`); since OB-61 the secure random source (`random`: `Random`, `random::Failed`); since OB-77a the store port (`store`: the five part traits `Chats`, `Lines`, `Records`, `Ledger` and `Shared`, the whole `Store`, and the answer types they name, in Obeya's words, beside the traits, with the outcome `Fail`); `Fut`; `Secret` | core | serde, serde_json, tokio (`sync` alone, for the hints' receiver); serde since OB-77a, for the pages' `Serialize` types | O7.5 |
-| `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index`; since OB-16b split by what it keeps, a move; since OB-77a the answer types are owned by the port; since OB-77f `lib.rs` keeps no store trait and no re-export (R9, contract): the port's `Store` is the one store trait, answered by `SqliteStore`, `own` and `Shared` in `shared.rs` with the parts beside it; it keeps how a file is opened, and `shared.rs`, `chats.rs`, `lines.rs`, `index.rs`, `records.rs` and `person.rs` each part's reads and writes | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
+| `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index`; since OB-16b split by what it keeps, a move; since OB-77a the answer types are owned by the port, named at the crate that owns them with no re-export (the tehas-8d ruling of 2026-11-28); since OB-77f the port's `Store` is the one store trait, answered by `SqliteStore`, `own` and `Shared` in `shared.rs` with the parts beside it, and `lib.rs` keeps no store trait of its own: it keeps how a file is opened, and `shared.rs`, `chats.rs`, `lines.rs`, `index.rs`, `records.rs` and `person.rs` each part's reads and writes | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
 | `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory`; since OB-61 `origin` (`authority`, `host`), the one reading of an origin, which industry's adapter and the config's check share | core, port (the store until OB-15) | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
 | `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `assets` with `build.rs`, `html` (`html::escape`, since OB-74b), `secrets`, `clock`, `random` (`random::System`, the `Random` port's answer from `ring`'s system source, since OB-61, and since OB-62a the helpers `random::bytes` and `random::id`); `main.rs` and the one binary, `tehas-obeya`; `tests/it` | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
 
@@ -1176,16 +1176,17 @@ the session ledger). At the fork the wide `Store` trait lived in
 where a test set it, not a fake of a trait (R7). OB-15 had ended only
 memory's edge, the one that made obeya-adapters depend on obeya-store;
 OB-16b split the store by what it keeps, a move (R9); OB-77a put the
-store port and its answer types in `obeya-port` and expanded
-`obeya-store` with re-exports; OB-77b to OB-77e moved each caller group
-of the five parts behind the port; OB-77f contracts.
+store port and its answer types in `obeya-port`, the types named at the
+port that owns them with no re-export (the tehas-8d shape-B ruling of
+2026-11-28); OB-77b to OB-77e moved each caller group of the five parts
+behind the port; OB-77f contracts the wide trait.
 
 Now the port's `Store` (`crates/port/src/store.rs`) is the one store
 trait: the five parts `Chats`, `Lines`, `Records`, `Ledger` and
 `Shared`, as supertraits, with `own`, the gate that says whether a
 person's store opens, asked before a call that must not be answered
 from a store it cannot read (hard rule 4). `obeya-store`'s `lib.rs`
-keeps no store trait and no re-export, only `SqliteStore`, `Person` and
+keeps no store trait of its own, only `SqliteStore`, `Person` and
 how a file is opened: `SqliteStore` answers the whole port, `own` and
 `Shared` in `shared.rs` and the other parts beside them, and
 `SqliteStore::person`, which hands out the SQLite file itself, is the
