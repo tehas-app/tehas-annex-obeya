@@ -1167,7 +1167,7 @@ rule 3). Held by
 
 #### Ended: the wide store answered its SQLite file (R2, R7)
 
-Ended by OB-77f (#N), 2026-11-28, the sixth and last lane of the OB-77
+Ended by OB-77f (#342), 2026-11-28, the sixth and last lane of the OB-77
 store-parts programme (tehas-8d's rulings of 2026-11-28, cross-session,
 the session ledger). At the fork the wide `Store` trait lived in
 `obeya-store` beside its one adapter and answered concrete types:
