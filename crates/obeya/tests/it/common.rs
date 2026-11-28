@@ -1173,8 +1173,11 @@ impl Index for FakeStore {
 
     fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
         self.ask(login, true).map_err(|_| memory::Fail::Down)?;
-        let _ = factory;
-        self.rows(login).memory.retain(|d| d.cid != cid);
+        // The file drops the rows of one factory and one chat (OB-77g,
+        // R7): a row of another factory with the same id stands.
+        self.rows(login)
+            .memory
+            .retain(|d| !(d.factory == factory && d.cid == cid));
         Ok(())
     }
 
