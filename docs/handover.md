@@ -40,7 +40,9 @@ the kit is repinned.
   `request.js`. The gate refused it on purpose. Since then the kit is
   pinned on `refactor/coding-standard-v2` to one commit of tehas's branch
   of the same name, unsigned (D23), and since OB-22 to tehas's signed
-  v2.0.0-alpha.1.
+  releases, at the signed beta kit v2.0.0-beta.1 since OB-35 (owner
+  ruling 2026-11-27: 1.0.0 ships on the latest signed beta kit; 1.0.1
+  re-pins to the signed v2.0.0).
 - The data follows the kit's contract (B21, round 2): `/state`,
   `/tickets`, `/releases` and a ticket's view are kit feeds
   (`obeya-data.render.js`), the live stream is the kit's stream into the
@@ -250,7 +252,10 @@ Worktree `/mnt/bulk/work/wt/obeya-program`, tip `43fdc9a`. It holds
   Status lines are now plain words, as in the prototype. The fixture
   gives #424, #435 and #440 the prototype's previews.
 - `scripts/tehas.py` and `vendor/tehas/` (B2), then at a tehas beta; now
-  the kit from tehas's signed v2.0.0-alpha.1 (OB-22).
+  the kit from tehas's signed releases, at the signed beta kit
+  v2.0.0-beta.1 since OB-35 (OB-22 pinned alpha.1; owner ruling
+  2026-11-27: 1.0.0 ships on the latest signed beta kit; 1.0.1 re-pins
+  to the signed v2.0.0).
 - `.github/workflows/check.yml` (the gate) and `release.yml` (signed
   tarballs for x86_64 and aarch64), `docs/releasing.md`.
 - The oracle's built driver (`npm run test:built`), the sign-in check, and
