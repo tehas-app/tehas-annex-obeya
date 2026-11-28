@@ -202,6 +202,60 @@ async fn a_move_of_an_epic_whose_release_cannot_be_read_is_refused_as_unread() {
     assert_eq!(told[1]["proposed"], true, "{told:?}");
 }
 
+/// A ticket that is in no epic moves to the current release by its own
+/// rule, which needs no place, so it is offered while the releases are
+/// unread (OB-118, the move's ticket and the releases' flag from one read).
+#[tokio::test]
+async fn a_move_to_current_of_a_ticket_in_no_epic_goes_through_while_the_releases_are_unread() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.industry
+        .fail(Ask::Releases, obeya_core::outcomes::Down::Unreachable);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    // #431 is in no epic and not frozen.
+    w.model.push(calls(
+        "",
+        &[("propose_move", json!({"number": 431, "to": "current"}))],
+    ));
+    w.model.says("Noted.");
+    chat_with(&w, &c, "Patch the index").await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let told: Value = serde_json::from_str(results(&asked[1])[0]).unwrap();
+    assert_eq!(told["proposed"], true, "{told}");
+}
+
+/// The list tool's rows and its word on the releases come from one read
+/// of the tickets (OB-118): as the releases go unread and come back, each
+/// list agrees with itself. Two reads raced by a refresh cannot be timed
+/// from a test, so this holds what one read gives at each step.
+#[tokio::test]
+async fn the_list_tools_rows_and_its_word_on_the_releases_agree_across_refreshes() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    for (round, unread) in [false, true, false].into_iter().enumerate() {
+        if unread {
+            w.industry
+                .fail(Ask::Releases, obeya_core::outcomes::Down::Unreachable);
+        } else {
+            w.industry.set(Ask::Releases, crate::common::releases());
+        }
+        w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+            .await;
+        w.model.push(calls("", &[("list_tickets", json!({}))]));
+        w.model.says("Noted.");
+        chat_with(&w, &c, "What is open").await;
+        let asked = w.model.asked.lock().unwrap().clone();
+        let v: Value = serde_json::from_str(results(&asked[2 * round + 1])[0]).unwrap();
+        let rows = v["tickets"].as_array().unwrap();
+        assert!(!rows.is_empty(), "{v}");
+        assert_eq!(v.get("releases").is_some(), unread, "{v}");
+        for t in rows {
+            assert_eq!(t["release"] == "cannot be read", unread, "{v}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_frozen_ticket_gets_no_hold_button() {
     let w = World::new();

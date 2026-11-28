@@ -508,11 +508,26 @@
 # tree at the beta.3 tip 9ef85117: the same 864 bytes of script over the
 # line under it, so the first view's line is 219189, and the total its own
 # 864 over 411068, so its line is 411932. Every part line holds.
+# Raised, as the owner's ruling of 2026-11-26 allows a needed fail-closed
+# feature: OB-120: a factory that plans no releases says so in Tickets by
+# release and the top bar's Milestones, in industry's words, never a
+# placeholder, hard rule 4; the owner, 2026-11-26. Measured over OB-109:
+# the first view grows by 40 bytes (the top bar's model), the top bar's
+# island by 40, the list (lazy and island) by 16 each, the total by 56;
+# each line, which had no room, is raised by exactly that.
 library solid 123689
-page obeya 219189 59699
-total obeya 411932 111409
+page obeya 219229 59699
+total obeya 412299 111409
+# Raised for OB-88, a correctness fix under the owner's ruling of
+# 2026-11-26 (hard rule 1; the owner, 2026-11-26): a press made, a reply
+# sent or a close made in a filed draft's chat keeps the person in the
+# draft, as the prototype does, since the press compares the chat's own
+# ticket, not cur.n. The presses (acts) by 311 bytes. Re-measured on the
+# merged tree on this branch: the presses 41662 and the script
+# total 412299, each its own 311 over the lines above; no other line
+# moves.
 lazy account 4507
-lazy acts 41351
+lazy acts 41662
 lazy board 46344
 lazy columns 8761
 lazy commands 5056
@@ -521,7 +536,7 @@ lazy dock 10264
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 5753
-lazy list 16176
+lazy list 16192
 lazy log 17889
 lazy mega 15484
 lazy preview 3639
@@ -537,10 +552,10 @@ island chat 33803
 island commands 3463
 island composer 10483
 island dock 3237
-island list 10685
+island list 10701
 island log 11527
 island mega 9654
 island search 5369
 island side 7499
 island ticket 16994
-island topbar 3680
+island topbar 3720
