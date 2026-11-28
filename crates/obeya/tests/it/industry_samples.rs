@@ -23,7 +23,7 @@ use hyper_util::rt::TokioIo;
 use obeya::config;
 use obeya::fixture::{FixtureIndustry, World as FixtureWorld};
 use obeya::web::App;
-use obeya_adapters::industry::{self, http::HttpIndustry, read};
+use obeya_adapters::industry::{self, http::HttpIndustry, link::Keeper, read};
 use obeya_adapters::memory::LocalMemory;
 use obeya_core::answers::{self, Access, Board, Comment, Console, EntryKind, Hint, ReleasesAnswer};
 use obeya_core::asks::{
@@ -606,6 +606,7 @@ async fn each_envelope_reaches_the_page_byte_for_byte() {
     let app = Arc::new(App::new(
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
+        |i| Arc::new(Keeper::new(i)),
         Arc::new(Script::default()),
         Arc::new(LocalMemory::new(stores.clone())),
         stores,
@@ -1075,6 +1076,7 @@ async fn obeya_works_on_industrys_answers_end_to_end() {
     let app = Arc::new(App::new(
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
+        |i| Arc::new(Keeper::new(i)),
         Arc::new(Script::default()),
         Arc::new(LocalMemory::new(stores.clone())),
         stores,
@@ -1255,6 +1257,7 @@ async fn a_point_for_the_text_reaches_industry_end_to_end() {
     let app = Arc::new(App::new(
         site(),
         Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
+        |i| Arc::new(Keeper::new(i)),
         model,
         Arc::new(LocalMemory::new(stores.clone())),
         stores,
