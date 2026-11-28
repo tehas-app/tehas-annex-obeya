@@ -721,10 +721,7 @@ pub(super) async fn press(
             answer,
             refused,
         });
-        let kept = app
-            .stores
-            .person(&who.login)
-            .and_then(|p| p.record(&cid, app.now(), &sent));
+        let kept = app.stores.record(&who.login, &cid, app.now(), &sent);
         app.unkept(&cid, "the record of a press sent", kept);
     }
     back

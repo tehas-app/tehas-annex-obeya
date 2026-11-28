@@ -1093,7 +1093,7 @@ async fn a_press_whose_record_cannot_be_kept_is_logged() {
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
-    crate::store::refuse_records(w.app.stores.as_ref(), "alice");
+    w.store.play(StorePlay::Records(StoreFail::Unwritable));
     let r = w
         .call(
             Method::POST,
