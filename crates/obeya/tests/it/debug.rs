@@ -515,9 +515,8 @@ async fn a_press_is_kept_with_its_answer_or_its_refusal() {
     assert!(
         sent[1]
             .refused
-            .clone()
-            .flatten()
-            .is_some_and(|r| matches!(&r, serde_json::Value::String(s) if !s.is_empty()))
+            .as_ref()
+            .is_some_and(|r| r.sentence().is_some_and(|s| !s.is_empty()))
     );
     let (_, out) = fx
         .call(Method::GET, &format!("{F}/t/431/debug"), None)
