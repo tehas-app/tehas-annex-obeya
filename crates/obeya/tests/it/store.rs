@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use obeya_store::{
     Action, Chat, Choices, Draft, Given, Line, LineData, PERSON_VERSION, Person, Queued,
     RecordData, RecordKind, Removal, Rest, SHARED_VERSION, Sent, Speaker, SqliteStore, Stale,
-    Store, StoreFail, Use,
+    Store, StoreFail, StoreFailOf, Use,
 };
 
 use crate::common::TestDir;

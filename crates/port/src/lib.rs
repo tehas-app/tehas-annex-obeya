@@ -11,6 +11,7 @@ pub mod industry;
 pub mod memory;
 pub mod model;
 pub mod random;
+pub mod store;
 
 /// A future a trait object can hand back.
 pub type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;

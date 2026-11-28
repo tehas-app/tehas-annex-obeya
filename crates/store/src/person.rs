@@ -6,15 +6,6 @@ use rusqlite::{OptionalExtension as _, params};
 
 use crate::*;
 
-impl Use {
-    fn word(self) -> &'static str {
-        match self {
-            Use::Message => "message",
-            Use::Tokens => "tokens",
-        }
-    }
-}
-
 /// Uses are kept two days: enough for a day's count.
 const USES_KEPT_MS: i64 = 2 * 86_400_000;
 
