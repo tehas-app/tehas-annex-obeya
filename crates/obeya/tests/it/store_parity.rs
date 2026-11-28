@@ -5,9 +5,12 @@
 //! here goes red; the corruption and contract tests in `store.rs` stay
 //! the file's own and are not repeated here.
 
+use std::collections::BTreeSet;
+
 use obeya_port::memory::Doc;
 use obeya_port::store::{
-    Chat, ChatKind, Draft, Fail as StoreFail, LineData, Speaker, Stale, Store as StorePort, Use,
+    Chat, ChatKind, Command, Draft, Fail as StoreFail, File, LineData, Speaker, Stale,
+    Store as StorePort, Use,
 };
 use obeya_store::SqliteStore;
 
@@ -671,4 +674,148 @@ fn case_uses_are_counted_and_old_ones_are_forgotten(store: &dyn StorePort, who: 
 #[test]
 fn uses_are_counted_and_old_ones_are_forgotten() {
     ask_both(case_uses_are_counted_and_old_ones_are_forgotten);
+}
+
+/// A removal may only touch the chat its factory owns (OB-77g, hard
+/// rule 3): naming another factory with a chat's id answers not done,
+/// and leaves the chat row, its lines, its memory rows, the commands'
+/// note of it, the watch row and the attachment's row whole. The bytes
+/// under the attachment are the store's own, unseen at the port, so the
+/// file takes them in its own test beside the sqlite file
+/// (`crates/store/tests/remove_of_the_wrong_factory.rs`).
+fn case_removal_of_another_factory_touches_nothing(store: &dyn StorePort, who: &str) {
+    made(store, "acme", &cid(1), Some(431), 100);
+    store
+        .append(
+            "alice",
+            &cid(1),
+            150,
+            Speaker::Person,
+            "hello",
+            LineData::default(),
+        )
+        .expect("a line can be appended");
+    store
+        .append(
+            "alice",
+            &cid(1),
+            160,
+            Speaker::Helper,
+            "back",
+            LineData::default(),
+        )
+        .expect("a line can be appended");
+    store
+        .keep("alice", &doc("acme", &cid(1), "hello there"))
+        .expect("a line of a chat that is there is kept");
+    let command = Command {
+        name: "greet".to_owned(),
+        text: "say hello".to_owned(),
+        by: None,
+        cid: Some(cid(1)),
+        shared: false,
+        builtin: false,
+    };
+    store
+        .save_command("alice", "acme", &command, 170)
+        .expect("a command is saved");
+    store
+        .watch("alice", "acme", 431, &cid(1))
+        .expect("a watch row is kept");
+    store
+        .add_file(
+            "alice",
+            &cid(1),
+            "f1",
+            "note.txt",
+            "text/plain",
+            b"bytes",
+            180,
+        )
+        .expect("an attachment is kept");
+    // The chat is acme's, so a removal naming another factory and this
+    // id is a removal of nothing: it may take no row named by id alone.
+    let out = store
+        .remove_chat("alice", "other", &cid(1))
+        .unwrap_or_else(|e| panic!("{who}: the removal answers: {e}"));
+    assert!(
+        !out.done,
+        "{who}: a removal of no chat of the factory is not done"
+    );
+    assert_eq!(
+        out.after, None,
+        "{who}: a removal of nothing has no step after it"
+    );
+    assert!(
+        store
+            .chat("alice", "acme", &cid(1))
+            .expect("the chat reads")
+            .is_some(),
+        "{who}: the chat of its own factory stands"
+    );
+    assert_eq!(
+        store
+            .lines("alice", &cid(1))
+            .unwrap_or_else(|e| panic!("{who}: the lines read: {e}"))
+            .iter()
+            .map(|l| l.seq)
+            .collect::<Vec<_>>(),
+        vec![1, 2],
+        "{who}: the lines of the chat stand"
+    );
+    let kept = store
+        .kept("alice")
+        .unwrap_or_else(|e| panic!("{who}: the kept rows read: {e}"));
+    assert_eq!(
+        kept.iter()
+            .map(|d| (d.factory.as_str(), d.cid.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("acme", cid(1).as_str())],
+        "{who}: the memory rows of the chat stand"
+    );
+    let listed = store
+        .commands("alice", "acme")
+        .unwrap_or_else(|e| panic!("{who}: the commands read: {e}"));
+    assert_eq!(
+        listed
+            .iter()
+            .map(|c| (c.name.as_str(), c.cid.as_deref()))
+            .collect::<Vec<_>>(),
+        vec![("greet", Some(cid(1).as_str()))],
+        "{who}: the command keeps its note of the chat"
+    );
+    assert_eq!(
+        store
+            .watched("alice", "acme")
+            .unwrap_or_else(|e| panic!("{who}: the watched read: {e}")),
+        BTreeSet::from([431]),
+        "{who}: the ticket stays watched"
+    );
+    assert_eq!(
+        store
+            .watchers("acme", 431)
+            .unwrap_or_else(|e| panic!("{who}: the watchers read: {e}"))
+            .iter()
+            .map(|(_, c)| c.as_str())
+            .collect::<Vec<_>>(),
+        vec![cid(1).as_str()],
+        "{who}: the watch row stands"
+    );
+    assert_eq!(
+        store
+            .files("alice", &cid(1), &["f1".to_owned()])
+            .unwrap_or_else(|e| panic!("{who}: the files read: {e}")),
+        vec![File {
+            id: "f1".to_owned(),
+            name: "note.txt".to_owned(),
+            kind: "text/plain".to_owned(),
+            size: 5,
+        }],
+        "{who}: the attachment's row stands"
+    );
+}
+
+#[test]
+fn a_removal_of_another_factory_touches_nothing() {
+    ask_both(case_removal_of_another_factory_touches_nothing);
 }
