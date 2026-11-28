@@ -415,10 +415,10 @@ pub(crate) async fn run(
         return false;
     };
     // A chat once shaped stays shaped: its earlier lines and its draft may
-    // hold a plugin's words, whatever this turn's skills read.
+    // hold a plugin's words, whatever this turn's skills read. An
+    // unreadable draft gives none, as no draft does (OB-73).
     let draft = chat
-        .draft
-        .as_ref()
+        .draft()
         .and_then(|d| d.shaped.as_ref())
         .map(|s| s.labels.clone());
     shaping.keep(
@@ -451,7 +451,7 @@ pub(crate) async fn run(
     // An answer that speaks of a button it did not offer is sent back once.
     let mut nudged = false;
     // What the turn could not do, and whether trying again may help.
-    let mut failed: Option<(&str, bool)> = None;
+    let mut failed: Option<(String, bool)> = None;
     for round in 0..TOOL_ROUNDS {
         let last = round + 1 == TOOL_ROUNDS;
         let offered = if last {
@@ -465,7 +465,7 @@ pub(crate) async fn run(
             .stores
             .uses_since(&login, Use::Tokens, now - decide::limits::DAY_MS)
         else {
-            failed = Some((FAILED, true));
+            failed = Some((FAILED.to_owned(), true));
             break;
         };
         if let Err(r) =
@@ -477,7 +477,7 @@ pub(crate) async fn run(
         let answer = match app.model.ask(&messages, &offered).await {
             Ok(a) => a,
             Err(Failure::Busy) => {
-                failed = Some((BUSY, true));
+                failed = Some((BUSY.to_owned(), true));
                 break;
             }
             Err(Failure::Unreadable { tokens }) => {
@@ -491,11 +491,11 @@ pub(crate) async fn run(
                 {
                     eprintln!("tehas-obeya: an unreadable answer could not be counted");
                 }
-                failed = Some((FAILED, true));
+                failed = Some((FAILED.to_owned(), true));
                 break;
             }
             Err(Failure::Other) => {
-                failed = Some((FAILED, true));
+                failed = Some((FAILED.to_owned(), true));
                 break;
             }
         };
@@ -505,7 +505,7 @@ pub(crate) async fn run(
             .used(&login, Use::Tokens, answer.tokens, app.now())
             .is_err()
         {
-            failed = Some((FAILED, true));
+            failed = Some((FAILED.to_owned(), true));
             break;
         }
         if answer.calls.is_empty() || answer.cut {
@@ -634,11 +634,11 @@ fn write(
     mode: &Mode,
     reply: Option<String>,
     left: Left,
-    failed: Option<(&str, bool)>,
+    failed: Option<(String, bool)>,
     shaping: &decide::skills::Shaping,
 ) -> bool {
     if let Some((why, retry)) = failed {
-        could_not(app, login, factory, cid, why, retry);
+        could_not(app, login, factory, cid, &why, retry);
         return false;
     }
     let mut text = decide::presses::own_names(&reply.unwrap_or_default());
