@@ -415,10 +415,10 @@ pub(crate) async fn run(
         return false;
     };
     // A chat once shaped stays shaped: its earlier lines and its draft may
-    // hold a plugin's words, whatever this turn's skills read.
+    // hold a plugin's words, whatever this turn's skills read. An
+    // unreadable draft gives none, as no draft does (OB-73).
     let draft = chat
-        .draft
-        .as_ref()
+        .draft()
         .and_then(|d| d.shaped.as_ref())
         .map(|s| s.labels.clone());
     shaping.keep(

@@ -523,8 +523,8 @@
 # total by 15; each line, which had no room, is raised by exactly that. The
 # chat's island fits under its own line.
 library solid 123689
-page obeya 219244 59699
-total obeya 412314 111409
+page obeya 219783 59699
+total obeya 412853 111751
 # Raised for OB-88, a correctness fix under the owner's ruling of
 # 2026-11-26 (hard rule 1; the owner, 2026-11-26): a press made, a reply
 # sent or a close made in a filed draft's chat keeps the person in the
@@ -542,7 +542,7 @@ lazy debug 9196
 lazy dock 10264
 lazy edit 5141
 lazy kit/events 2913
-lazy draft 5753
+lazy draft 6095
 lazy list 16192
 lazy log 17889
 lazy mega 15484
