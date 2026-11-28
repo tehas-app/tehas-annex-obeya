@@ -31,8 +31,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use hyper::Method;
+use obeya_port::store::Ledger as _;
 use obeya_port::store::Use;
-use obeya_store::Store as _;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
@@ -441,8 +441,7 @@ async fn an_unreadable_answer_with_no_usage_charges_the_requests_max_tokens() {
     };
     let lines = say("First words").await;
     assert_eq!(lines[1]["text"], obeya::turn::FAILED);
-    let p = w.store.person("alice").unwrap();
-    assert_eq!(p.uses_since(Use::Tokens, 0), Ok(max));
+    assert_eq!(w.store.uses_since("alice", Use::Tokens, 0), Ok(max));
     let lines = say("Second words").await;
     assert_eq!(
         lines[1]["text"],

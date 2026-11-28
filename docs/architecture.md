@@ -378,7 +378,7 @@ virtual workspace. It names every member and has no `default-members`.
 | --- | --- | --- | --- | --- |
 | `obeya-core` (`crates/core`) | Industry's answers and Obeya's asks as types (`answers`, `asks`); industry's sentences in Obeya's words (`plain`); the outcomes of an ask (`outcomes`: `Fail`, `Down`, `Refusal`, `Why`); the pure decisions (`decide` and its 20 modules, `related`, `bridge`); `digest` (`hex`, `sha256`, from lib.rs) | none | serde, serde_json, ring | O7.4 |
 | `obeya-port` (`crates/port`) | The ports in Obeya's terms: the `Industry` trait and `On`; the model port (`model`); memory's port (`Memory`, `memory::Fail`, `Doc`, `Hit`) and, since OB-15, memory's narrow store port (`memory::Index`, `Find`); since OB-61 the secure random source (`random`: `Random`, `random::Failed`); since OB-77a the store port (`store`: the five part traits `Chats`, `Lines`, `Records`, `Ledger` and `Shared`, the whole `Store`, and the answer types they name, in Obeya's words, beside the traits, with the outcome `Fail`); `Fut`; `Secret` | core | serde, serde_json, tokio (`sync` alone, for the hints' receiver); serde since OB-77a, for the pages' `Serialize` types | O7.5 |
-| `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Store`, `Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index`; since OB-16b split by what it keeps, a move; since OB-77a the answer types are owned by the port, named at the crate that owns them with no re-export (the tehas-8d ruling of 2026-11-28), while `lib.rs` keeps how a file is opened, and `shared.rs`, `chats.rs`, `lines.rs`, `index.rs`, `records.rs` and `person.rs` each part's reads and writes | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
+| `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index`; since OB-16b split by what it keeps, a move; since OB-77a the answer types are owned by the port, named at the crate that owns them with no re-export (the tehas-8d ruling of 2026-11-28); since OB-77f the port's `Store` is the one store trait, answered by `SqliteStore`, `own` and `Shared` in `shared.rs` with the parts beside it, and `lib.rs` keeps no store trait of its own: it keeps how a file is opened, and `shared.rs`, `chats.rs`, `lines.rs`, `index.rs`, `records.rs` and `person.rs` each part's reads and writes | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
 | `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory`; since OB-61 `origin` (`authority`, `host`), the one reading of an origin, which industry's adapter and the config's check share | core, port (the store until OB-15) | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
 | `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `assets` with `build.rs`, `html` (`html::escape`, since OB-74b), `secrets`, `clock`, `random` (`random::System`, the `Random` port's answer from `ring`'s system source, since OB-61, and since OB-62a the helpers `random::bytes` and `random::id`); `main.rs` and the one binary, `tehas-obeya`; `tests/it` | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
 
@@ -584,7 +584,7 @@ move, the frozen list, is written out under "Contract" below.
 | Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Outcome`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | no signature since OB-10b: a result is `tools::Outcome`, the answers each tool gives as types that write the JSON the model read before (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields; 17 signatures at O7.8). Three private fields still hold `Value`, industry's parts passed through as they came: `Viewed.actions`, `Viewed.millwright` and `Viewed.waits`, on the R4 pass-through list below, which waits for the PM's yes; `ProgressRead.says` and `Blueprint.drafted` are read as types since #316 (`Option<String>`: what does not read is null, never a default) | signatures done (OB-10b); the three fields wait for the yes |
 | `Index` (`crates/port/src/memory.rs`, since OB-15), memory's narrow store port | `keep`, `find(&Find)`, `kept`, `forget`, `forget_all`, `home`; `Find` is `Prefixes` or `AnyWord`, words, never a query language | `SqliteStore` (`crates/store/src/index.rs` since OB-16b), in each person's own file, the FTS5 expression its own; the program hands memory's adapters the `Store`, of which `Index` is a supertrait | `FakeIndex` (`tests/it/common.rs`), each person's lines in a list with no store under it, and a failure every call plays once set; `FakeStore` answers it too, behind its `StorePlay::Person` play (`tests/it/memory.rs`) | yes; `memory::Fail::Down` for any failure of the store, which does not retry (Departures (R6)) | none | done (OB-15) |
 | `Memory` (`crates/port/src/memory.rs`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` (`crates/adapters/src/memory.rs`) | `FakeMemory` (`tests/it/common.rs`, O6.12): the local index, or a failure play (`Never`, `Late`, `Unreadable`, since OB-63 `Refused`) on every call, or `MeaningDown` on the search by meaning alone; `LocalMemory` on a temporary store, and since OB-15 on `FakeIndex`, the narrow port's fake; fake vipune programs that keep, refuse or garble (`tests/it/memory.rs`) | yes; neither adapter retries (Departures (R6)) | none; since O6.12 the outcomes are `memory::Fail` (`Down`, `Refused`, `Unreadable`), at the fork `String` | done (O6.12; port and adapters in their crates, O7.5, O7.7) |
-| `Store` (`crates/store/src/lib.rs`, obeya-store since O7.6), with `Person` | a narrow trait since O6.13b, over what the shell, a turn and memory ask of the store (since OB-15 memory asks through `Index`, the `Store`'s supertrait, alone): `person`, `login_of`, `watch`, `watchers`, `watched`, `shared_commands`, `share_command`, `remove_chat`, `clear`, `people`; 96 public items in obeya-store's lib.rs at O7.8 (95 at 532f53f1; the public-items count, `pub(crate)` among them) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a real store that plays `StorePlay::Shared(StoreFail)` on the shared file's reads or `StorePlay::Person(StoreFail)` on opening a person's store (since OB-69 `StorePlay::Removal(StoreFail)` on `remove_chat` and `clear` alone), with one test per play through the app; the contract test on the real file with its failure plays (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table), the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above); since OB-10d + OB-13c none but #271's verbatim refusal of 2026-11-26: `Record` is a type, its kind `RecordKind` and its data `RecordData`, `Rest` passes through (the R4 pass-through list), and `Sent`'s `refused` keeps the refusal's error as it came, whole pass-through on the per-item floor list (OB-10e), whose yes sits with the beta boss since ruling Q15, 2026-11-26 | O3; done in O7 (obeya-store, O7.6) |
+| `Store` (`crates/port/src/store.rs`, since OB-77a; answered whole by `obeya-store` since OB-77f), the adapter keeping `Person` | the one store trait since OB-77f, in Obeya's terms: the five parts `Chats`, `Lines`, `Records`, `Ledger` and `Shared` as supertraits, and `own` beside them, the gate the shell and a turn ask before a call that must not be answered from a store it cannot read (hard rule 4); what the shell, a turn and memory ask of the store, each call naming the login (since OB-15 memory asks through `Index`, the `Store`'s supertrait, alone); the old `person`, answering `Arc<Person>`, is the adapter's own, named by `SqliteStore` alone, and its opening answers through the port as `own`; the answer types belong to the port (OB-77a) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a full fake of the port since OB-77f (R7, the tehas-8d ruling of 2026-11-28): each person's chats, lines, files, own commands, anchors, recents, uses, tour mark and memory rows, and the shared file's people, watch and command rows, all in the fake's own maps, answering the adapter's observable semantics (the newest-first list, the version a line moves, a missing chats row as `Unwritable`); no `SqliteStore` under it; it plays `StorePlay::Shared(StoreFail)` on the shared file's reads and the sharing of a command, `StorePlay::Person(StoreFail)` on the opening `own` counts and the person's own calls answer, `StorePlay::AfterRemoval(StoreFail)` on what a removal does after its commit, and `StorePlay::Records` (since OB-69 `StorePlay::Removal`), with one test per play through the app; the corruption and contract tests over the real file (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table) ask the adapter directly, the world they run on being `World::over_real_store`, the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above); since OB-10d + OB-13c none but #271's verbatim refusal of 2026-11-26: `Record` is a type, its kind `RecordKind` and its data `RecordData`, `Rest` passes through (the R4 pass-through list), and `Sent`'s `refused` keeps the refusal's error as it came, whole pass-through on the per-item floor list (OB-10e), whose yes sits with the beta boss since ruling Q15, 2026-11-26 | O3; done in O7 (obeya-store, O7.6) |
 | The live hub (`live::Hub`, `src/live.rs`) | `to_person`, `to_factory`, `listen_person`, `listen_factory`, `watching`, `listening` | tokio broadcast; `ChannelBody` | none; tests read the stream through `App::handle` | yes | none since O8.7: `Event` carries `News`; at the fork every event, live.rs 4 signatures, 1 field | done (O8.7) |
 | The page API, inbound (`App::handle`, `src/web.rs:616`; `api::route`, `src/web/api.rs:78`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | none since OB-10a: each route reads its body into its own type (`src/web/requests.rs`) and refuses one that does not read with a 400; at O7.8 the bodies were read by key, web/api.rs 19 signatures, web/chat.rs 5, web.rs 0 | O3, O4 |
 | The turn's context (`crate::web::App` in turn.rs and tools.rs) | `append`, `ticket`, `stores`, `industry`, `model`, and more | `src/web.rs` | none | no; the turn depends on the shell (R8) | `append(.., Value)`, `append_all`; turn.rs no signature since OB-10b (3 at O7.8: `system`, `fit`, `cut`); two `Brief` fields pass the answer's whole documents through (`actions`, `millwright`), on the R4 pass-through list below, and `says` and `text` are read as types since #316 (null when they do not read, never a default) | kept in the program by the O7 cut (decided 2026-11-22: the turn and the tools take `App`), not a crate seam |
@@ -1165,41 +1165,55 @@ rule 3). Held by
 `the_store_answers_memorys_port_with_words_never_fts_syntax`
 (`tests/it/memory.rs`), with every memory test as before.
 
-#### Departures (R2, R7: the wide store answers its SQLite file)
+#### Ended: the wide store answered its SQLite file (R2, R7)
 
-OB-15 ended the adapter's edge, not every gap the old departure named.
-What is left:
+Ended by OB-77f (#342), 2026-11-28, the sixth and last lane of the OB-77
+store-parts programme (tehas-8d's rulings of 2026-11-28, cross-session,
+the session ledger). At the fork the wide `Store` trait lived in
+`obeya-store` beside its one adapter and answered concrete types:
+`Store::person` answered `Arc<Person>`, the SQLite file itself, and
+`FakeStore` was a real `SqliteStore` on a temporary folder that failed
+where a test set it, not a fake of a trait (R7). OB-15 had ended only
+memory's edge, the one that made obeya-adapters depend on obeya-store;
+OB-16b split the store by what it keeps, a move (R9); OB-77a put the
+store port and its answer types in `obeya-port`, the types named at the
+port that owns them with no re-export (the tehas-8d shape-B ruling of
+2026-11-28); OB-77b to OB-77e moved each caller group of the five parts
+behind the port; OB-77f contracts the wide trait.
 
-- The wide `Store` trait, which the shell and a turn use, is still in
-  `obeya-store` beside its one adapter, and still answers concrete
-  types: `Store::person` answers `Arc<Person>`, the SQLite file itself.
-  The SQLite stores' tables are an outside system (Outside names), so R2
-  still asks a port in Obeya's terms of what the shell and a turn read
-  through it.
-- `FakeStore` is still a real `SqliteStore` on a temporary folder that
-  fails where a test sets it, not a fake of a trait (R7). The brief's
-  OB-15 item said "the tests' `FakeStore` becomes a fake of that port";
-  what landed is a separate fake of the narrow port, `FakeIndex`, used
-  by the memory tests, while `FakeStore` passes `Index` through to the
-  real store and `World` and every app-level test run memory over it.
-  That reading is the builder's, put to the brief's owner (work-69) on
-  the review list; until it is accepted the item stays open here.
-
-- Cause: OB-15 was cut to memory's index, the one edge that made
-  obeya-adapters depend on obeya-store; the wide trait's reads (chats,
-  lines, debug records, the shared file) were left for the store's split.
-- End: beta.3, with OB-16b, which splits the store by what it
-  keeps behind OB-15's port: each part answers a port in Obeya's terms
-  in place of `Arc<Person>`, and `FakeStore` becomes a fake of those
-  ports. If OB-16b is re-dated under Q2, this departure is re-dated with
-  it, by the same recorded amendment.
-- Left after OB-16b: OB-16b is the split alone, a move (R10), so no
-  pull request mixes it with a behaviour change. The parts it made
-  (`chats.rs`, `lines.rs`, `records.rs`, `person.rs`, `shared.rs`) still
-  answer through `Arc<Person>`, and `FakeStore` is still a real store.
-  Each part answering a port in Obeya's terms, and `FakeStore` becoming a
-  fake of those ports, is the change that follows the move, in a pull
-  request of its own.
+Now the port's `Store` (`crates/port/src/store.rs`) is the one store
+trait: the five parts `Chats`, `Lines`, `Records`, `Ledger` and
+`Shared`, as supertraits, with `own`, the gate that says whether a
+person's store opens, asked before a call that must not be answered
+from a store it cannot read (hard rule 4). `obeya-store`'s `lib.rs`
+keeps no store trait of its own, only `SqliteStore`, `Person` and
+how a file is opened: `SqliteStore` answers the whole port, `own` and
+`Shared` in `shared.rs` and the other parts beside them, and
+`SqliteStore::person`, which hands out the SQLite file itself, is the
+adapter's own, named by no one but the adapter and its contract tests.
+The shared part answers its port, and the removals ask the fake's own
+state: `FakeStore` is a full fake of the port. What it keeps in its own
+memory: each person's chats (with the waiting a turn leaves), lines
+per chat (`at`, who, text, and the debug data as the file writes it),
+attachments (the chat, name, kind and size of each), own commands,
+anchors, the tour mark, the tickets opened lately, the uses the limits
+count and memory's rows; and, in the file every person shares, the
+people seen, the watch rows and the shared commands. The fakes of
+`StorePlay` (`Shared`, `Person`, `Removal`, `AfterRemoval`, `Records`)
+are plays over those maps, taken once and never held across another,
+and `opened` is the fake's own counter, moved by `own` and memory's
+index calls as the old pass-through moved it. The tests that corrupt a
+file, or play what no map can hold, ask the adapter directly:
+`World::over_real_store` opens a real `SqliteStore` under the app and
+makes the fake answer nothing, and the memory tests that answered the
+index over a real file (the contract half of
+`the_store_answers_memorys_port_with_words_never_fts_syntax`, `home`
+equal to the person's root)
+now sit beside the contract tests in `tests/it/store.rs` (R7). The
+delegations OB-77c to OB-77e left to the real store, where in-memory
+rows would have broken R10, end here: the ruling of 2026-11-28 keeps
+them as the way the parts landed and names this lane the full-fake end
+state.
 
 #### Ended: decisions in the shell (R3)
 

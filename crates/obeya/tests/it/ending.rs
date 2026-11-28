@@ -16,7 +16,8 @@ use obeya_core::asks::{
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail};
 use obeya_port::industry::{Industry, On};
-use obeya_store::{SqliteStore, Store};
+use obeya_port::store::Store;
+use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 
 use crate::common::{KEY, NOW, Script, TestDir, site};

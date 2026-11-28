@@ -14,9 +14,9 @@ use obeya_adapters::memory::LocalMemory;
 use obeya_core::answers::{self, Flow};
 use obeya_core::asks::AsCame;
 use obeya_port::store::{
-    Chat, ChatKind, Given, Line, Record, RecordData, RecordKind, Sent, Speaker,
+    Chat, ChatKind, Given, Line, Record, RecordData, RecordKind, Sent, Shared, Speaker,
 };
-use obeya_store::{SqliteStore, Store};
+use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 
 use crate::common::{TestDir, site};
@@ -321,6 +321,9 @@ fn a_short_record_says_where_it_begins_and_what_was_not_read() {
 
 struct Fx {
     app: Arc<App>,
+    /// The store itself, which these tests ask directly for what the
+    /// debug output read (a contract of the adapter, not of the world).
+    stores: Arc<SqliteStore>,
     world: Arc<Sample>,
     _dir: TestDir,
 }
@@ -328,8 +331,7 @@ struct Fx {
 impl Fx {
     fn new() -> Fx {
         let dir = TestDir::new();
-        let stores: Arc<dyn Store> =
-            Arc::new(SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap());
+        let stores = Arc::new(SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap());
         let world = Arc::new(Sample::new());
         let mut s = site();
         s.factories = [(fixture::FACTORY.to_owned(), Factory { dashboard: None })]
@@ -341,7 +343,7 @@ impl Fx {
                 Arc::new(FixtureIndustry(Arc::clone(&world))),
                 Arc::new(FixtureModel(Arc::clone(&world))),
                 Arc::new(LocalMemory::new(stores.clone())),
-                stores,
+                stores.clone(),
                 None,
             )
             .with_fixture(Arc::clone(&world), Duration::from_millis(10)),
@@ -349,6 +351,7 @@ impl Fx {
         fixture::seed(&world, &*app.stores, &*app.memory, false, app.now()).unwrap();
         Fx {
             app,
+            stores,
             world,
             _dir: dir,
         }
@@ -410,7 +413,7 @@ async fn with_the_setting_off_nothing_shows_and_nothing_more_is_kept() {
         404
     );
     let cid = fx.talk("How is it going?").await;
-    let p = fx.app.stores.person("alice").unwrap();
+    let p = fx.stores.person("alice").unwrap();
     assert_eq!(p.records(&cid).unwrap(), Vec::new());
     assert!(fx.world.filed().is_empty());
 }
@@ -425,7 +428,7 @@ async fn the_output_holds_the_viewers_own_chat_and_never_anothers_or_a_secret() 
     let cid = fx
         .talk(&format!("How is it going? GITHUB_TOKEN={ghp}"))
         .await;
-    let p = fx.app.stores.person("alice").unwrap();
+    let p = fx.stores.person("alice").unwrap();
     let kept = p.records(&cid).unwrap();
     assert!(
         kept.iter()
@@ -495,7 +498,7 @@ async fn a_press_is_kept_with_its_answer_or_its_refusal() {
         )
         .await;
     assert_eq!((s1, s2), (200, 409));
-    let p = fx.app.stores.person("alice").unwrap();
+    let p = fx.stores.person("alice").unwrap();
     let sent: Vec<Sent> = p
         .records(&cid)
         .unwrap()

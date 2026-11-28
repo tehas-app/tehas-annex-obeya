@@ -25,21 +25,20 @@ mod person;
 mod records;
 mod shared;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use obeya_port::memory::Index;
 use rusqlite::Connection;
 
 // The answer types are owned by the store port (OB-77a, R2); this adapter
 // names them at the crate that owns them, and so does every caller (PM
 // ruling of 2026-11-28, shape B: no re-export, the import lines moved).
-use obeya_port::store::{
-    Chats, Cleared, Command, Fail as StoreFail, Ledger, Lines, Records, Removal,
-};
+// OB-77f: the port's `Store` is the one store trait; what is left here is
+// the adapter's own `SqliteStore` and `Person`, named by no one but it.
+use obeya_port::store::{Cleared, Command, Fail as StoreFail, Removal};
 
 const PERSON_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS chats (cid TEXT PRIMARY KEY, factory TEXT NOT NULL, helper TEXT NOT NULL,
@@ -263,47 +262,6 @@ pub struct SqliteStore {
     people: Mutex<HashMap<String, Arc<Person>>>,
     /// Stamps when a person was last seen, in milliseconds.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
-}
-
-/// The store as the shell and a turn use it: a person's own store, and
-/// the file every person shares. Every store keeps memory's index too,
-/// through memory's port, which is all memory's adapters see of it.
-/// `SqliteStore` is its adapter; the tests' `FakeStore` plays its failures.
-pub trait Store: Index + Chats + Lines + Records + Ledger + Send + Sync {
-    /// The store of `login`, opened on first use.
-    fn person(&self, login: &str) -> Result<Arc<Person>, StoreFail>;
-    /// The login of a file key, for a person who has been here.
-    fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail>;
-    /// Notes that chat `cid` of `login` is about `issue`.
-    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), StoreFail>;
-    /// The chats about `issue`: (file key, chat id).
-    fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail>;
-    /// The tickets `login` has a chat about in `factory`.
-    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail>;
-    /// The commands shared in `factory`.
-    fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail>;
-    /// Shares a command, or stops sharing it when `text` is None.
-    fn share_command(
-        &self,
-        factory: &str,
-        name: &str,
-        by: &str,
-        text: Option<&str>,
-        at: i64,
-    ) -> Result<(), StoreFail>;
-    /// Removes one chat of `login` and everything of it. False when it is
-    /// not theirs. A failure is a removal that did not happen.
-    fn remove_chat(
-        &self,
-        login: &str,
-        factory: &str,
-        cid: &str,
-    ) -> Result<Removal<bool>, StoreFail>;
-    /// Clears `login`'s history in every factory. A failure is a clearing
-    /// that did not happen.
-    fn clear(&self, login: &str) -> Result<Removal<Cleared>, StoreFail>;
-    /// Who has been here, as (key, login).
-    fn people(&self) -> Result<Vec<(String, String)>, StoreFail>;
 }
 
 pub struct Person {

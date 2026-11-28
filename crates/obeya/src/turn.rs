@@ -90,7 +90,7 @@ fn failed_data() -> LineData {
 
 /// Marks every turn a restart cut short as failed, with the line a failed
 /// turn leaves, so no chat stays busy. How many it marked.
-pub fn recover(stores: &dyn obeya_store::Store, now: i64) -> Result<usize, String> {
+pub fn recover(stores: &dyn obeya_port::store::Store, now: i64) -> Result<usize, String> {
     let data = failed_data();
     let mut n = 0;
     for (_, login) in stores.people()? {

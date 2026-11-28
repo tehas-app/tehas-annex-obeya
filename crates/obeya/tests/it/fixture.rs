@@ -13,14 +13,17 @@ use obeya_core::answers::{self as a, Answered, View};
 use obeya_core::asks::{self as k, Press};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::{Industry, On};
-use obeya_port::store::Use;
-use obeya_store::{SqliteStore, Store};
+use obeya_port::store::{Ledger, Use};
+use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 
 use crate::common::{NOW, TestDir, site};
 
 struct Fx {
     app: Arc<App>,
+    /// The store itself, which a test asks directly for the uses a reset
+    /// must forget (a contract of the adapter, not of the world).
+    stores: Arc<SqliteStore>,
     _dir: TestDir,
 }
 
@@ -38,8 +41,7 @@ impl Fx {
     /// As `with`, with App and its seed on `clock`.
     fn at(industry: Arc<dyn Industry>, world: Arc<Sample>, clock: fn() -> i64) -> Fx {
         let dir = TestDir::new();
-        let stores: Arc<dyn Store> =
-            Arc::new(SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap());
+        let stores = Arc::new(SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap());
         let mut s = site();
         s.factories = [(fixture::FACTORY.to_owned(), Factory { dashboard: None })]
             .into_iter()
@@ -50,14 +52,18 @@ impl Fx {
                 industry,
                 Arc::new(FixtureModel(Arc::clone(&world))),
                 Arc::new(LocalMemory::new(stores.clone())),
-                stores,
+                stores.clone(),
                 None,
             )
             .with_clock(clock)
             .with_fixture(Arc::clone(&world), Duration::from_millis(10)),
         );
         fixture::seed(&world, &*app.stores, &*app.memory, false, app.now()).unwrap();
-        Fx { app, _dir: dir }
+        Fx {
+            app,
+            stores,
+            _dir: dir,
+        }
     }
 
     async fn call(&self, method: Method, path: &str, body: Option<Value>) -> (u16, Value) {
@@ -593,11 +599,15 @@ async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
 #[tokio::test]
 async fn reset_forgets_the_message_limit() {
     let fx = Fx::new();
-    let p = fx.app.stores.person(fixture::LOGIN).unwrap();
-    p.used(Use::Message, 30, obeya::clock::now_ms()).unwrap();
-    assert_eq!(p.uses_since(Use::Message, 0), Ok(30));
+    fx.stores
+        .used(fixture::LOGIN, Use::Message, 30, obeya::clock::now_ms())
+        .unwrap();
+    assert_eq!(
+        fx.stores.uses_since(fixture::LOGIN, Use::Message, 0),
+        Ok(30)
+    );
     fx.call(Method::POST, "/fixture/reset", None).await;
-    assert_eq!(p.uses_since(Use::Message, 0), Ok(0));
+    assert_eq!(fx.stores.uses_since(fixture::LOGIN, Use::Message, 0), Ok(0));
 }
 
 #[tokio::test]

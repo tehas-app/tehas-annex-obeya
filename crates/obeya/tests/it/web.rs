@@ -4,7 +4,7 @@ use obeya_core::asks::{
 };
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Refusal, Why};
-use obeya_port::store::{Fail as StoreFail, Line, LineData, Speaker};
+use obeya_port::store::{Fail as StoreFail, Ledger, Line, LineData, Lines, Speaker};
 use serde_json::{Value, json};
 
 use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
@@ -13,6 +13,15 @@ const F: &str = "/api/f/acme";
 
 async fn signed_in() -> (World, String) {
     let w = World::new();
+    let c = w.sign_in("alice").await;
+    (w, c)
+}
+
+/// As [`signed_in`], over the real store: the tests that play what the
+/// adapter cannot read or keep corrupt its files there (OB-77f), as the
+/// contract tests do.
+async fn signed_in_real() -> (World, String) {
+    let w = World::over_real_store();
     let c = w.sign_in("alice").await;
     (w, c)
 }
@@ -942,7 +951,7 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
 /// press sends the same draft id, which industry files once.
 #[tokio::test]
 async fn a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
     w.model.push(calls(
         "Here is the draft.",
@@ -962,9 +971,9 @@ async fn a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed() {
     w.app.settled().await;
     let got = chat(&w, &c, &cid).await;
     assert_eq!(got["chat"]["draft"], "open");
-    crate::store::refuse_filed(w.app.stores.as_ref(), "alice");
-    crate::store::refuse_line_data(w.app.stores.as_ref(), "alice");
-    crate::store::refuse_notes(w.app.stores.as_ref(), "alice");
+    crate::store::refuse_filed(w.real(), "alice");
+    crate::store::refuse_line_data(w.real(), "alice");
+    crate::store::refuse_notes(w.real(), "alice");
     w.industry.set(
         Ask::File,
         json!({"number": 442, "url": "u", "subs": [], "epic": null,
@@ -1017,7 +1026,7 @@ async fn a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed() {
 /// takes no command answers the press as failed, with no note.
 #[tokio::test]
 async fn a_command_the_team_file_cannot_take_is_never_said_shared() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
     w.call(
         Method::POST,
@@ -1054,13 +1063,7 @@ async fn a_command_the_team_file_cannot_take_is_never_said_shared() {
         "{}",
         got["lines"]
     );
-    let mine = w
-        .app
-        .stores
-        .person("alice")
-        .unwrap()
-        .commands("acme")
-        .unwrap();
+    let mine = w.real().commands("alice", "acme").unwrap();
     assert!(mine.iter().any(|c| c.name == "standup" && !c.shared));
 }
 
@@ -1266,10 +1269,10 @@ async fn the_message_limit_says_which() {
 
 #[tokio::test]
 async fn a_message_that_cannot_be_counted_is_not_sent() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
     // The person's store takes everything but a use.
-    crate::store::refuse_uses(w.app.stores.as_ref(), "alice");
+    crate::store::refuse_uses(w.real(), "alice");
     w.model.says("It should not be asked.");
     let r = w
         .call(
@@ -1292,7 +1295,7 @@ async fn a_message_that_cannot_be_counted_is_not_sent() {
 
 #[tokio::test]
 async fn a_shared_command_that_cannot_be_read_is_not_called_missing() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
     crate::store::break_shared_commands(&w.dir.path().join("state"));
     w.call(
@@ -1361,6 +1364,27 @@ async fn a_person_store_that_cannot_be_opened_is_never_an_empty_chat() {
 }
 
 #[tokio::test]
+async fn a_line_asked_by_seq_zero_answers_none_never_the_first_line() {
+    // The file numbers lines from 1 (`WHERE seq = ?2`), so seq 0 is no
+    // line at all; the fake answers it the same, over the same port
+    // (OB-77f review). The press-line route takes seq from the body.
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.store
+        .append(
+            "alice",
+            &cid,
+            1,
+            Speaker::Person,
+            "Hello",
+            LineData::default(),
+        )
+        .unwrap();
+    assert!(w.store.line("alice", &cid, 1).unwrap().is_some());
+    assert_eq!(w.store.line("alice", &cid, 0).unwrap(), None);
+}
+
+#[tokio::test]
 async fn the_state_with_the_store_unopenable_is_refused_not_empty() {
     // Fail closed (hard rule 4), the ledger parts: with the person's
     // store unopenable the state is refused as it always was, never
@@ -1421,6 +1445,42 @@ async fn a_command_read_from_an_unopenable_store_is_refused_not_none() {
 }
 
 #[tokio::test]
+async fn a_debug_output_from_an_unopenable_store_is_refused_not_empty() {
+    // Fail closed (hard rule 4), the lines path: the debug output (D17)
+    // reads the viewer's chats, their lines and their records. With the
+    // person's store unopenable the output is refused, never drawn as a
+    // chat log that only holds what the flow gives.
+    let mut debug = crate::common::site();
+    debug.obeya.experimental = true;
+    let w = World::with_site(debug);
+    let c = w.sign_in("alice").await;
+    w.model.says("It waits for a person.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    w.industry.set(
+        Ask::Flow(431),
+        json!({"api": 1, "issue": 431, "events": [], "capped": false, "unread": []}),
+    );
+    let got = chat(&w, &c, &cid).await;
+    assert!(
+        got["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["who"] == "helper"),
+        "{got}"
+    );
+    w.store.play(StorePlay::Person(StoreFail::Corrupt));
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431/debug"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
 async fn a_search_with_the_store_unopenable_is_never_nothing_found() {
     // Fail closed (hard rule 4): with the person's store unopenable and a
     // words search that finds nothing in memory, the search says it cannot
@@ -1436,10 +1496,10 @@ async fn a_search_with_the_store_unopenable_is_never_nothing_found() {
 
 #[tokio::test]
 async fn a_chat_that_cannot_be_read_is_never_a_chat_not_here() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, _) = new_chat(&w, &c).await;
     w.app.settled().await;
-    crate::store::garble_chat(w.app.stores.as_ref(), "alice", &cid);
+    crate::store::garble_chat(w.real(), "alice", &cid);
     let r = w
         .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
         .await;
@@ -1448,7 +1508,7 @@ async fn a_chat_that_cannot_be_read_is_never_a_chat_not_here() {
 
 #[tokio::test]
 async fn lines_that_cannot_be_read_are_never_an_empty_chat() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
     w.model.says("It is on track.");
     w.call(
@@ -1459,7 +1519,7 @@ async fn lines_that_cannot_be_read_are_never_an_empty_chat() {
     )
     .await;
     w.app.settled().await;
-    crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    crate::store::garble_lines(w.real(), "alice", &cid);
     let r = w
         .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
         .await;
@@ -1468,14 +1528,14 @@ async fn lines_that_cannot_be_read_are_never_an_empty_chat() {
 
 #[tokio::test]
 async fn a_ticket_chat_that_cannot_be_read_is_not_made_again() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let r = w
         .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
     w.app.settled().await;
-    let stores = w.app.stores.as_ref();
+    let stores = w.real();
     let kept = crate::store::chats_kept(stores, "alice");
     crate::store::garble_chat(stores, "alice", &cid);
     let r = w
@@ -3131,9 +3191,9 @@ async fn the_helper_cannot_offer_a_close() {
 
 #[tokio::test]
 async fn own_commands_that_cannot_be_read_are_never_no_such_command() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
-    crate::store::garble_commands(w.app.stores.as_ref(), "alice", "acme");
+    crate::store::garble_commands(w.real(), "alice", "acme");
     w.call(
         Method::POST,
         &format!("{F}/chats/{cid}/say"),
@@ -3149,7 +3209,7 @@ async fn own_commands_that_cannot_be_read_are_never_no_such_command() {
 
 #[tokio::test]
 async fn no_own_command_is_still_no_such_command() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
     w.call(
         Method::POST,
@@ -3167,7 +3227,7 @@ async fn no_own_command_is_still_no_such_command() {
 /// The helper's `read_chat` of a chat, its lines garbled first or not:
 /// what the tool answered.
 async fn read_chat_with(garbled: bool) -> String {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
     w.model.says("It is on track.");
     w.call(
@@ -3179,7 +3239,7 @@ async fn read_chat_with(garbled: bool) -> String {
     .await;
     w.app.settled().await;
     if garbled {
-        crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+        crate::store::garble_lines(w.real(), "alice", &cid);
     }
     let (next, v) = new_chat(&w, &c).await;
     w.model
@@ -3219,7 +3279,7 @@ async fn a_helper_reading_a_chat_that_reads_gets_its_lines() {
 /// turn; with the chat's lines garbled first or not. Whether the model was
 /// asked.
 async fn turn_with(garbled: bool) -> bool {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (other, _) = new_chat(&w, &c).await;
     let (cid, v) = new_chat(&w, &c).await;
     w.model.says("It is on track.");
@@ -3234,7 +3294,7 @@ async fn turn_with(garbled: bool) -> bool {
     let v = chat(&w, &c, &cid).await["chat"]["version"].clone();
     assert!(v.is_u64(), "{v}");
     if garbled {
-        crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+        crate::store::garble_lines(w.real(), "alice", &cid);
     }
     let before = w.model.asked.lock().unwrap().len();
     w.model.says("Noted.");
@@ -3280,17 +3340,17 @@ async fn a_state_with_nothing_kept_is_empty_lists() {
 
 #[tokio::test]
 async fn chats_that_cannot_be_read_fail_the_state_never_an_empty_list() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, _) = new_chat(&w, &c).await;
     w.app.settled().await;
-    crate::store::garble_chat(w.app.stores.as_ref(), "alice", &cid);
+    crate::store::garble_chat(w.real(), "alice", &cid);
     let (status, body) = state(&w, &c).await;
     assert_eq!(status, 500, "{body}");
 }
 
 #[tokio::test]
 async fn lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
     w.model.says("It is on track.");
     w.call(
@@ -3301,22 +3361,22 @@ async fn lines_that_cannot_be_read_fail_the_state_never_a_chat_with_no_question(
     )
     .await;
     w.app.settled().await;
-    crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    crate::store::garble_lines(w.real(), "alice", &cid);
     let (status, body) = state(&w, &c).await;
     assert_eq!(status, 500, "{body}");
 }
 
 #[tokio::test]
 async fn recent_tickets_that_cannot_be_read_fail_the_state() {
-    let (w, c) = signed_in().await;
-    crate::store::garble_recent(w.app.stores.as_ref(), "alice", "acme");
+    let (w, c) = signed_in_real().await;
+    crate::store::garble_recent(w.real(), "alice", "acme");
     let (status, body) = state(&w, &c).await;
     assert_eq!(status, 500, "{body}");
 }
 
 #[tokio::test]
 async fn shared_commands_that_cannot_be_read_fail_the_state() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     crate::store::break_shared_commands(&w.dir.path().join("state"));
     let (status, body) = state(&w, &c).await;
     assert_eq!(status, 500, "{body}");
@@ -3324,8 +3384,8 @@ async fn shared_commands_that_cannot_be_read_fail_the_state() {
 
 #[tokio::test]
 async fn own_commands_that_cannot_be_read_fail_the_state_and_are_never_missing() {
-    let (w, c) = signed_in().await;
-    crate::store::garble_commands(w.app.stores.as_ref(), "alice", "acme");
+    let (w, c) = signed_in_real().await;
+    crate::store::garble_commands(w.real(), "alice", "acme");
     let (status, body) = state(&w, &c).await;
     assert_eq!(status, 500, "{body}");
     let made = w
@@ -3387,13 +3447,13 @@ async fn needs_that_cannot_be_read_fail_the_state_and_are_said_so() {
 
 #[tokio::test]
 async fn clearing_chats_that_cannot_be_read_removes_nothing() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let empty = w.clear_history(&c).await;
     assert_eq!(empty.status, 200, "{}", empty.text);
     assert_eq!(empty.body["removed"]["chats"], 0);
     let (cid, _) = new_chat(&w, &c).await;
     w.app.settled().await;
-    let stores = w.app.stores.as_ref();
+    let stores = w.real();
     crate::store::garble_chat(stores, "alice", &cid);
     let r = w.clear_history(&c).await;
     assert_eq!(r.status, 500, "{}", r.text);
@@ -3402,7 +3462,7 @@ async fn clearing_chats_that_cannot_be_read_removes_nothing() {
 
 #[tokio::test]
 async fn a_new_chat_beside_chats_that_cannot_be_read_is_not_made() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     // An untitled chat with lines: a command leaves it untitled.
     let (cid, v) = new_chat(&w, &c).await;
     w.call(
@@ -3413,7 +3473,7 @@ async fn a_new_chat_beside_chats_that_cannot_be_read_is_not_made() {
     )
     .await;
     w.app.settled().await;
-    let stores = w.app.stores.as_ref();
+    let stores = w.real();
     assert_eq!(chat(&w, &c, &cid).await["chat"]["title"], Value::Null);
     crate::store::garble_lines(stores, "alice", &cid);
     let r = w
@@ -3430,9 +3490,9 @@ async fn a_new_chat_beside_chats_that_cannot_be_read_is_not_made() {
 
 #[tokio::test]
 async fn a_file_that_cannot_be_read_is_never_a_file_not_here() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, _) = new_chat(&w, &c).await;
-    crate::store::garble_file(w.app.stores.as_ref(), "alice", &cid, "f1");
+    crate::store::garble_file(w.real(), "alice", &cid, "f1");
     for (id, want) in [("f2", 404), ("f1", 500)] {
         let v = chat(&w, &c, &cid).await["chat"]["version"].clone();
         let r = w
@@ -3449,7 +3509,7 @@ async fn a_file_that_cannot_be_read_is_never_a_file_not_here() {
 
 #[tokio::test]
 async fn a_line_that_cannot_be_read_is_never_a_line_not_here() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
     w.model.says("ok");
     w.call(
@@ -3465,14 +3525,14 @@ async fn a_line_that_cannot_be_read_is_never_a_line_not_here() {
     let at = |seq: u64| Some(json!({"seq": seq, "version": v}));
     let r = w.call(Method::POST, &press, at(99), Some(&c)).await;
     assert_eq!(r.status, 404, "{}", r.text);
-    crate::store::garble_lines(w.app.stores.as_ref(), "alice", &cid);
+    crate::store::garble_lines(w.real(), "alice", &cid);
     let r = w.call(Method::POST, &press, at(1), Some(&c)).await;
     assert_eq!(r.status, 500, "{}", r.text);
 }
 
 #[tokio::test]
 async fn pins_that_cannot_be_read_are_never_none() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let mut cids = Vec::new();
     for _ in 0..2 {
         let (cid, v) = new_chat(&w, &c).await;
@@ -3492,7 +3552,7 @@ async fn pins_that_cannot_be_read_are_never_none() {
         .call(Method::POST, &pin, Some(json!({"on": false})), Some(&c))
         .await;
     assert_eq!((none.status, none.body["pins"].clone()), (200, json!([])));
-    crate::store::garble_pin(w.app.stores.as_ref(), "alice", &cids[1]);
+    crate::store::garble_pin(w.real(), "alice", &cids[1]);
     let r = w
         .call(Method::POST, &pin, Some(json!({"on": true})), Some(&c))
         .await;
@@ -3503,7 +3563,7 @@ async fn pins_that_cannot_be_read_are_never_none() {
 /// no pin: each failed write is said, never answered as if it held.
 #[tokio::test]
 async fn a_pin_that_cannot_be_kept_is_never_answered_as_held() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let mut cids = Vec::new();
     for _ in 0..2 {
         let (cid, v) = new_chat(&w, &c).await;
@@ -3530,7 +3590,7 @@ async fn a_pin_that_cannot_be_kept_is_never_answered_as_held() {
     };
     let held = press(a, true).await;
     assert_eq!((held.status, held.body["pins"].clone()), (200, json!([a])));
-    crate::store::refuse_marks(w.app.stores.as_ref(), "alice");
+    crate::store::refuse_marks(w.real(), "alice");
     let unpin = press(a, false).await;
     let pin = press(b, true).await;
     for r in [unpin, pin] {
@@ -3548,8 +3608,8 @@ async fn a_pin_that_cannot_be_kept_is_never_answered_as_held() {
 
 /// Keeping a chat's draft on a file that takes it, or that refuses `play`;
 /// the press's status and whether the chat says it was kept.
-async fn keep_with(play: Option<fn(&dyn obeya_store::Store, &str)>) -> (u16, bool) {
-    let (w, c) = signed_in().await;
+async fn keep_with(play: Option<fn(&obeya_store::SqliteStore, &str)>) -> (u16, bool) {
+    let (w, c) = signed_in_real().await;
     let (cid, v) = new_chat(&w, &c).await;
     w.model.push(calls(
         "A draft.",
@@ -3570,7 +3630,7 @@ async fn keep_with(play: Option<fn(&dyn obeya_store::Store, &str)>) -> (u16, boo
     let got = chat(&w, &c, &cid).await;
     assert_eq!(got["chat"]["draft"], "open", "{got}");
     if let Some(play) = play {
-        play(w.app.stores.as_ref(), "alice");
+        play(w.real(), "alice");
     }
     let r = w
         .call(
@@ -3603,14 +3663,14 @@ async fn a_draft_that_cannot_be_kept_is_never_answered_as_kept() {
 
 #[tokio::test]
 async fn a_logbook_entry_of_lines_that_cannot_be_read_is_not_posted() {
-    let (w, c) = signed_in().await;
+    let (w, c) = signed_in_real().await;
     let r = w
         .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
         .await;
     assert_eq!(r.status, 200, "{}", r.text);
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
     w.app.settled().await;
-    let stores = w.app.stores.as_ref();
+    let stores = w.real();
     crate::store::garble_lines(stores, "alice", &cid);
     let r = w.remove_chat(&c, &cid, true).await;
     assert_eq!(r.status, 500, "{}", r.text);

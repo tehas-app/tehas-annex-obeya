@@ -13,7 +13,7 @@ use obeya_core::asks::{AsCame, MoveAsk, Place, ReleaseKind};
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::store::{Chat, ChatKind, Draft, LineData, Speaker};
-use obeya_store::{SqliteStore, Store};
+use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 
 use crate::common::{self, Ask, NOW, Sent, TestDir, URL, World, site};
@@ -169,10 +169,10 @@ fn a_turns_lines_and_draft_are_kept_all_or_none() {
 
 #[tokio::test]
 async fn half_a_turn_is_never_stored() {
-    let w = World::new();
+    let w = World::over_real_store();
     let c = w.sign_in("alice").await;
     let (cid, v) = new_chat(&w, &c).await;
-    break_lines(w.app.stores.as_ref(), "alice");
+    break_lines(w.real(), "alice");
     // The helper drafts a ticket and answers with a line that cannot be
     // kept: neither the answer nor the draft is stored.
     w.model.push(crate::common::calls(
@@ -200,7 +200,7 @@ async fn half_a_turn_is_never_stored() {
     assert_eq!(l[0]["text"], "Make the footer quieter");
     assert_eq!(l[1]["failed"], true);
     assert_eq!(got["chat"]["draft"], "none");
-    let p = w.app.stores.person("alice").unwrap();
+    let p = w.real().person("alice").unwrap();
     let row = p.chat("acme", &cid).unwrap().unwrap();
     assert!(row.draft.is_none());
     assert_ne!(row.title.as_deref(), Some("Quieter footer"));
@@ -208,7 +208,7 @@ async fn half_a_turn_is_never_stored() {
 
 #[tokio::test]
 async fn a_turn_in_flight_is_marked_failed_on_start() {
-    let w = World::new();
+    let w = World::over_real_store();
     let c = w.sign_in("alice").await;
     let (cid, v) = new_chat(&w, &c).await;
     let gate = Arc::new(tokio::sync::Notify::new());
@@ -225,7 +225,7 @@ async fn a_turn_in_flight_is_marked_failed_on_start() {
     // Let the turn reach the model, where it waits.
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(w.model.asked.lock().unwrap().is_empty(), "still waiting");
-    let p = w.app.stores.person("alice").unwrap();
+    let p = w.real().person("alice").unwrap();
     assert_eq!(p.turns_under_way().unwrap(), vec![cid.clone()]);
 
     // Obeya restarts while the turn waits: the same files, opened again.
@@ -269,8 +269,7 @@ async fn a_finished_turn_leaves_nothing_under_way() {
     )
     .await;
     w.app.settled().await;
-    let p = w.app.stores.person("alice").unwrap();
-    assert!(p.turns_under_way().unwrap().is_empty());
+    assert!(w.app.stores.turns_under_way("alice").unwrap().is_empty());
     assert_eq!(obeya::turn::recover(w.app.stores.as_ref(), NOW).unwrap(), 0);
 }
 
@@ -321,15 +320,17 @@ async fn the_stop_lets_a_turn_finish_within_the_grace_and_no_longer() {
             .await
             .expect("the serve returned within 30 s of the stop")
             .unwrap();
-        let p = w.app.stores.person("alice").unwrap();
         if finishes {
-            assert!(p.turns_under_way().unwrap().is_empty());
-            let l = p.lines(&cid).unwrap();
+            assert!(w.app.stores.turns_under_way("alice").unwrap().is_empty());
+            let l = w.app.stores.lines("alice", &cid).unwrap();
             assert!(l.iter().any(|l| l.text == "It stands well."), "{l:?}");
         } else {
             let took = asked.elapsed();
             assert!(took >= grace, "it returned before the grace: {took:?}");
-            assert_eq!(p.turns_under_way().unwrap(), vec![cid.clone()]);
+            assert_eq!(
+                w.app.stores.turns_under_way("alice").unwrap(),
+                vec![cid.clone()]
+            );
             gate.notify_one();
         }
     }
@@ -362,11 +363,11 @@ async fn the_gateway_out_of_reach_keeps_the_message_and_offers_try_again() {
 /// text (D31).
 #[tokio::test]
 async fn a_line_of_an_unknown_kind_reaches_the_page_and_the_next_turn() {
-    let w = World::new();
+    let w = World::over_real_store();
     let c = w.sign_in("alice").await;
     let (cid, v) = new_chat(&w, &c).await;
     later_line(
-        w.app.stores.as_ref(),
+        w.real(),
         "alice",
         &cid,
         r#"{"blocks":[{"type":"chart","series":[1,2]}]}"#,
@@ -808,10 +809,10 @@ fn logs_carry_no_message_text_login_or_session() {
 
 #[tokio::test]
 async fn search_answers_quickly_for_two_thousand_chats() {
-    let w = World::new();
+    let w = World::over_real_store();
     let c = w.sign_in("alice").await;
     // 2000 chats of six lines each, written in one go.
-    many_chats(w.app.stores.as_ref(), "alice", 2000);
+    many_chats(w.real(), "alice", 2000);
     let ask = |q: &'static str| {
         let w = &w;
         let c = c.clone();
