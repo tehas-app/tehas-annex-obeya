@@ -119,6 +119,10 @@ export function model(s, _p, now, z) {
       // A ticket in a release can be prioritized on Milestones; an epic is moved whole there.
       prio: ft && !ft.isEpic && ft.release && !isEpic(c) && !c.joined ? ft.n : null,
       logShow: !!filed && !!s.logHidden };
+    // A kept draft that does not read says so plainly: the draft box is
+    // empty, the broken text is never shown, and a draft kept again
+    // replaces it (rule 4, OB-73).
+    if (c.draft === "unreadable") m.draftUnread = "Your saved draft could not be read.";
   }
   m.progress = progress(s, null);
   // The ticket the progress is about, kept once a closed ticket has left the

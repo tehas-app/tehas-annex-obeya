@@ -267,6 +267,9 @@ export const mount = viewOn((props, ctx, host) => {
   const fill = () => { if (held) { held.hidden = !held.querySelector("button:not(.obeya-more-btn), select, a, .obeya-t-rel-l"); if (!held.hidden) fitRow(held); } };
   const mode = part(() => m().mode);
   const greeting = part(() => m().hello || null);
+  // The notice of a kept draft that does not read, drawn where the draft
+  // box stands (OB-73).
+  const draftUnread = part(() => m().draftUnread || null);
   return html`<div class="obeya-topic" id="obeya-topic">${() => topic(t().topic, t().mode)}${ships}</div>
     <div class="obeya-progress" id="obeya-progress" hidden=${() => !pn()}>${() => { const n = pn(); return untrack(() => (n ? viewed(n) : null)); }}</div>
     <div class="obeya-stream" id="obeya-stream" ref=${(/** @type {HTMLElement} */ e) => { stream = e; }}
@@ -274,7 +277,7 @@ export const mount = viewOn((props, ctx, host) => {
       mode() === "loading" ? skeleton(4, "obeya-tall")
       : html`<div class="obeya-inner">${mode() === "hello" ? () => { const g = greeting(); return g ? hello(g) : null; }
         : mode() === "missing" ? html`<div class="obeya-note">This chat is not here. <a href="./" onClick=${(/** @type {Event} */ e) => { e.preventDefault(); emit("new-chat"); }}>Start a new chat</a></div>`
-        : lines}</div>`}</div>
+        : html`${() => { const u = draftUnread(); return u ? html`<div class="obeya-draft-unread">${u}</div>` : null; }}${lines}`}</div>`}</div>
     <p class="obeya-sr" id="obeya-said" aria-live="polite">${said}</p>
     <div class="obeya-thinking" id="obeya-thinking" hidden=${() => !m().busy}><span class="obeya-dots"><i></i><i></i><i></i></span>One moment</div>
     ${composer}

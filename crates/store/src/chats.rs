@@ -1,7 +1,7 @@
 //! A person's chats: each chat's row, its version, its draft and pin, and
 //! the turns under way in it.
 
-use obeya_port::store::{Chat, ChatKind, Chats, Draft, Stale};
+use obeya_port::store::{Chat, ChatKind, Chats, Draft, Stale, StoredDraft};
 use rusqlite::{OptionalExtension as _, params};
 use serde_json::json;
 
@@ -112,7 +112,12 @@ fn chat_of(r: &rusqlite::Row) -> rusqlite::Result<Chat> {
         ticket: r
             .get::<_, Option<i64>>(5)?
             .and_then(|n| u64::try_from(n).ok()),
-        draft: draft.and_then(|d| serde_json::from_str(&d).ok()),
+        // A draft that does not parse is kept as it was stored and reads
+        // unreadable, never no draft (rule 4).
+        draft: draft.map(|t| match serde_json::from_str::<Draft>(&t) {
+            Ok(d) => StoredDraft::Draft(d),
+            Err(_) => StoredDraft::Unreadable(t),
+        }),
         filed: r
             .get::<_, Option<i64>>(7)?
             .and_then(|n| u64::try_from(n).ok()),
@@ -222,7 +227,10 @@ impl Person {
                     c.title,
                     c.kind.as_str(),
                     c.ticket.map(i),
-                    c.draft.as_ref().map(|d| json!(d).to_string()),
+                    c.draft.as_ref().map(|d| match d {
+                        StoredDraft::Draft(d) => json!(d).to_string(),
+                        StoredDraft::Unreadable(t) => t.clone(),
+                    }),
                     c.filed.map(i),
                     c.pinned_at,
                     c.unread,
