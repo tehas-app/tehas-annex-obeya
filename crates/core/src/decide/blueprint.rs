@@ -7,7 +7,8 @@ use super::presses::PENDING_STALE_MS;
 use super::state;
 
 /// The most characters a reply to the planner has, as industry takes it.
-const REPLY_MAX: usize = 4000;
+/// The refusal sentences that quote it build it from here (R1).
+pub const REPLY_MAX: usize = 4000;
 /// The answer of a blueprint's question that makes its drafted blueprint
 /// the ticket's text, as the sample labels it.
 pub const UPDATE_ISSUE: &str = "Update this issue";

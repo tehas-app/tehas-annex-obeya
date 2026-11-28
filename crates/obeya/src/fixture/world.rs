@@ -305,7 +305,13 @@ impl World {
                 a.pending = Some((PressKind::Answer, Some(c.to_owned()), now));
             } else {
                 let Some(text) = body.text.is().and_then(|t| decide::blueprint::reply_of(t)) else {
-                    return Some(refused(400, "A reply is 1 to 4000 characters."));
+                    return Some(refused(
+                        400,
+                        format!(
+                            "A reply is 1 to {} characters.",
+                            decide::blueprint::REPLY_MAX
+                        ),
+                    ));
                 };
                 a.replies.push(text);
                 a.pending = Some((PressKind::Reply, None, now));
@@ -1029,7 +1035,7 @@ impl World {
     pub(super) async fn console(&self, n: u64, offset: Option<u64>) -> Said {
         let offset = offset.and_then(|o| usize::try_from(o).ok());
         match self.state_of(n) {
-            None => refused(404, "There is no such open ticket here."),
+            None => refused(404, decide::text::NO_SUCH_OPEN_TICKET),
             Some(st) if st != "build" && st != "plan" => reply(200, &SentNoRun { run: () }),
             Some(st) => reply(200, &session_console(n, &st, offset)),
         }
