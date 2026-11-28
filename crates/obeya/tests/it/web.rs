@@ -4,7 +4,7 @@ use obeya_core::asks::{
 };
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Refusal, Why};
-use obeya_store::StoreFail;
+use obeya_port::store::{Fail as StoreFail, Line, LineData, Speaker};
 use serde_json::{Value, json};
 
 use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
@@ -1921,12 +1921,12 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
         "acme",
         obeya::live::News::LineAdded {
             cid: "k7m2q9x4a".to_owned(),
-            line: Box::new(obeya_store::Line {
+            line: Box::new(Line {
                 seq: 1,
                 at: 0,
-                who: obeya_store::Speaker::Helper,
+                who: Speaker::Helper,
                 text: "private words".to_owned(),
-                data: obeya_store::LineData::default(),
+                data: LineData::default(),
             }),
         },
     );

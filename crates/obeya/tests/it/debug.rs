@@ -13,7 +13,10 @@ use obeya::web::App;
 use obeya_adapters::memory::LocalMemory;
 use obeya_core::answers::{self, Flow};
 use obeya_core::asks::AsCame;
-use obeya_store::{Given, Line, Record, RecordData, RecordKind, Sent, Speaker, SqliteStore, Store};
+use obeya_port::store::{
+    Chat, ChatKind, Given, Line, Record, RecordData, RecordKind, Sent, Speaker,
+};
+use obeya_store::{SqliteStore, Store};
 use serde_json::{Value, json};
 
 use crate::common::{TestDir, site};
@@ -585,12 +588,12 @@ fn clearing_ones_history_clears_the_records() {
     let dir = TestDir::new();
     let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
     let p = stores.person("alice").unwrap();
-    let c = obeya_store::Chat {
+    let c = Chat {
         cid: "s6jm98q59".into(),
         factory: "acme".into(),
         helper: "Mustikka".into(),
         title: None,
-        kind: obeya_store::ChatKind::Ticket,
+        kind: ChatKind::Ticket,
         ticket: Some(431),
         draft: None,
         kept: false,

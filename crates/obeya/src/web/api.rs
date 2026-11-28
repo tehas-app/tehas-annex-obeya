@@ -32,8 +32,9 @@ use obeya_core::decide;
 use obeya_core::decide::releases::{Slot, Write};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::On;
-use obeya_store::{
-    Chat, ChatKind, Claim, Command, File, Filed, LineData, Speaker, Stale, Summary, Use,
+use obeya_port::store::{
+    Chat, ChatKind, Claim, Command, Draft, File, Filed, Line, LineData, Record, Speaker, Stale,
+    Summary, Use,
 };
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
@@ -935,7 +936,7 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) 
 /// The draft line of a chat: the last one with a draft card. Lines that
 /// cannot be read give none, and the server logs it: the draft itself is
 /// kept, and its card shows it when the chat is read again.
-fn draft_line(p: &obeya_store::Person, cid: &str) -> Option<obeya_store::Line> {
+fn draft_line(p: &obeya_store::Person, cid: &str) -> Option<Line> {
     match p.lines(cid) {
         Ok(lines) => lines.into_iter().rev().find(|l| l.data.draft.is_some()),
         Err(e) => {
@@ -991,7 +992,7 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
 
 /// What is asked of industry to file draft `d`: the sub-tickets left on,
 /// when it is split, and none otherwise. `draft` is its id at industry.
-fn file_ask(d: &obeya_store::Draft, draft: String) -> FileAsk {
+fn file_ask(d: &Draft, draft: String) -> FileAsk {
     let subs = if d.split {
         d.subs
             .iter()
@@ -1293,7 +1294,7 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
 }
 
 /// The chat as one comment, as the person posts it to the ticket.
-fn as_comment(login: &str, c: &Chat, lines: &[obeya_store::Line]) -> String {
+fn as_comment(login: &str, c: &Chat, lines: &[Line]) -> String {
     let said: Vec<(String, String)> = lines
         .iter()
         .filter_map(|l| {
@@ -1445,7 +1446,7 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
 }
 
 /// A chat of the viewer's with its lines and records.
-type Kept = (Chat, Vec<obeya_store::Line>, Vec<obeya_store::Record>);
+type Kept = (Chat, Vec<Line>, Vec<Record>);
 
 /// Ticket `n`'s debug output (D17): industry's flow of it merged with
 /// Obeya's record of the viewer's own chats about it, in its forms, and

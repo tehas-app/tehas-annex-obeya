@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use obeya_core::asks::{AsCame, Close, PressKind};
 use obeya_core::decide::closing::{Asked, Field};
+use obeya_port::store::Act;
 
 /// The request's body: a JSON object, or nothing, which reads as `{}`.
 pub(super) struct Body(Bytes);
@@ -332,8 +333,8 @@ impl<'de> Deserialize<'de> for PressAsk {
 }
 
 /// A press a helper's line offered, stored as industry takes it.
-impl From<&obeya_store::Act> for PressAsk {
-    fn from(act: &obeya_store::Act) -> PressAsk {
+impl From<&Act> for PressAsk {
+    fn from(act: &Act) -> PressAsk {
         PressAsk {
             kind: PressKind::of(&act.kind),
             choice: act.choice.clone(),

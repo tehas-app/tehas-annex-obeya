@@ -1,11 +1,11 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::{Duration, Instant};
 
-use obeya_store::{
-    Action, Chat, Choices, Draft, Given, Line, LineData, PERSON_VERSION, Person, Queued,
-    RecordData, RecordKind, Removal, Rest, SHARED_VERSION, Sent, Speaker, SqliteStore, Stale,
-    Store, StoreFail, Use,
+use obeya_port::store::{
+    Action, Chat, ChatKind, Choices, Command, Draft, Fail as StoreFail, Given, Line, LineData,
+    Queued, RecordData, RecordKind, Removal, Rest, Sent, Speaker, Stale, Use,
 };
+use obeya_store::{PERSON_VERSION, Person, SHARED_VERSION, SqliteStore, Store, StoreFailOf};
 
 use crate::common::TestDir;
 
@@ -283,7 +283,7 @@ fn chat(cid: &str, factory: &str) -> Chat {
         factory: factory.to_owned(),
         helper: "Puolukka".to_owned(),
         title: None,
-        kind: obeya_store::ChatKind::Wizard,
+        kind: ChatKind::Wizard,
         ticket: None,
         draft: None,
         kept: false,
@@ -423,7 +423,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
     p.opened("acme", 431, 1).unwrap();
     p.set_anchors("acme", true, false).unwrap();
     p.set_toured(Some(1)).unwrap();
-    let cmd = obeya_store::Command {
+    let cmd = Command {
         name: "weekly".into(),
         text: "t".into(),
         by: Some("alice".into()),
@@ -1035,19 +1035,12 @@ fn a_chat_id_taken_makes_no_chat() {
     let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
     let p = s.person("alice").unwrap();
     let made = p
-        .make_chat(
-            "acme",
-            "k7m2q9x4a",
-            obeya_store::ChatKind::Wizard,
-            None,
-            None,
-            1,
-        )
+        .make_chat("acme", "k7m2q9x4a", ChatKind::Wizard, None, None, 1)
         .unwrap();
     assert_eq!(made.map(|c| c.cid).as_deref(), Some("k7m2q9x4a"));
     for cid in ["k7m2q9x4a", "not an id"] {
         assert_eq!(
-            p.make_chat("acme", cid, obeya_store::ChatKind::Wizard, None, None, 2),
+            p.make_chat("acme", cid, ChatKind::Wizard, None, None, 2),
             Ok(None)
         );
     }

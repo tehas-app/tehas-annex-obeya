@@ -1,0 +1,1146 @@
+//! Obeya's stores, as Obeya asks them: who has been here, which person
+//! has a chat about which ticket, and what each chat holds. The SQLite
+//! files are one outside system (the departure in docs/architecture.md
+//! names it so), so the ports sit here beside the others, in Obeya's
+//! words, and `obeya-store`'s `SqliteStore` is their adapter: nothing
+//! but the adapters names SQLite.
+//!
+//! Every call that speaks of a person names the login, as memory's port
+//! does, and no call reads across logins (AGENTS rule 3). What a person
+//! keeps falls into five parts, each named after what it keeps:
+//! [`Chats`], [`Lines`], [`Records`], [`Ledger`] (the anchors, the tour,
+//! the tickets opened lately, the person's own commands and the uses the
+//! limits count) and [`Shared`] (who has been here, the watch rows and
+//! the commands people shared). The whole store, as the shell and a turn
+//! use it, is [`Store`].
+
+use std::collections::BTreeSet;
+
+use obeya_core::asks::AsCame;
+use obeya_core::decide::state::Stage;
+use obeya_core::decide::tickets::{Ticket, TryIt};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::memory::Index;
+
+/// A person's chats: each chat's row, its version, its draft and pin,
+/// and the turns under way in it.
+pub trait Chats: Send + Sync {
+    /// The person's chats in `factory`, newest first.
+    fn chats(&self, login: &str, factory: &str) -> Result<Vec<Chat>, Fail>;
+    /// The chat `cid` of `factory`, when it is the person's.
+    fn chat(&self, login: &str, factory: &str, cid: &str) -> Result<Option<Chat>, Fail>;
+    /// The person's chat about ticket or epic `n`.
+    fn chat_about(&self, login: &str, factory: &str, n: u64) -> Result<Option<Chat>, Fail>;
+    /// Whether a chat id is taken in any of the person's factories.
+    fn has_cid(&self, login: &str, cid: &str) -> Result<bool, Fail>;
+    /// A new chat of `kind` with the id `cid`, which no chat of the
+    /// person's has yet, made at `at` (ms), with a helper whose name none
+    /// of the person's chats in `factory` uses yet, while any is free.
+    /// None when `cid` is no chat id or is taken.
+    #[allow(clippy::too_many_arguments)] // the chat's own naming, as a chat is made.
+    fn make_chat(
+        &self,
+        login: &str,
+        factory: &str,
+        cid: &str,
+        kind: ChatKind,
+        ticket: Option<u64>,
+        title: Option<String>,
+        at: i64,
+    ) -> Result<Option<Chat>, Fail>;
+    /// Keeps a chat's row as it is.
+    fn add_chat(&self, login: &str, chat: &Chat) -> Result<(), Fail>;
+    /// A turn starts in the chat: kept, so a restart that cuts it short
+    /// can say so. Not a change the page draws, so no new version.
+    fn turn_started(&self, login: &str, cid: &str) -> Result<(), Fail>;
+    /// A turn of the chat ended.
+    fn turn_ended(&self, login: &str, cid: &str) -> Result<(), Fail>;
+    /// The chats with a turn under way, as the store says.
+    fn turns_under_way(&self, login: &str) -> Result<Vec<String>, Fail>;
+    /// The chat's version up, when the caller saw `seen`.
+    fn bump(&self, login: &str, cid: &str, seen: u32) -> Result<Result<u32, Stale>, Fail>;
+    /// One field of a chat set, and its version up.
+    fn set_title(&self, login: &str, cid: &str, title: &str) -> Result<u32, Fail>;
+    fn set_unread(&self, login: &str, cid: &str, unread: Option<&str>) -> Result<u32, Fail>;
+    fn set_draft(&self, login: &str, cid: &str, draft: Option<&Draft>) -> Result<u32, Fail>;
+    fn set_kept(&self, login: &str, cid: &str, kept: bool) -> Result<u32, Fail>;
+    fn set_filed(&self, login: &str, cid: &str, n: u64) -> Result<u32, Fail>;
+    fn set_pinned(&self, login: &str, cid: &str, at: Option<i64>) -> Result<u32, Fail>;
+    /// Pinned chats of `factory`, in pin order.
+    fn pins(&self, login: &str, factory: &str) -> Result<Vec<String>, Fail>;
+}
+
+/// A person's lines: each line of a chat and the data it carries, as it
+/// has always been stored, and the files attached to them.
+pub trait Lines: Send + Sync {
+    /// The lines of a chat, in order.
+    fn lines(&self, login: &str, cid: &str) -> Result<Vec<Line>, Fail>;
+    /// The line `seq` of a chat.
+    fn line(&self, login: &str, cid: &str, seq: u64) -> Result<Option<Line>, Fail>;
+    /// A new line at the end of a chat; the chat moves to the top and its
+    /// version goes up. The line and the new version.
+    fn append(
+        &self,
+        login: &str,
+        cid: &str,
+        at: i64,
+        who: Speaker,
+        text: &str,
+        data: LineData,
+    ) -> Result<(Line, u32), Fail>;
+    /// A line's data replaced, and the chat's version up.
+    fn set_line_data(&self, login: &str, cid: &str, seq: u64, data: &LineData)
+    -> Result<u32, Fail>;
+    /// Lines at the end of a chat, all or none, with the chat's draft (and
+    /// its title, when given) set together: a turn's whole answer. The
+    /// lines kept.
+    fn append_all(
+        &self,
+        login: &str,
+        cid: &str,
+        at: i64,
+        lines: &[(Speaker, &str, LineData)],
+        draft: Option<(&Draft, Option<&str>)>,
+    ) -> Result<Vec<Line>, Fail>;
+    /// Ends every turn under way with one line `(who, text, data)` each,
+    /// marked unread. The chats it ended.
+    fn cut_turns(
+        &self,
+        login: &str,
+        at: i64,
+        line: (Speaker, &str, &LineData),
+    ) -> Result<Vec<String>, Fail>;
+    /// The choice `choice` in line `seq` chosen, when it may be: checked
+    /// and marked together, so two presses never both take it. The line
+    /// as marked and the chat's new version.
+    fn claim_choice(
+        &self,
+        login: &str,
+        cid: &str,
+        seen: u32,
+        seq: u64,
+        choice: &str,
+    ) -> Result<Result<(Line, u32), Claim>, Fail>;
+    /// Keeps an attachment: its bytes, its name and kind, its row. The
+    /// folder they rest in is the store's own.
+    #[allow(clippy::too_many_arguments)] // an attachment whole: its row and its bytes.
+    fn add_file(
+        &self,
+        login: &str,
+        cid: &str,
+        id: &str,
+        name: &str,
+        kind: &str,
+        bytes: &[u8],
+        at: i64,
+    ) -> Result<(), Fail>;
+    /// Files of one chat by id, as a line lists them.
+    fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, Fail>;
+}
+
+/// The debug records of a chat (D17): what a turn gave the helper, and
+/// each press as sent.
+pub trait Records: Send + Sync {
+    /// Keeps one record of chat `cid` for its debug output (D17), at `at`
+    /// ms, under its kind's word.
+    fn record(&self, login: &str, cid: &str, at: i64, data: &RecordData) -> Result<(), Fail>;
+    /// The records of chat `cid`, oldest first.
+    fn records(&self, login: &str, cid: &str) -> Result<Vec<Record>, Fail>;
+}
+
+/// The rest of a person's own keeping: the anchors, the tour, the tickets
+/// opened lately, the person's own commands and the uses the limits
+/// count.
+pub trait Ledger: Send + Sync {
+    /// The person's anchors in `factory`.
+    fn anchors(&self, login: &str, factory: &str) -> Result<Anchors, Fail>;
+    /// The person's anchors in `factory` set.
+    fn set_anchors(&self, login: &str, factory: &str, anchors: &Anchors) -> Result<(), Fail>;
+    /// Whether the tour was offered to the person.
+    fn toured(&self, login: &str) -> Result<bool, Fail>;
+    /// Marks the tour offered at `at`, or, with `None`, not yet offered.
+    fn set_toured(&self, login: &str, at: Option<i64>) -> Result<(), Fail>;
+    /// Recently opened tickets, newest first, at most 50.
+    fn recent(&self, login: &str, factory: &str) -> Result<Vec<(u64, i64)>, Fail>;
+    /// Notes that `login` opened `issue` of `factory` at `at`.
+    fn opened(&self, login: &str, factory: &str, issue: u64, at: i64) -> Result<(), Fail>;
+    /// The person's own commands in `factory`.
+    fn commands(&self, login: &str, factory: &str) -> Result<Vec<Command>, Fail>;
+    /// Saves one of the person's own commands.
+    fn save_command(
+        &self,
+        login: &str,
+        factory: &str,
+        command: &Command,
+        at: i64,
+    ) -> Result<(), Fail>;
+    /// Removes one of the person's own commands. False when there was
+    /// none.
+    fn remove_command(&self, login: &str, factory: &str, name: &str) -> Result<bool, Fail>;
+    /// Records a use and forgets old ones.
+    fn used(&self, login: &str, what: Use, amount: u64, at: i64) -> Result<(), Fail>;
+    /// Forgets every use, so the limits count from now. Only the
+    /// fixture's reset does this.
+    fn forget_uses(&self, login: &str) -> Result<(), Fail>;
+    /// The sum of `what` since `since`. A count that cannot be read is a
+    /// failure, never 0: the caller decides what it means.
+    fn uses_since(&self, login: &str, what: Use, since: i64) -> Result<u64, Fail>;
+}
+
+/// The file every person shares: who has been here, which chat is about
+/// which ticket, and the commands people shared.
+pub trait Shared: Send + Sync {
+    /// The login of a file key, for a person who has been here.
+    fn login_of(&self, key: &str) -> Result<Option<String>, Fail>;
+    /// Notes that chat `cid` of `login` is about `issue`.
+    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), Fail>;
+    /// The chats about `issue`: (file key, chat id).
+    fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, Fail>;
+    /// The tickets `login` has a chat about in `factory`.
+    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, Fail>;
+    /// The commands shared in `factory`. They carry nothing of their
+    /// authors' own chats (AGENTS rule 3).
+    fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, Fail>;
+    /// Shares a command, or stops sharing it when `text` is None.
+    fn share_command(
+        &self,
+        factory: &str,
+        name: &str,
+        by: &str,
+        text: Option<&str>,
+        at: i64,
+    ) -> Result<(), Fail>;
+    /// Removes one chat of `login` and everything of it. False when it is
+    /// not theirs. A failure is a removal that did not happen.
+    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<Removal<bool>, Fail>;
+    /// Clears `login`'s history in every factory. A failure is a clearing
+    /// that did not happen.
+    fn clear(&self, login: &str) -> Result<Removal<Cleared>, Fail>;
+    /// Who has been here, as (key, login).
+    fn people(&self) -> Result<Vec<(String, String)>, Fail>;
+}
+
+/// The whole store, as the shell and a turn use it: the five parts, and
+/// memory's index, which every store keeps too, through memory's port,
+/// which is all memory's adapters see of it. `SqliteStore` is its
+/// adapter; the tests' fakes play its failures.
+pub trait Store: Chats + Lines + Records + Ledger + Shared + Index + Send + Sync {}
+
+/// Why the store gave no answer. A read that fails says so, and is never
+/// taken for an empty answer; a write that fails says so, and is never
+/// taken for one kept (AGENTS rule 4). The store's adapter names these
+/// from what its files answer; the words that name a database's own
+/// errors stay with the adapter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fail {
+    /// Another writer held the file past the busy wait.
+    Busy,
+    /// The file is damaged, or is not a database.
+    Corrupt,
+    /// Any other failure of a read: it gave nothing that can be trusted.
+    Unreadable,
+    /// Any other failure of a write: nothing of it can be taken as kept.
+    Unwritable,
+}
+
+impl std::fmt::Display for Fail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Fail::Busy => "the store failed: it is busy",
+            Fail::Corrupt => "the store failed: it is damaged",
+            Fail::Unreadable => "the store failed: it cannot be read",
+            Fail::Unwritable => "the store failed: it cannot be written",
+        })
+    }
+}
+
+impl From<Fail> for String {
+    fn from(f: Fail) -> String {
+        f.to_string()
+    }
+}
+
+/// One record of a chat's debug output (D17): when (ms), its kind, and
+/// what it holds. Data that does not read as its kind's, or a kind this
+/// Obeya does not know, is none, so what shows it can say it is unread.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Record {
+    pub at: i64,
+    pub kind: RecordKind,
+    pub data: Option<RecordData>,
+}
+
+/// A debug record's kind (D17): what a turn gave the helper, or a press
+/// as sent. A word this Obeya does not know is kept as it was stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecordKind {
+    Given,
+    Sent,
+    Other(String),
+}
+
+impl RecordKind {
+    pub const GIVEN: &'static str = "given";
+    pub const SENT: &'static str = "sent";
+
+    /// The word a kind is kept under.
+    pub fn word(&self) -> &str {
+        match self {
+            RecordKind::Given => RecordKind::GIVEN,
+            RecordKind::Sent => RecordKind::SENT,
+            RecordKind::Other(word) => word,
+        }
+    }
+
+    /// The kind a stored word names; one this Obeya does not know is kept
+    /// as it was.
+    pub fn of(word: &str) -> RecordKind {
+        if word == RecordKind::GIVEN {
+            RecordKind::Given
+        } else if word == RecordKind::SENT {
+            RecordKind::Sent
+        } else {
+            RecordKind::Other(word.to_owned())
+        }
+    }
+}
+
+/// What a debug record holds, by its kind. It is stored as its fields.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum RecordData {
+    Given(Given),
+    Sent(Sent),
+}
+
+impl RecordData {
+    pub fn kind(&self) -> RecordKind {
+        match self {
+            RecordData::Given(_) => RecordKind::Given,
+            RecordData::Sent(_) => RecordKind::Sent,
+        }
+    }
+
+    /// Stored data read as `kind`'s: none when it does not read so.
+    pub fn of(kind: &RecordKind, stored: &str) -> Option<RecordData> {
+        match kind {
+            RecordKind::Given => serde_json::from_str(stored).ok().map(RecordData::Given),
+            RecordKind::Sent => serde_json::from_str(stored).ok().map(RecordData::Sent),
+            RecordKind::Other(_) => None,
+        }
+    }
+}
+
+/// What a turn gave the helper of ticket `n` (D17): the ticket's row as
+/// the pages list it, and the brief's state. Both pass through as they
+/// were given, verbatim, as the debug output shows them (R4's
+/// pass-through list in docs/architecture.md).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Given {
+    pub n: u64,
+    #[serde(default)]
+    row: Value,
+    #[serde(default)]
+    state: Value,
+}
+
+/// What a record says in place of a brief that could not be read.
+const BRIEF_UNREAD: &str = "The ticket could not be read for this turn.";
+
+impl Given {
+    /// `row` none: the ticket is not listed. `brief` none, or text that is
+    /// not JSON: the ticket could not be read for the turn, and the record
+    /// says so.
+    pub fn new(n: u64, row: Option<&Ticket>, brief: Option<&str>) -> Given {
+        let state = brief
+            .and_then(|b| serde_json::from_str::<Value>(b).ok())
+            .unwrap_or_else(|| json!({"unread": BRIEF_UNREAD}));
+        Given {
+            n,
+            row: json!(row),
+            state,
+        }
+    }
+}
+
+/// A press sent on ticket `n` (D17): the press as the page sent it, and
+/// what came of it, "accepted" or "refused (409)" with the refusal's
+/// sentence. A refused press always keeps `refused`, verbatim: the
+/// refusal's `error` as it came, a sentence or any other value, and null
+/// where the refusal said no sentence, as it has always been stored.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sent {
+    pub n: u64,
+    pub press: AsCame,
+    pub answer: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "kept_as_null"
+    )]
+    pub refused: Option<Option<Value>>,
+}
+
+/// A field that is there, if null, as `Some(None)`; one left out is none.
+/// Generic over the field's type, as `answers`' `present` is.
+fn kept_as_null<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// A use the limits count: a message sent, or the model's tokens. Stored
+/// by its word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    Message,
+    Tokens,
+}
+
+impl Use {
+    /// The word a use is stored under.
+    pub fn word(self) -> &'static str {
+        match self {
+            Use::Message => "message",
+            Use::Tokens => "tokens",
+        }
+    }
+}
+
+/// One chat's row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chat {
+    pub cid: String,
+    pub factory: String,
+    pub helper: String,
+    pub title: Option<String>,
+    pub kind: ChatKind,
+    pub ticket: Option<u64>,
+    pub draft: Option<Draft>,
+    pub kept: bool,
+    pub filed: Option<u64>,
+    pub pinned_at: Option<i64>,
+    pub unread: Option<String>,
+    pub at: i64,
+    pub version: u32,
+}
+
+impl Chat {
+    /// The chat as the pages list it.
+    pub fn summary(&self, busy: bool, waiting: bool) -> Summary {
+        Summary {
+            cid: self.cid.clone(),
+            helper: self.helper.clone(),
+            title: self.title.clone(),
+            kind: self.kind,
+            ticket: self.ticket,
+            draft: self.draft_state(),
+            filed: self.filed,
+            joined: self.joined(),
+            pinned: self.pinned_at.is_some(),
+            unread: self.unread.clone(),
+            busy,
+            waiting,
+            at: self.at,
+            version: self.version,
+        }
+    }
+
+    /// `none`, `open`, `kept` or `filed`.
+    fn draft_state(&self) -> &'static str {
+        match &self.draft {
+            None => "none",
+            Some(d) if d.filed.is_some() => "filed",
+            Some(_) if self.kept => "kept",
+            Some(_) => "open",
+        }
+    }
+
+    /// The draft's sub-tickets were filed into an existing epic, with no
+    /// parent of their own: `filed` is then the epic, and the chat is about
+    /// it.
+    fn joined(&self) -> bool {
+        self.draft.as_ref().is_some_and(Draft::joined)
+    }
+}
+
+/// What a chat is about: a new ticket to shape (the wizard's), or one
+/// ticket or epic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatKind {
+    Wizard,
+    Ticket,
+    Epic,
+}
+
+impl ChatKind {
+    /// The word a kind is kept under.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChatKind::Wizard => "wizard",
+            ChatKind::Ticket => "ticket",
+            ChatKind::Epic => "epic",
+        }
+    }
+
+    /// The kind a stored word names; a word it does not name is none.
+    pub fn of(word: &str) -> Option<ChatKind> {
+        Some(match word {
+            "wizard" => ChatKind::Wizard,
+            "ticket" => ChatKind::Ticket,
+            "epic" => ChatKind::Epic,
+            _ => return None,
+        })
+    }
+}
+
+/// A chat as the pages list it, and as the live stream says it changed:
+/// its own fields, and whether helper work runs in it and whether a choice
+/// in it waits for the person.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Summary {
+    pub cid: String,
+    pub helper: String,
+    pub title: Option<String>,
+    pub kind: ChatKind,
+    pub ticket: Option<u64>,
+    pub draft: &'static str,
+    pub filed: Option<u64>,
+    pub joined: bool,
+    pub pinned: bool,
+    pub unread: Option<String>,
+    pub busy: bool,
+    pub waiting: bool,
+    pub at: i64,
+    pub version: u32,
+}
+
+/// One line of a chat. It serialises as the page reads it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub seq: u64,
+    pub at: i64,
+    pub who: Speaker,
+    pub text: String,
+    /// Files, choices, a press, a draft, a status change, a queued mark.
+    pub data: LineData,
+}
+
+/// The line as the page reads it: its data's fields beside its own, as
+/// stored. A choice's action and Obeya's own marks stay here.
+impl Serialize for Line {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut v = json!({"seq": self.seq, "at": self.at, "who": self.who, "text": self.text});
+        if let Ok(Value::Object(fields)) = serde_json::to_value(&self.data) {
+            for (k, field) in &fields {
+                if k == "choices" {
+                    let mut c = field.clone();
+                    if let Some(items) = c["items"].as_array_mut() {
+                        for item in items {
+                            if let Some(o) = item.as_object_mut() {
+                                o.remove("action");
+                            }
+                        }
+                    }
+                    v["choices"] = c;
+                } else if k != "internal" {
+                    v[k] = field.clone();
+                }
+            }
+        }
+        v.serialize(s)
+    }
+}
+
+impl Line {
+    /// The helper's choices in it, not yet chosen and not an offer.
+    pub fn open_question(&self) -> bool {
+        self.data
+            .choices
+            .as_ref()
+            .is_some_and(|c| c.chosen.is_none() && !c.offer)
+    }
+}
+
+/// Who said a line: the person, their helper, Obeya's note, or a status
+/// change of a ticket. A word this Obeya does not know, as a later one may
+/// store, is kept as it was: the line is read, written back and sent to the
+/// page as it was stored, and the page draws it as its text (D31).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Speaker {
+    Person,
+    Helper,
+    Note,
+    Status,
+    Other(String),
+}
+
+impl Speaker {
+    /// The word a speaker is kept under.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Speaker::Person => "person",
+            Speaker::Helper => "helper",
+            Speaker::Note => "note",
+            Speaker::Status => "status",
+            Speaker::Other(word) => word,
+        }
+    }
+
+    /// The speaker a stored word names, as the store and memory's index
+    /// keep it. A word none of the known speakers answers to is kept as
+    /// it was (D31).
+    pub fn of(word: &str) -> Speaker {
+        [
+            Speaker::Person,
+            Speaker::Helper,
+            Speaker::Note,
+            Speaker::Status,
+        ]
+        .into_iter()
+        .find(|s| s.as_str() == word)
+        .unwrap_or_else(|| Speaker::Other(word.to_owned()))
+    }
+}
+
+impl Serialize for Speaker {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+/// What a line carries beside its text. Each field is kept only when it is
+/// there, in this order, as the lines have always been stored. It
+/// serialises as it is written: the typed fields, then what was kept
+/// unread, where a field set wins over the same key kept as stored.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct LineData {
+    /// The line a turn that could not answer leaves: no later turn is
+    /// given it as an answer.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub failed: bool,
+    /// The files the person attached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<File>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Choices>,
+    /// The press the line offers on its own, beside its choices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub press: Option<Press>,
+    /// The point "Add to the ticket" would add, shown above its button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adds: Option<Adds>,
+    /// The change "Change the ticket" would make, shown above its button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<Edit>,
+    /// The plugins' labels of a shaped line (D14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shaped: Option<Vec<String>>,
+    /// The draft card the line shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<Draft>,
+    /// A request kept while the ticket was frozen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<Queued>,
+    /// The press a note records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressed: Option<Pressed>,
+    /// The move a status line tells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+    /// Obeya's own marks, never shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub internal: Option<Internal>,
+    /// What the store read and this Obeya does not know, kept as it was.
+    #[serde(flatten)]
+    pub rest: Rest,
+    /// Stored data that is no JSON object, kept as it was stored. Obeya
+    /// writes only objects, so it comes only from damage: it is never read
+    /// and never sent to the page, and [`LineData::unread`] says so.
+    #[serde(skip)]
+    pub damaged: Option<String>,
+}
+
+impl Serialize for LineData {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let typed = LineData {
+            rest: Rest::default(),
+            damaged: None,
+            ..self.clone()
+        };
+        let mut out = match LineData::serialize(&typed, serde_json::value::Serializer) {
+            Ok(Value::Object(out)) => out,
+            _ => Map::new(),
+        };
+        for (k, v) in &self.rest.kept {
+            if !out.contains_key(k) {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+        out.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for LineData {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<LineData, D::Error> {
+        LineData::deserialize(d)
+    }
+}
+
+impl LineData {
+    /// Stored data read: as its type, or, when it does not read so, kept
+    /// whole as it was, with no field read from it. Data that is not a JSON
+    /// object is kept whole too, as damaged, never taken for no data.
+    pub fn of(stored: Option<&str>) -> LineData {
+        let Some(stored) = stored else {
+            return LineData::default();
+        };
+        let Ok(Value::Object(map)) = serde_json::from_str(stored) else {
+            return LineData {
+                damaged: Some(stored.to_owned()),
+                ..LineData::default()
+            };
+        };
+        serde_json::from_value(Value::Object(map.clone())).unwrap_or_else(|_| LineData {
+            rest: Rest { kept: map },
+            ..LineData::default()
+        })
+    }
+
+    /// The stored data did not read, so its fields read as absent and a
+    /// change to them is not one a later reader would see.
+    pub fn unread(&self) -> bool {
+        // Keys this Obeya does not know always read; what is kept whole
+        // did not read once and does not now.
+        self.damaged.is_some()
+            || !self.rest.kept.is_empty()
+                && serde_json::from_value::<LineData>(Value::Object(self.rest.kept.clone()))
+                    .is_err()
+    }
+
+    /// The data as it is written: damaged data as it was stored, while no
+    /// field is set on it; a field set wins over it, as over a key kept.
+    pub fn written(&self) -> String {
+        let written = serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned());
+        match &self.damaged {
+            Some(d) if written == "{}" => d.clone(),
+            _ => written,
+        }
+    }
+
+    /// The data as stored: none when there is none.
+    pub fn stored(&self) -> Option<String> {
+        (*self != LineData::default()).then(|| self.written())
+    }
+}
+
+/// Stored data this Obeya does not read: keys it does not know, or a line's
+/// data that does not read as [`LineData`], kept as stored so that writing
+/// the line again loses nothing and the page is shown it as before.
+/// It passes through as it was stored (R4's pass-through list in
+/// docs/architecture.md).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Rest {
+    kept: Map<String, Value>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// A file attached to a line, as the line lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct File {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub size: u64,
+}
+
+/// The helper's choices in a line: a question (`offer` false) or buttons
+/// that may be left (`offer` true), and the one chosen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choices {
+    pub offer: bool,
+    pub items: Vec<Choice>,
+    pub chosen: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    pub why: Option<String>,
+    /// What a press on it does. Never shown to the page.
+    pub action: Action,
+}
+
+impl Choice {
+    /// The `i`th choice of a line (from 0), open to press.
+    pub fn new(i: usize, label: &str, action: Action) -> Choice {
+        Choice {
+            id: format!("c{}", i + 1),
+            label: label.to_owned(),
+            enabled: true,
+            why: None,
+            action,
+        }
+    }
+}
+
+/// What a choice does when pressed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Action {
+    /// Its label is the person's answer, and the helper answers it.
+    Reply,
+    /// The helper tries a failed turn again.
+    Again,
+    /// The helper answers the chat as it stands.
+    Keep,
+    /// The releases open with a plan.
+    Plan,
+    /// The change shown in the line is made to ticket `n`'s text.
+    Change { n: u64 },
+    /// A press on ticket `n`.
+    Press { n: u64, act: Act },
+    /// A point added to ticket `n`'s text.
+    Text { n: u64, point: String },
+    /// Ticket `n`, held by `pin`, moved to release `to`.
+    Move { pin: Pin, to: String, n: u64 },
+    /// A chat about ticket `n` opens.
+    Open { n: u64 },
+    /// The talk goes on in chat `cid`, with the person's line `seq`.
+    Continue {
+        cid: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seq: Option<u64>,
+    },
+    /// The person's line `seq` is sent to chat `cid`.
+    Sendto { cid: String, seq: u64 },
+    /// The person's command `name` is shared.
+    Share { name: String },
+}
+
+/// A press as industry takes it: its kind, and a hold's reason, an
+/// answer's choice or a reply's words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Act {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+impl Act {
+    /// An act of a kind, with nothing else.
+    pub fn of(kind: &str) -> Act {
+        Act {
+            kind: kind.to_owned(),
+            reason: None,
+            choice: None,
+            text: None,
+        }
+    }
+}
+
+/// What a move in the releases holds: one ticket, or an epic as one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pin {
+    Issue(u64),
+    Epic(u64),
+}
+
+/// The press a line offers: its act on ticket `n`, and its label.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Press {
+    pub action: Act,
+    pub label: String,
+    pub n: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Adds {
+    pub n: u64,
+    pub point: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shaped: Option<Vec<String>>,
+}
+
+/// A change to ticket `n`'s text: its title and text before and after, the
+/// base it was made on, and where it stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Edit {
+    pub n: u64,
+    pub title_was: String,
+    pub title: String,
+    pub was: String,
+    pub body: String,
+    pub base: String,
+    pub state: EditState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shaped: Option<Vec<String>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EditState {
+    Open,
+    /// A later change to the same ticket took its place.
+    Replaced,
+    /// The text changed since.
+    Stale,
+    Made,
+}
+
+impl EditState {
+    /// The word an edit's state is kept under.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EditState::Open => "open",
+            EditState::Replaced => "replaced",
+            EditState::Stale => "stale",
+            EditState::Made => "made",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Queued {
+    Waiting,
+    Answered,
+}
+
+/// A press a person made on ticket `n`: its kind, an answer's choice, and
+/// when (ms).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pressed {
+    pub n: u64,
+    pub kind: String,
+    pub choice: Option<String>,
+    pub at: i64,
+}
+
+/// Ticket `n` moved from one stage to another, by a person or the factory;
+/// the factory's words for it, where to try it (A22), and whether only its
+/// preview came up.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub n: u64,
+    pub from: Option<Stage>,
+    pub to: Option<Stage>,
+    pub by: String,
+    pub from_name: String,
+    pub to_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub says: Option<String>,
+    #[serde(default, rename = "try", skip_serializing_if = "Option::is_none")]
+    pub try_it: Option<TryIt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_up: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Internal {
+    /// The millwright's action told in the line, so it is told once.
+    pub millwright: String,
+}
+
+/// A ticket the helper drafted, as its card shows it: one ticket, or an
+/// epic of sub-tickets, each of which may be left out; and what was filed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Draft {
+    /// `idea` or `problem`.
+    pub kind: String,
+    pub title: String,
+    pub body: String,
+    /// The epic its sub-tickets join, when they join one.
+    pub epic: Option<u64>,
+    pub split: bool,
+    pub subs: Vec<Sub>,
+    pub filed: Option<Filed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shaped: Option<Shaped>,
+}
+
+impl Draft {
+    /// The draft's sub-tickets were filed into an existing epic, with no
+    /// parent of their own: `filed` is then the epic.
+    fn joined(&self) -> bool {
+        self.filed
+            .as_ref()
+            .is_some_and(|f| Some(f.number) == self.epic && !f.subs.is_empty())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sub {
+    pub title: String,
+    pub body: String,
+    pub on: bool,
+}
+
+/// What filing a draft made: the ticket, or the epic joined, and the
+/// sub-tickets.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Filed {
+    pub number: u64,
+    pub subs: Vec<u64>,
+}
+
+/// The plugin skills that shaped a draft, and their labels (D14).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shaped {
+    pub skills: Vec<String>,
+    pub labels: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stale {
+    /// Another change came first; the version now.
+    Changed(u32),
+    Gone,
+}
+
+/// Why a choice was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Claim {
+    /// The chat changed since the caller saw it, in a way that touches the
+    /// choice; the version now.
+    Stale(u32),
+    /// The caller saw the chat as it is, and the choice is not open.
+    Closed,
+    /// No such chat.
+    Gone,
+}
+
+/// A command, as the page lists it: written in this order, the page's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Command {
+    pub name: String,
+    pub text: String,
+    pub by: Option<String>,
+    pub cid: Option<String>,
+    pub shared: bool,
+    pub builtin: bool,
+}
+
+/// A removal that was committed: `done` is what it removed, and `after`
+/// a step after the commit that failed (the watch rows, the checkpoint,
+/// the vacuum). The removal stands either way, so a caller tells the
+/// pages it is gone and says the step's failure apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Removal<T> {
+    pub done: T,
+    pub after: Option<Fail>,
+}
+
+/// What clearing a person's history removed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cleared {
+    pub chats: u64,
+    pub drafts: u64,
+    pub pins: u64,
+    pub recent: u64,
+}
+
+/// A person's anchors in a factory: which board rows they keep shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Anchors {
+    pub tasks: bool,
+    pub milestones: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_summary_writes_the_fields_in_the_order_the_page_has_read_them() {
+        let c = Chat {
+            cid: "k7m2q9x4a".to_owned(),
+            factory: "acme".to_owned(),
+            helper: "millwright".to_owned(),
+            title: Some("Fix the login".to_owned()),
+            kind: ChatKind::Ticket,
+            ticket: Some(431),
+            draft: None,
+            kept: false,
+            filed: None,
+            pinned_at: Some(5),
+            unread: Some("a reply".to_owned()),
+            at: 1_700_000_000_000,
+            version: 3,
+        };
+        assert_eq!(
+            serde_json::to_string(&c.summary(true, false)).unwrap(),
+            concat!(
+                r#"{"cid":"k7m2q9x4a","helper":"millwright","title":"Fix the login","kind":"ticket","#,
+                r#""ticket":431,"draft":"none","filed":null,"joined":false,"pinned":true,"#,
+                r#""unread":"a reply","busy":true,"waiting":false,"at":1700000000000,"version":3}"#
+            )
+        );
+    }
+
+    #[test]
+    fn a_chat_kind_reads_as_it_is_written() {
+        for k in [ChatKind::Wizard, ChatKind::Ticket, ChatKind::Epic] {
+            assert_eq!(ChatKind::of(k.as_str()), Some(k));
+            assert_eq!(json!(k), json!(k.as_str()));
+        }
+        assert_eq!(ChatKind::of("Wizard"), None);
+    }
+
+    #[test]
+    fn a_draft_joined_an_epic_when_its_subs_were_filed_into_it() {
+        let mut d: Draft = serde_json::from_str(
+            r#"{"kind":"idea","title":"T","body":"B","epic":421,"split":true,"subs":[],"filed":{"number":421,"subs":[425]}}"#,
+        )
+        .unwrap();
+        assert!(d.joined());
+        d.filed = Some(Filed {
+            number: 426,
+            subs: vec![427],
+        });
+        assert!(!d.joined());
+        d.filed = Some(Filed {
+            number: 421,
+            subs: vec![],
+        });
+        assert!(!d.joined());
+    }
+
+    #[test]
+    fn a_speaker_reads_as_it_is_written() {
+        for w in [
+            Speaker::Person,
+            Speaker::Helper,
+            Speaker::Note,
+            Speaker::Status,
+        ] {
+            assert_eq!(json!(w), json!(w.as_str()));
+            assert_eq!(Speaker::of(w.as_str()), w);
+        }
+        // A word this Obeya does not know is kept as it was (D31).
+        for word in ["Person", "card"] {
+            let w = Speaker::of(word);
+            assert_eq!(w, Speaker::Other(word.to_owned()));
+            assert_eq!(json!(w), json!(word));
+        }
+    }
+}
