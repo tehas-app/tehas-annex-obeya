@@ -5,20 +5,69 @@
 //! a file is named with its size, never its body. Only the chats handed in
 //! are read, and the route hands in the viewer's own (AGENTS rule 3). Pure.
 
-use serde_json::{Map, Value, json};
-
-use crate::mask::{mask_secrets, mask_value};
-use obeya_core::answers::Flow;
+use obeya_core::answers::{Fields, Flow, FlowEvent};
 use obeya_core::bridge::rfc3339;
 use obeya_store::{Line, Record, RecordKind, Speaker};
 
-/// One of the viewer's chats about the ticket: its name as a mention gives
-/// it (`Mustikka#s6jm98q59`), its helper's name, its lines and its records.
-pub struct Chat<'a> {
-    pub name: String,
-    pub helper: &'a str,
-    pub lines: &'a [Line],
-    pub records: &'a [Record],
+use crate::mask::{HIDDEN, mask_secrets, names_secret};
+
+/// What a debug event holds, in the order it is written: industry's fields
+/// as they came, or the ones Obeya kept. A kind Obeya does not know keeps
+/// its fields whole, and the line says them as JSON.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    f: Fields,
+}
+
+/// A file of a chat line, named with its size and never its body.
+#[derive(serde::Serialize)]
+struct NamedFile<'a> {
+    name: &'a str,
+    size: u64,
+}
+
+impl Event {
+    /// Industry's event, marked as industry's: its time, who, kind, its
+    /// own fields as they came, and the source last.
+    fn of_flow(e: &FlowEvent) -> Event {
+        let mut f = Fields::default();
+        f.set("at", &e.at);
+        f.set("who", &e.who);
+        f.set("kind", &e.kind);
+        f.extend(e.rest());
+        f.set("source", &"industry");
+        Event { f }
+    }
+
+    /// Obeya's own event: what it holds first, then its time, who, kind
+    /// and the source, as the record has always been written.
+    fn of_own(at_ms: i64, who: &str, kind: &str, mut f: Fields) -> Event {
+        f.set("at", &rfc3339(at_ms));
+        f.set("who", &who);
+        f.set("kind", &kind);
+        f.set("source", &"obeya");
+        Event { f }
+    }
+
+    /// The time, to the second in UTC, as the output sorts on it.
+    pub fn at(&self) -> Option<&str> {
+        self.f.text("at")
+    }
+
+    fn source(&self) -> Option<&str> {
+        self.f.text("source")
+    }
+
+    /// The kind, as the output matches its lines on it.
+    pub fn kind(&self) -> Option<&str> {
+        self.f.text("kind")
+    }
+
+    /// Every string masked, and a field whose name names a secret hidden
+    /// whole: the rules the output has always kept, whatever industry did.
+    fn mask(&mut self) {
+        self.f.mask(&names_secret, HIDDEN, &mask_secrets);
+    }
 }
 
 /// The output in its forms: the plain text with the chat log and without
@@ -30,7 +79,16 @@ pub struct Output {
     pub flow: String,
     pub markdown: String,
     pub jsonl: String,
-    pub events: Vec<Value>,
+    pub events: Vec<Event>,
+}
+
+/// One of the viewer's chats about the ticket: its name as a mention gives
+/// it (`Mustikka#s6jm98q59`), its helper's name, its lines and its records.
+pub struct Chat<'a> {
+    pub name: String,
+    pub helper: &'a str,
+    pub lines: &'a [Line],
+    pub records: &'a [Record],
 }
 
 /// The output's title, which the filing form starts from.
@@ -40,64 +98,68 @@ fn title(factory: &str, n: u64) -> String {
 
 /// Obeya's own events of `chats`, the viewer `login`'s: each line, and each
 /// record kept while the setting was on. Oldest first within each chat.
-pub fn own_events(login: &str, chats: &[Chat]) -> Vec<Value> {
+pub fn own_events(login: &str, chats: &[Chat]) -> Vec<Event> {
     let mut out = Vec::new();
     for c in chats {
-        let mut events: Vec<(i64, Value)> = Vec::new();
+        let mut events: Vec<(i64, Event)> = Vec::new();
         for l in c.lines {
-            let mut e = Map::new();
-            e.insert("chat".into(), json!(c.name));
+            let mut f = Fields::default();
+            f.set("chat", &c.name);
             let (who, kind) = match l.who {
                 Speaker::Person => (login.to_owned(), "message"),
                 Speaker::Helper => (c.helper.to_owned(), "reply"),
                 Speaker::Status => ("Obeya".to_owned(), "status"),
                 Speaker::Note | Speaker::Other(_) => ("Obeya".to_owned(), "note"),
             };
-            e.insert("text".into(), json!(l.text));
+            f.set("text", &l.text);
             let data = &l.data;
             if let Some(files) = &data.files {
                 // A file by its name and size only, never its body.
-                let named: Vec<Value> = files
+                let named: Vec<NamedFile> = files
                     .iter()
-                    .map(|f| json!({"name": f.name, "size": f.size}))
+                    .map(|f| NamedFile {
+                        name: &f.name,
+                        size: f.size,
+                    })
                     .collect();
-                e.insert("files".into(), json!(named));
+                f.set("files", &named);
             }
             if let Some(c) = &data.choices {
                 let labels: Vec<&str> = c.items.iter().map(|i| i.label.as_str()).collect();
-                e.insert("offered".into(), json!(labels));
+                f.set("offered", &labels);
                 let chosen = c.chosen.as_ref().and_then(|id| {
                     c.items
                         .iter()
                         .find(|i| &i.id == id)
                         .map(|i| i.label.as_str())
                 });
-                e.insert("chosen".into(), json!(chosen));
+                f.set("chosen", &chosen);
             }
             if let Some(s) = &data.status {
-                e.insert("status".into(), json!(s));
+                f.set("status", &s);
             }
-            events.push((l.at, event(l.at, &who, kind, e)));
+            events.push((l.at, Event::of_own(l.at, &who, kind, f)));
         }
         for r in c.records {
-            let mut e = Map::new();
-            e.insert("chat".into(), json!(c.name));
+            let mut f = Fields::default();
+            f.set("chat", &c.name);
             let who = match r.kind {
                 RecordKind::Sent => login,
                 _ => "Obeya",
             };
             match &r.data {
+                // The record's own fields, as the store kept them.
                 Some(data) => {
-                    if let Ok(Value::Object(fields)) = serde_json::to_value(data) {
-                        e.extend(fields);
+                    if let Ok(written) = serde_json::to_string(data) {
+                        f.extend(&Fields::parse(&written));
                     }
                 }
                 // Kept, but not readable as its kind's: the output says so.
                 None => {
-                    e.insert("unread".into(), json!(true));
+                    f.set("unread", &true);
                 }
             }
-            events.push((r.at, event(r.at, who, r.kind.word(), e)));
+            events.push((r.at, Event::of_own(r.at, who, r.kind.word(), f)));
         }
         // Stable: a record and a line of the same moment keep their order.
         events.sort_by_key(|(at, _)| *at);
@@ -106,52 +168,17 @@ pub fn own_events(login: &str, chats: &[Chat]) -> Vec<Value> {
     out
 }
 
-fn event(at_ms: i64, who: &str, kind: &str, mut rest: Map<String, Value>) -> Value {
-    rest.insert("at".into(), json!(rfc3339(at_ms)));
-    rest.insert("who".into(), json!(who));
-    rest.insert("kind".into(), json!(kind));
-    rest.insert("source".into(), json!("obeya"));
-    Value::Object(rest)
-}
-
 /// Industry's events, each marked as industry's, then `own`, merged oldest
 /// first. Times are RFC 3339 to the second in UTC, so they sort as text;
 /// events of the same second keep industry's before Obeya's, each in its
 /// own order. Every string masked.
-fn merge(flow: &Flow, own: Vec<Value>) -> Vec<Value> {
-    let mut all: Vec<Value> = flow
-        .events
-        .iter()
-        .map(|e| {
-            let mut v = Map::new();
-            v.insert("at".into(), json!(e.at));
-            v.insert("who".into(), json!(e.who));
-            v.insert("kind".into(), json!(e.kind));
-            v.extend(e.rest.clone());
-            v.insert("source".into(), json!("industry"));
-            Value::Object(v)
-        })
-        .chain(own)
-        .collect();
-    all.sort_by(|a, b| {
-        a["at"]
-            .as_str()
-            .unwrap_or("")
-            .cmp(b["at"].as_str().unwrap_or(""))
-    });
+fn merge(flow: &Flow, own: Vec<Event>) -> Vec<Event> {
+    let mut all: Vec<Event> = flow.events.iter().map(Event::of_flow).chain(own).collect();
+    all.sort_by(|a, b| a.at().unwrap_or("").cmp(b.at().unwrap_or("")));
     for e in &mut all {
-        mask_value(e);
+        e.mask();
     }
     all
-}
-
-/// The text of `v`: a string as it is, anything else as JSON.
-fn plain(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "none".to_owned(),
-        other => other.to_string(),
-    }
 }
 
 /// `text` under its line, each of its lines indented by four spaces.
@@ -170,141 +197,134 @@ fn below(text: &str) -> String {
 
 /// One event as lines of text: its time, who, what, and what it holds
 /// below it, verbatim.
-fn line(e: &Value) -> String {
-    let at = e["at"].as_str().unwrap_or("");
-    let who = e["who"].as_str().unwrap_or("factory");
-    let kind = e["kind"].as_str().unwrap_or("");
-    let chat = e["chat"]
-        .as_str()
-        .map(|c| format!(" in {c}"))
-        .unwrap_or_default();
+fn line(e: &Event) -> String {
+    let at = e.at().unwrap_or("");
+    let who = e.f.text("who").unwrap_or("factory");
+    let kind = e.kind().unwrap_or("");
+    let chat =
+        e.f.text("chat")
+            .map(|c| format!(" in {c}"))
+            .unwrap_or_default();
     let mut head = format!("{at} {who} ");
     let mut more: Vec<String> = Vec::new();
     match kind {
         "label" => head.push_str(&format!(
             "label {} {}",
-            plain(&e["action"]),
-            plain(&e["label"])
+            e.f.plain("action"),
+            e.f.plain("label")
         )),
         "state" => {
             head.push_str(&format!(
                 "state from {} to {}, read from {}",
-                plain(&e["from"]),
-                plain(&e["to"]),
-                plain(&e["read_from"])
+                e.f.plain("from"),
+                e.f.plain("to"),
+                e.f.plain("read_from")
             ));
-            if let Some(s) = e["says"].as_str() {
+            if let Some(s) = e.f.text("says") {
                 more.push(s.to_owned());
             }
         }
-        "state_now" => head.push_str(&format!("state now {}", plain(&e["state"]))),
+        "state_now" => head.push_str(&format!("state now {}", e.f.plain("state"))),
         "comment" => {
             head.push_str(&format!(
                 "comment {}{} {}",
-                plain(&e["id"]),
-                if e["by_bot"] == json!(true) {
-                    " (bot)"
-                } else {
-                    ""
-                },
-                plain(&e["url"])
+                e.f.plain("id"),
+                if e.f.truthy("by_bot") { " (bot)" } else { "" },
+                e.f.plain("url")
             ));
-            more.push(plain(&e["body"]));
+            more.push(e.f.plain("body"));
         }
         "press" => {
             head.push_str("press");
             for k in ["press_kind", "choice"] {
-                if !e[k].is_null() {
-                    head.push_str(&format!(" {k} {}", plain(&e[k])));
+                if e.f.present(k) {
+                    head.push_str(&format!(" {k} {}", e.f.plain(k)));
                 }
             }
-            more.push(plain(&e["words"]));
-            if e["wrote"].is_object() {
-                more.push(format!(
-                    "wrote {} {}",
-                    plain(&e["wrote"]["what"]),
-                    plain(&e["wrote"]["url"])
-                ));
+            more.push(e.f.plain("words"));
+            if e.f.is_object("wrote")
+                && let Some(w) = e.f.get("wrote")
+            {
+                more.push(format!("wrote {} {}", w.plain("what"), w.plain("url")));
             }
-            if !e["refused"].is_null() {
-                more.push(format!("refused: {}", plain(&e["refused"])));
+            if e.f.present("refused") {
+                more.push(format!("refused: {}", e.f.plain("refused")));
             }
         }
         "factory" => {
             head.push_str(&format!(
                 "factory turn {} ({}), started {}, ended {}",
-                plain(&e["turn"]),
-                plain(&e["from"]),
-                plain(&e["started"]),
-                plain(&e["ended"])
+                e.f.plain("turn"),
+                e.f.plain("from"),
+                e.f.plain("started"),
+                e.f.plain("ended")
             ));
-            if !e["input"].is_null() {
-                more.push(format!("input: {}", plain(&e["input"])));
+            if e.f.present("input") {
+                more.push(format!("input: {}", e.f.plain("input")));
             }
-            more.push(format!("plan line: {}", e["plan_line"]));
+            more.push(format!("plan line: {}", e.f.json_of("plan_line")));
         }
         "message" => {
             head.push_str(&format!("message{chat}"));
-            more.push(plain(&e["text"]));
-            if let Some(files) = e["files"].as_array() {
+            more.push(e.f.plain("text"));
+            if let Some(files) = e.f.array("files") {
                 for f in files {
                     more.push(format!(
                         "file {} ({} bytes)",
-                        plain(&f["name"]),
-                        plain(&f["size"])
+                        f.plain("name"),
+                        f.plain("size")
                     ));
                 }
             }
         }
         "reply" => {
             head.push_str(&format!("reply{chat}"));
-            more.push(plain(&e["text"]));
-            if let Some(o) = e["offered"].as_array() {
+            more.push(e.f.plain("text"));
+            if let Some(o) = e.f.array("offered") {
                 more.push(format!(
                     "offered: {}",
-                    o.iter().map(plain).collect::<Vec<_>>().join(" / ")
+                    o.iter()
+                        .map(Fields::plain_it)
+                        .collect::<Vec<_>>()
+                        .join(" / ")
                 ));
-                more.push(format!("chosen: {}", plain(&e["chosen"])));
+                more.push(format!("chosen: {}", e.f.plain("chosen")));
             }
         }
         "note" | "status" => {
             head.push_str(&format!("{kind}{chat}"));
-            more.push(plain(&e["text"]));
-            if e["status"].is_object() {
-                more.push(format!("status: {}", e["status"]));
+            more.push(e.f.plain("text"));
+            if e.f.is_object("status") {
+                more.push(format!("status: {}", e.f.json_of("status")));
             }
         }
         RecordKind::GIVEN => {
             head.push_str(&format!(
                 "given to the helper{chat}, about #{}",
-                plain(&e["n"])
+                e.f.plain("n")
             ));
-            more.push(e["state"].to_string());
-            if !e["row"].is_null() {
-                more.push(format!("row: {}", e["row"]));
+            more.push(e.f.json_of("state"));
+            if e.f.present("row") {
+                more.push(format!("row: {}", e.f.json_of("row")));
             }
         }
         RecordKind::SENT => {
-            head.push_str(&format!("press sent{chat}, on #{}", plain(&e["n"])));
-            more.push(e["press"].to_string());
-            more.push(format!("answer: {}", plain(&e["answer"])));
-            if !e["refused"].is_null() {
-                more.push(format!("refused: {}", plain(&e["refused"])));
+            head.push_str(&format!("press sent{chat}, on #{}", e.f.plain("n")));
+            more.push(e.f.json_of("press"));
+            more.push(format!("answer: {}", e.f.plain("answer")));
+            if e.f.present("refused") {
+                more.push(format!("refused: {}", e.f.plain("refused")));
             }
         }
         _ => {
-            let mut rest = e.clone();
-            if let Some(o) = rest.as_object_mut() {
-                for k in ["at", "who", "kind", "source", "chat"] {
-                    o.remove(k);
-                }
-            }
+            let mut rest = e.f.clone();
+            rest.drop_keys(&["at", "who", "kind", "source", "chat"]);
             head.push_str(&format!("{kind}{chat}"));
-            more.push(rest.to_string());
+            more.push(rest.json());
         }
     }
     // A record Obeya kept but cannot read now says so, never guessed at.
-    if e["unread"] == json!(true) {
+    if e.f.truthy("unread") {
         more.push("This record could not be read.".to_owned());
     }
     let body: Vec<String> = more
@@ -320,7 +340,7 @@ fn line(e: &Value) -> String {
 }
 
 /// Where the record begins and what it holds, as the output's first lines.
-fn preface(n: u64, flow: &Flow, own: &[&Value], chat: bool, read_at: i64) -> String {
+fn preface(n: u64, flow: &Flow, own: &[&Event], chat: bool, read_at: i64) -> String {
     let mut out = vec![format!("Read at {}. Times are UTC.", rfc3339(read_at))];
     out.push(match flow.events.first() {
         Some(e) => format!(
@@ -344,7 +364,7 @@ fn preface(n: u64, flow: &Flow, own: &[&Value], chat: bool, read_at: i64) -> Str
         match own.first() {
             Some(e) => format!(
                 "Your chat log is Obeya's record of your own chats about #{n}, from {}.",
-                e["at"].as_str().unwrap_or("")
+                e.at().unwrap_or("")
             ),
             None => format!("Obeya keeps no chat of yours about #{n}."),
         }
@@ -353,11 +373,14 @@ fn preface(n: u64, flow: &Flow, own: &[&Value], chat: bool, read_at: i64) -> Str
 }
 
 /// The text of `events`, with or without the viewer's chat log.
-fn text_of(n: u64, title: &str, flow: &Flow, events: &[Value], chat: bool, read_at: i64) -> String {
-    let own: Vec<&Value> = events.iter().filter(|e| e["source"] == "obeya").collect();
+fn text_of(n: u64, title: &str, flow: &Flow, events: &[Event], chat: bool, read_at: i64) -> String {
+    let own: Vec<&Event> = events
+        .iter()
+        .filter(|e| e.source() == Some("obeya"))
+        .collect();
     let shown: Vec<String> = events
         .iter()
-        .filter(|e| chat || e["source"] != "obeya")
+        .filter(|e| chat || e.source() != Some("obeya"))
         .map(line)
         .collect();
     let pre = mask_secrets(&preface(n, flow, &own, chat, read_at));
@@ -372,7 +395,7 @@ fn fence(text: &str) -> String {
 
 /// The whole output of ticket `n` of `factory`, read at `read_at` ms, from
 /// industry's `flow` and the viewer's own events `own`.
-pub fn output(factory: &str, n: u64, flow: &Flow, own: Vec<Value>, read_at: i64) -> Output {
+pub fn output(factory: &str, n: u64, flow: &Flow, own: Vec<Event>, read_at: i64) -> Output {
     let title = mask_secrets(&title(factory, n));
     let events = merge(flow, own);
     let text = text_of(n, &title, flow, &events, true, read_at);
@@ -385,7 +408,7 @@ pub fn output(factory: &str, n: u64, flow: &Flow, own: Vec<Value>, read_at: i64)
         "# {title}\n\n{}\n\n{f}text\n{body}\n{f}\n",
         head.replace('\n', "\n\n")
     );
-    let jsonl: String = events.iter().map(|e| format!("{e}\n")).collect();
+    let jsonl: String = events.iter().map(|e| format!("{}\n", e.f.json())).collect();
     Output {
         title,
         text,

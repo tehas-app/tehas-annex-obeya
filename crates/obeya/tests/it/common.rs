@@ -123,7 +123,7 @@ impl Sent {
     pub fn as_came(kind: PressKind, act: Value) -> Sent {
         Sent::Press(Press::AsCame {
             kind,
-            act: AsCame::of(&act),
+            act: AsCame::of(act),
         })
     }
 }

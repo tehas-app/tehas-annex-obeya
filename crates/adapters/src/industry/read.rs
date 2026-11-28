@@ -32,7 +32,8 @@ enum Caller {
 
 /// The status table, for every route: industry's document on a yes, the
 /// outcome on anything else. A yes that is not JSON is `Fail::Unreadable`;
-/// a no that is not JSON is still the no, saying nothing.
+/// a no that is not JSON is still the no, saying nothing. A no keeps its
+/// kind and its sentence alone, so nothing reads it as a yes (A10).
 fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
     let doc = Verbatim::parse(bytes);
     let said = doc
@@ -55,8 +56,7 @@ fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
     if status == 200 || status == 201 {
         return doc;
     }
-    let body = doc.unwrap_or_else(|_| Verbatim::of_no(None));
-    Err(Fail::Refused(Refusal::answered(said, status, body)))
+    Err(Fail::Refused(Refusal::answered(said, status)))
 }
 
 /// A yes read as `T`, or unreadable: never guessed.
@@ -202,15 +202,20 @@ pub fn change(status: u16, bytes: &[u8]) -> Result<Changed, Fail> {
     factory(status, bytes)
 }
 
-/// A 409 that names the millwright's open ask is that ask; any other 409
-/// is a refusal.
+/// A 409 that names the millwright's open ask is that ask, read here from
+/// its bytes, since a refusal keeps none; any other 409 is a refusal.
 pub fn comment(status: u16, bytes: &[u8]) -> Result<Comment, Fail> {
     match factory::<Commented>(status, bytes) {
         Ok(c) => Ok(Comment::Posted(c)),
-        Err(Fail::Refused(r)) if r.why == Why::Conflict => match r.reads_as::<AskWaits>() {
-            Some(w) => Ok(Comment::AskWaits(w)),
-            None => Err(Fail::Refused(r)),
-        },
+        Err(Fail::Refused(r)) if r.why == Why::Conflict => {
+            match Verbatim::parse(bytes)
+                .ok()
+                .and_then(|d| d.read::<AskWaits>())
+            {
+                Some(w) => Ok(Comment::AskWaits(w)),
+                None => Err(Fail::Refused(r)),
+            }
+        }
         Err(f) => Err(f),
     }
 }
@@ -246,9 +251,12 @@ pub(crate) fn stream_refused(status: u16, bytes: &[u8]) -> Down {
 }
 
 /// One event of industry's stream, its framing taken off, as a hint. A
-/// comment (`: keep`) is none.
+/// comment (`: keep`) is none, and so is an event whose framing or
+/// envelope does not read: what cannot be read is never acted on
+/// (A6, OB-46). A ticket event whose data does not read is still a hint
+/// to re-read the list (`hint_of`).
 pub fn hint(bytes: &[u8]) -> Option<Hint> {
-    event(bytes).map(|(kind, data)| hint_of(&kind, data.as_bytes()))
+    event(bytes).and_then(|(kind, data)| hint_of(&kind, data.as_bytes()))
 }
 
 /// One server-sent event's kind and data. A comment (`: keep`) is none.
@@ -272,25 +280,35 @@ fn event(bytes: &[u8]) -> Option<(String, String)> {
     Some((kind, data))
 }
 
-/// A hint of kind `kind` whose data is `data`. Data that does not read
-/// names nothing; a kind Obeya does not act on is `Other`.
-pub fn hint_of(kind: &str, data: &[u8]) -> Hint {
-    let raw = data;
-    let data = Verbatim::parse(data).ok();
+/// A hint of kind `kind` whose data is `data`. A kind whose data Obeya
+/// reads (`ticket`, `refill`) is a hint only when that data reads: Obeya
+/// never acts for a ticket or a release it guessed (A6, OB-46). A ticket
+/// event whose data does not read still re-reads the list, as `Tickets`:
+/// the event said something changed, and a list left to stand is the
+/// older lie (the beta boss's F7 of 2026-11-26) — the page is told, and
+/// Obeya claims no ticket number it could not read. A factory event
+/// without its envelope is no hint; a kind Obeya does not act on is
+/// `Other`.
+pub fn hint_of(kind: &str, data: &[u8]) -> Option<Hint> {
     match kind {
-        "tickets" => Hint::Tickets,
-        "queue" => Hint::Queue,
-        "releases" => Hint::Releases,
-        "ticket" => Hint::Ticket(
-            data.as_ref()
-                .and_then(Verbatim::read::<TicketHint>)
-                .map(|t| t.issue),
+        "tickets" => Some(Hint::Tickets),
+        "queue" => Some(Hint::Queue),
+        "releases" => Some(Hint::Releases),
+        "ticket" => Some(
+            Verbatim::parse(data)
+                .ok()
+                .and_then(|d| d.read::<TicketHint>())
+                .map_or(Hint::Tickets, |t| Hint::Ticket(t.issue)),
         ),
-        "refill" => Hint::Refill(data.as_ref().and_then(Verbatim::read::<RefillHint>)),
-        "signed_out" => Hint::SignedOut,
-        k => match (FACTORY_EVENTS.iter().find(|n| **n == k), envelope(raw)) {
-            (Some(name), Some(envelope)) => Hint::Factory { name, envelope },
-            _ => Hint::Other,
+        "refill" => Verbatim::parse(data)
+            .ok()
+            .and_then(|d| d.read::<RefillHint>())
+            .map(Hint::Refill),
+        "signed_out" => Some(Hint::SignedOut),
+        k => match (FACTORY_EVENTS.iter().find(|n| **n == k), envelope(data)) {
+            (Some(name), Some(envelope)) => Some(Hint::Factory { name, envelope }),
+            (None, _) => Some(Hint::Other),
+            (Some(_), None) => None,
         },
     }
 }

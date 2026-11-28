@@ -117,8 +117,13 @@ pub struct Sent {
 }
 
 /// A field that is there, if null, as `Some(None)`; one left out is none.
-fn kept_as_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Value>>, D::Error> {
-    Option::<Value>::deserialize(d).map(Some)
+/// Generic over the field's type, as `answers`' `present` is.
+fn kept_as_null<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }
 
 /// A use the limits count: a message sent, or the model's tokens. Stored
