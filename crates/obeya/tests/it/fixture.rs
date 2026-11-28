@@ -8,6 +8,7 @@ use hyper::Method;
 use obeya::config::Factory;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::web::App;
+use obeya_adapters::industry::link::Keeper;
 use obeya_adapters::memory::LocalMemory;
 use obeya_core::answers::{self as a, Answered, View};
 use obeya_core::asks::{self as k, Press};
@@ -50,6 +51,7 @@ impl Fx {
             App::new(
                 s,
                 industry,
+                |i| Arc::new(Keeper::new(i)),
                 Arc::new(FixtureModel(Arc::clone(&world))),
                 Arc::new(LocalMemory::new(stores.clone())),
                 stores.clone(),

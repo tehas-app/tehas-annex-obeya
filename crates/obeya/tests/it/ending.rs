@@ -7,6 +7,7 @@ use std::sync::Arc;
 use obeya::session::Standing;
 use obeya::web::App;
 use obeya_adapters::industry::http::HttpIndustry;
+use obeya_adapters::industry::link::Keeper;
 use obeya_adapters::industry::read::NOT_READER;
 use obeya_adapters::memory::LocalMemory;
 use obeya_core::asks::{
@@ -176,6 +177,7 @@ async fn app(status: u16, body: Value, dir: &TestDir) -> App {
     App::new(
         site(),
         Arc::new(industry),
+        |i| Arc::new(Keeper::new(i)),
         Arc::new(Script::default()),
         memory,
         stores,
