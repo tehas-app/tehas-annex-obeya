@@ -12,7 +12,7 @@ use obeya_core::answers::Verbatim;
 use obeya_core::asks::{AsCame, MoveAsk, Place, ReleaseKind};
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
-use obeya_port::store::{Chat, ChatKind, Draft, LineData, Speaker};
+use obeya_port::store::{Chat, ChatKind, Draft, LineData, Speaker, StoredDraft};
 use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 
@@ -162,7 +162,7 @@ fn a_turns_lines_and_draft_are_kept_all_or_none() {
     assert_eq!(kept.iter().map(|l| l.seq).collect::<Vec<_>>(), vec![2, 3]);
     let after = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
     assert_eq!(after.title.as_deref(), Some("A title"));
-    assert_eq!(after.draft, Some(draft));
+    assert_eq!(after.draft, Some(StoredDraft::Draft(draft)));
     assert_eq!(after.version, before.version + 1);
     assert!(p.append_all("nochat", 4, &[], None).is_err());
 }

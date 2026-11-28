@@ -25,17 +25,41 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    pub fn text(self) -> &'static str {
+    /// The person's sentence. A refusal that quotes a count builds it
+    /// from the constant that sets the limit, never a second copy of it
+    /// (R1); the words are byte for byte what they were before OB-77g.
+    pub fn text(self) -> String {
         match self {
-            Refusal::Empty => "Write something first.",
-            Refusal::TooLong => "That message is too long. Keep it under 4000 characters.",
-            Refusal::Rate => {
-                "That is a lot of messages in a short time. Wait a while, then send it."
+            Refusal::Empty => "Write something first.".to_owned(),
+            Refusal::TooLong => {
+                format!("That message is too long. Keep it under {MESSAGE_CHARS} characters.")
             }
-            Refusal::Tokens => "The helper has done all it can for you today. It is back tomorrow.",
-            Refusal::Files => "At most five files go with one message.",
+            Refusal::Rate => {
+                "That is a lot of messages in a short time. Wait a while, then send it.".to_owned()
+            }
+            Refusal::Tokens => {
+                "The helper has done all it can for you today. It is back tomorrow.".to_owned()
+            }
+            Refusal::Files => {
+                format!(
+                    "At most {} files go with one message.",
+                    count_word(FILES_PER_MESSAGE)
+                )
+            }
         }
     }
+}
+
+/// The word for a count, as a refusal sentence names it: only the words
+/// live here, the count itself comes from its constant.
+fn count_word(n: usize) -> String {
+    const WORDS: [&str; 11] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    ];
+    WORDS
+        .get(n)
+        .copied()
+        .map_or_else(|| n.to_string(), str::to_owned)
 }
 
 /// Whether a message of `chars` characters with `files` files may be sent

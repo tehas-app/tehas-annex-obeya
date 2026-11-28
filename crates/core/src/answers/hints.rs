@@ -1,15 +1,28 @@
 use serde::Deserialize;
 
+/// The kind words of N9 `GET /obeya/f/<f>/events`, one constant each: the
+/// one owner of the kinds. `HINTS` is built from them, and the industry
+/// adapter's decode compares them by name, so the wire words are written
+/// once, here (R1). A word Obeya does not act on, `chat` among them,
+/// reads as [`Hint::Other`] where it is read.
+pub const KIND_QUEUE: &str = "queue";
+pub const KIND_TICKETS: &str = "tickets";
+pub const KIND_RELEASES: &str = "releases";
+pub const KIND_TICKET: &str = "ticket";
+pub const KIND_CHAT: &str = "chat";
+pub const KIND_REFILL: &str = "refill";
+pub const KIND_SIGNED_OUT: &str = "signed_out";
+
 /// The events of N9 `GET /obeya/f/<f>/events` Obeya acts on. Any other is
 /// passed over.
 pub const HINTS: [&str; 7] = [
-    "queue",
-    "tickets",
-    "releases",
-    "ticket",
-    "chat",
-    "refill",
-    "signed_out",
+    KIND_QUEUE,
+    KIND_TICKETS,
+    KIND_RELEASES,
+    KIND_TICKET,
+    KIND_CHAT,
+    KIND_REFILL,
+    KIND_SIGNED_OUT,
 ];
 
 /// The factory's events: the names of tehas api/events.txt, in its order,

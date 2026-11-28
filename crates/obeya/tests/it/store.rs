@@ -5,7 +5,7 @@ use obeya_port::memory::{Doc, Find, Index as _};
 use obeya_port::store::Shared;
 use obeya_port::store::{
     Action, Chat, ChatKind, Choices, Command, Draft, Fail as StoreFail, Given, Line, LineData,
-    Queued, RecordData, RecordKind, Removal, Rest, Sent, Speaker, Stale, Use,
+    Queued, RecordData, RecordKind, Removal, Rest, Sent, Speaker, Stale, StoredDraft, Use,
 };
 use obeya_store::{PERSON_VERSION, Person, SHARED_VERSION, SqliteStore, StoreFailOf};
 
@@ -424,6 +424,70 @@ fn removing_a_chat_takes_everything_of_it() {
     assert!(p.files("k7m2q9x4a", &["f1".to_owned()]).unwrap().is_empty());
 }
 
+/// The audit's proof, flipped (OB-77g, hard rule 4): with the person's
+/// files folder 0500 the removal cannot take the bytes it is responsible
+/// for, so it says failure and nothing is deleted; a retry after the
+/// folder opens again takes the chat, its rows and its bytes together.
+#[test]
+fn a_removal_that_cannot_take_its_files_fails_and_a_retry_takes_everything() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.add_file("k7m2q9x4a", "f1", "a.txt", "text/plain", b"abc", 5)
+        .unwrap();
+    let files = dir
+        .path()
+        .join("people")
+        .join(obeya_store::key_of("alice"))
+        .join("files");
+    assert!(files.join("f1").is_file());
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(
+        s.remove_chat("alice", "acme", "k7m2q9x4a"),
+        Err(StoreFail::Unwritable)
+    );
+    // The chat, its file's row and its bytes all stand: a removal whose
+    // bytes stay behind says nothing was removed.
+    assert!(p.chat("acme", "k7m2q9x4a").unwrap().is_some());
+    assert_eq!(p.files("k7m2q9x4a", &["f1".to_owned()]).unwrap().len(), 1);
+    assert!(files.join("f1").is_file());
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(s.remove_chat("alice", "acme", "k7m2q9x4a").unwrap().done);
+    assert!(p.chat("acme", "k7m2q9x4a").unwrap().is_none());
+    assert!(!files.join("f1").exists());
+}
+
+/// The same for a clearing (OB-77g): with the person's files folder 0500
+/// the clearing cannot take the bytes, so it says failure and the history
+/// stands; a retry after the folder opens again clears everything, bytes
+/// included.
+#[test]
+fn a_clearing_that_cannot_take_its_files_fails_and_a_retry_clears_it() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.add_chat(&chat("k7m2q9x4b", "beta")).unwrap();
+    p.add_file("k7m2q9x4a", "f1", "a.txt", "text/plain", b"abc", 5)
+        .unwrap();
+    let files = dir
+        .path()
+        .join("people")
+        .join(obeya_store::key_of("alice"))
+        .join("files");
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(s.clear("alice"), Err(StoreFail::Unwritable));
+    // Nothing went: both chats and the bytes stand for a retry.
+    assert_eq!(p.chats("acme").unwrap().len(), 1);
+    assert_eq!(p.chats("beta").unwrap().len(), 1);
+    assert!(files.join("f1").is_file());
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(s.clear("alice").unwrap().done.chats, 2);
+    assert!(p.chats("acme").unwrap().is_empty() && p.chats("beta").unwrap().is_empty());
+    assert!(!files.join("f1").exists());
+}
+
 #[test]
 fn clearing_keeps_anchors_commands_and_the_tour() {
     let dir = TestDir::new();
@@ -431,7 +495,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
     let p = s.person("alice").unwrap();
     let mut c = chat("k7m2q9x4a", "acme");
     c.pinned_at = Some(1);
-    c.draft = Some(Draft {
+    c.draft = Some(StoredDraft::Draft(Draft {
         kind: "idea".into(),
         title: "x".into(),
         body: String::new(),
@@ -440,7 +504,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
         subs: vec![],
         filed: None,
         shaped: None,
-    });
+    }));
     p.add_chat(&c).unwrap();
     p.add_chat(&chat("k7m2q9x4b", "beta")).unwrap();
     p.opened("acme", 431, 1).unwrap();
@@ -707,6 +771,58 @@ fn what_does_not_read_is_kept_as_it_was() {
     let l = p.line("k7m2q9x4a", 1).unwrap().unwrap();
     assert_eq!(l.data.queued, Some(Queued::Waiting));
     assert!(!l.data.unread());
+}
+
+/// Rule 4, the charter's O1: a kept draft whose text does not parse is
+/// kept as it was stored and reads unreadable, never no draft. The chat
+/// still reads, forgets and takes a new draft across it.
+#[test]
+fn a_damaged_draft_is_kept_and_reads_unreadable() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    let broken = "{ not json";
+    p.with(|db| {
+        db.execute(
+            "UPDATE chats SET draft = ?1 WHERE cid = 'k7m2q9x4a'",
+            [broken],
+        )
+    })
+    .unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert!(c.draft_unreadable(), "a damaged draft is never no draft");
+    assert_eq!(c.draft(), None, "and its users read it as none");
+    assert_eq!(c.summary(false, false).draft, "unreadable");
+    let kept: Option<String> = p
+        .with(|db| {
+            db.query_row("SELECT draft FROM chats WHERE cid = 'k7m2q9x4a'", [], |r| {
+                r.get(0)
+            })
+        })
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some(broken), "kept as it was stored");
+    // The chat's other reads and writes still work across it.
+    assert_eq!(p.chats("acme").unwrap().len(), 1);
+    s.forget("alice", "acme", "k7m2q9x4a").unwrap();
+    let d = Draft {
+        kind: "idea".into(),
+        title: "x".into(),
+        body: String::new(),
+        epic: None,
+        split: false,
+        subs: vec![],
+        filed: None,
+        shaped: None,
+    };
+    p.set_draft("k7m2q9x4a", Some(&d)).unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert_eq!(c.draft, Some(StoredDraft::Draft(d)));
+    assert_eq!(c.summary(false, false).draft, "open");
+    p.set_draft("k7m2q9x4a", None).unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert_eq!(c.draft, None);
+    assert_eq!(c.summary(false, false).draft, "none");
 }
 
 /// The page is sent a line's data beside its own fields, as stored, without

@@ -267,6 +267,17 @@ impl Person {
             let rows = s.query_map([cid], |r| r.get(0))?;
             rows.collect()
         })?;
+        // The bytes are this Obeya's to take, so they go first: a file
+        // that will not go is a removal that failed, no row is deleted,
+        // and a retry can finish the whole removal later (hard rule 4,
+        // OB-77g). A file already gone is gone.
+        for id in &ids {
+            if let Err(e) = std::fs::remove_file(self.files.join(id))
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(StoreFail::Unwritable);
+            }
+        }
         let gone = self.write(|db| {
             let tx = db.transaction()?;
             let n = tx.execute(
@@ -281,13 +292,19 @@ impl Person {
         // A removal of nothing has nothing to checkpoint.
         let after = gone.then(|| self.write(|db| checkpoint(db)).err());
         let after = after.flatten();
-        for id in ids {
-            let _ = std::fs::remove_file(self.files.join(&id));
-        }
         Ok(Removal { done: gone, after })
     }
 
     fn clear(&self) -> Result<Removal<Cleared>, StoreFail> {
+        // The bytes are this Obeya's to take, folder and all, so they go
+        // first: a folder that will not go is a clearing that failed, no
+        // row is deleted, and a retry can finish the whole clearing later
+        // (hard rule 4, OB-77g). A folder already gone is gone.
+        if let Err(e) = std::fs::remove_dir_all(&self.files)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(StoreFail::Unwritable);
+        }
         let out = self.write(|db| {
             let tx = db.transaction()?;
             let count = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, i64>(0));
@@ -315,7 +332,6 @@ impl Person {
                 checkpoint(db)
             })
             .err();
-        let _ = std::fs::remove_dir_all(&self.files);
         Ok(Removal { done: out, after })
     }
 }

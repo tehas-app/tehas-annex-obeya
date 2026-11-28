@@ -30,7 +30,7 @@ use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpe
 use obeya_port::store::{
     Anchors, Chat, ChatKind, Chats, Claim, Cleared, Command, Draft, Fail as StoreFail, File,
     Ledger, Line, LineData, Lines, Record, RecordData, RecordKind, Records, Removal, Shared,
-    Speaker, Stale, Store, Use,
+    Speaker, Stale, Store, StoredDraft, Use,
 };
 use obeya_store::SqliteStore;
 use serde::de::DeserializeOwned;
@@ -981,6 +981,17 @@ impl FakeStore {
         *self.play.lock().unwrap() = None;
     }
 
+    /// The draft of a chat becomes a row that does not parse: `text` is
+    /// kept as stored, as the real file keeps a damaged one, and reads
+    /// unreadable, never absent (OB-73).
+    pub fn corrupt_draft(&self, login: &str, cid: &str, text: &str) {
+        self.set(login, cid, {
+            let text = text.to_owned();
+            move |c| c.draft = Some(StoredDraft::Unreadable(text))
+        })
+        .unwrap();
+    }
+
     fn played(&self) -> Option<StorePlay> {
         *self.play.lock().unwrap()
     }
@@ -1551,7 +1562,9 @@ impl Chats for FakeStore {
     }
 
     fn set_draft(&self, login: &str, cid: &str, draft: Option<&Draft>) -> Result<u32, StoreFail> {
-        let draft = draft.cloned();
+        // As the real store keeps it: what is stored comes back, and a
+        // row damaged by `corrupt_draft` reads unreadable, not absent.
+        let draft = draft.cloned().map(StoredDraft::Draft);
         self.set(login, cid, move |c| c.draft = draft)
     }
 
@@ -1718,7 +1731,7 @@ impl Lines for FakeStore {
             return Err(StoreFail::Unwritable);
         };
         if let Some((d, title)) = draft {
-            chat.chat.draft = Some(d.clone());
+            chat.chat.draft = Some(StoredDraft::Draft(d.clone()));
             chat.chat.kept = false;
             if let Some(t) = title {
                 chat.chat.title = Some(t.to_owned());

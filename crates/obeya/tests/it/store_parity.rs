@@ -7,7 +7,8 @@
 
 use obeya_port::memory::Doc;
 use obeya_port::store::{
-    Chat, ChatKind, Draft, Fail as StoreFail, LineData, Speaker, Stale, Store as StorePort, Use,
+    Chat, ChatKind, Draft, Fail as StoreFail, LineData, Speaker, Stale, Store as StorePort,
+    StoredDraft, Use,
 };
 use obeya_store::SqliteStore;
 
@@ -214,7 +215,7 @@ fn case_lines_append_in_order(store: &dyn StorePort, who: &str) {
     );
     assert_eq!(
         chat.draft,
-        Some(draft()),
+        Some(StoredDraft::Draft(draft())),
         "{who}: the answer's draft is kept"
     );
     assert!(!chat.kept, "{who}: a new draft is not kept");

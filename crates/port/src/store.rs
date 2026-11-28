@@ -427,7 +427,9 @@ pub struct Chat {
     pub title: Option<String>,
     pub kind: ChatKind,
     pub ticket: Option<u64>,
-    pub draft: Option<Draft>,
+    /// The kept draft, or the text of one that does not parse: a damaged
+    /// one is never dropped (rule 4). Use [`Chat::draft`] to read it.
+    pub draft: Option<StoredDraft>,
     pub kept: bool,
     pub filed: Option<u64>,
     pub pinned_at: Option<i64>,
@@ -457,13 +459,30 @@ impl Chat {
         }
     }
 
-    /// `none`, `open`, `kept` or `filed`.
+    /// The draft for those who use one: an unreadable one reads as none,
+    /// as no draft does. Only the chat's view says it is unreadable, by
+    /// [`Summary`]'s draft word.
+    pub fn draft(&self) -> Option<&Draft> {
+        match &self.draft {
+            Some(StoredDraft::Draft(d)) => Some(d),
+            _ => None,
+        }
+    }
+
+    /// Whether a kept draft does not read. Its text stays in the row, is
+    /// never rendered, and the chat's view says it is unreadable.
+    pub fn draft_unreadable(&self) -> bool {
+        matches!(self.draft, Some(StoredDraft::Unreadable(_)))
+    }
+
+    /// `none`, `open`, `kept`, `filed` or `unreadable`.
     fn draft_state(&self) -> &'static str {
         match &self.draft {
             None => "none",
-            Some(d) if d.filed.is_some() => "filed",
-            Some(_) if self.kept => "kept",
-            Some(_) => "open",
+            Some(StoredDraft::Unreadable(_)) => "unreadable",
+            Some(StoredDraft::Draft(d)) if d.filed.is_some() => "filed",
+            Some(StoredDraft::Draft(_)) if self.kept => "kept",
+            Some(StoredDraft::Draft(_)) => "open",
         }
     }
 
@@ -471,8 +490,21 @@ impl Chat {
     /// parent of their own: `filed` is then the epic, and the chat is about
     /// it.
     fn joined(&self) -> bool {
-        self.draft.as_ref().is_some_and(Draft::joined)
+        self.draft().is_some_and(Draft::joined)
     }
+}
+
+/// A chat's kept draft, as its row holds it: a draft, or the text of one
+/// that does not parse. The text of an unreadable draft is kept as it was
+/// stored, for the record: it is never rendered, guessed at, or sent to
+/// the pages (rule 4). Its users read it as no draft; the chat's view
+/// alone says it is unreadable, and a draft kept again replaces it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StoredDraft {
+    /// The draft, as kept.
+    Draft(Draft),
+    /// Stored text that does not parse, kept whole.
+    Unreadable(String),
 }
 
 /// What a chat is about: a new ticket to shape (the wizard's), or one
@@ -1101,6 +1133,37 @@ mod tests {
                 r#""ticket":431,"draft":"none","filed":null,"joined":false,"pinned":true,"#,
                 r#""unread":"a reply","busy":true,"waiting":false,"at":1700000000000,"version":3}"#
             )
+        );
+    }
+
+    /// Rule 4, the charter's O1: a kept draft that does not parse is kept
+    /// and says it is unreadable. Its users read it as none; the kept and
+    /// filed words do not leak from a draft that did not read.
+    #[test]
+    fn a_damaged_draft_says_unreadable_and_reads_as_none() {
+        let mut c = Chat {
+            cid: "k7m2q9x4a".to_owned(),
+            factory: "acme".to_owned(),
+            helper: "millwright".to_owned(),
+            title: Some("Fix the login".to_owned()),
+            kind: ChatKind::Ticket,
+            ticket: Some(431),
+            draft: Some(StoredDraft::Unreadable("{".to_owned())),
+            kept: false,
+            filed: None,
+            pinned_at: None,
+            unread: None,
+            at: 1_700_000_000_000,
+            version: 3,
+        };
+        assert_eq!(c.summary(false, false).draft, "unreadable");
+        assert_eq!(c.draft(), None, "its users read it as none");
+        assert!(c.draft_unreadable());
+        c.kept = true;
+        assert_eq!(
+            c.summary(false, false).draft,
+            "unreadable",
+            "kept is a word of a draft that read"
         );
     }
 
