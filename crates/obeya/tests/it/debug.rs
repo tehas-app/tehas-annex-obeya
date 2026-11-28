@@ -10,6 +10,7 @@ use obeya::config::Factory;
 use obeya::debug;
 use obeya::fixture::{self, FixtureIndustry, FixtureModel, World as Sample};
 use obeya::web::App;
+use obeya_adapters::industry::link::Keeper;
 use obeya_adapters::memory::LocalMemory;
 use obeya_core::answers::{self, Flow};
 use obeya_core::asks::AsCame;
@@ -341,6 +342,7 @@ impl Fx {
             App::new(
                 s,
                 Arc::new(FixtureIndustry(Arc::clone(&world))),
+                |i| Arc::new(Keeper::new(i)),
                 Arc::new(FixtureModel(Arc::clone(&world))),
                 Arc::new(LocalMemory::new(stores.clone())),
                 stores.clone(),
