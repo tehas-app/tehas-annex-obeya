@@ -1,10 +1,23 @@
 //! The debug records of a chat (D17): what a turn gave the helper, and
 //! each press as sent.
 
-use obeya_port::store::{Record, RecordData, RecordKind};
+use obeya_port::store::{Record, RecordData, RecordKind, Records};
 use rusqlite::params;
 
 use crate::*;
+
+/// The records part answers its port (OB-77b, R2): the adapter opens the
+/// person's own file by login, as its `Store` does, and keeps and reads
+/// the rows there.
+impl Records for SqliteStore {
+    fn record(&self, login: &str, cid: &str, at: i64, data: &RecordData) -> Result<(), StoreFail> {
+        self.person(login)?.record(cid, at, data)
+    }
+
+    fn records(&self, login: &str, cid: &str) -> Result<Vec<Record>, StoreFail> {
+        self.person(login)?.records(cid)
+    }
+}
 
 impl Person {
     /// Keeps one record of chat `cid` for its debug output (D17), at `at`

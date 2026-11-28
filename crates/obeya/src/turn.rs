@@ -408,7 +408,9 @@ pub(crate) async fn run(
     {
         let row = app.ticket(&factory, n);
         let given = Given::new(n, row.as_ref(), given.as_deref());
-        let kept = p.record(&cid, app.now(), &RecordData::Given(given));
+        let kept = app
+            .stores
+            .record(&login, &cid, app.now(), &RecordData::Given(given));
         app.unkept(&cid, "the record of what a turn was given", kept);
     }
     let mut messages = vec![Message::System(prompt)];

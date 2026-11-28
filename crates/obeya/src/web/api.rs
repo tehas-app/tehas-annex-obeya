@@ -1484,7 +1484,7 @@ async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
         .filter(|c| c.ticket == Some(n) || c.filed == Some(n))
         .map(|c| {
             let lines = p.lines(&c.cid)?;
-            let records = p.records(&c.cid)?;
+            let records = app.stores.records(&who.login, &c.cid)?;
             Ok((c, lines, records))
         })
         .collect();

@@ -27,7 +27,9 @@ use obeya_port::Fut;
 use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{self, Doc, Find, Hit, Index, Memory};
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
-use obeya_port::store::{Cleared, Command, Fail as StoreFail, Removal};
+use obeya_port::store::{
+    Cleared, Command, Fail as StoreFail, Record, RecordData, RecordKind, Records, Removal,
+};
 use obeya_store::{Person, SqliteStore, Store};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -817,7 +819,14 @@ pub enum StorePlay {
     /// The removal of a chat and the clearing of a history are committed,
     /// and a step after the commit fails with this outcome.
     AfterRemoval(StoreFail),
+    /// A chat's debug records fail with this outcome, keeping and reading
+    /// both: they are kept in the fake's memory, not in a file (OB-77b).
+    Records(StoreFail),
 }
+
+/// One chat's debug records as the fake keeps them: each row (at, kind
+/// word, data as written), as the real store keeps a row.
+type RecordRows = Vec<(i64, String, String)>;
 
 /// The store as the tests set it: a real store in the test's folder,
 /// unless a play is set, which the part it names then plays.
@@ -826,6 +835,9 @@ pub struct FakeStore {
     play: Mutex<Option<StorePlay>>,
     /// How many times a person's own store was asked for, failed or not.
     pub opened: AtomicUsize,
+    /// A chat's debug records, kept in memory since OB-77b: per login and
+    /// chat, in the order they were kept.
+    records: Mutex<HashMap<(String, String), RecordRows>>,
 }
 
 impl FakeStore {
@@ -834,6 +846,7 @@ impl FakeStore {
             real,
             play: Mutex::new(None),
             opened: AtomicUsize::new(0),
+            records: Mutex::new(HashMap::new()),
         }
     }
 
@@ -864,6 +877,15 @@ impl FakeStore {
         let play = *self.play.lock().unwrap();
         match play {
             Some(StorePlay::Removal(f)) => Err(f),
+            _ => self.own(),
+        }
+    }
+
+    /// Record-keeping and record-reading answer with this outcome when the
+    /// play names records, and as a person's own store does otherwise.
+    fn records_play(&self) -> Result<(), StoreFail> {
+        match *self.play.lock().unwrap() {
+            Some(StorePlay::Records(f)) => Err(f),
             _ => self.own(),
         }
     }
@@ -975,6 +997,49 @@ impl Store for FakeStore {
     fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
         self.shared()?;
         self.real.people()
+    }
+}
+
+/// The debug records of a chat (OB-77b, R7): rows in the fake's own
+/// memory, no store under them. A row reads back as the real store reads
+/// it, through the written JSON, and the rows come oldest first, those of
+/// the same moment in the order they were kept, as the real store's
+/// `ORDER BY at, rowid` reads them.
+impl Records for FakeStore {
+    fn record(&self, login: &str, cid: &str, at: i64, data: &RecordData) -> Result<(), StoreFail> {
+        self.records_play()?;
+        let Ok(written) = serde_json::to_string(data) else {
+            return Err(StoreFail::Unwritable);
+        };
+        self.records
+            .lock()
+            .unwrap()
+            .entry((login.to_lowercase(), cid.to_owned()))
+            .or_default()
+            .push((at, data.kind().word().to_owned(), written));
+        Ok(())
+    }
+
+    fn records(&self, login: &str, cid: &str) -> Result<Vec<Record>, StoreFail> {
+        self.records_play()?;
+        let rows = self.records.lock().unwrap();
+        let Some(rows) = rows.get(&(login.to_lowercase(), cid.to_owned())) else {
+            return Ok(Vec::new());
+        };
+        let mut out: Vec<Record> = rows
+            .iter()
+            .map(|(at, word, stored)| {
+                let kind = RecordKind::of(word);
+                let data = RecordData::of(&kind, stored);
+                Record {
+                    at: *at,
+                    kind,
+                    data,
+                }
+            })
+            .collect();
+        out.sort_by_key(|r| r.at);
+        Ok(out)
     }
 }
 
