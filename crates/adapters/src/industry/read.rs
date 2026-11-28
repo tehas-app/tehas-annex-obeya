@@ -7,9 +7,10 @@ use serde::de::DeserializeOwned;
 
 use obeya_core::answers::{
     Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
-    FACTORY_EVENTS, Filed, Flow, Hint, Me, Placed, Planned, RefillHint, ReleasePressed,
-    ReleasesAnswer, ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket,
-    TicketHint, Tickets, Verbatim, View,
+    FACTORY_EVENTS, Filed, Flow, Hint, KIND_QUEUE, KIND_REFILL, KIND_RELEASES, KIND_SIGNED_OUT,
+    KIND_TICKET, KIND_TICKETS, Me, Placed, Planned, RefillHint, ReleasePressed, ReleasesAnswer,
+    ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket, TicketHint,
+    Tickets, Verbatim, View,
 };
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 
@@ -290,21 +291,23 @@ fn event(bytes: &[u8]) -> Option<(String, String)> {
 /// without its envelope is no hint; a kind Obeya does not act on is
 /// `Other`.
 pub fn hint_of(kind: &str, data: &[u8]) -> Option<Hint> {
+    // The kind words are core's, read by name: the decode matches the
+    // type it reads into and writes no kind of its own (R1).
     match kind {
-        "tickets" => Some(Hint::Tickets),
-        "queue" => Some(Hint::Queue),
-        "releases" => Some(Hint::Releases),
-        "ticket" => Some(
+        k if k == KIND_TICKETS => Some(Hint::Tickets),
+        k if k == KIND_QUEUE => Some(Hint::Queue),
+        k if k == KIND_RELEASES => Some(Hint::Releases),
+        k if k == KIND_TICKET => Some(
             Verbatim::parse(data)
                 .ok()
                 .and_then(|d| d.read::<TicketHint>())
                 .map_or(Hint::Tickets, |t| Hint::Ticket(t.issue)),
         ),
-        "refill" => Verbatim::parse(data)
+        k if k == KIND_REFILL => Verbatim::parse(data)
             .ok()
             .and_then(|d| d.read::<RefillHint>())
             .map(Hint::Refill),
-        "signed_out" => Some(Hint::SignedOut),
+        k if k == KIND_SIGNED_OUT => Some(Hint::SignedOut),
         k => match (FACTORY_EVENTS.iter().find(|n| **n == k), envelope(data)) {
             (Some(name), Some(envelope)) => Some(Hint::Factory { name, envelope }),
             (None, _) => Some(Hint::Other),
