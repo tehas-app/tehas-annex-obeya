@@ -17,6 +17,7 @@ use obeya::secrets::{GATEWAY_KEY_FILE, OBEYA_KEY};
 use obeya::web::App;
 use obeya_adapters::gateway::Gateway;
 use obeya_adapters::industry::http::HttpIndustry;
+use obeya_adapters::industry::link::Keeper;
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
 use obeya_port::Secret;
 use obeya_port::memory::Memory;
@@ -310,6 +311,7 @@ async fn serve_real(
         App::new(
             r.config,
             Arc::new(industry),
+            |i| Arc::new(Keeper::new(i)),
             Arc::new(model),
             memory,
             stores,
@@ -383,6 +385,7 @@ async fn serve_fixture(
         App::new(
             config,
             Arc::new(FixtureIndustry(Arc::clone(&world))),
+            |i| Arc::new(Keeper::new(i)),
             model,
             memory,
             stores,

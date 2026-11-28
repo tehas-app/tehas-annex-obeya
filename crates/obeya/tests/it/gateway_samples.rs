@@ -44,6 +44,7 @@ use hyper_util::rt::TokioIo;
 use obeya::tools;
 use obeya::web::App;
 use obeya_adapters::gateway::Gateway;
+use obeya_adapters::industry::link::Keeper;
 use obeya_adapters::memory::LocalMemory;
 use obeya_core::decide;
 use obeya_port::Secret;
@@ -282,6 +283,7 @@ impl Room {
         let app = App::new(
             site(),
             industry.clone(),
+            |i| Arc::new(Keeper::new(i)),
             Arc::new(model),
             memory,
             stores,
