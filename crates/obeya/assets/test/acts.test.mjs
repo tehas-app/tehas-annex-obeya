@@ -4,17 +4,18 @@
 // is sent once more with the server's version; a second one fails closed,
 // as a down answer does. And a release moved (shift): the ticket view
 // closes only once the move is made, and only while the person is still
-// on it. A press on a ticket (act, and its Reply and Close dialogs) opens
-// the ticket's chat only when the person is not in the chat the press
-// belongs to: a filed draft's presses are its ticket's, so they stay in the
-// draft. The library reads the document when it loads, so a bare one
-// stands in for it; the dialogs draw on a small stand-in document.
+// on it; a view changed or closed meanwhile keeps what was done. A press
+// on a ticket (act, and its Reply and Close dialogs) opens the ticket's
+// chat only when the person is not in the chat the press belongs to: a
+// filed draft's presses are its ticket's, so they stay in the draft. The
+// library reads the document when it loads, so a bare one stands in for
+// it; the dialogs draw on a small stand-in document.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
 globalThis.document = /** @type {any} */ ({ createTreeWalker: () => ({}), createElement: () => ({ content: { textContent: "" }, innerHTML: "" }) });
 
-const { act, say, shift } = await import("../obeya-acts.render.js");
+const { act, move, say, shift, told } = await import("../obeya-acts.render.js");
 const { use } = await import("../obeya-kit.js");
 const { ask } = await import("../obeya-routes.js");
 const { resetPage } = await import("../kit/state.js");
@@ -165,13 +166,47 @@ test("shift: a move from the ticket view a filed draft opens closes it and stays
   assert.deepEqual(did, ["toast: Moved.", "view closed"]);
 });
 
+/** A move answered once `meanwhile` has changed the page, as the person may while it is on its way. @param {() => void} meanwhile */
+const movedAfter = (meanwhile) => (/** @type {any} */ init) => init?.method !== "POST" ? new Response("{}") : /** @type {any} */ (new Promise((r) => setTimeout(() => {
+  meanwhile();
+  flush();
+  r(new Response(JSON.stringify({ said: "Moved." }), { status: 200 }));
+}, 0)));
+
+test("move: a view changed while the move is on its way keeps the change once the move is saved", async () => {
+  for (const kind of ["ticket", "milestones"]) {
+    resetPage();
+    const { P, store } = viewWith();
+    store.actions.patch({ sheet: { kind, plan: null, want: false, save: "idle" } });
+    flush();
+    answer = movedAfter(() => store.actions.patch({ sheet: { kind, plan: null, want: true, save: "saving" } }));
+    await (kind === "ticket" ? shift : move)(P, { issue: 455 }, "next", -1);
+    await closed();
+    flush();
+    assert.deepEqual(store.state.sheet, { kind, plan: null, want: true, save: "saved" }, kind);
+  }
+});
+
+test("move: a view closed or given way while the move is on its way is not brought back", async () => {
+  for (const [kind, then] of [["ticket", null], ["milestones", null], ["ticket", { kind: "commands" }]]) {
+    resetPage();
+    const { P, did, store } = viewWith();
+    store.actions.patch({ sheet: { kind, plan: null, want: false, save: "idle" } });
+    flush();
+    answer = movedAfter(() => store.actions.patch({ sheet: then }));
+    await (kind === "ticket" ? shift : move)(P, { issue: 455 }, "next", -1);
+    await closed();
+    flush();
+    assert.deepEqual(store.state.sheet, then, kind);
+    assert.deepEqual(did, ["toast: Moved."], "nothing is closed for it");
+  }
+});
+
 test("shift: a view closed before the move is saved ends the wait, so a later view is never closed by it", async () => {
   const { P, did, store } = viewWith();
   // The person presses Escape while the move is on its way: the view is
   // gone when the move writes "saved", so nothing is saved into it.
-  const set = P.set;
-  P.set = (/** @type {any} */ p) => set(p.sheet?.save === "saved" ? { sheet: null } : p);
-  answer = () => new Response(JSON.stringify({ said: "Moved." }), { status: 200 });
+  answer = movedAfter(() => store.actions.patch({ sheet: null }));
   await shift(P, { issue: 455 }, "next", -1);
   await closed();
   // Later, in the same chat: a new ticket view, and a move under the box that writes "saved" into it.
@@ -292,3 +327,18 @@ for (const [name, press] of ENDS) {
     }
   });
 }
+
+test("told: the news that brings the releases back tells no move, and later moves are told (OB-115)", () => {
+  /** @type {string[]} */
+  const did = [];
+  const P = /** @type {any} */ ({ here: new Map(), there: new Map(), toast: (/** @type {string} */ t) => did.push(t) });
+  const row = (/** @type {any} */ x) => /** @type {any} */ ({ n: 455, stage: "build", release: "current", hold: null, ...x });
+  const lost = row({ release: null });
+  // Unreadable before the news, read again after it.
+  told(P, 455, lost, row({}), "row", true, false);
+  assert.deepEqual(did, []);
+  told(P, 455, lost, row({ hold: { by: "x" } }), "row", true, false);
+  told(P, 455, lost, row({ stage: "stop" }), "row", true, false);
+  told(P, 455, row({}), row({ release: "next" }), "row", false, false);
+  assert.deepEqual(did, ["#455 is on hold, by someone.", "#455 moved to Stopped, by the factory.", "#455 moved to another release, by someone."]);
+});

@@ -30,7 +30,7 @@ use obeya_core::asks::{
 };
 use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
-use obeya_core::decide::state::Kind;
+use obeya_core::decide::state::{BoardStage, Kind};
 use obeya_core::outcomes::{Down, Fail};
 use obeya_port::Fut;
 use obeya_port::industry::{Industry, On};
@@ -184,17 +184,17 @@ const PLUGIN_COMMIT: &str = "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e";
 const PHASED: u64 = 457;
 
 /// Industry's state kind for a prototype state.
-fn kind_of(state: &str) -> &'static str {
+fn kind_of(state: &str) -> Kind {
     match state {
-        PHASE => "phase",
-        "plan" => "planning",
-        "build" => "running",
-        "review" => "in_review",
-        "stop" => "needs_person",
-        "ship" => "done",
-        "ask" => "question",
-        "approve" => "not_ready",
-        _ => "queued",
+        PHASE => Kind::Phase,
+        "plan" => Kind::Planning,
+        "build" => Kind::Running,
+        "review" => Kind::InReview,
+        "stop" => Kind::NeedsPerson,
+        "ship" => Kind::Done,
+        "ask" => Kind::Question,
+        "approve" => Kind::NotReady,
+        _ => Kind::Queued,
     }
 }
 
@@ -307,21 +307,21 @@ fn says(kind: &str) -> &'static str {
 /// Industry's `state` for a ticket: a phase carries its label (D32).
 #[derive(Serialize)]
 struct StateOf {
-    kind: &'static str,
+    kind: String,
     says: &'static str,
     tone: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     phase: Option<&'static str>,
 }
 
-/// Industry's `state` for `kind`.
-fn state_of(kind: &'static str) -> StateOf {
-    let phase = (Kind::of(kind) == Kind::Phase).then_some(PHASE_LABEL);
+/// Industry's `state` for `kind`, written by its word.
+fn state_of(kind: &Kind) -> StateOf {
+    let word = kind.word();
     StateOf {
-        kind,
-        says: says(kind),
-        tone: tone(kind),
-        phase,
+        kind: word.to_owned(),
+        says: says(word),
+        tone: tone(word),
+        phase: (*kind == Kind::Phase).then_some(PHASE_LABEL),
     }
 }
 
@@ -346,7 +346,7 @@ fn being_built(n: u64) -> String {
 /// Obeya's kind for a prototype state, as it reads industry's.
 fn obeya_kind(state: &str) -> String {
     let kind = kind_of(state);
-    decide::state::kind_of(kind, (Kind::of(kind) == Kind::Phase).then_some(PHASE_LABEL))
+    decide::state::kind_of(kind.word(), (kind == Kind::Phase).then_some(PHASE_LABEL))
 }
 
 fn tone(kind: &str) -> &'static str {
@@ -972,6 +972,15 @@ struct SentBoard {
     left_out: Option<Vec<LeftOutRow>>,
 }
 
+/// The releases refused with the board beside industry's sentence
+/// (`{"board": "refused"}`, OB-107): a shape industry never sends.
+#[derive(Serialize)]
+struct SentRefusedBoard {
+    #[serde(flatten)]
+    board: SentBoard,
+    error: &'static str,
+}
+
 #[derive(Serialize)]
 struct SentSlot {
     slot: &'static str,
@@ -1383,10 +1392,7 @@ impl ActBody {
                 ..ActBody::default()
             },
             // A body that is not an object says nothing.
-            Act::Press(Press::AsCame { act, .. }) if act.as_json().is_object() => {
-                serde_json::from_value(act.as_json().clone()).unwrap_or_default()
-            }
-            Act::Press(Press::AsCame { .. }) => ActBody::default(),
+            Act::Press(Press::AsCame { act, .. }) => wire::<ActBody>(act).unwrap_or_default(),
             Act::Close(close) => ActBody {
                 kind: text(Close::WORD),
                 reason: text(close.reason.word()),
@@ -1657,7 +1663,7 @@ impl State {
             },
         }];
         for e in v.logbook {
-            if e.kind == "opened" {
+            if e.kind == answers::EntryKind::Opened.word() {
                 continue;
             }
             events.push(SentEvent {
@@ -1703,7 +1709,7 @@ impl State {
             at: secs(now),
             who: None,
             what: SentWhat::StateNow {
-                state: says(kind_of(&i.state)),
+                state: says(kind_of(&i.state).word()),
             },
         });
         events.sort_by(|a, b| a.at.cmp(&b.at));
@@ -1929,7 +1935,7 @@ impl State {
             url: format!("https://example.com/acme/acme-web/issues/{n}"),
             author: Self::author(n),
             created_at: 1_793_523_600,
-            state: state_of(kind),
+            state: state_of(&kind),
             hold: self.held.get(&n).map(|r| SentHold { reason: r.clone() }),
             waits: [],
             epic,
@@ -1939,7 +1945,7 @@ impl State {
             queue: (),
             place: (),
             labels,
-            urgent: urgent(kind, &labels_owned),
+            urgent: urgent(kind.word(), &labels_owned),
             pinned: false,
             asked: n == ASKED && self.asking,
             pulls: Self::pulls(n, i),
@@ -1999,12 +2005,12 @@ impl State {
     }
 
     /// The stage as industry's releases name it.
-    fn stage_of(&self, n: u64) -> &'static str {
+    fn stage_of(&self, n: u64) -> BoardStage {
         match self.items.get(&n).map(|i| i.state.as_str()) {
-            Some("ship") => "finished",
-            Some(s) if busy(s) => "underway",
-            Some("review") => "review",
-            _ => "open",
+            Some("ship") => BoardStage::Finished,
+            Some(s) if busy(s) => BoardStage::Underway,
+            Some("review") => BoardStage::Review,
+            _ => BoardStage::Open,
         }
     }
 
@@ -2017,7 +2023,7 @@ impl State {
         } else {
             vec![]
         };
-        urgent(kind_of(&i.state), &labels)
+        urgent(kind_of(&i.state).word(), &labels)
     }
 
     /// Each release's units as a plan's board has them: the pin and each
@@ -2061,7 +2067,7 @@ impl State {
                     .map(|m| SentUnitTicket {
                         issue: *m,
                         title: self.items.get(m).map(|i| i.title.clone()),
-                        stage: self.stage_of(*m),
+                        stage: self.stage_of(*m).word(),
                         urgent: self.urgent(*m),
                         chosen: false,
                         unread: self.row_unread(*m),
@@ -2075,8 +2081,12 @@ impl State {
                 units.push(SentUnit {
                     pin,
                     title: self.items.get(&g).map(|i| i.title.clone()),
-                    fixed: members.iter().any(|m| self.stage_of(*m) != "open"),
-                    frozen: members.iter().any(|m| self.stage_of(*m) == "underway"),
+                    fixed: members
+                        .iter()
+                        .any(|m| self.stage_of(*m) != BoardStage::Open),
+                    frozen: members
+                        .iter()
+                        .any(|m| self.stage_of(*m) == BoardStage::Underway),
                     urgent: members.iter().any(|m| self.urgent(*m)),
                     pinned: false,
                     tickets,
@@ -2110,7 +2120,7 @@ impl State {
             .map(|(k, ((slot, title, version, number), units))| {
                 let open = order[k]
                     .iter()
-                    .filter(|n| self.stage_of(**n) != "finished")
+                    .filter(|n| self.stage_of(**n) != BoardStage::Finished)
                     .count();
                 SentSlot {
                     slot: slot.word(),
@@ -2153,7 +2163,7 @@ impl State {
         }
         let open = self.order[NEXT]
             .iter()
-            .filter(|n| self.stage_of(**n) != "finished")
+            .filter(|n| self.stage_of(**n) != BoardStage::Finished)
             .count();
         if kind == "minor" && open > 0 {
             return Err(open_said(open, RELEASES[NEXT].2));
@@ -2184,7 +2194,7 @@ impl State {
         }
         self.order[NEXT]
             .iter()
-            .filter(|n| self.stage_of(**n) == "finished")
+            .filter(|n| self.stage_of(**n) == BoardStage::Finished)
             .map(|n| change(*n, "feature"))
             .collect()
     }
@@ -2198,7 +2208,7 @@ impl State {
     fn open_in(&self, k: usize) -> usize {
         self.order[k]
             .iter()
-            .filter(|n| self.stage_of(**n) != "finished")
+            .filter(|n| self.stage_of(**n) != BoardStage::Finished)
             .count()
     }
 
@@ -2517,7 +2527,7 @@ impl State {
             "opened".to_owned(),
             now - 40 * 3600,
             Self::author(n),
-            "opened",
+            answers::EntryKind::Opened.word(),
             i.title.clone(),
             issue.clone(),
         );
@@ -2585,7 +2595,7 @@ impl State {
                     "closed".to_owned(),
                     c.at,
                     LOGIN,
-                    "closed",
+                    answers::EntryKind::Closed.word(),
                     String::new(),
                     issue.clone(),
                 )
@@ -2598,7 +2608,7 @@ impl State {
             url: issue,
             you: LOGIN,
             managed: !self.labels_only,
-            state: state_of(if closed.is_some() { "done" } else { kind }),
+            state: state_of(if closed.is_some() { &Kind::Done } else { &kind }),
             lock: (frozen && closed.is_none())
                 .then_some("The factory is working on it. Comments wait until it stops."),
             waits: (),
@@ -2699,7 +2709,7 @@ impl State {
             "q1".to_owned(),
             now - 2 * 3600,
             "tehas",
-            "question",
+            answers::EntryKind::Question.word(),
             bp_question(),
         ));
         for (k, r) in a.replies.iter().enumerate() {
@@ -2767,10 +2777,24 @@ pub struct World {
     /// Whether the person's chats cannot be searched in this world, as when
     /// memory fails (`{"search": "unread"}`).
     search_down: AtomicBool,
+    /// Whether industry refuses the releases with a 409 whose body is the
+    /// board beside its error (`{"board": "refused"}`, OB-107): a refusal
+    /// that must not be read as a board (A10). For `/status` only: the
+    /// built board then reads as unreadable and the tickets have no places,
+    /// which the prototype does not show, so no scenario opens the board
+    /// under it.
+    board_refused: AtomicBool,
     /// Until when, in the world's milliseconds, industry's stream cannot be
     /// reached (`{"lost": ms}`); and what ends the stream open at the time.
     lost_until: AtomicI64,
+    /// Whether, until then, each ask opens the stream, sends the queue as
+    /// industry does on each open, and drops it at once (`"flap": true`,
+    /// OB-98), rather than being refused.
+    flap: AtomicBool,
     cut: watch::Sender<u64>,
+    /// Whether industry's releases cannot be read in this world, though its
+    /// tickets can (`{"releases": "unread"}`, OB-57).
+    releases_down: AtomicBool,
     /// The world's time in milliseconds: the wall clock, or the one
     /// `with_clock` hands it, so tests can set it beside App's.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
@@ -2790,8 +2814,11 @@ impl World {
             generation: AtomicU64::new(0),
             last: Mutex::new(None),
             search_down: AtomicBool::new(false),
+            board_refused: AtomicBool::new(false),
             lost_until: AtomicI64::new(0),
+            flap: AtomicBool::new(false),
             cut: watch::Sender::new(0),
+            releases_down: AtomicBool::new(false),
             clock: Box::new(crate::clock::now_ms),
         }
     }
@@ -2811,12 +2838,23 @@ impl World {
         self.search_down.store(down, Ordering::Relaxed);
     }
 
+    /// Whether industry refuses the releases with the board in its no.
+    pub fn set_board_refused(&self, refused: bool) {
+        self.board_refused.store(refused, Ordering::Relaxed);
+    }
+
+    /// Whether industry's releases cannot be read in this world.
+    pub fn set_releases_down(&self, down: bool) {
+        self.releases_down.store(down, Ordering::Relaxed);
+    }
+
     /// Industry's stream out of reach for `ms` from now, by the world's
     /// clock: the stream open now ends, and every ask of it until then is
-    /// refused. Zero is never.
-    fn lose_stream(&self, ms: i64) {
+    /// refused, or, with `flap`, opened and dropped at once. Zero is never.
+    fn lose_stream(&self, ms: i64, flap: bool) {
         let until = if ms > 0 { self.now() + ms } else { 0 };
         self.lost_until.store(until, Ordering::Relaxed);
+        self.flap.store(flap, Ordering::Relaxed);
         if ms > 0 {
             self.cut.send_modify(|n| *n += 1);
         }
@@ -3114,7 +3152,7 @@ impl World {
                 format!("#{n} is closed {how}.")
             }
         };
-        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Ticket(n));
         self.tell(Hint::Tickets);
         self.tell(Hint::Releases);
         // Industry's answer is the view, with its sentence beside it.
@@ -3153,15 +3191,21 @@ impl World {
 /// `{"experimental": "on"}`, the debug output and its filing (D17), with
 /// `"report": "none"` for a person who may not file; `{"search": "unread"}`,
 /// a search of the person's chats that cannot be read; `{"lost": ms}`,
-/// industry's stream out of reach for that many milliseconds. A body that
-/// cannot be read is the plain sample.
+/// industry's stream out of reach for that many milliseconds, with
+/// `"flap": true` one that opens and drops at once meanwhile; `{"board":
+/// "refused"}`, releases refused with the board beside the error (OB-107);
+/// `{"releases": "unread"}`, releases that cannot be read beside tickets
+/// that can (OB-57). A body that cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
     first: bool,
     debug: bool,
     reporter: bool,
     search_down: bool,
+    board_refused: bool,
     lost: i64,
+    flap: bool,
+    releases_down: bool,
 }
 
 impl ResetAsk {
@@ -3197,7 +3241,10 @@ impl ResetAsk {
             debug: b["experimental"] == "on",
             reporter: b["report"] != "none",
             search_down: b["search"] == "unread",
+            board_refused: b["board"] == "refused",
             lost: b["lost"].as_i64().unwrap_or(0),
+            flap: b["flap"] == true,
+            releases_down: b["releases"] == "unread",
         }
     }
 }
@@ -3235,14 +3282,16 @@ impl Fixture for World {
         }
     }
 
-    /// The debug and search settings are set ahead of the seed, which
-    /// reads neither.
+    /// The debug, search, board and releases settings are set ahead of the
+    /// seed, which reads none of them.
     fn reset_from(&self, asked: &[u8], now: i64) -> bool {
         let a = ResetAsk::of(asked);
         self.reset(a.sample, now);
         self.set_debug(a.debug, a.reporter);
         self.set_search_down(a.search_down);
-        self.lose_stream(a.lost);
+        self.set_board_refused(a.board_refused);
+        self.lose_stream(a.lost, a.flap);
+        self.set_releases_down(a.releases_down);
         a.first
     }
 
@@ -3314,6 +3363,22 @@ impl Said {
         *world.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.status, self.bytes));
         answer
     }
+}
+
+/// The pin of a move: the issue or the epic it names.
+#[derive(serde::Deserialize)]
+struct PinCame {
+    issue: Option<u64>,
+    epic: Option<u64>,
+}
+
+/// What an `AsCame` holds, read as `T`, the type the stand-in acts on.
+/// Obeya keeps only JSON of its own making this way, so what does not read
+/// says there was nothing to act on. The stand-in reads a pass-on the way
+/// industry would, and this is the one place the fixture names a wire
+/// value for one.
+fn wire<T: serde::de::DeserializeOwned>(v: &obeya_core::asks::AsCame) -> Option<T> {
+    serde_json::from_value(serde_json::to_value(v).ok()?).ok()
 }
 
 /// Industry's answer `body`, with `status`.
@@ -3482,6 +3547,23 @@ impl World {
         if let Some(no) = self.unplanned() {
             return no;
         }
+        if self.releases_down.load(Ordering::Relaxed) {
+            return refused(503, "The releases cannot be read just now.");
+        }
+        // A shape made up to test the reader, never one industry sends: its
+        // refusals are `{"error"}` alone, and its read of the releases never
+        // answers 409 with a board.
+        if self.board_refused.load(Ordering::Relaxed) {
+            let why = "The releases changed since you last looked.";
+            let no = SentRefusedBoard {
+                board: self.lock().board(),
+                error: why,
+            };
+            return Said {
+                error: Some(why.into()),
+                ..reply(409, &no)
+            };
+        }
         reply(200, &self.lock().board())
     }
 
@@ -3576,7 +3658,7 @@ impl World {
         tokio::time::sleep(PRESS).await;
         let moved = {
             let mut s = self.lock();
-            if ask.basis.as_json().as_str() != Some(s.basis().as_str()) {
+            if wire::<String>(&ask.basis).as_deref() != Some(s.basis().as_str()) {
                 return refused(
                     409,
                     "The releases changed since the plan was made. Look at the new plan.",
@@ -3613,14 +3695,10 @@ impl World {
                     "The releases changed since you last looked. Look at them again, and move it once more.",
                 );
             }
-            let pin = ask.pin.as_json();
-            let n = pin["issue"]
-                .as_u64()
-                .or_else(|| pin["epic"].as_u64())
-                .unwrap_or(0);
+            let n = wire::<PinCame>(&ask.pin).map_or(0, |p| p.issue.or(p.epic).unwrap_or(0));
             let slot = match &ask.to {
                 Place::Slot(s) => Some(*s),
-                Place::AsCame(v) => v.as_json().as_str().and_then(Slot::of),
+                Place::AsCame(v) => wire::<String>(v).and_then(|s| Slot::of(&s)),
             };
             let to = match slot {
                 Some(Slot::Current) => 0,
@@ -3809,7 +3887,7 @@ impl World {
         // Industry sends the ticket's hint as it takes a press; a close
         // sends its own with the list's.
         if r.ok() && !closes {
-            w.tell(Hint::Ticket(Some(n)));
+            w.tell(Hint::Ticket(n));
         }
         r
     }
@@ -3830,7 +3908,7 @@ impl World {
             }
             s.points.entry(n).or_default().push(point.to_owned());
         }
-        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Ticket(n));
         let added = SentAdded {
             ok: true,
             url: format!("https://example.com/acme/acme-web/issues/{n}"),
@@ -3869,7 +3947,7 @@ impl World {
             }
             changed
         };
-        self.tell(Hint::Ticket(Some(n)));
+        self.tell(Hint::Ticket(n));
         self.tell(Hint::Tickets);
         reply(200, &SentChanged { number: n, changed })
     }
@@ -4071,8 +4149,16 @@ impl Industry for FixtureIndustry {
 
     fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
-            if on.factory != FACTORY || self.0.now() < self.0.lost_until.load(Ordering::Relaxed) {
+            if on.factory != FACTORY {
                 return Err(Down::Unreachable);
+            }
+            if self.0.now() < self.0.lost_until.load(Ordering::Relaxed) {
+                if !self.0.flap.load(Ordering::Relaxed) {
+                    return Err(Down::Unreachable);
+                }
+                let (tx, out) = mpsc::channel(1);
+                let _ = tx.try_send(Hint::Queue);
+                return Ok(out);
             }
             let mut rx = self.0.events.subscribe();
             let mut cut = self.0.cut.subscribe();

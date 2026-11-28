@@ -1,12 +1,12 @@
 // The list's model: what a "View all" lists, sorted and filtered by its
 // address (obeya-types.d.ts, ListSpec). Pure.
-import { DOWN, STAGES, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
+import { DOWN, PLACES_UNREAD, STAGES, releasesSaid, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
 import { leftOutOf, ticketOf } from "./obeya-store.js";
 import { mark, releaseTitle, whoOf } from "./obeya-search.model.js";
 import { listed, needs } from "./obeya-side.model.js";
 import { order } from "./obeya-route.js";
 
-/** @import { Extra, ListCol as Col, ListModel, ListRow as Row, ListSpec, State, Ticket } from "./obeya-types" */
+/** @import { Extra, ListCol as Col, ListModel, ListRow as Row, ListSpec, Local, State, Ticket } from "./obeya-types" */
 /** @import { ListRoute } from "./obeya-route.js" */
 
 const ORDER = Object.fromEntries(STAGES.concat([["other"]]).map(([k], i) => [k, i]));
@@ -17,7 +17,7 @@ const TICKET_COLS = [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title",
 /** @param {State} s @param {Ticket[]} ts @param {Extra} [extra] @returns {Row[]} */
 function ticketRows(s, ts, extra) {
   return ts.map((t) => {
-    const ep = t.epic ? ticketOf(s, t.epic) : null, rel = releaseTitle(s, t.release), name = stageNameOf(t);
+    const ep = t.epic ? ticketOf(s, t.epic) : null, rel = s.placesUnread ? "Unreadable" : releaseTitle(s, t.release), name = stageNameOf(t);
     return { text: [t.n, t.title, name, ep ? ep.title : "", rel].join(" "), current: s.cur.n === t.n, open: { n: t.n },
       cells: { n: "#" + t.n, title: t.title, stage: { tag: name, cls: "obeya-s-" + stageKey(t) }, epic: ep ? ep.title : "On its own", rel, ...(extra ? extra(t).cells : {}) },
       sort: { n: t.n, title: t.title, stage: ORDER[stageKey(t)], epic: ep ? ep.title : "~", rel: RELS.indexOf(t.release || "") + 1 || 9, ...(extra ? extra(t).sort : {}) } };
@@ -61,16 +61,18 @@ export function spec(s, now) {
     return { title: "“" + w + "” in tickets", sub: found.length + " tickets", ready: !!h && !!s.tickets, down, cols: TICKET_COLS, rows: ticketRows(s, found) };
   }
   if (l.kind === "release") {
-    const one = l.release !== "all" ? l.release : null, here = ts.filter((t) => (one ? t.release === one : RELS.includes(t.release || "")));
-    return { title: one ? releaseTitle(s, one) : "Tickets by release", sub: here.length + " tickets" + (one ? "" : ", in release order"), ready: !!s.tickets && !!s.releases, cols: TICKET_COLS, rows: ticketRows(s, here) };
+    // Unread releases place no ticket, and never load forever (OB-109).
+    const one = l.release !== "all" ? l.release : null, down = s.readable ? releasesSaid(s.releasesError) || (s.placesUnread ? PLACES_UNREAD : "") : "";
+    const here = ts.filter((t) => !down && (one ? t.release === one : RELS.includes(t.release || "")));
+    return { title: !one ? "Tickets by release" : down ? one[0].toUpperCase() + one.slice(1) : releaseTitle(s, one), sub: down ? "" : here.length + " tickets" + (one ? "" : ", in release order"), ready: !!s.tickets && !!s.releases, down, cols: TICKET_COLS, rows: ticketRows(s, here) };
   }
   const st = l.kind === "stage" ? l.stage : null, here = st ? ts.filter((t) => stageKey(t) === st) : ts;
   return { title: st ? stageName(st) : "All tasks", sub: here.length + (st ? " tickets" : " tickets, by stage"), ready: !!s.tickets,
     cols: TICKET_COLS.concat([{ key: "words", label: "Status" }]), rows: ticketRows(s, here, (t) => ({ cells: { words: words(t) }, sort: { words: words(t) } })) };
 }
 
-/** @param {State} s @param {unknown} _p @param {number} now @returns {ListModel} */
-export function model(s, _p, now) {
+/** @param {State} s @param {unknown} _p @param {number} now @param {Local} z @returns {ListModel} */
+export function model(s, _p, now, z) {
   if (!s.list) return { open: false };
   const sp = spec(s, now), l = s.list, [by, to] = order(l);
   const sort = sp.cols.some((c) => c.key === l.sort) || l.sort === by ? /** @type {string} */ (l.sort || by) : by;
@@ -78,8 +80,8 @@ export function model(s, _p, now) {
   const f = (l.filter || "").trim().toLowerCase(), k = dir === "desc" ? -1 : 1;
   const rows = sp.rows.filter((r) => !f || r.text.toLowerCase().includes(f)).sort((a, b) => {
     const x = a.sort[sort], y = b.sort[sort];
-    return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * k;
+    return (typeof x === "number" && typeof y === "number" ? x - y : z.compare(String(x), String(y))) * k;
   });
   const tk = !(l.kind === "chats" || (l.kind === "search" && l.in === "chats"));
-  return { open: true, down: sp.down || (!s.readable && tk ? DOWN : ""), leftOut: tk ? leftOutOf(s, s.leftOut) : null, ready: sp.ready, title: sp.title, sub: sp.sub, filter: l.filter || "", sort, dir, cols: sp.cols, rows: rows.map((r) => ({ cells: sp.cols.map((c) => r.cells[c.key] ?? ""), current: !!r.current, open: r.open })) };
+  return { open: true, down: sp.down || (!s.readable && tk ? DOWN : ""), leftOut: tk ? leftOutOf(s, s.leftOut) : null, places: tk && s.placesUnread ? PLACES_UNREAD : "", ready: sp.ready, title: sp.title, sub: sp.sub, filter: l.filter || "", sort, dir, cols: sp.cols, rows: rows.map((r) => ({ cells: sp.cols.map((c) => r.cells[c.key] ?? ""), current: !!r.current, open: r.open })) };
 }

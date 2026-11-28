@@ -9,7 +9,7 @@
 // or stale press reads its view again and says why in industry's words.
 import { action } from "./kit/vendor/solid.js";
 import { button, css, el } from "./obeya-kit.js";
-import { again, follow, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
+import { again, follow, land, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
 import { pinNumber, plannedOf, why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
 import { CLOSE_AS, DOWN, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
@@ -87,13 +87,13 @@ const mark = (key) => presses()[1]((d) => { d[key] = true; });
 const page = () => usePage();
 
 /** @type {Told} */
-export const told = (P, n, ...[was, now, from]) => {
+export const told = (P, n, ...[was, now, from, wasUnread, unread]) => {
   const keys = from === "releases" ? ["releases"] : ["t:" + n, "releases"], who = { here: recent(P.here, keys), there: recent(P.there, keys) };
   /** @param {Ticket} t */
   const row = (t) => ({ stage: stageNameOf(t), release: t.release || null, hold: !!t.hold });
   /** @param {Acts} v */
   const acts = (v) => ({ acts: v.acts.length });
-  const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(was), now: row(now) } : { was: acts(was), now: acts(now) }), ...who }) : null;
+  const text = from === "releases" ? note({ releases: true, ...who }) : was && now ? note({ n, ...(from === "row" ? { was: row(was), now: row(now), unread, wasUnread } : { was: acts(was), now: acts(now) }), ...who }) : null;
   if (text) P.toast(text);
 };
 
@@ -244,8 +244,8 @@ export const propose = action(function* (/** @type {Page} */ P) {
 /** @param {Page} P */
 const proposing = async (P) => { await propose(P); P.write("replace"); };
 
-/** @param {Page} P @param {string} saved */
-const saving = (P, saved) => { const sh = P.S().sheet; P.set({ sheet: sh ? { ...sh, save: saved } : null }); };
+/** Written into the view as it is now: it may have changed or closed. @param {string | undefined} kind @param {string} saved */
+const saving = (kind, saved) => { if (kind) { page().actions.save(kind, saved); land(); } };
 
 /** The plan, applied on the board it was made from; stale when that board changed. */
 const applying = action(function* (/** @type {Page} */ P, /** @type {Planned} */ plan) {
@@ -265,7 +265,7 @@ export async function apply(P) {
   P.write("replace");
   P.toast(a.body.said);
   await Promise.all([again(releases()), again(tickets())]);
-  saving(P, "saved");
+  saving("milestones", "saved");
 }
 
 /**
@@ -275,13 +275,13 @@ export async function apply(P) {
  */
 export async function move(P, pin, to, at) {
   const slots = () => P.releasesNow()?.places || [];
-  const slot = slots().find((x) => x.slot === to), n = pinNumber(pin);
+  const slot = slots().find((x) => x.slot === to), n = pinNumber(pin), kind = P.S().sheet?.kind;
   pressed(P, "releases", "t:" + n);
-  saving(P, "saving");
+  saving(kind, "saving");
   const a = await sent(() => P.ask.moveUnit(pin, to, at < 0 ? (slot ? slot.work.length : 0) : at, P.releasesNow()?.asOf));
-  if (!a.ok) { saving(P, "idle"); P.toast(a.said); await P.loadReleases(); return false; }
+  if (!a.ok) { saving(kind, "idle"); P.toast(a.said); await P.loadReleases(); return false; }
   await Promise.all([again(releases()), again(tickets())]);
-  saving(P, "saved");
+  saving(kind, "saved");
   P.toast(a.body.said);
   return true;
 }
