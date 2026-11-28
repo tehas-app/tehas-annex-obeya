@@ -15,7 +15,7 @@ pub enum Down {
     /// question (D26) it reads as `Unreachable`.
     Unheard,
     /// The person may not read the factory: industry refused a factory's
-    /// route with 403 because the tracker hides its repository from them.
+    /// route because the tracker hides its repository from them.
     NotReader,
 }
 
@@ -54,26 +54,29 @@ pub struct Refusal {
 /// statuses to them: the core keeps no status number (R2, R4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// 400: the ask is not one industry takes.
+    /// The ask itself is wrong: not one industry takes.
     Invalid,
-    /// 401 on `take`, the one call made with no session: the code was not
-    /// taken.
+    /// The sign-in code was not taken. Obeya meets it only on `take`, the
+    /// one call made with no session.
     Denied,
-    /// 403, other than a factory the person may not read.
+    /// Industry said no to the person, other than a factory the person
+    /// may not read.
     Forbidden,
-    /// 404: no such ticket or route, or Obeya not on for the factory.
+    /// No such ticket or route, or Obeya not on for the factory.
     Missing,
-    /// 409: it changed, or it waits on something first.
+    /// It changed, or it waits on something first.
     Conflict,
-    /// 413.
+    /// What was sent is too large.
     TooLarge,
-    /// 500 or above but 504, so the standing a person had stays.
+    /// Industry itself failed, so the standing a person had stays.
     Failed,
-    /// 504: industry did not hear back from the factory in time. What was
-    /// asked may have been done, and the ticket shows it on its next look.
-    /// The standing a person had stays, as for `Failed`.
+    /// The ask outlasted its limit: industry did not hear back from the
+    /// factory in time. What was asked may have been done, and the ticket
+    /// shows it on its next look. The standing a person had stays, as for
+    /// `Failed`.
     Late,
-    /// Any other status that is not 200 or 201.
+    /// An answer that is neither a yes nor one of the kinds of no named
+    /// above.
     Other,
 }
 
