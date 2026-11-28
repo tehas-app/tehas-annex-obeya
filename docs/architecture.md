@@ -1966,8 +1966,8 @@ Since O7 these items live in the crates ("Crates"). While the crates
 split, the e2e face, five `pub use` lines in the program's `lib.rs`
 and `industry.rs`, kept each of them at its v0.6.3 path (R9: expand,
 then contract). tehas-e2e moved first (#53, re-pinned at the three
-crates by #58), and OB-19 (branch ob-19, beta.4) took the face away
-with the checks that held it; "The e2e face" is the record. The paths
+crates by #58), and OB-19 (branch ob-19, beta.4) took the face away;
+the checks that held it stayed at 0 as guards ("The e2e face"). The paths
 move only in parallel steps still: tehas-e2e names the crates' own
 paths first, then one Obeya pull request changes
 `tests/it/e2e_seam.rs`. The lead tells tehas-e2e before any of it.
@@ -2339,8 +2339,8 @@ the old ones are here.
 | `public-items` (report) | R5 | 580 | 582 | | | `pub use`: web.rs's two at the fork; at the tip those and industry.rs's two re-exports, 688 to 692 |
 
 At O7.8 one check is above its fork value, on purpose: `facade`, 5
-against 0, the e2e face ("Crates"), which one later pull request takes
-to 0. `port-to-adapter`, above its fork value since O4.1 split the
+against 0, the e2e face ("Crates"), which one later pull request took
+to 0 (OB-19, branch ob-19, beta.4). `port-to-adapter`, above its fork value since O4.1 split the
 industry adapter out into modules the port declared, is 0 since O7.5,
 when the port became a crate of its own. `store-inward`,
 `page-models-inward` and `types-inward` name a standard too, and count
