@@ -3,6 +3,7 @@
 
 use std::os::unix::fs::OpenOptionsExt as _;
 
+use obeya_port::store::{Claim, Draft, File, Line, LineData, Speaker};
 use rusqlite::{OptionalExtension as _, params};
 use serde_json::json;
 

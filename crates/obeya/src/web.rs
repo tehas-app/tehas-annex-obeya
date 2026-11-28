@@ -46,8 +46,9 @@ use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
 use obeya_port::random::Random;
+use obeya_port::store::{Chat, Draft, Line, LineData, Speaker, Summary};
 use obeya_port::{Fut, Secret};
-use obeya_store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
+use obeya_store::Store;
 
 pub type Out = BoxBody<Bytes, Infallible>;
 

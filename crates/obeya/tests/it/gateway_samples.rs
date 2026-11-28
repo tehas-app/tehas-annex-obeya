@@ -47,7 +47,8 @@ use obeya_adapters::gateway::Gateway;
 use obeya_adapters::memory::LocalMemory;
 use obeya_core::decide;
 use obeya_port::Secret;
-use obeya_store::{ChatKind, SqliteStore};
+use obeya_port::store::ChatKind;
+use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 

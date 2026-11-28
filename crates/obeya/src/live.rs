@@ -17,7 +17,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use obeya_core::answers::LeftOut;
 use obeya_core::decide::{needs::Need, tickets::Ticket};
-use obeya_store::{Line, Summary};
+use obeya_port::store::{Line, Summary};
 
 /// What a page hears on its live stream. Each writes as the page reads it:
 /// its kind first, then its fields in the order below.
@@ -212,7 +212,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use obeya_store::{Chat, ChatKind, LineData, Speaker};
+    use obeya_port::store::{Chat, ChatKind, LineData, Speaker};
 
     fn written(n: &News) -> String {
         serde_json::to_string(n).unwrap()

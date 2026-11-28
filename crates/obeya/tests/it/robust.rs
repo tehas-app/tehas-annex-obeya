@@ -12,7 +12,8 @@ use obeya_core::answers::Verbatim;
 use obeya_core::asks::{AsCame, MoveAsk, Place, ReleaseKind};
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
-use obeya_store::{Chat, Draft, LineData, Speaker, SqliteStore, Store};
+use obeya_port::store::{Chat, Draft, LineData, Speaker};
+use obeya_store::{SqliteStore, Store};
 use serde_json::{Value, json};
 
 use crate::common::{self, Ask, NOW, Sent, TestDir, URL, World, site};
@@ -28,7 +29,7 @@ fn chat(cid: &str) -> Chat {
         factory: "acme".to_owned(),
         helper: "Puolukka".to_owned(),
         title: None,
-        kind: obeya_store::ChatKind::Wizard,
+        kind: obeya_port::store::ChatKind::Wizard,
         ticket: None,
         draft: None,
         kept: false,

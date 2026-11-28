@@ -34,17 +34,10 @@ use std::time::Duration;
 use obeya_port::memory::Index;
 use rusqlite::Connection;
 
-/// The answer types live in the store port now (OB-77a, R2: the SQLite
-/// files are an outside system, and the port speaks Obeya's terms).
-/// During the expand (R9) they are re-exported here so every path still
-/// resolves; the lanes that move each caller group to the port's parts
-/// contract this list away.
-pub use obeya_port::store::{
-    Act, Action, Adds, Anchors, Chat, ChatKind, Choice, Choices, Claim, Cleared, Command, Draft,
-    Edit, EditState, Fail as StoreFail, File, Filed, Given, Internal, Line, LineData, Pin, Press,
-    Pressed, Queued, Record, RecordData, RecordKind, Removal, Rest, Sent, Shaped, Speaker, Stale,
-    Status, Sub, Summary, Use,
-};
+// The answer types are owned by the store port (OB-77a, R2); this adapter
+// names them at the crate that owns them, and so does every caller (PM
+// ruling of 2026-11-28, shape B: no re-export, the import lines moved).
+use obeya_port::store::{Cleared, Command, Fail as StoreFail, Removal};
 
 const PERSON_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS chats (cid TEXT PRIMARY KEY, factory TEXT NOT NULL, helper TEXT NOT NULL,

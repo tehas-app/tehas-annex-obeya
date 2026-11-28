@@ -2,6 +2,7 @@
 //! opened lately, the person's own commands and the uses the limits
 //! count.
 
+use obeya_port::store::Use;
 use rusqlite::{OptionalExtension as _, params};
 
 use crate::*;

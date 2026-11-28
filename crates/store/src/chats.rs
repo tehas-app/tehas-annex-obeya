@@ -1,6 +1,7 @@
 //! A person's chats: each chat's row, its version, its draft and pin, and
 //! the turns under way in it.
 
+use obeya_port::store::{Chat, ChatKind, Draft, Stale};
 use rusqlite::{OptionalExtension as _, params};
 use serde_json::json;
 

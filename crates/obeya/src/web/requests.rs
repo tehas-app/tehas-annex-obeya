@@ -332,8 +332,8 @@ impl<'de> Deserialize<'de> for PressAsk {
 }
 
 /// A press a helper's line offered, stored as industry takes it.
-impl From<&obeya_store::Act> for PressAsk {
-    fn from(act: &obeya_store::Act) -> PressAsk {
+impl From<&obeya_port::store::Act> for PressAsk {
+    fn from(act: &obeya_port::store::Act) -> PressAsk {
         PressAsk {
             kind: PressKind::of(&act.kind),
             choice: act.choice.clone(),

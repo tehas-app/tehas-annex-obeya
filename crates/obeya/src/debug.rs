@@ -7,7 +7,7 @@
 
 use obeya_core::answers::{Fields, Flow, FlowEvent};
 use obeya_core::bridge::rfc3339;
-use obeya_store::{Line, Record, RecordKind, Speaker};
+use obeya_port::store::{Line, Record, RecordKind, Speaker};
 
 use crate::mask::{HIDDEN, mask_secrets, names_secret};
 

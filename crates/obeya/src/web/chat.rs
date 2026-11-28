@@ -28,10 +28,11 @@ use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Stage;
 use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::On;
-use obeya_store::{
-    Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Person, Pressed,
-    Queued, RecordData, Sent, Speaker, Status,
+use obeya_port::store::{
+    Act, Action, ChatKind, Choice, Choices, EditState, Internal, Line, LineData, Pressed, Queued,
+    RecordData, Sent, Speaker, Status,
 };
+use obeya_store::Person;
 
 /// What the helper says when the person's own store cannot be read: never
 /// an empty chat, "not shared" or "no such command".
@@ -120,7 +121,7 @@ fn ask_kind(app: &App, login: &str, factory: &str, cid: &str) -> bool {
 }
 
 /// What a chat is about, for finding a better one.
-fn subject(app: &App, factory: &str, c: &obeya_store::Chat) -> Option<String> {
+fn subject(app: &App, factory: &str, c: &obeya_port::store::Chat) -> Option<String> {
     match c.ticket.filter(|_| c.kind != ChatKind::Wizard) {
         Some(n) => {
             let t = app.ticket(factory, n);
@@ -350,7 +351,7 @@ async fn command(
                 let Ok(p) = app.stores.person(login) else {
                     return false;
                 };
-                let c = obeya_store::Command {
+                let c = obeya_port::store::Command {
                     name: n.to_owned(),
                     text: text.to_owned(),
                     by: Some(login.to_owned()),
@@ -1252,7 +1253,7 @@ pub(super) async fn choose(
     who: &Who,
     factory: &str,
     cid: &str,
-    line: obeya_store::Line,
+    line: obeya_port::store::Line,
     choice: &str,
 ) -> Result<Option<Go>, Response<Out>> {
     let login = who.login.as_str();
@@ -1689,7 +1690,7 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::t
                 continue;
             }
         };
-        let lines: Vec<obeya_store::Status> = lines
+        let lines: Vec<obeya_port::store::Status> = lines
             .into_iter()
             .filter(|l| l.who == Speaker::Status)
             .filter_map(|l| l.data.status)

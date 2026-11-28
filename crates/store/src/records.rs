@@ -1,6 +1,7 @@
 //! The debug records of a chat (D17): what a turn gave the helper, and
 //! each press as sent.
 
+use obeya_port::store::{Record, RecordData, RecordKind};
 use rusqlite::params;
 
 use crate::*;

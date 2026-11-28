@@ -36,8 +36,8 @@ use obeya_port::Fut;
 use obeya_port::industry::{Industry, On};
 use obeya_port::memory::Memory;
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
+use obeya_port::store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 use obeya_store::Store;
-use obeya_store::{Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker};
 
 pub const FACTORY: &str = "acme-web";
 pub const LOGIN: &str = "alice";
@@ -5278,7 +5278,7 @@ pub fn seed(
     ] {
         p.opened(FACTORY, n, h(hours))?;
     }
-    let standup = obeya_store::Command {
+    let standup = obeya_port::store::Command {
         name: "standup".to_owned(),
         text: "Summarise what finished, what started and what is stuck since yesterday.".to_owned(),
         by: Some(LOGIN.to_owned()),
