@@ -30,7 +30,7 @@ use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::On;
 use obeya_port::store::{
     Act, Action, Chat, ChatKind, Choice, Choices, Command, EditState, Internal, Line, LineData,
-    Pressed, Queued, RecordData, Sent, Speaker, Status,
+    Pressed, Queued, RecordData, Refused, Sent, Speaker, Status,
 };
 
 /// What the helper says when the person's own store cannot be read: never
@@ -709,7 +709,8 @@ pub(super) async fn press(
             let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
             (
                 format!("refused ({})", parts.status.as_u16()),
-                said.get("error").cloned().map(Some),
+                said.get("error")
+                    .and_then(|e| Refused::of_json(e.to_string())),
                 Err(Response::from_parts(parts, super::body(bytes))),
             )
         }
