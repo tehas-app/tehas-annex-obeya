@@ -346,7 +346,9 @@ async fn command(
         "status" => say(&status(app, login, factory).await),
         "define" => match decide::commands::definition(arg) {
             Some((n, text)) if decide::commands::is_command_name(n) => {
-                let Ok(p) = app.stores.person(login) else {
+                // The opening stays: a store that cannot be opened ends
+                // the press quietly, as it did, before anything is said.
+                let Ok(..) = app.stores.person(login) else {
                     return false;
                 };
                 let c = Command {
@@ -357,7 +359,11 @@ async fn command(
                     shared: false,
                     builtin: false,
                 };
-                if p.save_command(factory, &c, app.now()).is_err() {
+                if app
+                    .stores
+                    .save_command(login, factory, &c, app.now())
+                    .is_err()
+                {
                     say("The command could not be saved just now. Try again soon.");
                     return false;
                 }
@@ -382,10 +388,12 @@ async fn command(
         }
         "commands" => say("Commands are listed in the Commands view, in the menu under your name."),
         _ => {
-            let Ok(p) = app.stores.person(login) else {
+            // The opening stays: a store that cannot be opened ends the
+            // press quietly, as it did, before anything is said.
+            let Ok(..) = app.stores.person(login) else {
                 return false;
             };
-            let Ok(own) = p.commands(factory) else {
+            let Ok(own) = app.stores.commands(login, factory) else {
                 say(CHATS_UNREAD);
                 return false;
             };
@@ -1246,10 +1254,11 @@ pub(super) async fn choose(
     choice: &str,
 ) -> Result<Option<Go>, Response<Out>> {
     let login = who.login.as_str();
-    let p = app
-        .stores
-        .person(login)
-        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
+    // Fail closed, as before: a person whose store cannot be opened is
+    // refused here, whatever the choice would go on to ask.
+    let Ok(..) = app.stores.person(login) else {
+        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    };
     let gone = || error(StatusCode::CONFLICT, CLOSED);
     let it = line
         .data
@@ -1439,7 +1448,10 @@ pub(super) async fn choose(
         }
         Action::Share { name } => {
             let name = name.as_str();
-            let own = p.commands(factory).map_err(|_| store_failed())?;
+            let own = app
+                .stores
+                .commands(login, factory)
+                .map_err(|_| store_failed())?;
             if let Some(mut c) = own.into_iter().find(|c| c.name == name) {
                 // Said to be shared only once it is: the team's copy
                 // first, then the person's own mark of it.
@@ -1447,7 +1459,8 @@ pub(super) async fn choose(
                     .share_command(factory, name, login, Some(&c.text), app.now())
                     .map_err(|_| store_failed())?;
                 c.shared = true;
-                p.save_command(factory, &c, app.now())
+                app.stores
+                    .save_command(login, factory, &c, app.now())
                     .map_err(|_| store_failed())?;
                 note(
                     app,

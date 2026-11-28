@@ -2,13 +2,75 @@
 //! opened lately, the person's own commands and the uses the limits
 //! count.
 
-use obeya_port::store::Use;
+use obeya_port::store::{Anchors, Ledger, Use};
 use rusqlite::{OptionalExtension as _, params};
 
 use crate::*;
 
 /// Uses are kept two days: enough for a day's count.
 const USES_KEPT_MS: i64 = 2 * 86_400_000;
+
+/// The ledger part answers its port (OB-77e, R2): the adapter opens the
+/// person's own file by login, as its `Store` does, and keeps and reads
+/// the anchors, the tour mark, the recents, the person's own commands and
+/// the uses there. The SQL stays with the part's own internals below.
+impl Ledger for SqliteStore {
+    fn anchors(&self, login: &str, factory: &str) -> Result<Anchors, StoreFail> {
+        let (tasks, milestones) = self.person(login)?.anchors(factory)?;
+        Ok(Anchors { tasks, milestones })
+    }
+
+    fn set_anchors(&self, login: &str, factory: &str, anchors: &Anchors) -> Result<(), StoreFail> {
+        self.person(login)?
+            .set_anchors(factory, anchors.tasks, anchors.milestones)
+    }
+
+    fn toured(&self, login: &str) -> Result<bool, StoreFail> {
+        self.person(login)?.toured()
+    }
+
+    fn set_toured(&self, login: &str, at: Option<i64>) -> Result<(), StoreFail> {
+        self.person(login)?.set_toured(at)
+    }
+
+    fn recent(&self, login: &str, factory: &str) -> Result<Vec<(u64, i64)>, StoreFail> {
+        self.person(login)?.recent(factory)
+    }
+
+    fn opened(&self, login: &str, factory: &str, issue: u64, at: i64) -> Result<(), StoreFail> {
+        self.person(login)?.opened(factory, issue, at)
+    }
+
+    fn commands(&self, login: &str, factory: &str) -> Result<Vec<Command>, StoreFail> {
+        self.person(login)?.commands(factory)
+    }
+
+    fn save_command(
+        &self,
+        login: &str,
+        factory: &str,
+        command: &Command,
+        at: i64,
+    ) -> Result<(), StoreFail> {
+        self.person(login)?.save_command(factory, command, at)
+    }
+
+    fn remove_command(&self, login: &str, factory: &str, name: &str) -> Result<bool, StoreFail> {
+        self.person(login)?.remove_command(factory, name)
+    }
+
+    fn used(&self, login: &str, what: Use, amount: u64, at: i64) -> Result<(), StoreFail> {
+        self.person(login)?.used(what, amount, at)
+    }
+
+    fn forget_uses(&self, login: &str) -> Result<(), StoreFail> {
+        self.person(login)?.forget_uses()
+    }
+
+    fn uses_since(&self, login: &str, what: Use, since: i64) -> Result<u64, StoreFail> {
+        self.person(login)?.uses_since(what, since)
+    }
+}
 
 impl Person {
     pub fn anchors(&self, factory: &str) -> Result<(bool, bool), StoreFail> {

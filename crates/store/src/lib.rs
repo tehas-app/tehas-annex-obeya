@@ -37,7 +37,9 @@ use rusqlite::Connection;
 // The answer types are owned by the store port (OB-77a, R2); this adapter
 // names them at the crate that owns them, and so does every caller (PM
 // ruling of 2026-11-28, shape B: no re-export, the import lines moved).
-use obeya_port::store::{Chats, Cleared, Command, Fail as StoreFail, Lines, Records, Removal};
+use obeya_port::store::{
+    Chats, Cleared, Command, Fail as StoreFail, Ledger, Lines, Records, Removal,
+};
 
 const PERSON_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS chats (cid TEXT PRIMARY KEY, factory TEXT NOT NULL, helper TEXT NOT NULL,
@@ -267,7 +269,7 @@ pub struct SqliteStore {
 /// the file every person shares. Every store keeps memory's index too,
 /// through memory's port, which is all memory's adapters see of it.
 /// `SqliteStore` is its adapter; the tests' `FakeStore` plays its failures.
-pub trait Store: Index + Chats + Lines + Records + Send + Sync {
+pub trait Store: Index + Chats + Lines + Records + Ledger + Send + Sync {
     /// The store of `login`, opened on first use.
     fn person(&self, login: &str) -> Result<Arc<Person>, StoreFail>;
     /// The login of a file key, for a person who has been here.

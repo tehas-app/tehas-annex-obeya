@@ -28,8 +28,9 @@ use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{self, Doc, Find, Hit, Index, Memory};
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya_port::store::{
-    Chat, ChatKind, Chats, Claim, Cleared, Command, Draft, Fail as StoreFail, File, Line, LineData,
-    Lines, Record, RecordData, RecordKind, Records, Removal, Speaker, Stale,
+    Anchors, Chat, ChatKind, Chats, Claim, Cleared, Command, Draft, Fail as StoreFail, File,
+    Ledger, Line, LineData, Lines, Record, RecordData, RecordKind, Records, Removal, Speaker,
+    Stale, Use,
 };
 use obeya_store::{Person, SqliteStore, Store};
 use serde::de::DeserializeOwned;
@@ -1208,6 +1209,89 @@ impl Lines for FakeStore {
     fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, StoreFail> {
         self.own()?;
         self.real.files(login, cid, ids)
+    }
+}
+
+/// The rest of a person's own keeping (OB-77e, R2): the fake answers its
+/// port as its chats and lines do, the play of a person's store that
+/// cannot be opened heard first, the rows kept and read in the person's
+/// own file. The ledger rows cannot yet rest in the fake's memory the way
+/// the records do: the removals are still the real store's, and
+/// `Person::clear` takes the recents with the chats, the drafts and the
+/// memory index it clears, while `forget_uses` and the fixture's reset
+/// lean on that clearing reaching the same rows a later read answers.
+/// Rows kept in the fake's own memory beside a real clearing would stand
+/// on after it, answering what the real store no longer has, so the
+/// tehas-8d ruling of 2026-11-28 (cross-session, the session ledger)
+/// accepts the delegation to the real store here as in OB-77c and OB-77d:
+/// behaviour (R10) settles it, and the ledger rows move into the fake's
+/// own memory in OB-77f, where the removals ask the fake's maps. The
+/// play is heard once, before the person is opened, as everywhere else.
+impl Ledger for FakeStore {
+    fn anchors(&self, login: &str, factory: &str) -> Result<Anchors, StoreFail> {
+        self.own()?;
+        self.real.anchors(login, factory)
+    }
+
+    fn set_anchors(&self, login: &str, factory: &str, anchors: &Anchors) -> Result<(), StoreFail> {
+        self.own()?;
+        self.real.set_anchors(login, factory, anchors)
+    }
+
+    fn toured(&self, login: &str) -> Result<bool, StoreFail> {
+        self.own()?;
+        self.real.toured(login)
+    }
+
+    fn set_toured(&self, login: &str, at: Option<i64>) -> Result<(), StoreFail> {
+        self.own()?;
+        self.real.set_toured(login, at)
+    }
+
+    fn recent(&self, login: &str, factory: &str) -> Result<Vec<(u64, i64)>, StoreFail> {
+        self.own()?;
+        self.real.recent(login, factory)
+    }
+
+    fn opened(&self, login: &str, factory: &str, issue: u64, at: i64) -> Result<(), StoreFail> {
+        self.own()?;
+        self.real.opened(login, factory, issue, at)
+    }
+
+    fn commands(&self, login: &str, factory: &str) -> Result<Vec<Command>, StoreFail> {
+        self.own()?;
+        self.real.commands(login, factory)
+    }
+
+    fn save_command(
+        &self,
+        login: &str,
+        factory: &str,
+        command: &Command,
+        at: i64,
+    ) -> Result<(), StoreFail> {
+        self.own()?;
+        self.real.save_command(login, factory, command, at)
+    }
+
+    fn remove_command(&self, login: &str, factory: &str, name: &str) -> Result<bool, StoreFail> {
+        self.own()?;
+        self.real.remove_command(login, factory, name)
+    }
+
+    fn used(&self, login: &str, what: Use, amount: u64, at: i64) -> Result<(), StoreFail> {
+        self.own()?;
+        self.real.used(login, what, amount, at)
+    }
+
+    fn forget_uses(&self, login: &str) -> Result<(), StoreFail> {
+        self.own()?;
+        self.real.forget_uses(login)
+    }
+
+    fn uses_since(&self, login: &str, what: Use, since: i64) -> Result<u64, StoreFail> {
+        self.own()?;
+        self.real.uses_since(login, what, since)
     }
 }
 
