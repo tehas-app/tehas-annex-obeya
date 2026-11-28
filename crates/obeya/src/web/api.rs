@@ -33,8 +33,8 @@ use obeya_core::decide::releases::{Slot, Write};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::On;
 use obeya_port::store::{
-    Chat, ChatKind, Claim, Command, Draft, File, Filed, Line, LineData, Record, Speaker, Stale,
-    Summary, Use,
+    Anchors, Chat, ChatKind, Claim, Command, Draft, File, Filed, Line, LineData, Record, Speaker,
+    Stale, Summary, Use,
 };
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
@@ -389,19 +389,14 @@ async fn factory(
             };
             match app
                 .stores
-                .person(&who.login)
-                .and_then(|p| p.set_anchors(f, tasks, milestones))
+                .set_anchors(&who.login, f, &Anchors { tasks, milestones })
             {
                 Ok(()) => ok(&json!({"tasks": tasks, "milestones": milestones})),
                 Err(_) => store_failed(),
             }
         }
         // The tour was offered: it opens on its own only once.
-        (&Method::POST, ["toured"]) => match app
-            .stores
-            .person(&who.login)
-            .and_then(|p| p.set_toured(Some(app.now())))
-        {
+        (&Method::POST, ["toured"]) => match app.stores.set_toured(&who.login, Some(app.now())) {
             Ok(()) => ok(&json!({"toured": true})),
             Err(_) => store_failed(),
         },
@@ -471,7 +466,7 @@ fn commands(app: &App, login: &str, f: &str) -> Option<Vec<Command>> {
             builtin: true,
         })
         .collect();
-    let own = app.stores.person(login).and_then(|p| p.commands(f)).ok()?;
+    let own = app.stores.commands(login, f).ok()?;
     out.extend(own);
     match app.stores.shared_commands(f) {
         Ok(shared) => out.extend(
@@ -491,10 +486,10 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     // Needs come from the tickets; without them the chats still show, and
     // the page is told the factory cannot be read now.
     let readable = app.tickets_fresh(f, &who.industry, 15_000).await.is_ok();
-    let Ok(p) = app.stores.person(&who.login) else {
-        return store_failed();
-    };
-    // What cannot be read fails the state, never an empty list.
+    // What cannot be read fails the state, never an empty list. The chats
+    // are read first, so a person whose store cannot be opened is refused
+    // here, as the leading opening refused them (hard rule 4): every part
+    // of the state opens the same file through the port.
     let Ok(chats) = app.stores.chats(&who.login, f) else {
         return store_failed();
     };
@@ -506,9 +501,11 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     else {
         return store_failed();
     };
-    let (Ok((tasks, milestones)), Ok(recent), Ok(pins)) =
-        (p.anchors(f), p.recent(f), app.stores.pins(&who.login, f))
-    else {
+    let (Ok(anchors), Ok(recent), Ok(pins)) = (
+        app.stores.anchors(&who.login, f),
+        app.stores.recent(&who.login, f),
+        app.stores.pins(&who.login, f),
+    ) else {
         return store_failed();
     };
     let recent: Vec<Value> = recent
@@ -524,10 +521,10 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
         "experimental": app.experimental(),
         "readable": readable,
         "chats": chats, "pins": pins,
-        "anchors": {"tasks": tasks, "milestones": milestones}, "recent": recent,
+        "anchors": {"tasks": anchors.tasks, "milestones": anchors.milestones}, "recent": recent,
         // A mark that cannot be read offers no tour: it is never pressed on
         // a person twice.
-        "toured": p.toured().unwrap_or(true),
+        "toured": app.stores.toured(&who.login).unwrap_or(true),
         "needs": needs, "commands": commands,
     }))
 }
@@ -615,13 +612,16 @@ fn chat_json(app: &App, login: &str, c: &Chat) -> R {
 
 /// The person's chat `cid` here: another person's is never found, and a
 /// store that cannot be read says so instead of the chat not being here.
-fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<(Arc<obeya_store::Person>, Chat), R> {
+fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<Chat, R> {
     if !decide::refs::is_chat_id(cid) {
         return Err(not_here());
     }
-    let p = app.stores.person(&who.login).map_err(|_| store_failed())?;
+    // Fail closed, as the comment above promises: a person whose store
+    // cannot be opened is refused before anything of the chat is asked,
+    // as the opening did before the parts answered their ports.
+    app.stores.person(&who.login).map_err(|_| store_failed())?;
     match app.stores.chat(&who.login, f, cid) {
-        Ok(Some(c)) => Ok((p, c)),
+        Ok(Some(c)) => Ok(c),
         Ok(None) => Err(not_here()),
         Err(_) => Err(store_failed()),
     }
@@ -629,16 +629,20 @@ fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<(Arc<obeya_store::Per
 
 fn chat_view(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
     match own(app, who, f, cid) {
-        Ok((_, c)) => chat_json(app, &who.login, &c),
+        Ok(c) => chat_json(app, &who.login, &c),
         Err(r) => r,
     }
 }
 
 async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
-    let Ok(p) = app.stores.person(&who.login) else {
+    // Fail closed: an unopenable store is refused before the opening is
+    // kept, as the opening gate did. The keeping itself is a note the
+    // person need not see, but a store that answers nothing must not
+    // reach the chat read below with the opening lost.
+    let Ok(..) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    if let Err(e) = p.opened(f, n, app.now()) {
+    if let Err(e) = app.stores.opened(&who.login, f, n, app.now()) {
         app.warn(format_args!(
             "tehas-obeya: #{n}: its opening was not kept: {e}"
         ));
@@ -733,8 +737,8 @@ async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
 }
 
 async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (p, c) = match own(app, who, f, cid) {
-        Ok(x) => x,
+    let c = match own(app, who, f, cid) {
+        Ok(c) => c,
         Err(r) => return r,
     };
     // Whether the ticket is frozen is read, not guessed from an empty cache.
@@ -752,8 +756,9 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let text = text.trim().to_owned();
     let now = app.now();
     // A count that cannot be read is more than any limit, as before.
-    let recent = p
-        .uses_since(Use::Message, now - decide::limits::WINDOW_MS)
+    let recent = app
+        .stores
+        .uses_since(&who.login, Use::Message, now - decide::limits::WINDOW_MS)
         .unwrap_or(u64::MAX);
     if let Err(r) = decide::limits::may_send(
         app.config.obeya.limits.messages_per_10_minutes,
@@ -785,7 +790,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     }
     // A message that cannot be counted is not sent, as a call to the model
     // that cannot be counted ends the turn: the limit fails closed.
-    if p.used(Use::Message, 1, now).is_err() {
+    if app.stores.used(&who.login, Use::Message, 1, now).is_err() {
         return store_failed();
     }
     let mut data = LineData::default();
@@ -968,8 +973,8 @@ fn draft_line(app: &App, login: &str, cid: &str) -> Option<Line> {
 }
 
 fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (_, c) = match own(app, who, f, cid) {
-        Ok(x) => x,
+    let c = match own(app, who, f, cid) {
+        Ok(c) => c,
         Err(r) => return r,
     };
     let version = match version_of(body) {
@@ -1049,8 +1054,8 @@ async fn file(
     body: &Body,
     st: &crate::session::Standing,
 ) -> R {
-    let (_, c) = match own(app, who, f, cid) {
-        Ok(x) => x,
+    let c = match own(app, who, f, cid) {
+        Ok(c) => c,
         Err(r) => return r,
     };
     let version = match version_of(body) {
@@ -1176,8 +1181,8 @@ async fn file(
 }
 
 fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (_, c) = match own(app, who, f, cid) {
-        Ok(x) => x,
+    let c = match own(app, who, f, cid) {
+        Ok(c) => c,
         Err(r) => return r,
     };
     let version = match version_of(body) {
@@ -1221,8 +1226,8 @@ fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
 }
 
 fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (_, c) = match own(app, who, f, cid) {
-        Ok(x) => x,
+    let c = match own(app, who, f, cid) {
+        Ok(c) => c,
         Err(r) => return r,
     };
     let PinBody { on } = match asked(body, NOT_READ) {
@@ -1256,8 +1261,8 @@ fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
 }
 
 fn read(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
-    let (_, c) = match own(app, who, f, cid) {
-        Ok(x) => x,
+    let c = match own(app, who, f, cid) {
+        Ok(c) => c,
         Err(r) => return r,
     };
     if c.unread.is_some() {
@@ -1369,8 +1374,8 @@ fn as_comment(login: &str, c: &Chat, lines: &[Line]) -> String {
 }
 
 async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (_, c) = match own(app, who, f, cid) {
-        Ok(x) => x,
+    let c = match own(app, who, f, cid) {
+        Ok(c) => c,
         Err(r) => return r,
     };
     let RemoveBody { log, answers_ask } = match asked(body, NOT_READ) {
@@ -1778,10 +1783,9 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
     if text.is_empty() || text.chars().count() > decide::commands::TEXT_CHARS {
         return bad(&say);
     }
-    let Ok(p) = app.stores.person(&who.login) else {
-        return store_failed();
-    };
-    let Ok(own) = p.commands(f) else {
+    // The read of the person's own commands opens their file, so an
+    // unopenable store is refused here, as the opening gate refused it.
+    let Ok(own) = app.stores.commands(&who.login, f) else {
         return store_failed();
     };
     if own.iter().any(|c| c.name == name) {
@@ -1798,7 +1802,11 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
         shared,
         builtin: false,
     };
-    if p.save_command(f, &c, app.now()).is_err() {
+    if app
+        .stores
+        .save_command(&who.login, f, &c, app.now())
+        .is_err()
+    {
         return store_failed();
     }
     if shared
@@ -1813,10 +1821,9 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
 }
 
 fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Body) -> R {
-    let Ok(p) = app.stores.person(&who.login) else {
-        return store_failed();
-    };
-    let Ok(own) = p.commands(f) else {
+    // The read of the person's own commands opens their file, so an
+    // unopenable store is refused here, as the opening gate refused it.
+    let Ok(own) = app.stores.commands(&who.login, f) else {
         return store_failed();
     };
     let Some(mut c) = own.into_iter().find(|c| c.name == name) else {
@@ -1830,7 +1837,10 @@ fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Body) ->
         Err(r) => return r,
     };
     let shared = c.shared.then_some(c.text.as_str());
-    if p.save_command(f, &c, app.now()).is_err()
+    if app
+        .stores
+        .save_command(&who.login, f, &c, app.now())
+        .is_err()
         || app
             .stores
             .share_command(f, name, &who.login, shared, app.now())
@@ -1842,7 +1852,10 @@ fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Body) ->
 }
 
 fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
-    let Ok(p) = app.stores.person(&who.login) else {
+    // The opening stays ahead of the unsharing, as it was: a store that
+    // cannot be opened is refused before the shared copy is taken away,
+    // so no command is ever left unshared while its own row still stands.
+    let Ok(..) = app.stores.person(&who.login) else {
         return store_failed();
     };
     // Unshared first: a command the person's file no longer has is never
@@ -1854,7 +1867,7 @@ fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
     {
         return store_failed();
     }
-    match p.remove_command(f, name) {
+    match app.stores.remove_command(&who.login, f, name) {
         Ok(true) => ok(&json!({"removed": true})),
         Ok(false) => error(
             StatusCode::NOT_FOUND,

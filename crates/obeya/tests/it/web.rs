@@ -1361,6 +1361,66 @@ async fn a_person_store_that_cannot_be_opened_is_never_an_empty_chat() {
 }
 
 #[tokio::test]
+async fn the_state_with_the_store_unopenable_is_refused_not_empty() {
+    // Fail closed (hard rule 4), the ledger parts: with the person's
+    // store unopenable the state is refused as it always was, never
+    // answered with empty anchors, empty recents and the tour offered.
+    let (w, c) = signed_in().await;
+    w.store.play(StorePlay::Person(StoreFail::Corrupt));
+    let r = w
+        .call(Method::GET, &format!("{F}/state"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn anchors_kept_in_an_unopenable_store_are_said_so() {
+    // Fail closed (hard rule 4): anchors that cannot be kept are refused,
+    // never answered as kept.
+    let (w, c) = signed_in().await;
+    w.store.play(StorePlay::Person(StoreFail::Corrupt));
+    let r = w
+        .call(
+            Method::PUT,
+            &format!("{F}/anchors"),
+            Some(json!({"tasks": true, "milestones": true})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_tour_mark_kept_in_an_unopenable_store_is_said_so() {
+    // Fail closed (hard rule 4): the tour mark that cannot be kept is
+    // refused, so a person is never told it was offered when it was not.
+    let (w, c) = signed_in().await;
+    w.store.play(StorePlay::Person(StoreFail::Corrupt));
+    let r = w
+        .call(Method::POST, &format!("{F}/toured"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_command_read_from_an_unopenable_store_is_refused_not_none() {
+    // Fail closed (hard rule 4): making a command reads the person's own
+    // ones first. An unopenable store refuses the press; it never reads
+    // as no command of that name, which would save a duplicate.
+    let (w, c) = signed_in().await;
+    w.store.play(StorePlay::Person(StoreFail::Corrupt));
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/commands"),
+            Some(json!({"name": "weekly", "text": "Sum it up"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 500, "{}", r.body);
+}
+
+#[tokio::test]
 async fn a_chat_that_cannot_be_read_is_never_a_chat_not_here() {
     let (w, c) = signed_in().await;
     let (cid, _) = new_chat(&w, &c).await;

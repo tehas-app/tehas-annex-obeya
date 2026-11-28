@@ -361,11 +361,9 @@ pub(crate) async fn run(
     let lock = app.turn_lock(&login, &cid);
     let _held = lock.lock().await;
     // A store that cannot be read stops the turn with its plain sentence;
-    // a chat that is gone ends it quietly, as before.
-    let Ok(p) = app.stores.person(&login) else {
-        could_not(&app, &login, &factory, &cid, FAILED, true);
-        return false;
-    };
+    // a chat that is gone ends it quietly, as before. The chat is read
+    // through the port first, so a store that cannot be opened is refused
+    // here, before any of the turn's own keeping is asked (hard rule 4).
     let chat = match app.stores.chat(&login, &factory, &cid) {
         Ok(Some(chat)) => chat,
         Ok(None) => return false,
@@ -463,7 +461,10 @@ pub(crate) async fn run(
         };
         let now = app.now();
         // Uses that cannot be counted end the turn, never count as none.
-        let Ok(used) = p.uses_since(Use::Tokens, now - decide::limits::DAY_MS) else {
+        let Ok(used) = app
+            .stores
+            .uses_since(&login, Use::Tokens, now - decide::limits::DAY_MS)
+        else {
             failed = Some((FAILED, true));
             break;
         };
@@ -483,7 +484,11 @@ pub(crate) async fn run(
                 // An answer that cannot be read was still a call: it is
                 // counted, so the day's limit never fails open. The turn
                 // fails whether or not the count is kept.
-                if p.used(Use::Tokens, tokens, app.now()).is_err() {
+                if app
+                    .stores
+                    .used(&login, Use::Tokens, tokens, app.now())
+                    .is_err()
+                {
                     eprintln!("tehas-obeya: an unreadable answer could not be counted");
                 }
                 failed = Some((FAILED, true));
@@ -495,7 +500,11 @@ pub(crate) async fn run(
             }
         };
         // A call that cannot be counted ends the turn.
-        if p.used(Use::Tokens, answer.tokens, app.now()).is_err() {
+        if app
+            .stores
+            .used(&login, Use::Tokens, answer.tokens, app.now())
+            .is_err()
+        {
             failed = Some((FAILED, true));
             break;
         }

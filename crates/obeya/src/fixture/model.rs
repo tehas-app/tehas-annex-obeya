@@ -721,18 +721,19 @@ pub fn seed(
     first: bool,
     now: i64,
 ) -> Result<(), String> {
-    let p = stores.person(LOGIN)?;
-    for c in p.commands(FACTORY)? {
-        p.remove_command(FACTORY, &c.name)?;
+    // The read of the person's own commands opens their file first, so a
+    // store that cannot be opened fails the seed here, as it did.
+    for c in stores.commands(LOGIN, FACTORY)? {
+        stores.remove_command(LOGIN, FACTORY, &c.name)?;
         stores.share_command(FACTORY, &c.name, LOGIN, None, 0)?;
     }
     if let Some(e) = stores.clear(LOGIN)?.after {
         return Err(e.into());
     }
     memory.clear(LOGIN).map_err(|e| e.to_string())?;
-    p.forget_uses()?;
-    p.set_anchors(FACTORY, false, false)?;
-    p.set_toured((!first).then_some(now))?;
+    stores.forget_uses(LOGIN)?;
+    stores.set_anchors(LOGIN, FACTORY, &obeya_port::store::Anchors::default())?;
+    stores.set_toured(LOGIN, (!first).then_some(now))?;
     let h = |hours: i64| now - hours * 3_600_000;
     let title = |n: u64| world.title(n).unwrap_or_default();
 
@@ -975,7 +976,7 @@ pub fn seed(
         (431, 3),
         (427, 1),
     ] {
-        p.opened(FACTORY, n, h(hours))?;
+        stores.opened(LOGIN, FACTORY, n, h(hours))?;
     }
     let standup = obeya_port::store::Command {
         name: "standup".to_owned(),
@@ -985,7 +986,7 @@ pub fn seed(
         shared: false,
         builtin: false,
     };
-    p.save_command(FACTORY, &standup, now)?;
+    stores.save_command(LOGIN, FACTORY, &standup, now)?;
     stores.share_command(
         FACTORY,
         "check",
