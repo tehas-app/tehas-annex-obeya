@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, PULLS_UNREAD, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, ticketPresses, tryIt, working } from "./obeya-text.js";
+import { CHANGE, DOWN, PULLS_UNREAD, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, textFrozen, ticketPresses, tryIt, working } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { ChatModel, LineView, Local, State, TicketView } from "./obeya-types" */
@@ -85,6 +85,14 @@ function epicPresses(s, n) {
     releases: releaseChoices(s).filter((r) => !isCurrent(r.slot) || isCurrent(col.slot)), moving: !!s.busy["move:" + n] };
 }
 
+/** Why ticket `n`'s text is not changed now, or null: its list row, as
+ * change_text reads it; a part's row carries its epic's freeze too.
+ * @param {State} s @param {number} n */
+function editFrozen(s, n) {
+  const t = ticketOf(s, n);
+  return t && t.frozen ? textFrozen(n, t.stage) : null;
+}
+
 /** @param {State} s @param {unknown} _p @param {number} now @param {Local} z */
 export function model(s, _p, now, z) {
   const cur = s.cur, c = cur.chat, R = refs(s), tk = ticketOf(s, cur.n || (c && !isWizard(c) ? c.ticket : null));
@@ -139,6 +147,8 @@ export function model(s, _p, now, z) {
     // A change shown first: its presses go once it is made, replaced or stale.
     if (l.edit) v.edit = { n: l.edit.n, titleWas: l.edit.titleWas, title: l.edit.title, was: l.edit.was, body: l.edit.body, state: l.edit.state, shaped };
     const shut = !!l.edit && l.edit.state !== "open";
+    // Refused while the list marks its ticket or epic frozen: off, saying why (OB-103).
+    const fz = l.edit && !shut ? editFrozen(s, l.edit.n) : null;
     // Each end named as the server names its state ("Waits on you" for a
     // question), and where it stands now in the factory's own words.
     if (l.status) v.status = { cls: "obeya-s-" + l.status.to, from: l.status.fromName || (l.status.from && CHANGE[l.status.from]) || l.status.from, to: l.status.toName || (l.status.to && CHANGE[l.status.to]) || l.status.to, says: l.status.says || null };
@@ -148,7 +158,7 @@ export function model(s, _p, now, z) {
     // be read; trying a failed turn again asks only the helper.
     const off = !!(ch && ch.offer) && !failed && !s.readable;
     if (ch && ch.items && ch.items.length && !shut) {
-      v.choices = { offer: !!ch.offer, chosen: ch.chosen, items: ch.items.map((it) => ({ id: it.id, label: it.label, enabled: it.enabled !== false && !ch.chosen && !!c && !off, why: off ? DOWN : it.why || null, busy: !!s.busy["choose:" + l.seq + ":" + it.id] })) };
+      v.choices = { offer: !!ch.offer, chosen: ch.chosen, items: ch.items.map((it) => { const f = it.label === "Change the ticket" ? fz : null; return { id: it.id, label: it.label, enabled: it.enabled !== false && !ch.chosen && !!c && !off && !f, why: off ? DOWN : f || it.why || null, busy: !!s.busy["choose:" + l.seq + ":" + it.id] }; }) };
     } else if (l.press && !ch) v.press = { label: l.press.label, busy: !!s.busy["press:" + l.seq], off: !s.readable };
     if (l.draft && l.seq === lastDraft && c && c.draft === "open" && !l.draft.filed) {
       const dr = l.draft, on = dr.split ? dr.subs.filter((x) => x.on).length : 0, by = shapedWith(dr.shaped && dr.shaped.labels), DR = by ? { ...R, links: false } : R;

@@ -3790,6 +3790,16 @@ function offerChange(c, text, mine) {
     note(AT + " changed #" + n + "'s text", c);
   }], ["Not now", (l) => { me(l, c); think((c) => bot("<p>It stays as it is.</p>", c)); }]], true, c);
   const o = { n, state: "open", set(st) { this.state = st; card.className = "obeya-edit obeya-edit-" + st; head.textContent = editHead(n, st) + (SHAPED ? " \u00b7 " + SHAPED : ""); if (st !== "open") { row.remove(); foot.remove(); } } };
+  // While the ticket or its epic is frozen, the press is off and says why,
+  // as the server refuses it then (OB-103). Change it stays: D6 keeps a
+  // typed change for when the work is done.
+  const go = row.querySelector("button");
+  o.frozen = () => {
+    if (row.querySelector(".obeya-chosen, [aria-busy]")) return;
+    const f = groupMembers(n).some(isFrozen);
+    go.disabled = f;
+    if (f) go.title = textFrozen(n); else go.removeAttribute("title");
+  };
   o.set("open");
   (c.edits = c.edits || []).push(o);
 }
@@ -5897,6 +5907,7 @@ function setState(n, st) {
       answerKept(c, k);
     }
   }
+  for (const c of chats) for (const o of c.edits || []) if (o.state === "open") o.frozen();
   drawPipe(); drawSide();
   if (current) drawTopic();
 }

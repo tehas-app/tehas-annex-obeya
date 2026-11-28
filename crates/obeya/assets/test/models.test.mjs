@@ -325,6 +325,27 @@ test("chat: an offer to add a point to the ticket's text shows the point before 
   assert.equal(plain.lines[0].adds, undefined);
 });
 
+test("chat: a change shown first cannot be pressed while the list marks its ticket or epic frozen, and says why (OB-103)", () => {
+  const items = [{ id: "c1", label: "Change the ticket", enabled: true }, { id: "c2", label: "Not now", enabled: true }];
+  const line = (n) => ({ seq: 8, at: NOW, who: "helper", text: "Press Change the ticket.", edit: { n, titleWas: "a", title: "a", was: "x", body: "y", state: "open" }, choices: { offer: true, chosen: null, items } });
+  const cur = (n, lines) => ({ cid: "c1", n, chat: C("c1", "A ticket", "ticket", n), lines, missing: false, loading: false, found: null });
+  const go = (p) => chat(state(p), {}, NOW, Z).lines[0].choices.items.map((it) => [it.label, it.enabled, it.why]);
+  // Paused, it can be pressed.
+  assert.deepEqual(go({ cur: cur(431, [line(431)]) }), [["Change the ticket", true, null], ["Not now", true, null]]);
+  // Its own work under way: off, in the server's words; Not now stays.
+  assert.deepEqual(go({ cur: cur(440, [line(440)]) }), [["Change the ticket", false, "#440 is frozen while it is being built, so its text stays as it is until that ends."], ["Not now", true, null]]);
+  const planned = tickets.map((t) => (t.n === 431 ? { ...t, stage: "plan", frozen: true } : t));
+  assert.equal(go({ tickets: planned, cur: cur(431, [line(431)]) })[0][2], "#431 is frozen while its blueprint is drawn, so its text stays as it is until that ends.");
+  // Frozen through its epic: the part's row carries it.
+  const byRow = tickets.map((t) => (t.n === 424 ? { ...t, frozen: true } : t));
+  assert.deepEqual(go({ tickets: byRow, cur: cur(424, [line(424)]) })[0], ["Change the ticket", false, "#424 is frozen while its epic is being worked on, so its text stays as it is until that ends."]);
+  // The board's epic group alone does not grey it: the server reads only the row.
+  const byGroup = { ...releases, slots: releases.slots.map((x) => ({ ...x, units: x.units.map((u) => (u.pin.epic === 421 ? { ...u, frozen: true } : u)) })) };
+  assert.deepEqual(go({ releases: byGroup, cur: cur(424, [line(424)]) })[0], ["Change the ticket", true, null]);
+  // Another choice of the same name, on a line with no change shown, is left as it came.
+  assert.ok(go({ cur: cur(440, [{ ...line(440), edit: undefined }]) })[0][1]);
+});
+
 test("chat: a turn a plugin shaped names it on every proposal, and its links are text (D14)", () => {
   const link = "See [the guide](https://x.test/g).";
   const items = [{ id: "c1", label: "Add to the ticket", enabled: true }];

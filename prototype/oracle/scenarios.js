@@ -432,6 +432,21 @@ scenario("a change proposed on text that changed since is refused", async (p, ch
   check("the text keeps the point and lacks the change", !!t && !t.textContent.includes("when they asked"));
 });
 
+scenario("a proposed change cannot be pressed once its ticket is frozen, and says why", async (p, check) => {
+  await p.goto("/t/431");
+  await p.find(".obeya-say.obeya-bot .obeya-msg", "#431");
+  await askChange(p, "Change it so the index also covers comments");
+  await p.one(".obeya-edit");
+  const go = () => p.all(".obeya-choice").find((b) => b.textContent === "Change the ticket");
+  check("while the ticket is paused, the change can be pressed", await p.until(() => { const b = go(); return !!b && !b.disabled && !b.title; }));
+  await p.press("#obeya-presses .obeya-btn", "Try again");
+  check("once it is built, the press is off", await p.until(() => { const b = go(); return !!b && b.disabled; }));
+  check("and says why, as the refusal would", go()?.title === "#431 is frozen while it is being built, so its text stays as it is until that ends.");
+  const again = p.byText(".obeya-edit .obeya-btn", "Change it");
+  check("Change it on the card can still be pressed", !!again && !again.disabled);
+  check("and nothing is written", !p.byText(".obeya-note", "changed #431"));
+});
+
 scenario("a frozen ticket's text is not changed; the request is kept for later", async (p, check) => {
   await p.goto("/t/428");
   await p.find(".obeya-say.obeya-bot .obeya-msg", "#428");

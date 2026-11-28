@@ -499,9 +499,18 @@
 # owner, 2026-11-26 ruling): the total is its measured 411068 script
 # bytes; the first view, the board's lines, the list and its island hold
 # their measured bytes, never below the base lines.
+# Raised for OB-103, a correctness change under the owner's ruling of
+# 2026-11-26 (hard rule 1, the prototype greys it too): the "Change the
+# ticket" choice is off while the list marks its ticket or its epic frozen,
+# with the server's refusal as its title (textFrozen in obeya-text.js and
+# editFrozen in obeya-chat.model.js, which reads the ticket's own list row
+# as the server does); the owner, 2026-11-26. Re-measured on the merged
+# tree at the beta.3 tip 9ef85117: the same 864 bytes of script over the
+# line under it, so the first view's line is 219189, and the total its own
+# 864 over 411068, so its line is 411932. Every part line holds.
 library solid 123689
-page obeya 218325 59699
-total obeya 411068 111409
+page obeya 219189 59699
+total obeya 411932 111409
 lazy account 4507
 lazy acts 41351
 lazy board 46344
