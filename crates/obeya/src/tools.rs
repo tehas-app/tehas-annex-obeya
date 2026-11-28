@@ -22,7 +22,8 @@ use obeya_core::outcomes::Fail;
 use obeya_port::industry::On;
 use obeya_port::model::{Args, Fields, Param, ToolSpec};
 use obeya_port::store::{
-    Act, Action, Adds, ChatKind, Draft, Edit, EditState, Pin, Queued, Shaped, Speaker, Sub,
+    Act, Action, Adds, Chat, ChatKind, Draft, Edit, EditState, Line, Pin, Queued, Shaped, Speaker,
+    Sub,
 };
 
 const LIST_MAX: usize = 40;
@@ -723,16 +724,16 @@ fn person(ctx: &Ctx<'_>) -> Result<std::sync::Arc<obeya_store::Person>, Unread> 
 
 /// One of the person's chats, None when it is not theirs here, or the
 /// answer that it cannot be read.
-fn chat_of(ctx: &Ctx<'_>, cid: &str) -> Result<Option<obeya_port::store::Chat>, Unread> {
+fn chat_of(ctx: &Ctx<'_>, cid: &str) -> Result<Option<Chat>, Unread> {
     person(ctx)?.chat(ctx.factory, cid).map_err(|_| Unread)
 }
 
-fn this_chat(ctx: &Ctx<'_>) -> Result<Option<obeya_port::store::Chat>, Unread> {
+fn this_chat(ctx: &Ctx<'_>) -> Result<Option<Chat>, Unread> {
     chat_of(ctx, ctx.cid)
 }
 
 /// The lines of this chat, or the answer that they cannot be read.
-fn these_lines(ctx: &Ctx<'_>) -> Result<Vec<obeya_port::store::Line>, Unread> {
+fn these_lines(ctx: &Ctx<'_>) -> Result<Vec<Line>, Unread> {
     person(ctx)?.lines(ctx.cid).map_err(|_| Unread)
 }
 

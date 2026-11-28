@@ -19,8 +19,8 @@ use obeya_core::outcomes::Fail;
 use obeya_port::industry::On;
 use obeya_port::model::{Failure, Message, Shown};
 use obeya_port::store::{
-    Action, ChatKind, Choice, Choices, EditState, Fail as StoreFail, Given, LineData, Press,
-    RecordData, Speaker, Use,
+    Action, Chat, ChatKind, Choice, Choices, EditState, Fail as StoreFail, Given, Line, LineData,
+    Press, RecordData, Speaker, Use,
 };
 
 const SYSTEM_WIZARD: &str = include_str!("system-wizard.md");
@@ -109,7 +109,7 @@ fn system(
     p: &obeya_store::Person,
     login: &str,
     factory: &str,
-    chat: &obeya_port::store::Chat,
+    chat: &Chat,
     view: Option<&Verbatim>,
     shaping: &decide::skills::Shaping,
 ) -> Result<(String, Option<String>), StoreFail> {
@@ -312,7 +312,7 @@ fn fit(value: &impl Serialize, room: usize) -> Option<String> {
     None
 }
 
-fn message_of(line: &obeya_port::store::Line) -> Option<Message> {
+fn message_of(line: &Line) -> Option<Message> {
     let data = &line.data;
     if data.failed {
         return None;

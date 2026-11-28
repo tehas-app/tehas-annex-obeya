@@ -9,7 +9,7 @@ use serde_json::json;
 
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
 use obeya_port::memory::{Doc, Fail, Find, Index, Memory};
-use obeya_port::store::{Chat, Fail as StoreFail};
+use obeya_port::store::{Chat, ChatKind, Fail as StoreFail};
 use obeya_store::{SqliteStore, Store};
 
 use crate::common::{
@@ -49,7 +49,7 @@ fn chat(cid: &str) -> Chat {
         factory: "acme".to_owned(),
         helper: "Puolukka".to_owned(),
         title: None,
-        kind: obeya_port::store::ChatKind::Wizard,
+        kind: ChatKind::Wizard,
         ticket: None,
         draft: None,
         kept: false,

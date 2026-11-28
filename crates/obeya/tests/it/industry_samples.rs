@@ -37,6 +37,7 @@ use obeya_core::decide::{self, releases::Places, state::Stage};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::Secret;
 use obeya_port::industry::{Industry, On};
+use obeya_port::store::Act;
 use obeya_store::{SqliteStore, Store};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -2419,7 +2420,7 @@ async fn each_named_method_sends_todays_bytes() {
     };
     let _ = i.press(ON, 431, &press).await;
     want.push(("POST", f("ticket/431/act"), true, Some(page.clone())));
-    let mut offer = obeya_port::store::Act::of("answer");
+    let mut offer = Act::of("answer");
     offer.choice = Some("Per account".to_owned());
     let press = Press::AsCame {
         kind: PressKind::Answer,
