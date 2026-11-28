@@ -986,7 +986,9 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let Some(mut d) = c.draft.clone().filter(|d| d.filed.is_none()) else {
+    // An unreadable draft is none to this press, as the chat's view alone
+    // says it is unreadable (OB-73).
+    let Some(mut d) = c.draft().cloned().filter(|d| d.filed.is_none()) else {
         return error(
             StatusCode::CONFLICT,
             "There is no draft to change in this chat.",
@@ -1068,7 +1070,7 @@ async fn file(
             "You cannot file tickets for this factory.",
         );
     }
-    let Some(d) = c.draft.clone().filter(|d| d.filed.is_none()) else {
+    let Some(d) = c.draft().cloned().filter(|d| d.filed.is_none()) else {
         return error(
             StatusCode::CONFLICT,
             "There is nothing to file in this chat.",
@@ -1189,7 +1191,7 @@ fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         Ok(v) => v,
         Err(r) => return r,
     };
-    if c.draft.clone().is_none_or(|d| d.filed.is_some()) {
+    if c.draft().is_none_or(|d| d.filed.is_some()) {
         return error(
             StatusCode::CONFLICT,
             "There is no draft to keep in this chat.",
