@@ -378,7 +378,7 @@ virtual workspace. It names every member and has no `default-members`.
 | `obeya-port` (`crates/port`) | The ports in Obeya's terms: the `Industry` trait and `On`; the model port (`model`); memory's port (`Memory`, `memory::Fail`, `Doc`, `Hit`) and, since OB-15, memory's narrow store port (`memory::Index`, `Find`); since OB-61 the secure random source (`random`: `Random`, `random::Failed`); `Fut`; `Secret` | core | serde_json, tokio (`sync` alone, for the hints' receiver) | O7.5 |
 | `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Store`, `Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index` | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
 | `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory`; since OB-61 `origin` (`authority`, `host`), the one reading of an origin, which industry's adapter and the config's check share | core, port (the store until OB-15) | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
-| `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `assets` with `build.rs`, `html` (`html::escape`, since OB-74b), `secrets`, `clock`, `random` (`random::System`, the `Random` port's answer from `ring`'s system source, since OB-61, and since OB-62a the helpers `random::bytes` and `random::id`); `main.rs` and the one binary, `tehas-obeya`; `tests/it`; the e2e face | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
+| `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `assets` with `build.rs`, `html` (`html::escape`, since OB-74b), `secrets`, `clock`, `random` (`random::System`, the `Random` port's answer from `ring`'s system source, since OB-61, and since OB-62a the helpers `random::bytes` and `random::id`); `main.rs` and the one binary, `tehas-obeya`; `tests/it` | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
 
 ### The edges Cargo enforces
 
@@ -450,14 +450,17 @@ inside it. What that costs is under "Departures (R4, in obeya-core)".
 
 ### The e2e face
 
-tehas-e2e reads Obeya as a library, through the paths of v0.6.3's one
-crate that `tests/it/e2e_seam.rs` holds (see "Contract", "The library
-paths tehas-e2e reads"). The face keeps each of them valid while the
-crates split: five `pub use` lines in the program crate that re-export
-an inner crate's items at their old paths (R9: expand, then contract).
-Obeya's own code does not go through it.
+Ended with OB-19 (branch ob-19), beta.4. The section stays as the
+record of what the face was and how it ended.
 
-| Line | File | Keeps | Since |
+tehas-e2e read Obeya as a library, through the paths of v0.6.3's one
+crate that `tests/it/e2e_seam.rs` held (see "Contract", "The library
+paths tehas-e2e reads"). The face kept each of them valid while the
+crates split: five `pub use` lines in the program crate that re-exported
+an inner crate's items at their old paths (R9: expand, then contract).
+Obeya's own code never went through it.
+
+| Line | File | Kept | Since |
 | --- | --- | --- | --- |
 | `pub use obeya_core::{answers, decide};` | `crates/obeya/src/lib.rs:30` | `obeya::answers::*`, `obeya::decide::*` | O7.4 |
 | `pub use obeya_port::Secret;` | `crates/obeya/src/lib.rs:31` | `obeya::Secret` | O7.5 |
@@ -465,29 +468,31 @@ Obeya's own code does not go through it.
 | `pub use obeya_core::outcomes::Fail;` | `crates/obeya/src/industry.rs:7` | `obeya::industry::Fail` | O7.4 |
 | `pub use obeya_port::industry::{Industry, On};` | `crates/obeya/src/industry.rs:8` | `obeya::industry::{Industry, On}` | O7.5 |
 
-Since O7.7 the program's `industry.rs` is the face alone; lib.rs keeps
-`pub mod industry;` for it, a module line that `facade` does not count.
+Since O7.7 the program's `industry.rs` was the face alone; lib.rs kept
+`pub mod industry;` for it, a module line that `facade` did not count.
 
-Two checks hold the face:
+Two checks held the face. `facade` (R9), pattern `^\s*pub use obeya_`
+over `crates/*/src/**/*.rs`, counted the five lines against a max of 5,
+each named in its why, above its fork value of 0 on purpose.
+`face-only-e2e` and its `-lists` twin (R9) kept Obeya's own `src` and
+`tests/it` off the face, so taking it away moved no line of Obeya's
+own.
 
-- `facade` (R9): pattern `^\s*pub use obeya_` over `crates/*/src/**/*.rs`.
-  A crate of Obeya re-exports another only on the face's lines: 5, its
-  max, each line named in its why. It is above its fork value, 0, on
-  purpose.
-- `face-only-e2e` and `face-only-e2e-lists` (R9): Obeya's own `src` and
-  `tests/it` name the face's items by their crates (`obeya_core`,
-  `obeya_port`, `obeya_adapters`), never as `crate::answers`,
-  `obeya::decide`, `industry::Fail`, `obeya::Secret`,
-  `industry::{Industry, On}`, `industry::HttpIndustry`, `industry::read` or
-  `industry::http`. Allowed:
-  `lib.rs`, `industry.rs` and `tests/it/e2e_seam.rs`. Both 0. The
-  `-lists` twin reads a `use` list whole when rustfmt wraps it.
-
-Why: the face is tehas-e2e's alone, so taking it away moves no line of
-Obeya's own. One later pull request takes `facade` to 0, once tehas-e2e
-names the crates' own paths. `tests/it/e2e_seam.rs` changes in that
-same pull request, and the lead tells tehas-e2e first. It is not part of
-v1.0.0-alpha.1, and it lands in beta.2, with OB-19 ("Temporary rises").
+End. tehas-e2e #53 moved its `tests/obeya_seam.rs` to the crates' own
+paths (`obeya_core::`, `obeya_port::`, `obeya_adapters::`), and #58
+re-pinned the three crates at v1.0.0-beta.3, so nothing needed the face.
+OB-19 (branch ob-19, beta.4) took the five lines away, with
+`crates/obeya/src/industry.rs` and its `pub mod` line in lib.rs.
+`tests/it/e2e_seam.rs` now pins what e2e names at the crates' own
+paths; the face's own guard test went with the face. The three checks
+stayed at 0 as guards, the shared script keeping every check the base
+has: `facade` that no cross-crate `pub use` returns, and the two
+face-only checks, their `allowed` lists emptied with the face's files,
+that no face path returns in Obeya's own code ("Temporary rises"). The
+lead told tehas-e2e first, as the standing order asks. The tehas-e2e
+obeya seam ran against the branch head, recorded on the exact sha in
+the beta gate log and the pull request. It was not part of
+v1.0.0-alpha.1.
 
 The e2e run at the alpha.1 candidate: tehas-e2e #45 ran green at Obeya
 03641eb against tehas ae1e5ba and industry fe3f786, through these
@@ -571,7 +576,7 @@ move, the frozen list, is written out under "Contract" below.
 
 | Port | Methods | Adapters | Fake | Obeya's terms | Untyped `Value` across it | Step |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Industry` (`crates/port/src/industry.rs`, obeya-port since O7.5) | one method per ask, 24 since O4.9: `take`, `me`, `sign_out`, `access`; `tickets`, `releases`, `ticket`, `console`, `flow`, `may_report`, `skills`, `hints`; `plan`, `apply`, `move_unit`, `prepare`, `release`; `press`, `close`, `add_point`, `change`, `comment`, `file`, `report`. Each takes `On` and the requests of `crates/core/src/asks.rs`, and answers the types of `crates/core/src/answers.rs` or `Fail` (`Down`, `Refused(Refusal)`, `Unreadable`; in `crates/core/src/outcomes.rs` beside the answers since O7.2a, re-exported by the program's `industry.rs` for tehas-e2e alone, the face); `hints` answers a stream of `Hint` or `Down` | `HttpIndustry` (`crates/adapters/src/industry/http.rs`, reading through `crates/adapters/src/industry/read.rs`); the `Ending` decorator (`src/web.rs`), which forwards each method and watches `On` | `FixtureIndustry` (`src/fixture.rs`, its `World` methods read by `industry::read`, O2.1); `FakeIndustry` (`tests/it/common.rs`, keyed by a test-only `Ask`, O2.2, O2.3; its stream answers a `Down` since OB-63); a stand-in server on the samples (`tests/it/industry_samples.rs`) for `HttpIndustry` | yes; does not retry (Departures (R6)) | none in the port's file (`industry-port-untyped` 0); the written floor below | done (O4, O2) |
+| `Industry` (`crates/port/src/industry.rs`, obeya-port since O7.5) | one method per ask, 24 since O4.9: `take`, `me`, `sign_out`, `access`; `tickets`, `releases`, `ticket`, `console`, `flow`, `may_report`, `skills`, `hints`; `plan`, `apply`, `move_unit`, `prepare`, `release`; `press`, `close`, `add_point`, `change`, `comment`, `file`, `report`. Each takes `On` and the requests of `crates/core/src/asks.rs`, and answers the types of `crates/core/src/answers.rs` or `Fail` (`Down`, `Refused(Refusal)`, `Unreadable`; in `crates/core/src/outcomes.rs` beside the answers since O7.2a); `hints` answers a stream of `Hint` or `Down` | `HttpIndustry` (`crates/adapters/src/industry/http.rs`, reading through `crates/adapters/src/industry/read.rs`); the `Ending` decorator (`src/web.rs`), which forwards each method and watches `On` | `FixtureIndustry` (`src/fixture.rs`, its `World` methods read by `industry::read`, O2.1); `FakeIndustry` (`tests/it/common.rs`, keyed by a test-only `Ask`, O2.2, O2.3; its stream answers a `Down` since OB-63); a stand-in server on the samples (`tests/it/industry_samples.rs`) for `HttpIndustry` | yes; does not retry (Departures (R6)) | none in the port's file (`industry-port-untyped` 0); the written floor below | done (O4, O2) |
 | Industry's answers (`answers::read<T>(&Value)`) | `read`, `release_presses`, `closed`, `Offers::sound`, `Roll::sound` | serde types | contract tests on the samples | the types are industry's, not Obeya's | `read` takes `&Value`; 1 signature (`read`) and no field since OB-10e, which gave the flow's rest and the document their `Fields` | O4 |
 | `Model` (`crates/port/src/model.rs`, obeya-port since O7.5) | `ask(&[Message], &[ToolSpec]) -> Result<Answer{text, calls: Vec<ToolCall>, tokens, cut}, Failure>`; `Failure` is `Busy`, `Unreadable { tokens }` (since F3: a 200 that cannot be read, counted against the day's tokens: its usage, or with none the request's max_tokens) or `Other`; a call's arguments are `Args`, a result `Shown`. Outside the adapter only `main.rs` names `obeya_adapters::gateway` (to build it), and the contract tests (`gateway-imports`) | `Gateway` (`crates/adapters/src/gateway.rs`) | `FixtureModel` (`src/fixture.rs`, reads the port's `Message` and the prompt's consts); `Script` (`tests/it/common.rs`, keeps each round's `Message`s and `ToolSpec`s, and since F3 plays a failure per ask, `ModelPlay`: `Busy`, `TimedOut`, `Unreadable`); a stand-in gateway on Obeya's own recorded requests (`tests/it/gateway_samples.rs`, `tests/gateway-samples/`), the same samples read back as the port's types (`tests/it/gateway_port.rs`), the gateway's answers recorded by industry (`tests/gateway-answers/`) read through `Gateway` (`each_recorded_answer_reads_through_the_gateway_as_the_port_says`), and `gateway::read` on hand-written answers for the edges no recording holds (bytes that do not read; a count of zero, text or below zero; a `content_filter` or unknown finish; the limits on calls, ids, names and arguments) | yes; does not retry (Departures (R6)) | gateway.rs 1 signature, `call` (the floor below); none across the port | done (O5) |
 | Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Outcome`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | no signature since OB-10b: a result is `tools::Outcome`, the answers each tool gives as types that write the JSON the model read before (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields; 17 signatures at O7.8). Three private fields still hold `Value`, industry's parts passed through as they came: `Viewed.actions`, `Viewed.millwright` and `Viewed.waits`, on the R4 pass-through list below, which waits for the PM's yes; `ProgressRead.says` and `Blueprint.drafted` are read as types since #316 (`Option<String>`: what does not read is null, never a default) | signatures done (OB-10b); the three fields wait for the yes |
@@ -962,14 +967,18 @@ they came.
 
 R5 asks for no pass-throughs and no needless exports, and R9's contract
 step takes a re-export away once nothing needs it. The e2e face (see
-"Crates") is five re-exports kept on purpose, for tehas-e2e alone
-(`facade` 5). `facade` counts each line against a max with a why, and
-`face-only-e2e` keeps Obeya's own code and tests off them, so the face
-is the only pass-through and nothing of Obeya's own leans on it. Until
-it goes, each path it keeps is frozen, as `tests/it/e2e_seam.rs` holds.
-One later pull request takes it away, once tehas-e2e names the crates'
-own paths. It is not part of v1.0.0-alpha.1. End: OB-19, beta.2, a
-written temporary rise ("Temporary rises").
+"Crates") was five re-exports kept on purpose, for tehas-e2e alone.
+`facade` counted each line against a max with a why, and
+`face-only-e2e` kept Obeya's own code and tests off them, so the face
+was the only pass-through and nothing of Obeya's own leaned on it.
+While it stood, each path it kept was frozen, as `tests/it/e2e_seam.rs`
+holds. End: OB-19 (branch ob-19), beta.4, after tehas-e2e #53 moved to
+the crates' own paths: the five lines and `industry.rs` went, and all
+three checks stay at 0 as guards (the shared script keeps every check
+the base has): `facade` against a cross-crate `pub use`, and the two
+face-only checks, `allowed` emptied with the face's files, against a
+face path returning. No pass-through is open ("Temporary rises"). It
+was not part of v1.0.0-alpha.1.
 
 #### Departures (R4: config.json refuses unknown keys)
 
@@ -1491,9 +1500,10 @@ Every end names the beta that ends it.
   (since OB-74b `html::escape`, the one escape assets.rs and web.rs share),
   the random helpers are `random::bytes` and `random::id` beside
   `random::System`, and `secrets` is public, so `main.rs` and `tests/it`
-  name `obeya::secrets::*`. lib.rs holds module lines and the face's two
-  lines (`:30-31`) alone, no helper. tehas-e2e named none of what moved
-  (`tests/it/e2e_seam.rs`).
+  name `obeya::secrets::*`. lib.rs holds module lines alone, no helper
+  and no re-export: the face's two lines went with OB-19 (branch
+  ob-19), which folded the e2e face into the crates. tehas-e2e named
+  none of what moved (`tests/it/e2e_seam.rs`).
 - `crates/obeya/src/fixture.rs` is 5323 lines in one file. Cause: it is
   one sample world for the oracle and the tests, and O2.1 typed it to
   the ports without splitting it. End: beta.3, it splits by
@@ -1736,7 +1746,7 @@ all:
 | The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs`: 64 (`bad_arguments_are_64`), 78 for a setting or secret (`every_missing_setting_is_named_and_is_78`, `a_secret_readable_by_others_is_refused_without_its_value`) and for a newer store (`a_store_a_newer_obeya_wrote_is_78`), 1 (`a_failure_that_is_not_a_setting_is_1`), and how a serve ends (`a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0`, `an_open_live_stream_does_not_delay_the_stop`, `a_request_open_at_the_stop_is_answered_before_the_exit`, and in process `a_request_still_open_at_the_grace_is_cut_and_the_serve_returns` and `the_stop_lets_a_turn_finish_within_the_grace_and_no_longer` (`tests/it/robust.rs`)) |
 | The bridge fragment | The bridge fragment | `crates/core/src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
 | The stores' schema | The stores' schema | `crates/store/src/lib.rs`; `tests/it/store.rs` |
-| The library paths tehas-e2e reads Obeya through, and the e2e face that keeps them | The library paths tehas-e2e reads | `src/lib.rs`, `src/industry.rs` (the face, `facade`); `tests/it/e2e_seam.rs` |
+| The library paths tehas-e2e reads Obeya through | The library paths tehas-e2e reads | `obeya-core` (`answers.rs`, `decide/`, `outcomes.rs`), `obeya-port` (`secrets.rs`, `industry.rs`), `obeya-adapters` (`industry/`), the owning crates; `tests/it/e2e_seam.rs` pins them |
 | `GET /health` | `GET /health` | the route in `src/web.rs:746`; `tests/it/web.rs:48`, `tests/it/robust.rs:698`; the oracle's `signin-built.js:108` waits on it |
 | Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `assets/obeya-signin.js:61-81` (`signIn`); the oracle's `signin-built.js:166-167` |
 | The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | the routes in `src/web.rs:747-764`; `tests/it/web.rs`; `assets/obeya-route.js` and `assets/test/route.test.mjs` |
@@ -1927,31 +1937,40 @@ are "A question waits for an answer" and "Stopped, waiting for a person"
 ### The library paths tehas-e2e reads
 
 First in v0.6.3, the fork. tehas-e2e (its `tests/obeya_seam.rs`) uses
-Obeya as a library, and `tests/it/e2e_seam.rs` names each item by the
+Obeya as a library, and `tests/it/e2e_seam.rs` pins each item by the
 path and shape e2e uses, so a move, a rename or a narrower signature
-fails Obeya's build first:
+fails Obeya's build first. Since tehas-e2e #53 e2e names each item at
+its owning crate's own path; the v0.6.3 path stands beside it in
+parentheses:
 
-- `obeya::industry::{HttpIndustry, Industry, On, Fail}`:
+- `obeya_adapters::industry::http::HttpIndustry`,
+  `obeya_port::industry::{Industry, On}` and
+  `obeya_core::outcomes::Fail` (v0.6.3's
+  `obeya::industry::{HttpIndustry, Industry, On, Fail}`):
   `HttpIndustry::new(&str, &str, Secret)`, and its `take`, `me`,
   `tickets` and `ticket`; `On { session, factory }`.
-- `obeya::industry::read::{tickets, ticket}`.
-- `obeya::answers::{read, Tickets, View, ViewState, Ticket, Answered}`:
+- `obeya_adapters::industry::read::{tickets, ticket}` (v0.6.3's
+  `obeya::industry::read::{tickets, ticket}`).
+- `obeya_core::answers::{read, Tickets, View, ViewState, Ticket,
+  Answered}` (v0.6.3's `obeya::answers`):
   `ViewState::{obeya_kind, stage_name, own_frozen}`, `Ticket::read`,
   `Ticket.doc`, `Tickets.tickets[i].issue`, `View.issue`.
-- `obeya::decide::releases::Places` (`Default`),
-  `obeya::decide::state::{Stage, stage_name, other_stage}`,
-  `obeya::decide::tickets::{Ticket, tickets_from}`, with `Ticket`'s `n`,
-  `kind`, `stage` and `frozen`. `kind` stays a `String`.
-- `obeya::Secret` (`new`).
+- `obeya_core::decide::releases::Places` (`Default`),
+  `obeya_core::decide::state::{Stage, stage_name, other_stage}`, and
+  `obeya_core::decide::tickets::{Ticket, tickets_from}`, with `Ticket`'s
+  `n`, `kind`, `stage` and `frozen`. `kind` stays a `String`. (v0.6.3's
+  `obeya::decide`.)
+- `obeya_port::Secret` (`new`) (v0.6.3's `obeya::Secret`).
 
-Since O7 these items live in the crates ("Crates"). The e2e face, five
-`pub use` lines in the program's `lib.rs` and `industry.rs`, keeps each
-of them at its v0.6.3 path (R9: expand, then contract). `facade` counts
-those lines, and `face-only-e2e` keeps Obeya's own code off them. The
-paths move only in parallel steps. tehas-e2e names the crates' own
-paths first, then one Obeya pull request takes the face away and
-changes `tests/it/e2e_seam.rs` to the new paths. The lead tells
-tehas-e2e before any of it.
+Since O7 these items live in the crates ("Crates"). While the crates
+split, the e2e face, five `pub use` lines in the program's `lib.rs`
+and `industry.rs`, kept each of them at its v0.6.3 path (R9: expand,
+then contract). tehas-e2e moved first (#53, re-pinned at the three
+crates by #58), and OB-19 (branch ob-19, beta.4) took the face away;
+the checks that held it stayed at 0 as guards ("The e2e face"). The paths
+move only in parallel steps still: tehas-e2e names the crates' own
+paths first, then one Obeya pull request changes
+`tests/it/e2e_seam.rs`. The lead tells tehas-e2e before any of it.
 
 ### `GET /health`
 
@@ -2320,8 +2339,8 @@ the old ones are here.
 | `public-items` (report) | R5 | 580 | 582 | | | `pub use`: web.rs's two at the fork; at the tip those and industry.rs's two re-exports, 688 to 692 |
 
 At O7.8 one check is above its fork value, on purpose: `facade`, 5
-against 0, the e2e face ("Crates"), which one later pull request takes
-to 0. `port-to-adapter`, above its fork value since O4.1 split the
+against 0, the e2e face ("Crates"), which one later pull request took
+to 0 (OB-19, branch ob-19, beta.4). `port-to-adapter`, above its fork value since O4.1 split the
 industry adapter out into modules the port declared, is 0 since O7.5,
 when the port became a crate of its own. `store-inward`,
 `page-models-inward` and `types-inward` name a standard too, and count
@@ -2481,20 +2500,25 @@ crate, so that check maps to the core's five fork files alone.
 ## Temporary rises
 
 No check's count at the tip, and no max, is above its fork value (as
-"Fork values" gives them, measured with O7.8's checks), but one.
-`facade` is 5 against 0 at the fork (at O7.8 and at 03641eb). It is a
-written temporary rise, with its cause and its end:
+"Fork values" gives them, measured with O7.8's checks). No rise is
+open.
 
-- Cause: the e2e face, R9's expand, then contract. tehas-e2e reads Obeya
-  through v0.6.3's paths, and five `pub use` lines keep them while the
-  crates split ("Crates", "The e2e face"). `facade` holds it at 5, each
-  line named in its why, and `face-only-e2e` keeps Obeya's own code off
+Earlier rises, all ended. The e2e face: `facade` was 5 against 0 at
+the fork (at O7.8 and at 03641eb), a written temporary rise.
+
+- Cause: the e2e face, R9's expand, then contract. tehas-e2e read Obeya
+  through v0.6.3's paths, and five `pub use` lines kept them while the
+  crates split ("Crates", "The e2e face"). `facade` held it at 5, each
+  line named in its why, and `face-only-e2e` kept Obeya's own code off
   it.
-- End: the face's removal, after tehas-e2e moves to the crates' own
-  paths, in beta.2, with OB-19. One pull request takes `facade` to 0 and
-  changes `tests/it/e2e_seam.rs`. It is not part of v1.0.0-alpha.1.
+- End: OB-19 (branch ob-19), beta.4, after tehas-e2e moved to the
+  crates' own paths (#53, re-pinned at #58). The five lines and
+  `industry.rs` went. `facade` is 0, kept as the guard that no
+  cross-crate `pub use` returns, and the two face-only checks stay at
+  0 with `allowed` emptied with the face's files, the guard that no
+  face path returns. It was not part of v1.0.0-alpha.1.
 
-Earlier rises, all ended: O6.2 added `decide-root` at 175 and
+O6.2 added `decide-root` at 175 and
 `state-words` at 45, above their fork values of 163 and 43 (by O6.2's
 checks; 54 by today's), since the
 work between the fork and O6 added the items and lines before the
