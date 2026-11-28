@@ -1253,7 +1253,10 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         return bad("A file needs a plain name.");
     };
     let name = name.trim();
-    if name.is_empty() || name.chars().count() > 200 || name.contains(['/', '\\', '\n']) {
+    if name.is_empty()
+        || name.chars().count() > decide::limits::FILE_NAME_CHARS
+        || name.contains(['/', '\\', '\n'])
+    {
         return bad("A file needs a plain name.");
     }
     use base64::Engine as _;
@@ -1638,7 +1641,7 @@ enum Hit<'a> {
 fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
     let words = super::query(q, "q").unwrap_or_default();
     let words = words.trim();
-    if words.is_empty() || words.chars().count() > 200 {
+    if words.is_empty() || words.chars().count() > decide::limits::SEARCH_CHARS {
         return ok(&json!({"tickets": [], "messages": []}));
     }
     let tickets = app.tickets_of(f);
