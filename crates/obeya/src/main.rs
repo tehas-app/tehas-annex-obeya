@@ -49,7 +49,7 @@ exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong
     )
 }
 
-const FIXTURE_LISTEN: &str = "0.0.0.0:8766";
+const FIXTURE_LISTEN: &str = "127.0.0.1:8766";
 const FIXTURE_DELAY: Duration = Duration::from_millis(800);
 /// How long a stop lets the open requests finish: well under systemd's
 /// 90 s stop timeout, so the stop ends with Obeya's exit, never a SIGKILL.
