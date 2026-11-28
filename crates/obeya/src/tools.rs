@@ -717,11 +717,6 @@ async fn answer(ctx: &Ctx<'_>, left: &mut Left, name: &Name, args: &Args) -> Wha
 /// chats cannot be read, never that they are empty.
 struct Unread;
 
-/// The person's own store, or that it cannot be read.
-fn person(ctx: &Ctx<'_>) -> Result<std::sync::Arc<obeya_store::Person>, Unread> {
-    ctx.app.stores.person(ctx.login).map_err(|_| Unread)
-}
-
 /// One of the person's chats, None when it is not theirs here, or the
 /// answer that it cannot be read.
 fn chat_of(ctx: &Ctx<'_>, cid: &str) -> Result<Option<Chat>, Unread> {
@@ -737,7 +732,7 @@ fn this_chat(ctx: &Ctx<'_>) -> Result<Option<Chat>, Unread> {
 
 /// The lines of this chat, or the answer that they cannot be read.
 fn these_lines(ctx: &Ctx<'_>) -> Result<Vec<Line>, Unread> {
-    person(ctx)?.lines(ctx.cid).map_err(|_| Unread)
+    ctx.app.stores.lines(ctx.login, ctx.cid).map_err(|_| Unread)
 }
 
 /// Whether ticket `t` is this chat's to change: its own ticket, or a ticket
@@ -876,10 +871,7 @@ fn read_chat(ctx: &Ctx<'_>, args: &Args) -> What {
         Ok(None) => return What::refused(NOT_SHARED),
         Err(_) => return What::refused(CHATS_UNREAD),
     };
-    let Ok(p) = person(ctx) else {
-        return What::refused(CHATS_UNREAD);
-    };
-    let Ok(lines) = p.lines(&c.cid) else {
+    let Ok(lines) = ctx.app.stores.lines(ctx.login, &c.cid) else {
         return What::refused(CHATS_UNREAD);
     };
     let from = lines.len().saturating_sub(CHAT_LINES);

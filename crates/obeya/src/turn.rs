@@ -95,8 +95,7 @@ pub fn recover(stores: &dyn obeya_store::Store, now: i64) -> Result<usize, Strin
     let mut n = 0;
     for (_, login) in stores.people()? {
         n += stores
-            .person(&login)?
-            .cut_turns(now, (Speaker::Helper, FAILED, &data))?
+            .cut_turns(&login, now, (Speaker::Helper, FAILED, &data))?
             .len();
     }
     Ok(n)
@@ -106,7 +105,6 @@ pub fn recover(stores: &dyn obeya_store::Store, now: i64) -> Result<usize, Strin
 /// which the debug output keeps for each turn (D17).
 fn system(
     app: &App,
-    p: &obeya_store::Person,
     login: &str,
     factory: &str,
     chat: &Chat,
@@ -175,7 +173,7 @@ fn system(
             // A kind that does not read is none: no session is claimed
             // open, and no turn is said to be whose, never a default kind.
             let kind = read.as_ref().map(|p| p.state.kind.clone());
-            let lines = p.lines(&chat.cid)?;
+            let lines = app.stores.lines(login, &chat.cid)?;
             // D16: a press that waits for the factory, the drafted blueprint
             // a question offers to file, an open session, and a turn the
             // person's own press started.
@@ -397,8 +395,7 @@ pub(crate) async fn run(
         }
     };
     let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
-    let Ok((prompt, given)) = system(&app, &p, &login, &factory, &chat, view.as_ref(), &shaping)
-    else {
+    let Ok((prompt, given)) = system(&app, &login, &factory, &chat, view.as_ref(), &shaping) else {
         could_not(&app, &login, &factory, &cid, FAILED, true);
         return false;
     };
@@ -415,7 +412,7 @@ pub(crate) async fn run(
         app.unkept(&cid, "the record of what a turn was given", kept);
     }
     let mut messages = vec![Message::System(prompt)];
-    let Ok(lines) = p.lines(&cid) else {
+    let Ok(lines) = app.stores.lines(&login, &cid) else {
         could_not(&app, &login, &factory, &cid, FAILED, true);
         return false;
     };
@@ -596,11 +593,8 @@ fn could_not(app: &App, login: &str, factory: &str, cid: &str, why: &str, retry:
 /// A new change to ticket `n`'s text, kept from line `before` on, replaces
 /// the open ones before it: they can no longer be pressed.
 fn replace_edits(app: &App, login: &str, factory: &str, cid: &str, n: u64, before: u64) {
-    let Ok(p) = app.stores.person(login) else {
-        return;
-    };
     // Lines that cannot be read are logged, never read as no lines.
-    let lines = match p.lines(cid) {
+    let lines = match app.stores.lines(login, cid) {
         Ok(lines) => lines,
         Err(e) => {
             eprintln!("tehas-obeya: the open changes could not be replaced: {e}");

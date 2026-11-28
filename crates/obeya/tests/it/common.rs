@@ -28,8 +28,8 @@ use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{self, Doc, Find, Hit, Index, Memory};
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya_port::store::{
-    Chat, ChatKind, Chats, Cleared, Command, Draft, Fail as StoreFail, Record, RecordData,
-    RecordKind, Records, Removal, Stale,
+    Chat, ChatKind, Chats, Claim, Cleared, Command, Draft, Fail as StoreFail, File, Line, LineData,
+    Lines, Record, RecordData, RecordKind, Records, Removal, Speaker, Stale,
 };
 use obeya_store::{Person, SqliteStore, Store};
 use serde::de::DeserializeOwned;
@@ -1107,6 +1107,107 @@ impl Chats for FakeStore {
     fn pins(&self, login: &str, factory: &str) -> Result<Vec<String>, StoreFail> {
         self.own()?;
         self.real.person(login)?.pins(factory)
+    }
+}
+
+/// A person's lines (OB-77d, R2): the fake answers its port as its chats
+/// do, the play of a person's store that cannot be opened heard first, the
+/// rows kept and read in the person's own file. The line rows cannot yet
+/// rest in the fake's memory the way the records do: the lines' SQL moves
+/// the chats row with every line it keeps (the version, at, unread,
+/// waiting, the draft), and `append_all` reads a missing chats row as a
+/// failed keeping. The tehas-8d ruling of 2026-11-28 keeps the chats rows
+/// delegated to the real store in this part as in OB-77c, so keeping the
+/// line rows in the fake's own memory alone would answer a stale version
+/// for any chat a line had come to: behaviour (R10) settles it, and the
+/// line rows move with the chats rows into the fake's own memory in
+/// OB-77f, where the removals ask the fake's maps.
+impl Lines for FakeStore {
+    fn lines(&self, login: &str, cid: &str) -> Result<Vec<Line>, StoreFail> {
+        self.own()?;
+        self.real.lines(login, cid)
+    }
+
+    fn line(&self, login: &str, cid: &str, seq: u64) -> Result<Option<Line>, StoreFail> {
+        self.own()?;
+        self.real.line(login, cid, seq)
+    }
+
+    fn append(
+        &self,
+        login: &str,
+        cid: &str,
+        at: i64,
+        who: Speaker,
+        text: &str,
+        data: LineData,
+    ) -> Result<(Line, u32), StoreFail> {
+        self.own()?;
+        self.real.append(login, cid, at, who, text, data)
+    }
+
+    fn set_line_data(
+        &self,
+        login: &str,
+        cid: &str,
+        seq: u64,
+        data: &LineData,
+    ) -> Result<u32, StoreFail> {
+        self.own()?;
+        self.real.set_line_data(login, cid, seq, data)
+    }
+
+    fn append_all(
+        &self,
+        login: &str,
+        cid: &str,
+        at: i64,
+        lines: &[(Speaker, &str, LineData)],
+        draft: Option<(&Draft, Option<&str>)>,
+    ) -> Result<Vec<Line>, StoreFail> {
+        self.own()?;
+        self.real.append_all(login, cid, at, lines, draft)
+    }
+
+    fn cut_turns(
+        &self,
+        login: &str,
+        at: i64,
+        line: (Speaker, &str, &LineData),
+    ) -> Result<Vec<String>, StoreFail> {
+        self.own()?;
+        self.real.cut_turns(login, at, line)
+    }
+
+    fn claim_choice(
+        &self,
+        login: &str,
+        cid: &str,
+        seen: u32,
+        seq: u64,
+        choice: &str,
+    ) -> Result<Result<(Line, u32), Claim>, StoreFail> {
+        self.own()?;
+        self.real.claim_choice(login, cid, seen, seq, choice)
+    }
+
+    fn add_file(
+        &self,
+        login: &str,
+        cid: &str,
+        id: &str,
+        name: &str,
+        kind: &str,
+        bytes: &[u8],
+        at: i64,
+    ) -> Result<(), StoreFail> {
+        self.own()?;
+        self.real.add_file(login, cid, id, name, kind, bytes, at)
+    }
+
+    fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, StoreFail> {
+        self.own()?;
+        self.real.files(login, cid, ids)
     }
 }
 
