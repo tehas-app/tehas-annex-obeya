@@ -27,7 +27,7 @@ use obeya_core::decide::news;
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Stage;
 use obeya_core::outcomes::{Down, Fail, Why};
-use obeya_port::industry::On;
+use obeya_port::industry::{Link, On, Said};
 use obeya_port::store::{
     Act, Action, Chat, ChatKind, Choice, Choices, Command, EditState, Internal, Line, LineData,
     Pressed, Queued, RecordData, Sent, Speaker, Status,
@@ -1816,19 +1816,9 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
     true
 }
 
-/// The first wait before industry's stream is asked again.
-const FIRST_WAIT: Duration = Duration::from_secs(1);
-
-/// How long an ask of industry's stream may go unanswered before the pages
-/// are told it is out of reach. Longer than the first wait, so industry
-/// slow but well does not flicker the note.
-const HANG: Duration = Duration::from_secs(4);
-
-/// How long industry's stream must stay open before it counts as back: the
-/// pages are told so and the waits begin again. One that opens and drops
-/// before that is asked again after the waits, and a run of such ones is
-/// told as out of reach once it has gone on for `HANG` (`decide::reach`).
-const STEADY: Duration = Duration::from_secs(10);
+/// How long an open stream may hear nothing before the upstream asks
+/// whether the person still has a page open.
+const KEEPALIVE: Duration = Duration::from_secs(15);
 
 /// Why `upstream` ended.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1842,123 +1832,136 @@ pub(super) enum Ended {
 }
 
 /// Industry's stream for one factory and person, while the person has a
-/// page open: each hint read again and passed on. While it cannot be
-/// reached it is asked again, each wait twice the last, and the person's
-/// pages are told so before the first wait, or once an ask has gone
-/// unanswered for `HANG`, or once connections that each dropped before
-/// `STEADY` have gone on for `HANG`, and again once one has stayed open for
-/// `STEADY`: back is told only then, never as this ends. It says why it
-/// ended.
+/// page open: each hint read again and passed on. The stream itself is
+/// kept up by the industry adapter (`obeya_port::industry::Stream`, R6):
+/// it is asked again after the adapter's waits while industry cannot be
+/// reached, and the person's pages are told of the stream going out of
+/// reach before the first wait, once an ask has gone unanswered for the
+/// adapter's hang, or once connections that each dropped before the
+/// steady time have gone on for it, and of its coming back once one has
+/// stayed open for the steady time: back is told only then, never as
+/// this ends. It says only why it ended.
 pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ended {
-    let mut backoff = FIRST_WAIT;
-    let start = tokio::time::Instant::now();
-    let mut drops = decide::reach::Drops::default();
+    if app.hub.listening(login) == 0 {
+        return Ended::Idle;
+    }
+    let Some(session) = app.session_of(login) else {
+        signed_out(app, login, factory);
+        return Ended::SignedOut;
+    };
+    // The stream is asked as the person stands now; the words below keep
+    // it so, as the loop that asked from here did before each ask.
+    let mut asked = session;
+    let mut feed = app
+        .stream
+        .keep(On {
+            session: &asked,
+            factory,
+        })
+        .await;
     loop {
         if app.hub.listening(login) == 0 {
             return Ended::Idle;
         }
-        let Some(session) = app.session_of(login) else {
-            signed_out(app, login, factory);
-            return Ended::SignedOut;
-        };
-        let on = On {
-            session: &session,
-            factory,
-        };
-        // An ask that hangs, as when industry takes the connection and never
-        // answers, is told as out of reach once `HANG` has passed.
-        let ask = app.industry.hints(on);
-        tokio::pin!(ask);
-        let answered = tokio::select! {
-            a = &mut ask => a,
-            () = tokio::time::sleep(HANG) => {
-                app.reach(factory, login, false);
-                ask.await
-            }
-        };
-        match answered {
-            Err(Down::SignIn) => {
-                app.sessions.end_industry(&session);
+        match app.session_of(login) {
+            None => {
                 signed_out(app, login, factory);
                 return Ended::SignedOut;
             }
-            // The person may no longer read the factory: nothing more of it
-            // is passed on, and their pages find out on their next read.
-            // Each page of theirs asks industry again on its next connect,
-            // and is refused there, rather than let in from a kept standing
-            // to start the next upstream and be refused again.
-            Err(Down::NotReader) => {
-                app.sessions.forget_standing_of(login, factory);
-                return Ended::NotReader;
+            Some(now) if now != asked => {
+                asked = now;
+                let _ = feed.said.send(Said::Again(asked.clone())).await;
             }
-            Err(Down::Unreachable | Down::Unheard) => {
-                app.reach(factory, login, false);
-                tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(Duration::from_secs(30));
+            Some(_) => {}
+        }
+        let event = loop {
+            tokio::select! {
+                e = feed.link.recv() => break e,
+                () = tokio::time::sleep(KEEPALIVE) => {
+                    if app.hub.listening(login) == 0 {
+                        return Ended::Idle;
+                    }
+                }
             }
-            Ok(mut rx) => {
-                let _ = app.refresh(factory, &session).await;
-                // One moment for both the steady time and the run of short
-                // ones, so a slow read cannot make a short one steady to
-                // one and not the other.
-                let opened = start.elapsed();
-                let steady = tokio::time::sleep(STEADY);
-                tokio::pin!(steady);
-                let mut settled = false;
-                loop {
+        };
+        match event {
+            // The adapter asks no more without one of the reasons below,
+            // which cannot happen while this is held.
+            None => return Ended::Idle,
+            Some(Link::Out) => app.reach(factory, login, false),
+            Some(Link::Back) => app.reach(factory, login, true),
+            Some(Link::Ended(d)) => {
+                return ended_for_good(app, login, factory, &asked, d);
+            }
+            Some(Link::Opened(mut rx)) => {
+                let _ = app.refresh(factory, &asked).await;
+                // The adapter counts this open from here: from when the
+                // read after it is done, not from before it (OB-98).
+                let _ = feed.said.send(Said::Read).await;
+                let mut open = true;
+                while open {
                     tokio::select! {
-                        // The steady time first: once it has passed, as
-                        // while a hint was read, it is told before a drop.
                         biased;
-                        () = &mut steady, if !settled => {
-                            settled = true;
-                            backoff = FIRST_WAIT;
-                            app.reach(factory, login, true);
-                        }
+                        // A word of the stream first, as the steady time
+                        // was polled first: it is told before a hint.
+                        e = feed.link.recv() => match e {
+                            Some(Link::Out) => app.reach(factory, login, false),
+                            Some(Link::Back) => app.reach(factory, login, true),
+                            Some(Link::Ended(d)) => {
+                                return ended_for_good(app, login, factory, &asked, d);
+                            }
+                            // The open cannot end twice: what says it
+                            // died is sent below.
+                            Some(Link::Opened(_)) | None => return Ended::Idle,
+                        },
                         h = rx.recv() => match h {
-                            None => break,
+                            None => open = false,
                             Some(h) => {
-                                if !hint(app, factory, login, &session, h).await {
-                                    app.sessions.end_industry(&session);
+                                if !hint(app, factory, login, &asked, h).await {
+                                    app.sessions.end_industry(&asked);
                                     signed_out(app, login, factory);
                                     return Ended::SignedOut;
                                 }
                             }
                         },
-                        () = tokio::time::sleep(Duration::from_secs(15)) => {
+                        () = tokio::time::sleep(KEEPALIVE) => {
                             if app.hub.listening(login) == 0 {
                                 return Ended::Idle;
                             }
                         }
                     }
                 }
-                drops = drops.after(opened, start.elapsed(), STEADY);
-                if !settled {
-                    let due = drops.due(HANG).map(|d| start + d);
-                    rest(app, factory, login, backoff, due).await;
-                    backoff = (backoff * 2).min(Duration::from_secs(30));
-                }
+                // The open died as its reader saw it, its last hint read:
+                // the adapter's policy counts the run of short ones here.
+                let _ = feed.said.send(Said::Gone).await;
             }
         }
     }
 }
 
-/// The wait of `wait` before industry's stream is asked again. A run of
-/// short connections that falls `due` before it ends is told as out of
-/// reach then, as one already due is at once.
-async fn rest(
-    app: &Arc<App>,
-    factory: &str,
-    login: &str,
-    wait: Duration,
-    due: Option<tokio::time::Instant>,
-) {
-    let end = tokio::time::Instant::now() + wait;
-    if let Some(due) = due.filter(|d| *d < end) {
-        tokio::time::sleep_until(due).await;
-        app.reach(factory, login, false);
+/// What an ask that ends industry's stream for good means for the
+/// person's pages, and why the upstream ends.
+fn ended_for_good(app: &Arc<App>, login: &str, factory: &str, session: &str, d: Down) -> Ended {
+    match d {
+        Down::SignIn => {
+            app.sessions.end_industry(session);
+            signed_out(app, login, factory);
+            Ended::SignedOut
+        }
+        // The person may no longer read the factory: nothing more of it
+        // is passed on, and their pages find out on their next read.
+        // Each page of theirs asks industry again on its next connect,
+        // and is refused there, rather than let in from a kept standing
+        // to start the next upstream and be refused again.
+        Down::NotReader => {
+            app.sessions.forget_standing_of(login, factory);
+            Ended::NotReader
+        }
+        // The adapter keeps these two open, waited on with its own waits;
+        // it never says them here. Ending idle of its own keeps the
+        // person's reach state as it stands, as any idle end does.
+        Down::Unreachable | Down::Unheard => Ended::Idle,
     }
-    tokio::time::sleep_until(end).await;
 }
 
 /// What the helper says once a draft is filed: where the tickets are, and

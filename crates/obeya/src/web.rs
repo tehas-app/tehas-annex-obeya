@@ -42,7 +42,7 @@ use obeya_core::bridge;
 use obeya_core::decide::standing::{Heard, Shut};
 use obeya_core::decide::{self, tickets::Ticket};
 use obeya_core::outcomes::{Down, Fail};
-use obeya_port::industry::{Industry, On};
+use obeya_port::industry::{Industry, On, Stream};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
 use obeya_port::random::Random;
@@ -219,6 +219,9 @@ pub struct App {
     /// this Obeya.
     pub config: Config,
     pub industry: Arc<dyn Industry>,
+    /// Industry's stream of hints, kept up by the industry adapter with
+    /// its own retries and waits (R6, OB-77g).
+    pub stream: Arc<dyn Stream>,
     pub model: Arc<dyn Model>,
     pub memory: Arc<dyn Memory>,
     pub stores: Arc<dyn Store>,
@@ -571,18 +574,27 @@ impl App {
     pub fn new(
         config: Config,
         industry: Arc<dyn Industry>,
+        // Who keeps the stream of hints up, made over the watched industry:
+        // the industry adapter's `Keeper`, named by the one that composes
+        // the app (R8), as `HttpIndustry` is.
+        keep_stream: fn(Arc<dyn Industry>) -> Arc<dyn Stream>,
         model: Arc<dyn Model>,
         memory: Arc<dyn Memory>,
         stores: Arc<dyn Store>,
         key: Option<Secret>,
     ) -> App {
         let sessions = Arc::new(Sessions::default());
+        let ending: Arc<dyn Industry> = Arc::new(Ending {
+            inner: industry,
+            sessions: Arc::clone(&sessions),
+        });
+        // The stream's asks go through the same watched industry as every
+        // other ask, and are re-made by the adapter's policy (R6).
+        let stream = keep_stream(Arc::clone(&ending));
         App {
             config,
-            industry: Arc::new(Ending {
-                inner: industry,
-                sessions: Arc::clone(&sessions),
-            }),
+            industry: ending,
+            stream,
             model,
             memory,
             stores,

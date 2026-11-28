@@ -1,5 +1,6 @@
 //! Industry, as Obeya asks it: one method per ask, each answering Obeya's
-//! types or a few named outcomes. Only the program's `industry::http`
+//! types or a few named outcomes, and `Stream`, the stream of hints kept
+//! up by the industry adapter. Only the program's `industry::http`
 //! knows industry's routes, headers, bodies and limits, and only its
 //! `industry::read` industry's statuses and sentences.
 
@@ -123,4 +124,50 @@ pub trait Industry: Send + Sync {
     fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<Filed, Fail>>;
     /// A debug output filed as an issue in industry's repository (D17).
     fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>>;
+}
+
+/// Industry's stream of hints, kept up (OB-77g, R6): `keep` asks industry
+/// once and re-establishes the stream while the returned feed is held,
+/// per the industry adapter's named policy. The stream's waits, retries
+/// and time limits are the adapter's own; the port names the states of
+/// the stream alone, as a person's pages are told of them.
+pub trait Stream: Send + Sync {
+    /// Industry's stream for the factory and person, kept until the
+    /// returned `Feed` is dropped.
+    fn keep<'a>(&'a self, on: On<'a>) -> Fut<'a, Feed>;
+}
+
+/// What the kept stream does, as the adapter keeping it up saw it.
+pub enum Link {
+    /// Industry opened the stream: its hints come on `rx` until it ends.
+    Opened(mpsc::Receiver<Hint>),
+    /// Industry could not be reached, or left an ask unanswered for the
+    /// adapter's time: the pages are to say so, once per spell.
+    Out,
+    /// An open stayed open for the adapter's steady time: the pages are
+    /// to say it is back.
+    Back,
+    /// For good, and the reason: the adapter asks no more.
+    Ended(Down),
+}
+
+/// The shell's word on the open it is reading, so the policy can count
+/// opens without knowing the pages: what it has read, that it died, and
+/// who the next ask is as.
+pub enum Said {
+    /// The open has been read: the steady time starts here.
+    Read,
+    /// The open has died: its last hint was the one read.
+    Gone,
+    /// Ask next as this person: their standing moved since the ask.
+    Again(String),
+}
+
+/// One ask to keep the stream up: what the stream says, and the way to
+/// speak of each open. Dropping it asks industry no more.
+pub struct Feed {
+    /// What the stream does, as it happens.
+    pub link: mpsc::Receiver<Link>,
+    /// The shell's word on the open it is reading.
+    pub said: mpsc::Sender<Said>,
 }

@@ -51,27 +51,28 @@ export const REACH = JSON.parse(read(/const REACH = (\{[^}]*\})/, "how long its 
 /**
  * The seconds a constant of the built server says in `re`, as ms, which
  * fails closed when the source no longer says it.
- * @param {string} file @param {RegExp} re @param {string} what
+ * @param {string} path below `crates/` @param {RegExp} re @param {string} what
  */
-function readServer(file, re, what) {
-  const text = fs.readFileSync(new URL("../../crates/obeya/src/" + file, import.meta.url), "utf8");
+function readServer(path, re, what) {
+  const text = fs.readFileSync(new URL("../../crates/" + path, import.meta.url), "utf8");
   const n = Number((re.exec(text) || [])[1]);
-  if (!n) throw new Error("the built " + what + " is unsaid in " + file);
+  if (!n) throw new Error("the built " + what + " is unsaid in " + path);
   return n * 1000;
 }
 
 /**
  * How long the built page waits for industry's stream to come back (ms),
- * from the built server's own steps (`upstream` in chat.rs): it asks again
- * after FIRST_WAIT, each wait twice the last up to its cap, until an ask
- * comes after the fixture's outage of REACH.out; the stream must then stay
- * open for STEADY, and one more STEADY is the margin. The prototype keeps
- * its own REACH.out.
+ * from the built server's own steps (the stream's policy, the industry
+ * adapter's `link.rs`, OB-77g): it asks again after FIRST_WAIT, each wait
+ * twice the last up to its cap, until an ask comes after the fixture's
+ * outage of REACH.out; the stream must then stay open for STEADY, and one
+ * more STEADY is the margin. The prototype keeps its own REACH.out.
  */
 export const REACH_BUILT = (() => {
-  const first = readServer("web/chat.rs", /const FIRST_WAIT: Duration = Duration::from_secs\((\d+)\)/, "first wait");
-  const steady = readServer("web/chat.rs", /const STEADY: Duration = Duration::from_secs\((\d+)\)/, "steady time");
-  const cap = readServer("web/chat.rs", /backoff = \(backoff \* 2\)\.min\(Duration::from_secs\((\d+)\)\)/, "longest wait");
+  const LINK = "adapters/src/industry/link.rs";
+  const first = readServer(LINK, /const FIRST_WAIT: Duration = Duration::from_secs\((\d+)\)/, "first wait");
+  const steady = readServer(LINK, /const STEADY: Duration = Duration::from_secs\((\d+)\)/, "steady time");
+  const cap = readServer(LINK, /const LONGEST: Duration = Duration::from_secs\((\d+)\)/, "longest wait");
   let at = 0, wait = first;
   while (at < REACH.out) { at += wait; wait = Math.min(wait * 2, cap); }
   return { clear: at + steady, wait: at + 2 * steady };
