@@ -223,8 +223,9 @@ fn system(
         }
     }
     {
-        let others: Vec<String> = p
-            .chats(factory)?
+        let others: Vec<String> = app
+            .stores
+            .chats(login, factory)?
             .into_iter()
             .filter(|c| c.cid != chat.cid)
             .take(OTHER_CHATS)
@@ -367,7 +368,7 @@ pub(crate) async fn run(
         could_not(&app, &login, &factory, &cid, FAILED, true);
         return false;
     };
-    let chat = match p.chat(&factory, &cid) {
+    let chat = match app.stores.chat(&login, &factory, &cid) {
         Ok(Some(chat)) => chat,
         Ok(None) => return false,
         Err(_) => {
@@ -718,7 +719,7 @@ fn write(
     let title = left.drafted.as_ref().and_then(|d| {
         // A chat that cannot be read keeps the name it has: it is logged,
         // never read as a chat with no name.
-        let untitled = match app.stores.person(login).and_then(|p| p.chat(factory, cid)) {
+        let untitled = match app.stores.chat(login, factory, cid) {
             Ok(c) => c.is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket")),
             Err(e) => {
                 eprintln!("tehas-obeya: the chat's name could not be read: {e}");

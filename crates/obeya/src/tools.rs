@@ -725,7 +725,10 @@ fn person(ctx: &Ctx<'_>) -> Result<std::sync::Arc<obeya_store::Person>, Unread> 
 /// One of the person's chats, None when it is not theirs here, or the
 /// answer that it cannot be read.
 fn chat_of(ctx: &Ctx<'_>, cid: &str) -> Result<Option<Chat>, Unread> {
-    person(ctx)?.chat(ctx.factory, cid).map_err(|_| Unread)
+    ctx.app
+        .stores
+        .chat(ctx.login, ctx.factory, cid)
+        .map_err(|_| Unread)
 }
 
 fn this_chat(ctx: &Ctx<'_>) -> Result<Option<Chat>, Unread> {
@@ -868,14 +871,13 @@ fn search_memory(ctx: &Ctx<'_>, args: &Args) -> What {
 
 fn read_chat(ctx: &Ctx<'_>, args: &Args) -> What {
     let cid = args.text("cid").unwrap_or("");
-    let p = match person(ctx) {
-        Ok(p) => p,
-        Err(Unread) => return What::refused(CHATS_UNREAD),
-    };
-    let c = match p.chat(ctx.factory, cid) {
+    let c = match ctx.app.stores.chat(ctx.login, ctx.factory, cid) {
         Ok(Some(c)) => c,
         Ok(None) => return What::refused(NOT_SHARED),
         Err(_) => return What::refused(CHATS_UNREAD),
+    };
+    let Ok(p) = person(ctx) else {
+        return What::refused(CHATS_UNREAD);
     };
     let Ok(lines) = p.lines(&c.cid) else {
         return What::refused(CHATS_UNREAD);

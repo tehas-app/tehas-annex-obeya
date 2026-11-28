@@ -5062,7 +5062,8 @@ pub fn seed(
         };
     // The prototype's chat ids, so an address to one holds across resets.
     let chat = |cid: &str, kind: ChatKind, ticket: Option<u64>, t: Option<String>| {
-        p.make_chat(FACTORY, cid, kind, ticket, t, now)?
+        stores
+            .make_chat(LOGIN, FACTORY, cid, kind, ticket, t, now)?
             .ok_or_else(|| format!("the chat id {cid} cannot be used"))
     };
     let ask_kind = "Is this an idea for something new or better, or is something not working?";
@@ -5118,7 +5119,7 @@ pub fn seed(
                 &format!("@{LOGIN} filed #{n}"),
                 LineData::default(),
             )?;
-            p.set_filed(&c.cid, n)?;
+            stores.set_filed(LOGIN, &c.cid, n)?;
             stores.watch(LOGIN, FACTORY, n, &c.cid)?;
         }
     }
@@ -5176,8 +5177,8 @@ pub fn seed(
         }),
         shaped: None,
     };
-    p.set_draft(&c.cid, Some(&d))?;
-    p.set_filed(&c.cid, 436)?;
+    stores.set_draft(LOGIN, &c.cid, Some(&d))?;
+    stores.set_filed(LOGIN, &c.cid, 436)?;
     stores.watch(LOGIN, FACTORY, 436, &c.cid)?;
 
     // A ticket's chat opens with the helper's word on it, as a new one does.
@@ -5206,7 +5207,7 @@ pub fn seed(
     for n in [421, 422, 423, 424] {
         stores.watch(LOGIN, FACTORY, n, &c.cid)?;
     }
-    p.set_pinned(&c.cid, Some(now - 2))?;
+    stores.set_pinned(LOGIN, &c.cid, Some(now - 2))?;
 
     let c = chat("w4z7rdk2a", ChatKind::Ticket, Some(427), Some(title(427)))?;
     line(
@@ -5231,7 +5232,7 @@ pub fn seed(
         LineData::default(),
     )?;
     stores.watch(LOGIN, FACTORY, 427, &c.cid)?;
-    p.set_pinned(&c.cid, Some(now - 1))?;
+    stores.set_pinned(LOGIN, &c.cid, Some(now - 1))?;
 
     let c = chat(
         "sb9x4tk3q",
@@ -5308,9 +5309,9 @@ pub fn seed(
     if let Some(e) = stores.clear(OTHER)?.after {
         return Err(e.into());
     }
-    let other = stores.person(OTHER)?;
-    let c = other
+    let c = stores
         .make_chat(
+            OTHER,
             FACTORY,
             OTHER_CHAT,
             ChatKind::Ticket,
@@ -5319,7 +5320,7 @@ pub fn seed(
             now,
         )?
         .ok_or_else(|| format!("the chat id {OTHER_CHAT} cannot be used"))?;
-    other.append(
+    stores.person(OTHER)?.append(
         &c.cid,
         h(5),
         Speaker::Person,

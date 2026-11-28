@@ -1,11 +1,95 @@
 //! A person's chats: each chat's row, its version, its draft and pin, and
 //! the turns under way in it.
 
-use obeya_port::store::{Chat, ChatKind, Draft, Stale};
+use obeya_port::store::{Chat, ChatKind, Chats, Draft, Stale};
 use rusqlite::{OptionalExtension as _, params};
 use serde_json::json;
 
 use crate::*;
+
+/// The chats part answers its port (OB-77c, R2): the adapter opens the
+/// person's own file by login, as its `Store` does, and keeps and reads
+/// the chat rows there.
+impl Chats for SqliteStore {
+    fn chats(&self, login: &str, factory: &str) -> Result<Vec<Chat>, StoreFail> {
+        self.person(login)?.chats(factory)
+    }
+
+    fn chat(&self, login: &str, factory: &str, cid: &str) -> Result<Option<Chat>, StoreFail> {
+        self.person(login)?.chat(factory, cid)
+    }
+
+    fn chat_about(&self, login: &str, factory: &str, n: u64) -> Result<Option<Chat>, StoreFail> {
+        self.person(login)?.chat_about(factory, n)
+    }
+
+    fn has_cid(&self, login: &str, cid: &str) -> Result<bool, StoreFail> {
+        self.person(login)?.has_cid(cid)
+    }
+
+    #[allow(clippy::too_many_arguments)] // the chat's own naming, as a chat is made.
+    fn make_chat(
+        &self,
+        login: &str,
+        factory: &str,
+        cid: &str,
+        kind: ChatKind,
+        ticket: Option<u64>,
+        title: Option<String>,
+        at: i64,
+    ) -> Result<Option<Chat>, StoreFail> {
+        self.person(login)?
+            .make_chat(factory, cid, kind, ticket, title, at)
+    }
+
+    fn add_chat(&self, login: &str, chat: &Chat) -> Result<(), StoreFail> {
+        self.person(login)?.add_chat(chat)
+    }
+
+    fn turn_started(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
+        self.person(login)?.turn_started(cid)
+    }
+
+    fn turn_ended(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
+        self.person(login)?.turn_ended(cid)
+    }
+
+    fn turns_under_way(&self, login: &str) -> Result<Vec<String>, StoreFail> {
+        self.person(login)?.turns_under_way()
+    }
+
+    fn bump(&self, login: &str, cid: &str, seen: u32) -> Result<Result<u32, Stale>, StoreFail> {
+        self.person(login)?.bump(cid, seen)
+    }
+
+    fn set_title(&self, login: &str, cid: &str, title: &str) -> Result<u32, StoreFail> {
+        self.person(login)?.set_title(cid, title)
+    }
+
+    fn set_unread(&self, login: &str, cid: &str, unread: Option<&str>) -> Result<u32, StoreFail> {
+        self.person(login)?.set_unread(cid, unread)
+    }
+
+    fn set_draft(&self, login: &str, cid: &str, draft: Option<&Draft>) -> Result<u32, StoreFail> {
+        self.person(login)?.set_draft(cid, draft)
+    }
+
+    fn set_kept(&self, login: &str, cid: &str, kept: bool) -> Result<u32, StoreFail> {
+        self.person(login)?.set_kept(cid, kept)
+    }
+
+    fn set_filed(&self, login: &str, cid: &str, n: u64) -> Result<u32, StoreFail> {
+        self.person(login)?.set_filed(cid, n)
+    }
+
+    fn set_pinned(&self, login: &str, cid: &str, at: Option<i64>) -> Result<u32, StoreFail> {
+        self.person(login)?.set_pinned(cid, at)
+    }
+
+    fn pins(&self, login: &str, factory: &str) -> Result<Vec<String>, StoreFail> {
+        self.person(login)?.pins(factory)
+    }
+}
 
 /// A word in a row that names none of the words its column holds.
 fn unknown(column: usize, word: &str) -> rusqlite::Error {
