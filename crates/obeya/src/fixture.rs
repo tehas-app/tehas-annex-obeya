@@ -3898,7 +3898,10 @@ impl World {
         if point.is_empty() || point.chars().count() > decide::text::POINT_CHARS {
             return refused(
                 400,
-                "A point is one or two sentences, at most 500 characters.",
+                format!(
+                    "A point is one or two sentences, at most {} characters.",
+                    decide::text::POINT_CHARS
+                ),
             );
         }
         {

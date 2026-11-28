@@ -229,9 +229,11 @@ fn spec(tool: Tool) -> ToolSpec {
                 ("number", Param::Number),
                 (
                     "point",
-                    Param::about(
-                        "One or two plain sentences, at most 500 characters, written as the person would write them in the ticket. Only what this person agreed in this chat; never another person's words.",
-                    ),
+                    Param::about(concat!(
+                        "One or two plain sentences, at most ",
+                        obeya_core::point_chars!(),
+                        " characters, written as the person would write them in the ticket. Only what this person agreed in this chat; never another person's words.",
+                    )),
                 ),
             ],
             &["number", "point"],
