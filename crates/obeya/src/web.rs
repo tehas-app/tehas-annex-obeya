@@ -46,9 +46,8 @@ use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
 use obeya_port::random::Random;
-use obeya_port::store::{Chat, Draft, Line, LineData, Speaker, Summary};
+use obeya_port::store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
 use obeya_port::{Fut, Secret};
-use obeya_store::Store;
 
 pub type Out = BoxBody<Bytes, Infallible>;
 
@@ -1411,7 +1410,7 @@ impl App {
         self.pending_add(login, cid, 1);
         // Kept in the file too, so a restart that cuts the work short says
         // so in the chat instead of leaving it busy.
-        let opened = match self.stores.person(login) {
+        let opened = match self.stores.own(login) {
             Ok(..) => {
                 self.unkept(
                     cid,

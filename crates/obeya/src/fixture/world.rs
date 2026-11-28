@@ -30,7 +30,7 @@ use obeya_core::outcomes::{Down, Fail};
 use obeya_port::Fut;
 use obeya_port::industry::{Industry, On};
 use obeya_port::memory::Memory;
-use obeya_store::Store;
+use obeya_port::store::Store;
 
 pub struct World {
     pub(super) state: Mutex<State>,

@@ -29,10 +29,10 @@ use obeya_port::memory::{self, Doc, Find, Hit, Index, Memory};
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya_port::store::{
     Anchors, Chat, ChatKind, Chats, Claim, Cleared, Command, Draft, Fail as StoreFail, File,
-    Ledger, Line, LineData, Lines, Record, RecordData, RecordKind, Records, Removal, Speaker,
-    Stale, Use,
+    Ledger, Line, LineData, Lines, Record, RecordData, RecordKind, Records, Removal, Shared,
+    Speaker, Stale, Store, Use,
 };
-use obeya_store::{Person, SqliteStore, Store};
+use obeya_store::SqliteStore;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -807,13 +807,17 @@ impl Memory for FakeMemory {
     }
 }
 
-/// Which part of the store [`FakeStore`] fails, and how.
+/// Which part of the store [`FakeStore`] fails, and how. Every row the
+/// fake answers lives in its own memory (OB-77f, R7): a play is the only
+/// way a test breaks it, as the plays of the other fakes are.
 #[derive(Clone, Copy, Debug)]
 pub enum StorePlay {
-    /// The file every person shares fails its reads with this outcome.
+    /// The file every person shares fails its reads, and the sharing of
+    /// a command, with this outcome.
     Shared(StoreFail),
     /// A person's own store cannot be opened, as when its file is busy,
-    /// broken or not a store.
+    /// broken or not a store: every own part, memory's index and the
+    /// opening gate all answer it.
     Person(StoreFail),
     /// The removal of a chat and the clearing of a history fail with this
     /// outcome; every read, and memory's index, still answer.
@@ -830,143 +834,442 @@ pub enum StorePlay {
 /// word, data as written), as the real store keeps a row.
 type RecordRows = Vec<(i64, String, String)>;
 
-/// The store as the tests set it: a real store in the test's folder,
-/// unless a play is set, which the part it names then plays.
+/// A chat row as the fake keeps it: the row itself, and the count of
+/// turns under way the real file keeps beside it.
+struct ChatRow {
+    chat: Chat,
+    waiting: u32,
+}
+
+/// A line row as the fake keeps it, its data as the real store keeps it:
+/// written text read back through [`LineData::of`].
+struct LineRow {
+    at: i64,
+    who: Speaker,
+    text: String,
+    data: Option<String>,
+}
+
+/// One of the person's own commands as the fake keeps it.
+struct CommandRow {
+    factory: String,
+    name: String,
+    text: String,
+    shared: bool,
+    cid: Option<String>,
+}
+
+/// A person's own rows as the fake keeps them, each part in the order
+/// the real store's reads return it (OB-77f, R7): the chats as kept, so
+/// the newest-first list and the helper naming see them as the file's
+/// `rowid` order does, the lines of each chat in sequence, and the rest
+/// of the person's file beside them.
+#[derive(Default)]
+struct OwnRows {
+    chats: Vec<ChatRow>,
+    lines: HashMap<String, Vec<LineRow>>,
+    /// Attachments by file id: the chat it belongs to, its name, kind
+    /// and size, as the file's `files` table keeps them.
+    files: HashMap<String, (String, String, String, u64)>,
+    commands: Vec<CommandRow>,
+    anchors: HashMap<String, Anchors>,
+    toured: bool,
+    /// Recently opened tickets: (factory, issue, when).
+    recent: Vec<(String, u64, i64)>,
+    /// The uses the limits count: (when, the use's word, amount).
+    uses: Vec<(i64, String, u64)>,
+    /// The memory index's lines, as kept.
+    memory: Vec<Doc>,
+}
+
+/// The rows of the file every person shares as the fake keeps them: the
+/// people who have been here, in the order they were first seen, the
+/// watch rows, and the shared commands in the order they were shared.
+/// The store's file key is opaque to every caller, so the fake uses the
+/// login itself for it: the round trip from `watchers` to `login_of`
+/// stays inside the fake, as it does inside the store's files.
+#[derive(Default)]
+struct SharedRows {
+    people: Vec<(String, String)>,
+    /// (key, factory, issue, chat id).
+    watch: Vec<(String, String, u64, String)>,
+    /// (factory, name, author, text).
+    commands: Vec<(String, String, String, String)>,
+}
+
+/// The fake's own rows for one person, held over the map that keeps
+/// every person's rows (this toolchain's `MutexGuard::map` is unstable).
+struct OwnGuard<'a> {
+    all: std::sync::MutexGuard<'a, HashMap<String, OwnRows>>,
+    login: String,
+}
+
+impl std::ops::Deref for OwnGuard<'_> {
+    type Target = OwnRows;
+    fn deref(&self) -> &OwnRows {
+        self.all
+            .get(&self.login)
+            .expect("asked before the opening registered the person")
+    }
+}
+
+impl std::ops::DerefMut for OwnGuard<'_> {
+    fn deref_mut(&mut self) -> &mut OwnRows {
+        self.all
+            .get_mut(&self.login)
+            .expect("asked before the opening registered the person")
+    }
+}
+
+/// The store as the tests set it: rows in its own memory, and failures
+/// only where a test plays one (OB-77f, R7). The real store is under
+/// nothing: `World` asks the fake itself, and the worlds that must see
+/// what the adapter cannot read ask the adapter, `World::over_real_store`.
 pub struct FakeStore {
-    real: SqliteStore,
     play: Mutex<Option<StorePlay>>,
     /// How many times a person's own store was asked for, failed or not.
     pub opened: AtomicUsize,
+    /// A person's own rows, by lower-cased login.
+    own: Mutex<HashMap<String, OwnRows>>,
+    shared: Mutex<SharedRows>,
     /// A chat's debug records, kept in memory since OB-77b: per login and
     /// chat, in the order they were kept.
     records: Mutex<HashMap<(String, String), RecordRows>>,
+    /// Where the fake says a person's own folder is, for memory's `home`.
+    home: PathBuf,
+    /// Whether the world asks this fake: a world that serves the real
+    /// adapter holds a fake no play may be set on.
+    plugged: bool,
 }
 
 impl FakeStore {
-    pub fn new(real: SqliteStore) -> FakeStore {
+    pub fn new(home: &Path) -> FakeStore {
         FakeStore {
-            real,
             play: Mutex::new(None),
             opened: AtomicUsize::new(0),
+            own: Mutex::new(HashMap::new()),
+            shared: Mutex::new(SharedRows::default()),
             records: Mutex::new(HashMap::new()),
+            home: home.to_owned(),
+            plugged: true,
         }
     }
 
+    /// The fake of a world that asks the real store: it answers nothing
+    /// and takes no play, so a play set on it says so instead of being
+    /// quietly ignored.
+    pub(super) fn unplugged() -> FakeStore {
+        let mut f = FakeStore::new(Path::new("/nonexistent-obeya-fake"));
+        f.plugged = false;
+        f
+    }
+
     pub fn play(&self, p: StorePlay) {
+        assert!(
+            self.plugged,
+            "this world asks the real store: its plays are the file's"
+        );
         *self.play.lock().unwrap() = Some(p);
     }
 
     /// The store answers again, as the real one does.
     pub fn answers(&self) {
+        assert!(
+            self.plugged,
+            "this world asks the real store: its plays are the file's"
+        );
         *self.play.lock().unwrap() = None;
     }
 
-    fn shared(&self) -> Result<(), StoreFail> {
-        match *self.play.lock().unwrap() {
+    fn played(&self) -> Option<StorePlay> {
+        *self.play.lock().unwrap()
+    }
+
+    fn shared_play(&self) -> Result<(), StoreFail> {
+        match self.played() {
             Some(StorePlay::Shared(f)) => Err(f),
             _ => Ok(()),
         }
     }
 
-    fn own(&self) -> Result<(), StoreFail> {
-        match *self.play.lock().unwrap() {
-            Some(StorePlay::Person(f)) => Err(f),
-            _ => Ok(()),
+    /// A call to a person's own part, heard once before any row is read
+    /// or kept (the OB-77b lesson: no lock is held across it): the play
+    /// of a person's store that cannot be opened, and the opening itself,
+    /// which notes that the person has been here. `counted` is the
+    /// opening gate's and memory's index's way, which counts the ask in
+    /// `opened` as the old pass-through to the real store did.
+    fn ask(&self, login: &str, counted: bool) -> Result<(), StoreFail> {
+        if counted {
+            self.opened.fetch_add(1, Ordering::SeqCst);
         }
+        if let Some(StorePlay::Person(f)) = self.played() {
+            return Err(f);
+        }
+        self.own
+            .lock()
+            .unwrap()
+            .entry(login.to_lowercase())
+            .or_default();
+        // As the real opening does: a person seen gets a row in the file
+        // every person shares, so `login_of` answers for the watchers.
+        let key = login.to_lowercase();
+        let mut shared = self.shared.lock().unwrap();
+        if !shared.people.iter().any(|(k, _)| *k == key) {
+            shared.people.push((key, login.to_lowercase()));
+        }
+        Ok(())
     }
 
-    fn removal(&self) -> Result<(), StoreFail> {
-        let play = *self.play.lock().unwrap();
-        match play {
-            Some(StorePlay::Removal(f)) => Err(f),
-            _ => self.own(),
+    /// A removal or a clearing: the removal play first, then a person's
+    /// store that cannot be opened, as the real removal opens it.
+    fn removal(&self, login: &str) -> Result<(), StoreFail> {
+        if let Some(StorePlay::Removal(f)) = self.played() {
+            return Err(f);
         }
+        self.ask(login, false)
     }
 
     /// Record-keeping and record-reading answer with this outcome when the
     /// play names records, and as a person's own store does otherwise.
-    fn records_play(&self) -> Result<(), StoreFail> {
-        let play = *self.play.lock().unwrap();
-        match play {
-            Some(StorePlay::Records(f)) => Err(f),
-            _ => self.own(),
+    fn records_play(&self, login: &str) -> Result<(), StoreFail> {
+        if let Some(StorePlay::Records(f)) = self.played() {
+            return Err(f);
         }
+        self.ask(login, false)
     }
 
     /// The real removal's outcome, with the step after its commit failed
     /// when the play says so.
     fn after<T>(&self, mut r: Removal<T>) -> Removal<T> {
-        let play = *self.play.lock().unwrap();
-        if let Some(StorePlay::AfterRemoval(f)) = play {
+        if let Some(StorePlay::AfterRemoval(f)) = self.played() {
             r.after.get_or_insert(f);
         }
         r
     }
+
+    /// The fake's own rows for a person, once the opening has been heard.
+    fn rows(&self, login: &str) -> OwnGuard<'_> {
+        OwnGuard {
+            all: self.own.lock().unwrap(),
+            login: login.to_lowercase(),
+        }
+    }
+
+    /// Everything of one chat, out of the person's rows: the chat, its
+    /// lines and attachments, the memory rows that name it, and the note
+    /// the commands keep of it. As the real removal's one transaction.
+    fn drop_chat_rows(rows: &mut OwnRows, factory: &str, cid: &str) -> bool {
+        let before = rows.chats.len();
+        rows.chats
+            .retain(|c| !(c.chat.factory == factory && c.chat.cid == cid));
+        let gone = rows.chats.len() != before;
+        rows.lines.remove(cid);
+        rows.files.retain(|_, (chat, ..)| chat != cid);
+        rows.memory.retain(|d| d.cid != cid);
+        for c in &mut rows.commands {
+            if c.cid.as_deref() == Some(cid) {
+                c.cid = None;
+            }
+        }
+        gone
+    }
+
+    /// One field of a chat set, and its version up: a chat that is not
+    /// there is a write that failed, as the file's missing row says.
+    fn set(&self, login: &str, cid: &str, field: impl FnOnce(&mut Chat)) -> Result<u32, StoreFail> {
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        let Some(c) = rows.chats.iter_mut().find(|c| c.chat.cid == cid) else {
+            return Err(StoreFail::Unwritable);
+        };
+        field(&mut c.chat);
+        c.chat.version += 1;
+        Ok(c.chat.version)
+    }
+
+    /// Everything of a history, out of the person's rows, and what it
+    /// removed. As the real clearing's one transaction: anchors and own
+    /// commands stay, without the chats they were made in.
+    fn clear_rows(rows: &mut OwnRows) -> Cleared {
+        let out = Cleared {
+            chats: rows.chats.len() as u64,
+            drafts: rows
+                .chats
+                .iter()
+                .filter(|c| c.chat.draft.is_some() && c.chat.filed.is_none())
+                .count() as u64,
+            pins: rows
+                .chats
+                .iter()
+                .filter(|c| c.chat.pinned_at.is_some())
+                .count() as u64,
+            recent: rows.recent.len() as u64,
+        };
+        rows.chats.clear();
+        rows.lines.clear();
+        rows.files.clear();
+        rows.memory.clear();
+        rows.recent.clear();
+        for c in &mut rows.commands {
+            c.cid = None;
+        }
+        out
+    }
+
+    /// Every record of `login`, kept or to be read, out of the fake.
+    fn drop_records(&self, login: &str, cid: Option<&str>) {
+        let key = login.to_lowercase();
+        self.records
+            .lock()
+            .unwrap()
+            .retain(|(l, c), _| *l != key || cid.is_some_and(|want| *c != want));
+    }
+
+    fn line_of(seq: u64, row: &LineRow) -> Line {
+        Line {
+            seq,
+            at: row.at,
+            who: row.who.clone(),
+            text: row.text.clone(),
+            data: LineData::of(row.data.as_deref()),
+        }
+    }
 }
 
-/// Memory's index in the real store, behind the same play as a person's
-/// own store: it is kept in their file.
+/// Memory's index in the fake's own memory, behind the play of a person's
+/// store (OB-77f, R7): a line is kept only while its chat is there, as
+/// the real index's `remember` promises (AGENTS rule 3), a line's words
+/// are matched as the port says, and the index's folder is the fake's.
 impl Index for FakeStore {
     fn keep(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
-        self.person(login).map_err(|_| memory::Fail::Down)?;
-        self.real.keep(login, doc)
+        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
+        let mut rows = self.rows(login);
+        if rows
+            .chats
+            .iter()
+            .any(|c| c.chat.factory == doc.factory && c.chat.cid == doc.cid)
+        {
+            rows.memory.push(doc.clone());
+        }
+        Ok(())
     }
 
     fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, memory::Fail> {
-        self.person(login).map_err(|_| memory::Fail::Down)?;
-        self.real.find(login, find, limit)
+        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
+        let rows = self.rows(login);
+        Ok(rows
+            .memory
+            .iter()
+            .filter(|d| FakeIndex::matches(find, &d.text))
+            .take(limit)
+            .cloned()
+            .collect())
     }
 
     fn kept(&self, login: &str) -> Result<Vec<Doc>, memory::Fail> {
-        self.person(login).map_err(|_| memory::Fail::Down)?;
-        self.real.kept(login)
+        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
+        Ok(self.rows(login).memory.clone())
     }
 
     fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
-        self.person(login).map_err(|_| memory::Fail::Down)?;
-        self.real.forget(login, factory, cid)
+        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
+        let _ = factory;
+        self.rows(login).memory.retain(|d| d.cid != cid);
+        Ok(())
     }
 
     fn forget_all(&self, login: &str) -> Result<(), memory::Fail> {
-        self.person(login).map_err(|_| memory::Fail::Down)?;
-        self.real.forget_all(login)
+        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
+        self.rows(login).memory.clear();
+        Ok(())
     }
 
     fn home(&self, login: &str) -> Result<PathBuf, memory::Fail> {
-        self.person(login).map_err(|_| memory::Fail::Down)?;
-        self.real.home(login)
+        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
+        Ok(self.home.join(login.to_lowercase()))
     }
 }
 
+/// The whole store as the port asks it (OB-77f, R2): the opening gate
+/// counts the ask in `opened`, as the pass-through to the real store did.
 impl Store for FakeStore {
-    fn person(&self, login: &str) -> Result<Arc<Person>, StoreFail> {
-        self.opened.fetch_add(1, Ordering::SeqCst);
-        self.own()?;
-        self.real.person(login)
+    fn own(&self, login: &str) -> Result<(), StoreFail> {
+        self.ask(login, true)
     }
+}
 
+/// The file every person shares (OB-77f, R2): the watch rows, the shared
+/// commands and the people who have been here, in the fake's own memory.
+/// The plays of the shared file are heard as the real reads and the
+/// sharing of a command fail; noting a watch row answers on, as it did.
+impl Shared for FakeStore {
     fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail> {
-        self.shared()?;
-        self.real.login_of(key)
+        self.shared_play()?;
+        Ok(self
+            .shared
+            .lock()
+            .unwrap()
+            .people
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, l)| l.clone()))
     }
 
     fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), StoreFail> {
-        self.real.watch(login, factory, issue, cid)
+        let key = login.to_lowercase();
+        let mut shared = self.shared.lock().unwrap();
+        let row = (key.clone(), factory.to_owned(), issue, cid.to_owned());
+        if !shared.watch.contains(&row) {
+            shared.watch.push(row);
+        }
+        Ok(())
     }
 
     fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, StoreFail> {
-        self.shared()?;
-        self.real.watchers(factory, issue)
+        self.shared_play()?;
+        Ok(self
+            .shared
+            .lock()
+            .unwrap()
+            .watch
+            .iter()
+            .filter(|(_, f, n, _)| f == factory && *n == issue)
+            .map(|(k, _, _, cid)| (k.clone(), cid.clone()))
+            .collect())
     }
 
     fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail> {
-        self.shared()?;
-        self.real.watched(login, factory)
+        self.shared_play()?;
+        let key = login.to_lowercase();
+        Ok(self
+            .shared
+            .lock()
+            .unwrap()
+            .watch
+            .iter()
+            .filter(|(k, f, _, _)| *k == key && f == factory)
+            .map(|(_, _, n, _)| *n)
+            .collect())
     }
 
     fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail> {
-        self.shared()?;
-        self.real.shared_commands(factory)
+        self.shared_play()?;
+        Ok(self
+            .shared
+            .lock()
+            .unwrap()
+            .commands
+            .iter()
+            .filter(|(f, _, _, _)| f == factory)
+            .map(|(_, name, by, text)| Command {
+                name: name.clone(),
+                text: text.clone(),
+                by: Some(by.clone()),
+                cid: None,
+                shared: true,
+                builtin: false,
+            })
+            .collect())
     }
 
     fn share_command(
@@ -975,62 +1278,139 @@ impl Store for FakeStore {
         name: &str,
         by: &str,
         text: Option<&str>,
-        at: i64,
+        _at: i64,
     ) -> Result<(), StoreFail> {
-        self.real.share_command(factory, name, by, text, at)
+        self.shared_play()?;
+        let mut shared = self.shared.lock().unwrap();
+        match text {
+            Some(text) => {
+                let row = (
+                    factory.to_owned(),
+                    name.to_owned(),
+                    by.to_owned(),
+                    text.to_owned(),
+                );
+                match shared
+                    .commands
+                    .iter_mut()
+                    .find(|(f, n, b, _)| *f == row.0 && *n == row.1 && *b == row.2)
+                {
+                    // A re-sharing changes the text where the row stands,
+                    // as the real file's update does: the order it was
+                    // shared in is the order `shared_commands` reads.
+                    Some(slot) => slot.3 = text.to_owned(),
+                    None => shared.commands.push(row),
+                }
+            }
+            None => shared
+                .commands
+                .retain(|(f, n, b, _)| !(f == factory && n == name && b == by)),
+        }
+        Ok(())
     }
 
+    /// Removes one chat of `login` and everything of it, asking the
+    /// fake's own chats, lines, records and ledger maps (OB-77f): the
+    /// rows go as the real store's one transaction takes them, then the
+    /// watch row, then the record rows.
     fn remove_chat(
         &self,
         login: &str,
         factory: &str,
         cid: &str,
     ) -> Result<Removal<bool>, StoreFail> {
-        self.removal()?;
-        self.real
-            .remove_chat(login, factory, cid)
-            .map(|r| self.after(r))
+        self.removal(login)?;
+        let done = {
+            let mut rows = self.rows(login);
+            FakeStore::drop_chat_rows(&mut rows, factory, cid)
+        };
+        if done {
+            self.drop_records(login, Some(cid));
+            let key = login.to_lowercase();
+            self.shared
+                .lock()
+                .unwrap()
+                .watch
+                .retain(|(k, _, _, c)| !(*k == key && *c == cid));
+        }
+        Ok(self.after(Removal { done, after: None }))
     }
 
+    /// Clears `login`'s history in every factory, asking the fake's own
+    /// maps: what the real clearing takes and what it leaves is its
+    /// `clear_rows`; the watch rows and the record rows go with it.
     fn clear(&self, login: &str) -> Result<Removal<Cleared>, StoreFail> {
-        self.removal()?;
-        self.real.clear(login).map(|r| self.after(r))
+        self.removal(login)?;
+        let out = {
+            let mut rows = self.rows(login);
+            FakeStore::clear_rows(&mut rows)
+        };
+        self.drop_records(login, None);
+        let key = login.to_lowercase();
+        self.shared
+            .lock()
+            .unwrap()
+            .watch
+            .retain(|(k, ..)| *k != key);
+        Ok(self.after(Removal {
+            done: out,
+            after: None,
+        }))
     }
 
     fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
-        self.shared()?;
-        self.real.people()
+        self.shared_play()?;
+        Ok(self.shared.lock().unwrap().people.clone())
     }
 }
 
-/// A person's chats (OB-77c, R2): the fake answers its port by opening
-/// the person's own store, as its `Store` pass-through does, and reading
-/// and keeping the rows there. The rows stay in the real file until the
-/// lines part answers its port (OB-77d): its SQL moves the chats row with
-/// every line (the version, `at`, `unread`, `waiting`, the draft), so a
-/// row kept only in the fake's memory would answer a stale version for
-/// any chat a line had come to, and `append_all` reads no chats row as
-/// a failed keeping. The play of a person's store that cannot be opened
-/// is heard here as it was: `own` answers it before the person is opened.
+/// A person's chats (OB-77c, R2; the rows the fake's own since OB-77f,
+/// R7): the play of a person's store that cannot be opened is heard once,
+/// before any row is read or kept, and the rows answer from the fake's
+/// memory, newest first as the file's `at DESC, rowid DESC` reads them.
 impl Chats for FakeStore {
     fn chats(&self, login: &str, factory: &str) -> Result<Vec<Chat>, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.chats(factory)
+        self.ask(login, false)?;
+        let rows = self.rows(login);
+        let mut seen: Vec<(usize, Chat)> = rows
+            .chats
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.chat.factory == factory)
+            .map(|(i, c)| (i, c.chat.clone()))
+            .collect();
+        seen.sort_by(|(ia, a), (ib, b)| (a.at, *ia).cmp(&(b.at, *ib)).reverse());
+        Ok(seen.into_iter().map(|(_, c)| c).collect())
     }
 
     fn chat(&self, login: &str, factory: &str, cid: &str) -> Result<Option<Chat>, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.chat(factory, cid)
+        self.ask(login, false)?;
+        Ok(self
+            .rows(login)
+            .chats
+            .iter()
+            .find(|c| c.chat.factory == factory && c.chat.cid == cid)
+            .map(|c| c.chat.clone()))
     }
 
     fn chat_about(&self, login: &str, factory: &str, n: u64) -> Result<Option<Chat>, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.chat_about(factory, n)
+        self.ask(login, false)?;
+        Ok(self
+            .rows(login)
+            .chats
+            .iter()
+            .filter(|c| {
+                c.chat.factory == factory
+                    && c.chat.ticket == Some(n)
+                    && matches!(c.chat.kind, ChatKind::Ticket | ChatKind::Epic)
+            })
+            .max_by_key(|c| c.chat.at)
+            .map(|c| c.chat.clone()))
     }
 
     fn has_cid(&self, login: &str, cid: &str) -> Result<bool, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.has_cid(cid)
+        self.ask(login, false)?;
+        Ok(self.rows(login).chats.iter().any(|c| c.chat.cid == cid))
     }
 
     #[allow(clippy::too_many_arguments)] // the chat's own naming, as a chat is made.
@@ -1044,94 +1424,180 @@ impl Chats for FakeStore {
         title: Option<String>,
         at: i64,
     ) -> Result<Option<Chat>, StoreFail> {
-        self.own()?;
-        self.real
-            .person(login)?
-            .make_chat(factory, cid, kind, ticket, title, at)
+        self.ask(login, false)?;
+        if !obeya_core::decide::refs::is_chat_id(cid) {
+            return Ok(None);
+        }
+        let mut rows = self.rows(login);
+        if rows.chats.iter().any(|c| c.chat.cid == cid) {
+            return Ok(None);
+        }
+        let used: Vec<&str> = rows
+            .chats
+            .iter()
+            .filter(|c| c.chat.factory == factory)
+            .map(|c| c.chat.helper.as_str())
+            .collect();
+        let c = Chat {
+            helper: obeya_core::decide::naming::helper_name(cid, &used).to_owned(),
+            cid: cid.to_owned(),
+            factory: factory.to_owned(),
+            title,
+            kind,
+            ticket,
+            draft: None,
+            kept: false,
+            filed: None,
+            pinned_at: None,
+            unread: None,
+            at,
+            version: 1,
+        };
+        rows.chats.push(ChatRow {
+            chat: c.clone(),
+            waiting: 0,
+        });
+        Ok(Some(c))
     }
 
     fn add_chat(&self, login: &str, chat: &Chat) -> Result<(), StoreFail> {
-        self.own()?;
-        self.real.person(login)?.add_chat(chat)
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        if rows.chats.iter().any(|c| c.chat.cid == chat.cid) {
+            // The file's primary key is the one thing two chats of one
+            // person can never share: keeping a second is a write that
+            // failed, as the real insert's constraint error says.
+            return Err(StoreFail::Unwritable);
+        }
+        rows.chats.push(ChatRow {
+            chat: chat.clone(),
+            waiting: 0,
+        });
+        Ok(())
     }
 
     fn turn_started(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
-        self.own()?;
-        self.real.person(login)?.turn_started(cid)
+        self.ask(login, false)?;
+        if let Some(c) = self
+            .rows(login)
+            .chats
+            .iter_mut()
+            .find(|c| c.chat.cid == cid)
+        {
+            c.waiting += 1;
+        }
+        Ok(())
     }
 
     fn turn_ended(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
-        self.own()?;
-        self.real.person(login)?.turn_ended(cid)
+        self.ask(login, false)?;
+        if let Some(c) = self
+            .rows(login)
+            .chats
+            .iter_mut()
+            .find(|c| c.chat.cid == cid)
+        {
+            c.waiting = c.waiting.saturating_sub(1);
+        }
+        Ok(())
     }
 
     fn turns_under_way(&self, login: &str) -> Result<Vec<String>, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.turns_under_way()
+        self.ask(login, false)?;
+        let mut cids: Vec<String> = self
+            .rows(login)
+            .chats
+            .iter()
+            .filter(|c| c.waiting > 0)
+            .map(|c| c.chat.cid.clone())
+            .collect();
+        cids.sort();
+        Ok(cids)
     }
 
     fn bump(&self, login: &str, cid: &str, seen: u32) -> Result<Result<u32, Stale>, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.bump(cid, seen)
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        let Some(c) = rows.chats.iter_mut().find(|c| c.chat.cid == cid) else {
+            return Ok(Err(Stale::Gone));
+        };
+        if c.chat.version != seen {
+            return Ok(Err(Stale::Changed(c.chat.version)));
+        }
+        c.chat.version += 1;
+        Ok(Ok(c.chat.version))
     }
 
     fn set_title(&self, login: &str, cid: &str, title: &str) -> Result<u32, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.set_title(cid, title)
+        let title = title.to_owned();
+        self.set(login, cid, move |c| c.title = Some(title))
     }
 
     fn set_unread(&self, login: &str, cid: &str, unread: Option<&str>) -> Result<u32, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.set_unread(cid, unread)
+        let unread = unread.map(str::to_owned);
+        self.set(login, cid, move |c| c.unread = unread)
     }
 
     fn set_draft(&self, login: &str, cid: &str, draft: Option<&Draft>) -> Result<u32, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.set_draft(cid, draft)
+        let draft = draft.cloned();
+        self.set(login, cid, move |c| c.draft = draft)
     }
 
     fn set_kept(&self, login: &str, cid: &str, kept: bool) -> Result<u32, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.set_kept(cid, kept)
+        self.set(login, cid, move |c| c.kept = kept)
     }
 
     fn set_filed(&self, login: &str, cid: &str, n: u64) -> Result<u32, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.set_filed(cid, n)
+        self.set(login, cid, move |c| c.filed = Some(n))
     }
 
     fn set_pinned(&self, login: &str, cid: &str, at: Option<i64>) -> Result<u32, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.set_pinned(cid, at)
+        self.set(login, cid, move |c| c.pinned_at = at)
     }
 
     fn pins(&self, login: &str, factory: &str) -> Result<Vec<String>, StoreFail> {
-        self.own()?;
-        self.real.person(login)?.pins(factory)
+        self.ask(login, false)?;
+        let mut pins: Vec<(Option<i64>, String)> = self
+            .rows(login)
+            .chats
+            .iter()
+            .filter(|c| c.chat.factory == factory && c.chat.pinned_at.is_some())
+            .map(|c| (c.chat.pinned_at, c.chat.cid.clone()))
+            .collect();
+        pins.sort_by_key(|a| a.0);
+        Ok(pins.into_iter().map(|(_, cid)| cid).collect())
     }
 }
 
-/// A person's lines (OB-77d, R2): the fake answers its port as its chats
-/// do, the play of a person's store that cannot be opened heard first, the
-/// rows kept and read in the person's own file. The line rows cannot yet
-/// rest in the fake's memory the way the records do: the lines' SQL moves
-/// the chats row with every line it keeps (the version, at, unread,
-/// waiting, the draft), and `append_all` reads a missing chats row as a
-/// failed keeping. The tehas-8d ruling of 2026-11-28 keeps the chats rows
-/// delegated to the real store in this part as in OB-77c, so keeping the
-/// line rows in the fake's own memory alone would answer a stale version
-/// for any chat a line had come to: behaviour (R10) settles it, and the
-/// line rows move with the chats rows into the fake's own memory in
-/// OB-77f, where the removals ask the fake's maps.
+/// A person's lines (OB-77d, R2; the rows the fake's own since OB-77f,
+/// R7): the play is heard once, then the lines answer from the fake's
+/// memory, their data kept and read through the written JSON as the file
+/// keeps it. A line of a chat that is not there is a write that failed,
+/// as the file's missing chats row says.
 impl Lines for FakeStore {
     fn lines(&self, login: &str, cid: &str) -> Result<Vec<Line>, StoreFail> {
-        self.own()?;
-        self.real.lines(login, cid)
+        self.ask(login, false)?;
+        Ok(self
+            .rows(login)
+            .lines
+            .get(cid)
+            .map(|rows| {
+                rows.iter()
+                    .enumerate()
+                    .map(|(i, r)| FakeStore::line_of(i as u64 + 1, r))
+                    .collect()
+            })
+            .unwrap_or_default())
     }
 
     fn line(&self, login: &str, cid: &str, seq: u64) -> Result<Option<Line>, StoreFail> {
-        self.own()?;
-        self.real.line(login, cid, seq)
+        self.ask(login, false)?;
+        Ok(self
+            .rows(login)
+            .lines
+            .get(cid)
+            .and_then(|rows| rows.get(seq.saturating_sub(1) as usize))
+            .map(|r| FakeStore::line_of(seq, r)))
     }
 
     fn append(
@@ -1143,8 +1609,34 @@ impl Lines for FakeStore {
         text: &str,
         data: LineData,
     ) -> Result<(Line, u32), StoreFail> {
-        self.own()?;
-        self.real.append(login, cid, at, who, text, data)
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        if !rows.chats.iter().any(|c| c.chat.cid == cid) {
+            return Err(StoreFail::Unwritable);
+        }
+        let seq = rows.lines.get(cid).map_or(0, |l| l.len()) as u64 + 1;
+        rows.lines.entry(cid.to_owned()).or_default().push(LineRow {
+            at,
+            who: who.clone(),
+            text: text.to_owned(),
+            data: data.stored(),
+        });
+        let Some(chat) = rows.chats.iter_mut().find(|c| c.chat.cid == cid) else {
+            return Err(StoreFail::Unwritable);
+        };
+        chat.chat.at = at;
+        chat.chat.version += 1;
+        let version = chat.chat.version;
+        Ok((
+            Line {
+                seq,
+                at,
+                who,
+                text: text.to_owned(),
+                data,
+            },
+            version,
+        ))
     }
 
     fn set_line_data(
@@ -1154,8 +1646,23 @@ impl Lines for FakeStore {
         seq: u64,
         data: &LineData,
     ) -> Result<u32, StoreFail> {
-        self.own()?;
-        self.real.set_line_data(login, cid, seq, data)
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        if !rows.chats.iter().any(|c| c.chat.cid == cid) {
+            return Err(StoreFail::Unwritable);
+        }
+        if let Some(r) = rows
+            .lines
+            .get_mut(cid)
+            .and_then(|l| l.get_mut(seq.saturating_sub(1) as usize))
+        {
+            r.data = Some(data.written());
+        }
+        let Some(chat) = rows.chats.iter_mut().find(|c| c.chat.cid == cid) else {
+            return Err(StoreFail::Unwritable);
+        };
+        chat.chat.version += 1;
+        Ok(chat.chat.version)
     }
 
     fn append_all(
@@ -1166,8 +1673,42 @@ impl Lines for FakeStore {
         lines: &[(Speaker, &str, LineData)],
         draft: Option<(&Draft, Option<&str>)>,
     ) -> Result<Vec<Line>, StoreFail> {
-        self.own()?;
-        self.real.append_all(login, cid, at, lines, draft)
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        if !rows.chats.iter().any(|c| c.chat.cid == cid) {
+            return Err(StoreFail::Unwritable);
+        }
+        let kept = rows.lines.entry(cid.to_owned()).or_default();
+        let mut out = Vec::with_capacity(lines.len());
+        for (who, text, data) in lines {
+            let seq = kept.len() as u64 + 1;
+            kept.push(LineRow {
+                at,
+                who: who.clone(),
+                text: text.to_string(),
+                data: data.stored(),
+            });
+            out.push(Line {
+                seq,
+                at,
+                who: who.clone(),
+                text: text.to_string(),
+                data: data.clone(),
+            });
+        }
+        let Some(chat) = rows.chats.iter_mut().find(|c| c.chat.cid == cid) else {
+            return Err(StoreFail::Unwritable);
+        };
+        if let Some((d, title)) = draft {
+            chat.chat.draft = Some(d.clone());
+            chat.chat.kept = false;
+            if let Some(t) = title {
+                chat.chat.title = Some(t.to_owned());
+            }
+        }
+        chat.chat.at = at;
+        chat.chat.version += 1;
+        Ok(out)
     }
 
     fn cut_turns(
@@ -1176,8 +1717,35 @@ impl Lines for FakeStore {
         at: i64,
         line: (Speaker, &str, &LineData),
     ) -> Result<Vec<String>, StoreFail> {
-        self.own()?;
-        self.real.cut_turns(login, at, line)
+        self.ask(login, false)?;
+        let (who, text, data) = line;
+        let mut rows = self.rows(login);
+        let mut cids: Vec<String> = rows
+            .chats
+            .iter()
+            .filter(|c| c.waiting > 0)
+            .map(|c| c.chat.cid.clone())
+            .collect();
+        cids.sort();
+        for cid in &cids {
+            let kept = rows.lines.entry(cid.clone()).or_default();
+            kept.push(LineRow {
+                at,
+                who: who.clone(),
+                text: text.to_owned(),
+                data: Some(data.written()),
+            });
+            let chat = rows
+                .chats
+                .iter_mut()
+                .find(|c| c.chat.cid == *cid)
+                .expect("listed above");
+            chat.waiting = 0;
+            chat.chat.unread = Some("a reply".to_owned());
+            chat.chat.at = at;
+            chat.chat.version += 1;
+        }
+        Ok(cids)
     }
 
     fn claim_choice(
@@ -1188,8 +1756,57 @@ impl Lines for FakeStore {
         seq: u64,
         choice: &str,
     ) -> Result<Result<(Line, u32), Claim>, StoreFail> {
-        self.own()?;
-        self.real.claim_choice(login, cid, seen, seq, choice)
+        self.ask(login, false)?;
+        use obeya_core::decide::choices::{ChoicePress, LineFacts, choice_now, choice_press};
+        let mut rows = self.rows(login);
+        let Some(found) = rows.chats.iter().find(|c| c.chat.cid == cid) else {
+            return Ok(Err(Claim::Gone));
+        };
+        let now = found.chat.version;
+        let kept: Vec<Line> = rows
+            .lines
+            .get(cid)
+            .map(|l| {
+                l.iter()
+                    .enumerate()
+                    .map(|(i, r)| FakeStore::line_of(i as u64 + 1, r))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let facts: Vec<LineFacts> = kept
+            .iter()
+            .map(|l| LineFacts {
+                seq: l.seq,
+                person: l.who == Speaker::Person,
+                choices: l.data.choices.is_some(),
+                chosen: l.data.choices.as_ref().is_some_and(|c| c.chosen.is_some()),
+            })
+            .collect();
+        let at = choice_now(&facts, seq);
+        match choice_press(seen, now, at) {
+            ChoicePress::Go => {}
+            ChoicePress::Closed => return Ok(Err(Claim::Closed)),
+            ChoicePress::Stale => return Ok(Err(Claim::Stale(now))),
+        }
+        let Some(mut line) = kept.into_iter().find(|l| l.seq == seq) else {
+            return Ok(Err(Claim::Closed));
+        };
+        let Some(choices) = line.data.choices.as_mut() else {
+            return Ok(Err(Claim::Closed));
+        };
+        choices.chosen = Some(choice.to_owned());
+        if let Some(r) = rows
+            .lines
+            .get_mut(cid)
+            .and_then(|l| l.get_mut(seq.saturating_sub(1) as usize))
+        {
+            r.data = Some(line.data.written());
+        }
+        let Some(chat) = rows.chats.iter_mut().find(|c| c.chat.cid == cid) else {
+            return Ok(Err(Claim::Gone));
+        };
+        chat.chat.version += 1;
+        Ok(Ok((line, now + 1)))
     }
 
     fn add_file(
@@ -1200,67 +1817,138 @@ impl Lines for FakeStore {
         name: &str,
         kind: &str,
         bytes: &[u8],
-        at: i64,
+        _at: i64,
     ) -> Result<(), StoreFail> {
-        self.own()?;
-        self.real.add_file(login, cid, id, name, kind, bytes, at)
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        // The real store writes the bytes first, then the row beside its
+        // chat: an id kept twice, or no chat to hold it, is a write that
+        // failed either way.
+        if rows.files.contains_key(id) || !rows.chats.iter().any(|c| c.chat.cid == cid) {
+            return Err(StoreFail::Unwritable);
+        }
+        rows.files.insert(
+            id.to_owned(),
+            (
+                cid.to_owned(),
+                name.to_owned(),
+                kind.to_owned(),
+                u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+            ),
+        );
+        Ok(())
     }
 
     fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, StoreFail> {
-        self.own()?;
-        self.real.files(login, cid, ids)
+        self.ask(login, false)?;
+        let rows = self.rows(login);
+        let mut out = Vec::new();
+        for id in ids {
+            if let Some((c, name, kind, size)) = rows.files.get(id)
+                && c == cid
+            {
+                out.push(File {
+                    id: id.clone(),
+                    name: name.clone(),
+                    kind: kind.clone(),
+                    size: *size,
+                });
+            }
+        }
+        Ok(out)
     }
 }
 
-/// The rest of a person's own keeping (OB-77e, R2): the fake answers its
-/// port as its chats and lines do, the play of a person's store that
-/// cannot be opened heard first, the rows kept and read in the person's
-/// own file. The ledger rows cannot yet rest in the fake's memory the way
-/// the records do: the removals are still the real store's, and
-/// `Person::clear` takes the recents with the chats, the drafts and the
-/// memory index it clears, while `forget_uses` and the fixture's reset
-/// lean on that clearing reaching the same rows a later read answers.
-/// Rows kept in the fake's own memory beside a real clearing would stand
-/// on after it, answering what the real store no longer has, so the
-/// tehas-8d ruling of 2026-11-28 (cross-session, the session ledger)
-/// accepts the delegation to the real store here as in OB-77c and OB-77d:
-/// behaviour (R10) settles it, and the ledger rows move into the fake's
-/// own memory in OB-77f, where the removals ask the fake's maps. The
-/// play is heard once, before the person is opened, as everywhere else.
+/// The rest of a person's own keeping (OB-77e, R2; the rows the fake's
+/// own since OB-77f, R7): the play is heard once, then the anchors, the
+/// tour mark, the recents, the person's own commands and the uses answer
+/// from the fake's memory. The clearing that takes the recents with the
+/// chats it clears is the fake's own `clear_rows`, so a use forgotten or
+/// a recent cleared answers from the same rows a later read answers.
 impl Ledger for FakeStore {
     fn anchors(&self, login: &str, factory: &str) -> Result<Anchors, StoreFail> {
-        self.own()?;
-        self.real.anchors(login, factory)
+        self.ask(login, false)?;
+        Ok(self
+            .rows(login)
+            .anchors
+            .get(factory)
+            .copied()
+            .unwrap_or_default())
     }
 
     fn set_anchors(&self, login: &str, factory: &str, anchors: &Anchors) -> Result<(), StoreFail> {
-        self.own()?;
-        self.real.set_anchors(login, factory, anchors)
+        self.ask(login, false)?;
+        self.rows(login)
+            .anchors
+            .insert(factory.to_owned(), *anchors);
+        Ok(())
     }
 
     fn toured(&self, login: &str) -> Result<bool, StoreFail> {
-        self.own()?;
-        self.real.toured(login)
+        self.ask(login, false)?;
+        Ok(self.rows(login).toured)
     }
 
     fn set_toured(&self, login: &str, at: Option<i64>) -> Result<(), StoreFail> {
-        self.own()?;
-        self.real.set_toured(login, at)
+        self.ask(login, false)?;
+        self.rows(login).toured = at.is_some();
+        Ok(())
     }
 
     fn recent(&self, login: &str, factory: &str) -> Result<Vec<(u64, i64)>, StoreFail> {
-        self.own()?;
-        self.real.recent(login, factory)
+        self.ask(login, false)?;
+        let mut out: Vec<(i64, u64)> = self
+            .rows(login)
+            .recent
+            .iter()
+            .filter(|(f, _, _)| f == factory)
+            .map(|(_, n, at)| (*at, *n))
+            .collect();
+        out.sort_by_key(|a| std::cmp::Reverse(a.0));
+        Ok(out.into_iter().take(50).map(|(at, n)| (n, at)).collect())
     }
 
     fn opened(&self, login: &str, factory: &str, issue: u64, at: i64) -> Result<(), StoreFail> {
-        self.own()?;
-        self.real.opened(login, factory, issue, at)
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        match rows
+            .recent
+            .iter_mut()
+            .find(|(f, n, _)| *f == factory && *n == issue)
+        {
+            Some(r) => r.2 = at,
+            None => rows.recent.push((factory.to_owned(), issue, at)),
+        }
+        // Fifty per factory, newest first, as the file keeps them.
+        rows.recent.sort_by_key(|a| std::cmp::Reverse(a.2));
+        let mut kept = 0;
+        rows.recent.retain(|(f, _, _)| {
+            if *f == factory {
+                kept += 1;
+                return kept <= 50;
+            }
+            true
+        });
+        Ok(())
     }
 
     fn commands(&self, login: &str, factory: &str) -> Result<Vec<Command>, StoreFail> {
-        self.own()?;
-        self.real.commands(login, factory)
+        self.ask(login, false)?;
+        let login = login.to_lowercase();
+        Ok(self
+            .rows(login.as_str())
+            .commands
+            .iter()
+            .filter(|c| c.factory == factory)
+            .map(|c| Command {
+                name: c.name.clone(),
+                text: c.text.clone(),
+                by: Some(login.clone()),
+                cid: c.cid.clone(),
+                shared: c.shared,
+                builtin: false,
+            })
+            .collect())
     }
 
     fn save_command(
@@ -1268,30 +1956,67 @@ impl Ledger for FakeStore {
         login: &str,
         factory: &str,
         command: &Command,
-        at: i64,
+        _at: i64,
     ) -> Result<(), StoreFail> {
-        self.own()?;
-        self.real.save_command(login, factory, command, at)
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        match rows
+            .commands
+            .iter_mut()
+            .find(|c| c.factory == factory && c.name == command.name)
+        {
+            // A re-saving changes the text where the row stands, keeping
+            // when it was first saved: the order the file reads in.
+            Some(c) => {
+                c.text = command.text.clone();
+                c.shared = command.shared;
+                c.cid = command.cid.clone();
+            }
+            None => rows.commands.push(CommandRow {
+                factory: factory.to_owned(),
+                name: command.name.clone(),
+                text: command.text.clone(),
+                shared: command.shared,
+                cid: command.cid.clone(),
+            }),
+        }
+        Ok(())
     }
 
     fn remove_command(&self, login: &str, factory: &str, name: &str) -> Result<bool, StoreFail> {
-        self.own()?;
-        self.real.remove_command(login, factory, name)
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        let before = rows.commands.len();
+        rows.commands
+            .retain(|c| !(c.factory == factory && c.name == name));
+        Ok(rows.commands.len() != before)
     }
 
     fn used(&self, login: &str, what: Use, amount: u64, at: i64) -> Result<(), StoreFail> {
-        self.own()?;
-        self.real.used(login, what, amount, at)
+        self.ask(login, false)?;
+        let mut rows = self.rows(login);
+        rows.uses.push((at, what.word().to_owned(), amount));
+        // Kept two days, enough for a day's count, as the file keeps them.
+        rows.uses.retain(|(u, _, _)| *u >= at - 2 * 86_400_000);
+        Ok(())
     }
 
     fn forget_uses(&self, login: &str) -> Result<(), StoreFail> {
-        self.own()?;
-        self.real.forget_uses(login)
+        self.ask(login, false)?;
+        self.rows(login).uses.clear();
+        Ok(())
     }
 
     fn uses_since(&self, login: &str, what: Use, since: i64) -> Result<u64, StoreFail> {
-        self.own()?;
-        self.real.uses_since(login, what, since)
+        self.ask(login, false)?;
+        let word = what.word();
+        Ok(self
+            .rows(login)
+            .uses
+            .iter()
+            .filter(|(u, w, _)| w == word && *u >= since)
+            .map(|(_, _, n)| *n)
+            .sum())
     }
 }
 
@@ -1302,7 +2027,7 @@ impl Ledger for FakeStore {
 /// `ORDER BY at, rowid` reads them.
 impl Records for FakeStore {
     fn record(&self, login: &str, cid: &str, at: i64, data: &RecordData) -> Result<(), StoreFail> {
-        self.records_play()?;
+        self.records_play(login)?;
         let Ok(written) = serde_json::to_string(data) else {
             return Err(StoreFail::Unwritable);
         };
@@ -1316,7 +2041,7 @@ impl Records for FakeStore {
     }
 
     fn records(&self, login: &str, cid: &str) -> Result<Vec<Record>, StoreFail> {
-        self.records_play()?;
+        self.records_play(login)?;
         let rows = self.records.lock().unwrap();
         let Some(rows) = rows.get(&(login.to_lowercase(), cid.to_owned())) else {
             return Ok(Vec::new());
@@ -1452,6 +2177,11 @@ pub struct World {
     /// The server's log lines, in order.
     pub logged: Arc<Mutex<Vec<String>>>,
     pub dir: TestDir,
+    /// The real store, when the world asks it (`World::over_real_store`):
+    /// the tests that play what the adapter cannot read or keep corrupt
+    /// its files, as the contract tests do. Public so a test may rebuild
+    /// the world around its app without losing the store it asks.
+    pub real: Option<Arc<SqliteStore>>,
 }
 
 /// The config of the Obeya the tests serve, as `config.json` names it.
@@ -1559,13 +2289,50 @@ impl World {
         World::with_site(site())
     }
 
-    /// An Obeya with `site` instead of the usual config.
+    /// An Obeya with `site` instead of the usual config, asking the fake.
     pub fn with_site(site: Config) -> World {
         let dir = TestDir::new();
-        let store = Arc::new(FakeStore::new(
-            SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap(),
-        ));
+        let store = Arc::new(FakeStore::new(&dir.path().join("state")));
         let stores: Arc<dyn Store> = store.clone();
+        World::build(dir, store, stores, None, site)
+    }
+
+    /// An Obeya that asks the real store under its folder (OB-77f): the
+    /// tests that play what the adapter cannot read or keep corrupt its
+    /// files there, as the contract tests do. Its fake takes no play:
+    /// `w.store.play` on such a world says so instead of being ignored.
+    pub fn over_real_store() -> World {
+        World::over_real_site(site())
+    }
+
+    /// As [`World::over_real_store`], with `site` instead of the usual
+    /// config.
+    pub fn over_real_site(site: Config) -> World {
+        let dir = TestDir::new();
+        let real =
+            Arc::new(SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap());
+        let stores: Arc<dyn Store> = real.clone();
+        World::build(
+            dir,
+            Arc::new(FakeStore::unplugged()),
+            stores,
+            Some(real),
+            site,
+        )
+    }
+
+    /// The real store this world asks, when it asks one.
+    pub fn real(&self) -> &SqliteStore {
+        self.real.as_ref().expect("this world asks the fake")
+    }
+
+    fn build(
+        dir: TestDir,
+        store: Arc<FakeStore>,
+        stores: Arc<dyn Store>,
+        real: Option<Arc<SqliteStore>>,
+        site: Config,
+    ) -> World {
         let industry = signed_in_industry();
         let model = Arc::new(Script::default());
         let clock = Arc::new(AtomicI64::new(NOW));
@@ -1596,6 +2363,7 @@ impl World {
             clock,
             logged,
             dir,
+            real,
         }
     }
 

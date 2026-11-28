@@ -226,7 +226,14 @@ pub trait Shared: Send + Sync {
 /// memory's index, which every store keeps too, through memory's port,
 /// which is all memory's adapters see of it. `SqliteStore` is its
 /// adapter; the tests' fakes play its failures.
-pub trait Store: Chats + Lines + Records + Ledger + Shared + Index + Send + Sync {}
+pub trait Store: Chats + Lines + Records + Ledger + Shared + Index + Send + Sync {
+    /// Whether the person's own store opens, answered before a call that
+    /// must not be answered from a store that cannot be read: a store
+    /// opened on first use opens it now (AGENTS rule 4). It is the gate
+    /// the shell and a turn ask first, so no press, note or list is read
+    /// after an unopenable store is passed by.
+    fn own(&self, login: &str) -> Result<(), Fail>;
+}
 
 /// Why the store gave no answer. A read that fails says so, and is never
 /// taken for an empty answer; a write that fails says so, and is never

@@ -8,9 +8,9 @@ use hyper::Method;
 use serde_json::json;
 
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
-use obeya_port::memory::{Doc, Fail, Find, Index, Memory};
-use obeya_port::store::{Chat, ChatKind, Fail as StoreFail};
-use obeya_store::{SqliteStore, Store};
+use obeya_port::memory::{Doc, Fail, Index, Memory};
+use obeya_port::store::{Chat, ChatKind, Chats, Fail as StoreFail, Shared};
+use obeya_store::SqliteStore;
 
 use crate::common::{
     Ask, FakeIndex, FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results,
@@ -29,16 +29,17 @@ fn doc(cid: &str, seq: u64, text: &str) -> Doc {
     }
 }
 
-/// The stores, with the chats the tests remember lines of.
-fn stores(dir: &TestDir) -> Arc<dyn Store> {
-    let s: Arc<dyn Store> =
-        Arc::new(SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap());
+/// The real stores, with the chats the tests remember lines of. These
+/// tests answer over the adapter, the one store they may name (OB-77f):
+/// the fake's answers are the app tests' and the plays' business.
+fn stores(dir: &TestDir) -> Arc<SqliteStore> {
+    let s = Arc::new(SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap());
     for (login, cid) in [
         ("alice", "aaaaaaaa1"),
         ("alice", "aaaaaaaa2"),
         ("bob", "bbbbbbbb1"),
     ] {
-        s.person(login).unwrap().add_chat(&chat(cid)).unwrap();
+        s.add_chat(login, &chat(cid)).unwrap();
     }
     s
 }
@@ -70,7 +71,7 @@ fn a_line_of_a_chat_that_is_gone_is_not_remembered() {
     m.add("alice", &doc("aaaaaaaa1", 3, "kept as it went"))
         .unwrap();
     m.add("alice", &doc("aaaaaaaa2", 1, "kept here")).unwrap();
-    let left = s.person("alice").unwrap().remembered().unwrap();
+    let left = s.kept("alice").unwrap();
     assert_eq!(left.len(), 1);
 }
 
@@ -113,8 +114,7 @@ fn words_then_meaning_and_never_another_login() {
 #[test]
 fn local_memory_over_a_store_that_fails_is_a_failure_never_no_hits() {
     let dir = TestDir::new();
-    let s =
-        FakeStore::new(SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap());
+    let s = FakeStore::new(&dir.path().join("state"));
     s.play(StorePlay::Person(StoreFail::Unreadable));
     let s = Arc::new(s);
     let m = LocalMemory::new(s.clone());
@@ -184,27 +184,14 @@ fn local_memory_asks_its_port_for_words_by_login() {
     assert_eq!(index.kept("alice"), Ok(vec![]));
 }
 
-/// The store answers memory's port in each person's own file: a word with
-/// FTS syntax in it is a word, and a person's file that cannot be opened
-/// is the index down, never no lines.
+/// A person's file that cannot be opened is the index down, never no
+/// lines (OB-77f: the fake plays the opening; the adapter's own words
+/// about the index, and that `home` names the person's folder, are
+/// contract tests beside it in tests/it/store.rs).
 #[test]
 fn the_store_answers_memorys_port_with_words_never_fts_syntax() {
     let dir = TestDir::new();
-    let s = stores(&dir);
-    let m = LocalMemory::new(s.clone());
-    m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
-        .unwrap();
-    for word in ["slu\"g", "\"", "text:*", "OR"] {
-        let find = Find::Prefixes(vec![word.to_owned()]);
-        assert_eq!(s.find("alice", &find, 5), Ok(vec![]), "{word}");
-    }
-    let found = s
-        .find("alice", &Find::AnyWord(vec!["console".to_owned()]), 5)
-        .unwrap();
-    assert_eq!(found, vec![doc("aaaaaaaa1", 1, "the console is sluggish")]);
-    assert_eq!(s.home("alice").unwrap(), s.person("alice").unwrap().root());
-    let f =
-        FakeStore::new(SqliteStore::open(&dir.path().join("other"), obeya::clock::now_ms).unwrap());
+    let f = FakeStore::new(&dir.path().join("other"));
     f.play(StorePlay::Person(StoreFail::Corrupt));
     assert_eq!(f.kept("alice"), Err(Fail::Down));
     assert_eq!(f.home("alice"), Err(Fail::Down));

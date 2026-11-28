@@ -21,7 +21,8 @@ use obeya_adapters::memory::{LocalMemory, VipuneMemory};
 use obeya_port::Secret;
 use obeya_port::memory::Memory;
 use obeya_port::model::Model;
-use obeya_store::{SqliteStore, Store};
+use obeya_port::store::Store;
+use obeya_store::SqliteStore;
 use tokio::signal::unix::{SignalKind, signal};
 
 /// The usage, built from the names it states, so it cannot drift from them.

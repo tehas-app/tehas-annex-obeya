@@ -375,7 +375,7 @@ fn shared_cid(w: &World) -> Option<String> {
 
 #[tokio::test]
 async fn clearing_history_forgets_the_chats_commands_were_made_in() {
-    let w = World::new();
+    let w = World::over_real_store();
     let alice = w.sign_in("alice").await;
     let cid = alices_shared_command(&w, &alice).await;
     assert_eq!(shared_cid(&w), None);
@@ -396,7 +396,7 @@ async fn clearing_history_forgets_the_chats_commands_were_made_in() {
 
 #[tokio::test]
 async fn removing_a_chat_forgets_it_as_where_a_command_was_made() {
-    let w = World::new();
+    let w = World::over_real_store();
     let alice = w.sign_in("alice").await;
     let cid = alices_shared_command(&w, &alice).await;
     let state = w

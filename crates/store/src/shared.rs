@@ -45,6 +45,38 @@ fn checkpoint(db: &Connection) -> rusqlite::Result<()> {
 }
 
 impl SqliteStore {
+    /// The store of `login`, opened on first use. Only the adapter names
+    /// this: the port answers it as its `own`, which says whether the
+    /// person's store opens and keeps nothing of the file in hand
+    /// (OB-77f, R2).
+    pub fn person(&self, login: &str) -> Result<Arc<Person>, StoreFail> {
+        let login = login.to_lowercase();
+        let key = key_of(&login);
+        let mut people = self.people.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = people.get(&key) {
+            return Ok(Arc::clone(p));
+        }
+        let path = self.root.join("people").join(format!("{key}.db"));
+        let conn = open_person(&path).map_err(|e| e.fail)?;
+        let files = self.root.join("people").join(&key).join("files");
+        let p = Arc::new(Person {
+            key: key.clone(),
+            login: login.clone(),
+            conn: Mutex::new(conn),
+            files,
+            root: self.root.join("people").join(&key),
+        });
+        write_shared(&self.shared, |db| {
+            db.execute(
+                "INSERT INTO people (key, login, seen) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (key) DO UPDATE SET seen = excluded.seen",
+                params![key, login, (self.clock)()],
+            )
+        })?;
+        people.insert(key, Arc::clone(&p));
+        Ok(p)
+    }
+
     /// The stores under `root`, made 0700. Every file is brought to this
     /// Obeya's schema now, so a store a newer Obeya wrote stops it before it
     /// serves a page, not on some person's first visit. `clock` gives the
@@ -89,36 +121,17 @@ impl SqliteStore {
     }
 }
 
-impl Store for SqliteStore {
-    /// The store of `login`, opened on first use.
-    fn person(&self, login: &str) -> Result<Arc<Person>, StoreFail> {
-        let login = login.to_lowercase();
-        let key = key_of(&login);
-        let mut people = self.people.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(p) = people.get(&key) {
-            return Ok(Arc::clone(p));
-        }
-        let path = self.root.join("people").join(format!("{key}.db"));
-        let conn = open_person(&path).map_err(|e| e.fail)?;
-        let files = self.root.join("people").join(&key).join("files");
-        let p = Arc::new(Person {
-            key: key.clone(),
-            login: login.clone(),
-            conn: Mutex::new(conn),
-            files,
-            root: self.root.join("people").join(&key),
-        });
-        write_shared(&self.shared, |db| {
-            db.execute(
-                "INSERT INTO people (key, login, seen) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (key) DO UPDATE SET seen = excluded.seen",
-                params![key, login, (self.clock)()],
-            )
-        })?;
-        people.insert(key, Arc::clone(&p));
-        Ok(p)
+/// The shared part answers its port (OB-77f, R2), and the whole `Store`
+/// with it: the five parts are answered by the crate's modules beside it,
+/// and `own` is the opening of a person's file, named only through the
+/// port's outcome.
+impl obeya_port::store::Store for SqliteStore {
+    fn own(&self, login: &str) -> Result<(), StoreFail> {
+        self.person(login).map(drop)
     }
+}
 
+impl obeya_port::store::Shared for SqliteStore {
     /// The login of a file key, for a person who has been here.
     fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail> {
         read_shared(&self.shared, |db| {

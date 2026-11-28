@@ -1,11 +1,13 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::{Duration, Instant};
 
+use obeya_port::memory::{Doc, Find, Index as _};
+use obeya_port::store::Shared;
 use obeya_port::store::{
     Action, Chat, ChatKind, Choices, Command, Draft, Fail as StoreFail, Given, Line, LineData,
     Queued, RecordData, RecordKind, Removal, Rest, Sent, Speaker, Stale, Use,
 };
-use obeya_store::{PERSON_VERSION, Person, SHARED_VERSION, SqliteStore, Store, StoreFailOf};
+use obeya_store::{PERSON_VERSION, Person, SHARED_VERSION, SqliteStore, StoreFailOf};
 
 use crate::common::TestDir;
 
@@ -46,7 +48,7 @@ impl Raw for Person {
 
 /// A failure play: lines whose text is `boom` cannot be kept in `login`'s
 /// file.
-pub(crate) fn break_lines(stores: &dyn Store, login: &str) {
+pub(crate) fn break_lines(stores: &SqliteStore, login: &str) {
     raw(&stores.person(login).unwrap())
         .execute_batch(
             "CREATE TRIGGER boom BEFORE INSERT ON lines WHEN NEW.text = 'boom'
@@ -75,7 +77,7 @@ pub(crate) fn newer_store(state: &std::path::Path, shared: bool) {
 
 /// A failure play: chat `cid` in `login`'s file has a row that cannot be
 /// read, while new chats can still be kept beside it.
-pub(crate) fn garble_chat(stores: &dyn Store, login: &str, cid: &str) {
+pub(crate) fn garble_chat(stores: &SqliteStore, login: &str, cid: &str) {
     raw(&stores.person(login).unwrap())
         .execute("UPDATE chats SET at = 'soon' WHERE cid = ?1", [cid])
         .unwrap();
@@ -83,7 +85,7 @@ pub(crate) fn garble_chat(stores: &dyn Store, login: &str, cid: &str) {
 
 /// A failure play: the lines of chat `cid` in `login`'s file cannot be
 /// read.
-pub(crate) fn garble_lines(stores: &dyn Store, login: &str, cid: &str) {
+pub(crate) fn garble_lines(stores: &SqliteStore, login: &str, cid: &str) {
     raw(&stores.person(login).unwrap())
         .execute("UPDATE lines SET at = 'soon' WHERE cid = ?1", [cid])
         .unwrap();
@@ -91,7 +93,7 @@ pub(crate) fn garble_lines(stores: &dyn Store, login: &str, cid: &str) {
 
 /// A failure play: one of `login`'s own commands in `factory` has a row
 /// that cannot be read.
-pub(crate) fn garble_commands(stores: &dyn Store, login: &str, factory: &str) {
+pub(crate) fn garble_commands(stores: &SqliteStore, login: &str, factory: &str) {
     raw(&stores.person(login).unwrap())
         .execute(
             "INSERT INTO commands (factory, name, text, shared, cid, at) VALUES (?1, 'weekly', 'x', 'yes', NULL, 1)",
@@ -102,7 +104,7 @@ pub(crate) fn garble_commands(stores: &dyn Store, login: &str, factory: &str) {
 
 /// A failure play: one of `login`'s recently opened tickets in `factory`
 /// has a row that cannot be read.
-pub(crate) fn garble_recent(stores: &dyn Store, login: &str, factory: &str) {
+pub(crate) fn garble_recent(stores: &SqliteStore, login: &str, factory: &str) {
     raw(&stores.person(login).unwrap())
         .execute(
             "INSERT INTO recent (factory, issue, at) VALUES (?1, 431, 'soon')",
@@ -113,7 +115,7 @@ pub(crate) fn garble_recent(stores: &dyn Store, login: &str, factory: &str) {
 
 /// A failure play: file `id` of chat `cid` in `login`'s file has a row
 /// that cannot be read.
-pub(crate) fn garble_file(stores: &dyn Store, login: &str, cid: &str, id: &str) {
+pub(crate) fn garble_file(stores: &SqliteStore, login: &str, cid: &str, id: &str) {
     raw(&stores.person(login).unwrap())
         .execute(
             "INSERT INTO files (id, cid, name, kind, size, at) VALUES (?1, ?2, 'a.txt', 'text/plain', 'big', 1)",
@@ -124,7 +126,7 @@ pub(crate) fn garble_file(stores: &dyn Store, login: &str, cid: &str, id: &str) 
 
 /// A failure play: chat `cid` in `login`'s file is pinned under an id that
 /// cannot be read, so the person's pins cannot be read.
-pub(crate) fn garble_pin(stores: &dyn Store, login: &str, cid: &str) {
+pub(crate) fn garble_pin(stores: &SqliteStore, login: &str, cid: &str) {
     let db = raw(&stores.person(login).unwrap());
     db.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
     db.execute(
@@ -136,7 +138,7 @@ pub(crate) fn garble_pin(stores: &dyn Store, login: &str, cid: &str) {
 
 /// A failure play: `login`'s file takes everything but a chat kept,
 /// pinned or unpinned.
-pub(crate) fn refuse_marks(stores: &dyn Store, login: &str) {
+pub(crate) fn refuse_marks(stores: &SqliteStore, login: &str) {
     raw(&stores.person(login).unwrap())
         .execute_batch(
             "CREATE TRIGGER marks_full BEFORE UPDATE OF kept, pinned_at ON chats BEGIN SELECT RAISE(FAIL, 'full'); END;",
@@ -146,7 +148,7 @@ pub(crate) fn refuse_marks(stores: &dyn Store, login: &str) {
 
 /// A failure play: `login`'s file takes everything but a chat's draft or
 /// its filed number.
-pub(crate) fn refuse_filed(stores: &dyn Store, login: &str) {
+pub(crate) fn refuse_filed(stores: &SqliteStore, login: &str) {
     raw(&stores.person(login).unwrap())
         .execute_batch(
             "CREATE TRIGGER filed_full BEFORE UPDATE OF draft, filed ON chats BEGIN SELECT RAISE(FAIL, 'full'); END;",
@@ -155,7 +157,7 @@ pub(crate) fn refuse_filed(stores: &dyn Store, login: &str) {
 }
 
 /// A failure play: `login`'s file takes everything but a note line.
-pub(crate) fn refuse_notes(stores: &dyn Store, login: &str) {
+pub(crate) fn refuse_notes(stores: &SqliteStore, login: &str) {
     raw(&stores.person(login).unwrap())
         .execute_batch(
             "CREATE TRIGGER notes_full BEFORE INSERT ON lines WHEN NEW.who = 'note' BEGIN SELECT RAISE(FAIL, 'full'); END;",
@@ -164,7 +166,7 @@ pub(crate) fn refuse_notes(stores: &dyn Store, login: &str) {
 }
 
 /// A failure play: `login`'s file takes no change to a line's data.
-pub(crate) fn refuse_line_data(stores: &dyn Store, login: &str) {
+pub(crate) fn refuse_line_data(stores: &SqliteStore, login: &str) {
     raw(&stores.person(login).unwrap())
         .execute_batch(
             "CREATE TRIGGER line_data_full BEFORE UPDATE OF data ON lines BEGIN SELECT RAISE(FAIL, 'full'); END;",
@@ -173,21 +175,21 @@ pub(crate) fn refuse_line_data(stores: &dyn Store, login: &str) {
 }
 
 /// A failure play: `login`'s file has lost its count of uses.
-pub(crate) fn lose_uses(stores: &dyn Store, login: &str) {
+pub(crate) fn lose_uses(stores: &SqliteStore, login: &str) {
     raw(&stores.person(login).unwrap())
         .execute_batch("DROP TABLE uses")
         .unwrap();
 }
 
 /// How many chats `login`'s file keeps, whether they read or not.
-pub(crate) fn chats_kept(stores: &dyn Store, login: &str) -> i64 {
+pub(crate) fn chats_kept(stores: &SqliteStore, login: &str) -> i64 {
     raw(&stores.person(login).unwrap())
         .query_row("SELECT count(*) FROM chats", [], |r| r.get(0))
         .unwrap()
 }
 
 /// A failure play: `login`'s file takes everything but a use.
-pub(crate) fn refuse_uses(stores: &dyn Store, login: &str) {
+pub(crate) fn refuse_uses(stores: &SqliteStore, login: &str) {
     raw(&stores.person(login).unwrap())
         .execute_batch(
             "CREATE TRIGGER uses_full BEFORE INSERT ON uses BEGIN SELECT RAISE(FAIL, 'full'); END;",
@@ -196,7 +198,7 @@ pub(crate) fn refuse_uses(stores: &dyn Store, login: &str) {
 }
 
 /// A line kept by a later Obeya: a kind and fields this one does not know.
-pub(crate) fn later_line(stores: &dyn Store, login: &str, cid: &str, data: &str) {
+pub(crate) fn later_line(stores: &SqliteStore, login: &str, cid: &str, data: &str) {
     raw(&stores.person(login).unwrap())
         .execute(
             "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, 1, 5, 'card', 'Two builds this week.', ?2)",
@@ -207,7 +209,7 @@ pub(crate) fn later_line(stores: &dyn Store, login: &str, cid: &str, data: &str)
 
 /// `n` chats of six lines each in `login`'s file, each line in the memory
 /// index too, written in one go.
-pub(crate) fn many_chats(stores: &dyn Store, login: &str, n: i64) {
+pub(crate) fn many_chats(stores: &SqliteStore, login: &str, n: i64) {
     let mut db = raw(&stores.person(login).unwrap());
     let tx = db.transaction().unwrap();
     for i in 0..n {
@@ -266,6 +268,36 @@ pub(crate) fn shared_cid(root: &std::path::Path) -> Option<String> {
             |r| r.get(0),
         )
         .unwrap()
+}
+
+/// The store answers memory's port in each person's own file (re-homed
+/// from tests/it/memory.rs in OB-77f: these are the adapter's own words
+/// about its index, that a word with FTS syntax in it is only a word,
+/// and that `home` names the person's own folder).
+#[test]
+fn the_store_answers_memorys_port_with_words_never_fts_syntax() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("aaaaaaaa1", "acme")).unwrap();
+    let doc = Doc {
+        factory: "acme".into(),
+        cid: "aaaaaaaa1".into(),
+        seq: 1,
+        at: 1,
+        who: "person".into(),
+        text: "the console is sluggish".into(),
+    };
+    s.keep("alice", &doc).unwrap();
+    for word in ["slu\"g", "\"", "text:*", "OR"] {
+        let find = Find::Prefixes(vec![word.to_owned()]);
+        assert_eq!(s.find("alice", &find, 5), Ok(vec![]), "{word}");
+    }
+    let found = s
+        .find("alice", &Find::AnyWord(vec!["console".to_owned()]), 5)
+        .unwrap();
+    assert_eq!(found, vec![doc]);
+    assert_eq!(s.home("alice").unwrap(), s.person("alice").unwrap().root());
 }
 
 fn chat(cid: &str, factory: &str) -> Chat {

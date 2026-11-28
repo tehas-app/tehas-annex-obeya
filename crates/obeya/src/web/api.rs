@@ -619,7 +619,7 @@ fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<Chat, R> {
     // Fail closed, as the comment above promises: a person whose store
     // cannot be opened is refused before anything of the chat is asked,
     // as the opening did before the parts answered their ports.
-    app.stores.person(&who.login).map_err(|_| store_failed())?;
+    app.stores.own(&who.login).map_err(|_| store_failed())?;
     match app.stores.chat(&who.login, f, cid) {
         Ok(Some(c)) => Ok(c),
         Ok(None) => Err(not_here()),
@@ -639,7 +639,7 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     // kept, as the opening gate did. The keeping itself is a note the
     // person need not see, but a store that answers nothing must not
     // reach the chat read below with the opening lost.
-    let Ok(..) = app.stores.person(&who.login) else {
+    let Ok(..) = app.stores.own(&who.login) else {
         return store_failed();
     };
     if let Err(e) = app.stores.opened(&who.login, f, n, app.now()) {
@@ -1719,7 +1719,7 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
         .collect();
     // A store that cannot be opened is the 500 it always was, before the
     // search is asked.
-    let Ok(..) = app.stores.person(&who.login) else {
+    let Ok(..) = app.stores.own(&who.login) else {
         return store_failed();
     };
     // A search that cannot be read is named, never answered as nothing
@@ -1855,7 +1855,7 @@ fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
     // The opening stays ahead of the unsharing, as it was: a store that
     // cannot be opened is refused before the shared copy is taken away,
     // so no command is ever left unshared while its own row still stands.
-    let Ok(..) = app.stores.person(&who.login) else {
+    let Ok(..) = app.stores.own(&who.login) else {
         return store_failed();
     };
     // Unshared first: a command the person's file no longer has is never

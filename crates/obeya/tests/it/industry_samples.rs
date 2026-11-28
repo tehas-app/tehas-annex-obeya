@@ -38,7 +38,8 @@ use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::Secret;
 use obeya_port::industry::{Industry, On};
 use obeya_port::store::Act;
-use obeya_store::{SqliteStore, Store};
+use obeya_port::store::Store;
+use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 

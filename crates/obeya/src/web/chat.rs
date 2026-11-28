@@ -348,7 +348,7 @@ async fn command(
             Some((n, text)) if decide::commands::is_command_name(n) => {
                 // The opening stays: a store that cannot be opened ends
                 // the press quietly, as it did, before anything is said.
-                let Ok(..) = app.stores.person(login) else {
+                let Ok(..) = app.stores.own(login) else {
                     return false;
                 };
                 let c = Command {
@@ -390,7 +390,7 @@ async fn command(
         _ => {
             // The opening stays: a store that cannot be opened ends the
             // press quietly, as it did, before anything is said.
-            let Ok(..) = app.stores.person(login) else {
+            let Ok(..) = app.stores.own(login) else {
                 return false;
             };
             let Ok(own) = app.stores.commands(login, factory) else {
@@ -503,7 +503,7 @@ pub(super) fn tell_millwright(
 ) {
     // A person whose own store cannot be opened is passed by quietly, as
     // before: their note is not what the round is for.
-    let Ok(..) = app.stores.person(login) else {
+    let Ok(..) = app.stores.own(login) else {
         return;
     };
     let c = match app.stores.chat_about(login, factory, n) {
@@ -1256,7 +1256,7 @@ pub(super) async fn choose(
     let login = who.login.as_str();
     // Fail closed, as before: a person whose store cannot be opened is
     // refused here, whatever the choice would go on to ask.
-    let Ok(..) = app.stores.person(login) else {
+    let Ok(..) = app.stores.own(login) else {
         return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
     };
     let gone = || error(StatusCode::CONFLICT, CLOSED);
