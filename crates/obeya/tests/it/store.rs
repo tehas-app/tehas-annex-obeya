@@ -4,12 +4,13 @@ use std::time::{Duration, Instant};
 use obeya_port::memory::{Doc, Find, Index as _};
 use obeya_port::store::Shared;
 use obeya_port::store::{
-    Action, Chat, ChatKind, Choices, Command, Draft, Fail as StoreFail, Given, Line, LineData,
-    Queued, RecordData, RecordKind, Removal, Rest, Sent, Speaker, Stale, StoredDraft, Use,
+    Action, Chat, ChatKind, Chats, Choices, Command, Draft, Fail as StoreFail, Given, Line,
+    LineData, Queued, RecordData, RecordKind, Records, Refused, Removal, Rest, Sent, Speaker,
+    Stale, StoredDraft, Use,
 };
 use obeya_store::{PERSON_VERSION, Person, SHARED_VERSION, SqliteStore, StoreFailOf};
 
-use crate::common::TestDir;
+use crate::common::{FakeStore, TestDir};
 
 // The adapter's contract test is the one place a test reads or writes the
 // stores' files as SQL. It opens them beside the store's own connection;
@@ -1239,7 +1240,7 @@ fn records_are_stored_as_they_always_were() {
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
     let given = RecordData::Given(Given::new(431, None, Some(r#"{"says":"Waits on you"}"#)));
     let unread = RecordData::Given(Given::new(431, None, Some("not JSON")));
-    let sent_as = |press: &str, answer: &str, refused: Option<Option<serde_json::Value>>| {
+    let sent_as = |press: &str, answer: &str, refused: Option<Refused>| {
         RecordData::Sent(Sent {
             n: 431,
             press: obeya_core::asks::AsCame::of(serde_json::json!({"kind": press})),
@@ -1247,11 +1248,16 @@ fn records_are_stored_as_they_always_were() {
             refused,
         })
     };
+    // The three states a refusal has: not carried, carried null, and the
+    // JSON text the refusal said.
     let sent = |press: &str, answer: &str, refused: Option<Option<&str>>| {
         sent_as(
             press,
             answer,
-            refused.map(|r| r.map(str::to_owned).map(serde_json::Value::String)),
+            refused.map(|r| match r {
+                Some(text) => Refused::of_sentence(text),
+                None => Refused::carried_null(),
+            }),
         )
     };
     let accepted = sent("retry", "accepted", None);
@@ -1265,9 +1271,7 @@ fn records_are_stored_as_they_always_were() {
     let odd = sent_as(
         "close",
         "refused (409)",
-        Some(Some(
-            serde_json::json!({"why": "busy", "codes": [409, 503]}),
-        )),
+        Refused::of_json(serde_json::json!({"why": "busy", "codes": [409, 503]}).to_string()),
     );
     for (at, data) in [
         (1, &given),
@@ -1360,6 +1364,94 @@ fn records_are_stored_as_they_always_were() {
         ]
     );
     assert_eq!(back[9].kind, RecordKind::Other("later".to_owned()));
+}
+
+/// One sent record for each state a refusal has: no field at all, the
+/// carried null that said no sentence, and a sentence as it was said.
+fn sent_each_state() -> Vec<RecordData> {
+    [
+        None,
+        Some(Refused::carried_null()),
+        Some(Refused::of_sentence("That press does not fit now.")),
+    ]
+    .into_iter()
+    .map(|refused| {
+        RecordData::Sent(Sent {
+            n: 431,
+            press: obeya_core::asks::AsCame::of(serde_json::json!({"kind": "retry"})),
+            answer: if refused.is_none() {
+                "accepted"
+            } else {
+                "refused (409)"
+            }
+            .to_owned(),
+            refused,
+        })
+    })
+    .collect()
+}
+
+/// The three states read back through the typed field: not carried; a
+/// carried null that is no sentence and never the word "null"; and the
+/// sentence, as it was said.
+fn assert_refused_states(sents: &[Sent]) {
+    assert_eq!(sents.len(), 3, "{sents:?}");
+    assert!(
+        sents[0].refused.is_none(),
+        "a field never written is not carried"
+    );
+    let null = sents[1].refused.as_ref().unwrap();
+    assert!(null.is_null(), "the refusal said no sentence, kept as null");
+    assert_eq!(null.sentence(), None, "a carried null is no sentence");
+    let said = sents[2].refused.as_ref().unwrap();
+    assert!(!said.is_null());
+    assert_eq!(said.sentence(), Some("That press does not fit now."));
+}
+
+/// Each state of a refusal round-trips through the real store: the bytes
+/// as they have always been stored, the typed field read back whole, the
+/// carried null answering no sentence rather than quoting "null".
+#[test]
+fn a_refusal_round_trips_through_the_store_as_text() {
+    let dir = TestDir::new();
+    let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = stores.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    for (at, data) in (1_i64..).zip(&sent_each_state()) {
+        p.record("k7m2q9x4a", at, data).unwrap();
+    }
+    let sents: Vec<Sent> = p
+        .records("k7m2q9x4a")
+        .unwrap()
+        .into_iter()
+        .map(|r| match r.data {
+            Some(RecordData::Sent(s)) => s,
+            other => panic!("a sent record, not {other:?}"),
+        })
+        .collect();
+    assert_refused_states(&sents);
+}
+
+/// The fake keeps its rows through the same written JSON, so it round-trips
+/// the three states as the real store does.
+#[test]
+fn a_refusal_round_trips_through_the_fake_as_the_store_does() {
+    let dir = TestDir::new();
+    let fake = FakeStore::new(dir.path());
+    fake.add_chat("alice", &chat("k7m2q9x4a", "acme")).unwrap();
+    for (at, data) in (1_i64..).zip(&sent_each_state()) {
+        fake.record("alice", "k7m2q9x4a", at, data).unwrap();
+    }
+    let sents: Vec<Sent> = fake
+        .records("alice", "k7m2q9x4a")
+        .unwrap()
+        .into_iter()
+        .map(|r| match r.data {
+            Some(RecordData::Sent(s)) => s,
+            other => panic!("a sent record, not {other:?}"),
+        })
+        .collect();
+    assert_refused_states(&sents);
 }
 
 /// A use is kept under its word, as it always was, so the uses counted
