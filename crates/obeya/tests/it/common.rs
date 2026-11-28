@@ -28,7 +28,8 @@ use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{self, Doc, Find, Hit, Index, Memory};
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya_port::store::{
-    Cleared, Command, Fail as StoreFail, Record, RecordData, RecordKind, Records, Removal,
+    Chat, ChatKind, Chats, Cleared, Command, Draft, Fail as StoreFail, Record, RecordData,
+    RecordKind, Records, Removal, Stale,
 };
 use obeya_store::{Person, SqliteStore, Store};
 use serde::de::DeserializeOwned;
@@ -998,6 +999,114 @@ impl Store for FakeStore {
     fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
         self.shared()?;
         self.real.people()
+    }
+}
+
+/// A person's chats (OB-77c, R2): the fake answers its port by opening
+/// the person's own store, as its `Store` pass-through does, and reading
+/// and keeping the rows there. The rows stay in the real file until the
+/// lines part answers its port (OB-77d): its SQL moves the chats row with
+/// every line (the version, `at`, `unread`, `waiting`, the draft), so a
+/// row kept only in the fake's memory would answer a stale version for
+/// any chat a line had come to, and `append_all` reads no chats row as
+/// a failed keeping. The play of a person's store that cannot be opened
+/// is heard here as it was: `own` answers it before the person is opened.
+impl Chats for FakeStore {
+    fn chats(&self, login: &str, factory: &str) -> Result<Vec<Chat>, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.chats(factory)
+    }
+
+    fn chat(&self, login: &str, factory: &str, cid: &str) -> Result<Option<Chat>, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.chat(factory, cid)
+    }
+
+    fn chat_about(&self, login: &str, factory: &str, n: u64) -> Result<Option<Chat>, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.chat_about(factory, n)
+    }
+
+    fn has_cid(&self, login: &str, cid: &str) -> Result<bool, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.has_cid(cid)
+    }
+
+    #[allow(clippy::too_many_arguments)] // the chat's own naming, as a chat is made.
+    fn make_chat(
+        &self,
+        login: &str,
+        factory: &str,
+        cid: &str,
+        kind: ChatKind,
+        ticket: Option<u64>,
+        title: Option<String>,
+        at: i64,
+    ) -> Result<Option<Chat>, StoreFail> {
+        self.own()?;
+        self.real
+            .person(login)?
+            .make_chat(factory, cid, kind, ticket, title, at)
+    }
+
+    fn add_chat(&self, login: &str, chat: &Chat) -> Result<(), StoreFail> {
+        self.own()?;
+        self.real.person(login)?.add_chat(chat)
+    }
+
+    fn turn_started(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
+        self.own()?;
+        self.real.person(login)?.turn_started(cid)
+    }
+
+    fn turn_ended(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
+        self.own()?;
+        self.real.person(login)?.turn_ended(cid)
+    }
+
+    fn turns_under_way(&self, login: &str) -> Result<Vec<String>, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.turns_under_way()
+    }
+
+    fn bump(&self, login: &str, cid: &str, seen: u32) -> Result<Result<u32, Stale>, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.bump(cid, seen)
+    }
+
+    fn set_title(&self, login: &str, cid: &str, title: &str) -> Result<u32, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.set_title(cid, title)
+    }
+
+    fn set_unread(&self, login: &str, cid: &str, unread: Option<&str>) -> Result<u32, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.set_unread(cid, unread)
+    }
+
+    fn set_draft(&self, login: &str, cid: &str, draft: Option<&Draft>) -> Result<u32, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.set_draft(cid, draft)
+    }
+
+    fn set_kept(&self, login: &str, cid: &str, kept: bool) -> Result<u32, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.set_kept(cid, kept)
+    }
+
+    fn set_filed(&self, login: &str, cid: &str, n: u64) -> Result<u32, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.set_filed(cid, n)
+    }
+
+    fn set_pinned(&self, login: &str, cid: &str, at: Option<i64>) -> Result<u32, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.set_pinned(cid, at)
+    }
+
+    fn pins(&self, login: &str, factory: &str) -> Result<Vec<String>, StoreFail> {
+        self.own()?;
+        self.real.person(login)?.pins(factory)
     }
 }
 

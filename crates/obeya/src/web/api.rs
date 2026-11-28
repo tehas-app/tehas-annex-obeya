@@ -203,7 +203,7 @@ fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
     // stop the clearing before anything is removed.
     let mut gone: Vec<(String, String)> = Vec::new();
     for f in app.config.factories.keys() {
-        let chats = app.stores.person(&who.login).and_then(|p| p.chats(f));
+        let chats = app.stores.chats(&who.login, f);
         match chats {
             Ok(chats) => gone.extend(chats.into_iter().map(|c| (c.factory, c.cid))),
             Err(_) => return store_failed(),
@@ -495,7 +495,7 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
         return store_failed();
     };
     // What cannot be read fails the state, never an empty list.
-    let Ok(chats) = p.chats(f) else {
+    let Ok(chats) = app.stores.chats(&who.login, f) else {
         return store_failed();
     };
     let Some(chats) = chats
@@ -506,7 +506,8 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     else {
         return store_failed();
     };
-    let (Ok((tasks, milestones)), Ok(recent), Ok(pins)) = (p.anchors(f), p.recent(f), p.pins(f))
+    let (Ok((tasks, milestones)), Ok(recent), Ok(pins)) =
+        (p.anchors(f), p.recent(f), app.stores.pins(&who.login, f))
     else {
         return store_failed();
     };
@@ -531,7 +532,7 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     }))
 }
 
-fn fresh_cid(app: &App, p: &obeya_store::Person) -> Result<String, String> {
+fn fresh_cid(app: &App, login: &str) -> Result<String, String> {
     for _ in 0..16 {
         let bytes = crate::random::bytes::<36>(app.random())?;
         let mut it = bytes.into_iter();
@@ -544,7 +545,7 @@ fn fresh_cid(app: &App, p: &obeya_store::Person) -> Result<String, String> {
             ];
             u32::from_le_bytes(b)
         });
-        if !p.has_cid(&cid)? {
+        if !app.stores.has_cid(login, &cid)? {
             return Ok(cid);
         }
     }
@@ -561,9 +562,9 @@ fn make_chat(
     ticket: Option<u64>,
     title: Option<String>,
 ) -> Result<Chat, String> {
-    let p = app.stores.person(login)?;
-    let cid = fresh_cid(app, &p)?;
-    p.make_chat(f, &cid, kind, ticket, title, app.now())?
+    let cid = fresh_cid(app, login)?;
+    app.stores
+        .make_chat(login, f, &cid, kind, ticket, title, app.now())?
         .ok_or_else(|| "a fresh chat id was taken".to_owned())
 }
 
@@ -573,7 +574,7 @@ fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
     };
     // The blank chat already there is the new one; chats that cannot be
     // read make none beside them.
-    let Ok(chats) = p.chats(f) else {
+    let Ok(chats) = app.stores.chats(&who.login, f) else {
         return store_failed();
     };
     let mut blank = None;
@@ -622,7 +623,7 @@ fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<(Arc<obeya_store::Per
         return Err(not_here());
     }
     let p = app.stores.person(&who.login).map_err(|_| store_failed())?;
-    match p.chat(f, cid) {
+    match app.stores.chat(&who.login, f, cid) {
         Ok(Some(c)) => Ok((p, c)),
         Ok(None) => Err(not_here()),
         Err(_) => Err(store_failed()),
@@ -645,7 +646,7 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
             "tehas-obeya: #{n}: its opening was not kept: {e}"
         ));
     }
-    match p.chat_about(f, n) {
+    match app.stores.chat_about(&who.login, f, n) {
         Ok(Some(c)) => return chat_json(app, &p, &who.login, &c),
         Ok(None) => {}
         // A chat that cannot be read is not made again beside it.
@@ -684,7 +685,12 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
         tokio::time::sleep(delay).await;
         turn::run(app2, login, f2, cid, Mode::Intro).await
     });
-    let c = p.chat(f, &c.cid).ok().flatten().unwrap_or(c);
+    let c = app
+        .stores
+        .chat(&who.login, f, &c.cid)
+        .ok()
+        .flatten()
+        .unwrap_or(c);
     chat_json(app, &p, &who.login, &c)
 }
 
@@ -774,7 +780,7 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     if files.len() != ids.len() {
         return not_here();
     }
-    match p.bump(cid, version) {
+    match app.stores.bump(&who.login, cid, version) {
         Ok(Ok(_)) => {}
         Ok(Err(Stale::Changed(v))) => return stale(v),
         Ok(Err(Stale::Gone)) => return not_here(),
@@ -794,10 +800,16 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         && !text.starts_with('/')
         && text != chat::START
     {
-        let title = p.set_title(cid, &decide::naming::title_from(&text));
+        let title = app
+            .stores
+            .set_title(&who.login, cid, &decide::naming::title_from(&text));
         app.unkept(cid, "its title", title);
     } else if c.kind == ChatKind::Wizard && c.title.is_none() && text == chat::START {
-        app.unkept(cid, "its title", p.set_title(cid, "New ticket"));
+        app.unkept(
+            cid,
+            "its title",
+            app.stores.set_title(&who.login, cid, "New ticket"),
+        );
     }
     let line = match app.append(&who.login, f, cid, Speaker::Person, &text, data) {
         Ok(l) => l,
@@ -836,8 +848,9 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         );
         app.work(&who.login, f, cid, fut);
     }
-    let version = p
-        .chat(f, cid)
+    let version = app
+        .stores
+        .chat(&who.login, f, cid)
         .ok()
         .flatten()
         .map_or(version + 1, |c| c.version);
@@ -888,7 +901,12 @@ async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
     };
     match chat::choose(app, who, f, cid, line, choice).await {
         Ok(go) => {
-            let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
+            let version = app
+                .stores
+                .chat(&who.login, f, cid)
+                .ok()
+                .flatten()
+                .map_or(version, |c| c.version);
             json_reply(StatusCode::ACCEPTED, &chat::Chosen { version, go })
         }
         Err(r) => r,
@@ -917,7 +935,7 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) 
         return error(StatusCode::CONFLICT, "There is no press in that line.");
     };
     let n = press.n;
-    match p.bump(cid, version) {
+    match app.stores.bump(&who.login, cid, version) {
         Ok(Ok(_)) => {}
         Ok(Err(Stale::Changed(v))) => return stale(v),
         Ok(Err(Stale::Gone)) => return not_here(),
@@ -926,7 +944,12 @@ async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) 
     let act = PressAsk::from(&press.action);
     match chat::press(app, who, f, n, &act, Some(cid)).await {
         Ok(chat::Done { said, .. }) => {
-            let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
+            let version = app
+                .stores
+                .chat(&who.login, f, cid)
+                .ok()
+                .flatten()
+                .map_or(version, |c| c.version);
             ok(&json!({"version": version, "said": said}))
         }
         Err(r) => r,
@@ -966,7 +989,7 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
             "There is no draft to change in this chat.",
         );
     };
-    match p.bump(cid, version) {
+    match app.stores.bump(&who.login, cid, version) {
         Ok(Ok(_)) => {}
         Ok(Err(Stale::Changed(v))) => return stale(v),
         Ok(Err(Stale::Gone)) => return not_here(),
@@ -979,14 +1002,19 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     for (s, on) in d.subs.iter_mut().zip(subs.unwrap_or_default()) {
         s.on = on;
     }
-    if p.set_draft(cid, Some(&d)).is_err() {
+    if app.stores.set_draft(&who.login, cid, Some(&d)).is_err() {
         return store_failed();
     }
     if let Some(mut l) = draft_line(&p, cid) {
         l.data.draft = Some(d.clone());
         app.update_line(&who.login, f, cid, &l);
     }
-    let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
+    let version = app
+        .stores
+        .chat(&who.login, f, cid)
+        .ok()
+        .flatten()
+        .map_or(version, |c| c.version);
     ok(&json!({"draft": d, "version": version}))
 }
 
@@ -1099,8 +1127,16 @@ async fn file(
     // Industry filed it, so the person is answered as filed whatever these
     // writes do. Each one that fails is said, and none is sent again: a
     // second press files nothing twice (the draft id above).
-    app.unkept(cid, "filed, but the filed mark", p.set_draft(cid, Some(&d)));
-    app.unkept(cid, "filed, but the ticket's number", p.set_filed(cid, n));
+    app.unkept(
+        cid,
+        "filed, but the filed mark",
+        app.stores.set_draft(&who.login, cid, Some(&d)),
+    );
+    app.unkept(
+        cid,
+        "filed, but the ticket's number",
+        app.stores.set_filed(&who.login, cid, n),
+    );
     for t in std::iter::once(n).chain(sub_ns.iter().copied()) {
         app.unkept(
             cid,
@@ -1130,14 +1166,19 @@ async fn file(
     };
     app.spawn(refresh);
     chat::filed(app, &who.login, f, cid, filing, slot, &release);
-    let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
+    let version = app
+        .stores
+        .chat(&who.login, f, cid)
+        .ok()
+        .flatten()
+        .map_or(version, |c| c.version);
     ok(
         &json!({"number": n, "url": filed.url, "subs": sub_ns, "epic": filed.epic, "release": release, "version": version}),
     )
 }
 
 fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (p, c) = match own(app, who, f, cid) {
+    let (_, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -1156,7 +1197,7 @@ fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     }
     // The person's press: a write that fails is said, never answered as
     // held (Departures (R6)).
-    if p.set_kept(cid, true).is_err() {
+    if app.stores.set_kept(&who.login, cid, true).is_err() {
         return store_failed();
     }
     if app
@@ -1172,12 +1213,17 @@ fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     {
         return store_failed();
     }
-    let version = p.chat(f, cid).ok().flatten().map_or(version, |c| c.version);
+    let version = app
+        .stores
+        .chat(&who.login, f, cid)
+        .ok()
+        .flatten()
+        .map_or(version, |c| c.version);
     ok(&json!({"version": version}))
 }
 
 fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
-    let (p, c) = match own(app, who, f, cid) {
+    let (_, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -1188,32 +1234,40 @@ fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     if on && c.pinned_at.is_none() {
         // Pins that cannot be read are never none: a sixth never goes
         // through.
-        let Ok(pins) = p.pins(f) else {
+        let Ok(pins) = app.stores.pins(&who.login, f) else {
             return store_failed();
         };
         if pins.len() >= decide::limits::PINS_MAX {
             return error(StatusCode::CONFLICT, super::PINS_FULL);
         }
-        if p.set_pinned(cid, Some(app.now())).is_err() {
+        if app
+            .stores
+            .set_pinned(&who.login, cid, Some(app.now()))
+            .is_err()
+        {
             return store_failed();
         }
-    } else if !on && p.set_pinned(cid, None).is_err() {
+    } else if !on && app.stores.set_pinned(&who.login, cid, None).is_err() {
         return store_failed();
     }
     app.send_chat(&who.login, f, cid);
-    match p.pins(f) {
+    match app.stores.pins(&who.login, f) {
         Ok(pins) => ok(&json!({"pins": pins})),
         Err(_) => store_failed(),
     }
 }
 
 fn read(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
-    let (p, c) = match own(app, who, f, cid) {
+    let (_, c) = match own(app, who, f, cid) {
         Ok(x) => x,
         Err(r) => return r,
     };
     if c.unread.is_some() {
-        app.unkept(cid, "its read mark", p.set_unread(cid, None));
+        app.unkept(
+            cid,
+            "its read mark",
+            app.stores.set_unread(&who.login, cid, None),
+        );
         app.send_chat(&who.login, f, cid);
     }
     app.send_needs(&who.login, f);
@@ -1412,10 +1466,7 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
     };
     match app.industry.comment(on, n, &ask).await {
         Ok(Comment::Posted(c)) => {
-            let about = app
-                .stores
-                .person(&who.login)
-                .and_then(|p| p.chat_about(f, n));
+            let about = app.stores.chat_about(&who.login, f, n);
             if let Err(e) = &about {
                 eprintln!("tehas-obeya: a chat about #{n}: {e}");
             }
@@ -1474,7 +1525,7 @@ async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     let Ok(p) = app.stores.person(&who.login) else {
         return store_failed();
     };
-    let Ok(chats) = p.chats(f) else {
+    let Ok(chats) = app.stores.chats(&who.login, f) else {
         return store_failed();
     };
     // A chat that cannot be read stops the output: one silently left out
@@ -1663,7 +1714,9 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
             })
         })
         .collect();
-    let Ok(p) = app.stores.person(&who.login) else {
+    // A store that cannot be opened is the 500 it always was, before the
+    // search is asked.
+    let Ok(..) = app.stores.person(&who.login) else {
         return store_failed();
     };
     // A search that cannot be read is named, never answered as nothing
@@ -1674,7 +1727,7 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
     };
     let mut messages: Vec<Hit> = Vec::new();
     for h in found {
-        let c = match p.chat(f, &h.cid) {
+        let c = match app.stores.chat(&who.login, f, &h.cid) {
             Ok(Some(c)) => c,
             Ok(None) => continue,
             Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, SEARCH_UNREAD),

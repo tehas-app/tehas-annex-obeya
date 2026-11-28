@@ -156,7 +156,7 @@ pub(super) async fn respond(
         helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
         return false;
     };
-    let chat = match p.chat(&factory, &cid) {
+    let chat = match app.stores.chat(&login, &factory, &cid) {
         Ok(Some(chat)) => chat,
         Ok(None) => return false,
         Err(_) => {
@@ -177,7 +177,7 @@ pub(super) async fn respond(
         if r == cid {
             continue;
         }
-        match p.chat(&factory, &r) {
+        match app.stores.chat(&login, &factory, &r) {
             Ok(Some(other)) => {
                 note(
                     &app,
@@ -186,7 +186,7 @@ pub(super) async fn respond(
                     &other.cid,
                     &format!("Mentioned in {} #{} by @{login}", chat.helper, cid),
                 );
-                let mark = p.set_unread(&other.cid, Some("mentioned"));
+                let mark = app.stores.set_unread(&login, &other.cid, Some("mentioned"));
                 app.unkept(&other.cid, "the unread mark of a mention", mark);
                 app.send_chat(&login, &factory, &other.cid);
                 own.push(r);
@@ -211,7 +211,7 @@ pub(super) async fn respond(
     let mut offered: Vec<u64> = Vec::new();
     let mut items: Vec<(String, Action)> = Vec::new();
     for n in &refs {
-        match p.chat_about(&factory, *n) {
+        match app.stores.chat_about(&login, &factory, *n) {
             Ok(Some(have)) if have.cid != cid => items.push((
                 format!("Send this to the #{n} chat"),
                 Action::Sendto { cid: have.cid, seq },
@@ -251,7 +251,7 @@ pub(super) async fn respond(
         return false;
     }
     if !wrote && own.is_empty() {
-        let (Ok(lines), Ok(chats)) = (p.lines(&cid), p.chats(&factory)) else {
+        let (Ok(lines), Ok(chats)) = (p.lines(&cid), app.stores.chats(&login, &factory)) else {
             helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
             return false;
         };
@@ -277,7 +277,7 @@ pub(super) async fn respond(
                 });
             }
             if let Some(better) = decide::search::better_chat(&cid, &text, &subjects)
-                && let Ok(Some(other)) = p.chat(&factory, better)
+                && let Ok(Some(other)) = app.stores.chat(&login, &factory, better)
             {
                 let title = other
                     .title
@@ -495,10 +495,12 @@ pub(super) fn tell_millwright(
     n: u64,
     acts: &[answers::Act],
 ) {
-    let Ok(p) = app.stores.person(login) else {
+    // A person whose own store cannot be opened is passed by quietly, as
+    // before: their note is not what the round is for.
+    let Ok(..) = app.stores.person(login) else {
         return;
     };
-    let c = match p.chat_about(factory, n) {
+    let c = match app.stores.chat_about(login, factory, n) {
         Ok(Some(c)) => c,
         Ok(None) => return,
         Err(e) => {
@@ -579,11 +581,7 @@ pub(super) async fn millwright_round(app: &Arc<App>, factory: &str, session: &st
         };
         // A chat that cannot be read is logged and not told, as a notice
         // to the chats about a ticket is.
-        let direct = match app
-            .stores
-            .person(&login)
-            .and_then(|p| p.chat(factory, &cid))
-        {
+        let direct = match app.stores.chat(&login, factory, &cid) {
             Ok(c) => c.is_some_and(|c| c.kind == ChatKind::Ticket && c.ticket == Some(n)),
             Err(e) => {
                 eprintln!("tehas-obeya: the millwright's notes: {e}");
@@ -1201,10 +1199,7 @@ async fn change_text(
 /// or a store that cannot be opened, is logged and read as none: the note it
 /// would get is not the answer.
 fn ticket_chat(app: &App, login: &str, factory: &str, n: u64) -> Option<String> {
-    let about = app
-        .stores
-        .person(login)
-        .and_then(|p| p.chat_about(factory, n));
+    let about = app.stores.chat_about(login, factory, n);
     match about {
         Ok(c) => c.map(|c| c.cid),
         Err(e) => {
@@ -1329,8 +1324,14 @@ pub(super) async fn choose(
         Action::Open { n } => go = Some(Go::Ticket { ticket: n }),
         Action::Continue { cid: other, seq } => {
             let other = other.as_str();
-            let there = p.chat(factory, other).map_err(|_| store_failed())?;
-            let here = p.chat(factory, cid).map_err(|_| store_failed())?;
+            let there = app
+                .stores
+                .chat(login, factory, other)
+                .map_err(|_| store_failed())?;
+            let here = app
+                .stores
+                .chat(login, factory, cid)
+                .map_err(|_| store_failed())?;
             let (Some(there), Some(here)) = (there, here) else {
                 return Err(gone());
             };
@@ -1389,10 +1390,17 @@ pub(super) async fn choose(
         }
         Action::Sendto { cid: other, seq } => {
             let other = other.as_str();
-            let Some(there) = p.chat(factory, other).map_err(|_| store_failed())? else {
+            let Some(there) = app
+                .stores
+                .chat(login, factory, other)
+                .map_err(|_| store_failed())?
+            else {
                 return Err(gone());
             };
-            let here = p.chat(factory, cid).map_err(|_| store_failed())?;
+            let here = app
+                .stores
+                .chat(login, factory, cid)
+                .map_err(|_| store_failed())?;
             let text = p
                 .line(cid, seq)
                 .map_err(|_| store_failed())?
@@ -1419,7 +1427,7 @@ pub(super) async fn choose(
                 )
                 .map_err(|_| store_failed())?;
             }
-            let mark = p.set_unread(other, Some("a message"));
+            let mark = app.stores.set_unread(login, other, Some("a message"));
             app.unkept(other, "the unread mark of a message sent", mark);
             app.send_chat(login, factory, other);
             let n = there.ticket;
@@ -1505,7 +1513,7 @@ fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, Arc<Person>, St
         let Ok(p) = app.stores.person(&login) else {
             continue;
         };
-        let chat = match p.chat(factory, &cid) {
+        let chat = match app.stores.chat(&login, factory, &cid) {
             Ok(Some(chat)) => chat,
             Ok(None) => continue,
             // Logged and not told, never read as a chat that is gone.
@@ -1540,7 +1548,7 @@ fn tell_status(
     status: Status,
     unread: &str,
 ) -> bool {
-    let (login, p, cid) = at;
+    let (login, _p, cid) = at;
     let data = LineData {
         status: Some(status),
         ..LineData::default()
@@ -1551,7 +1559,11 @@ fn tell_status(
     {
         return false;
     }
-    app.unkept(cid, "its unread mark", p.set_unread(cid, Some(unread)));
+    app.unkept(
+        cid,
+        "its unread mark",
+        app.stores.set_unread(login, cid, Some(unread)),
+    );
     app.send_chat(login, factory, cid);
     app.send_needs(login, factory);
     true

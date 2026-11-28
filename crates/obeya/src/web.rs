@@ -1258,7 +1258,7 @@ impl App {
     /// Tells the person's pages that a chat changed. A chat that cannot be
     /// read is not told; the server logs why.
     fn send_chat(&self, login: &str, factory: &str, cid: &str) {
-        let chat = self.stores.person(login).and_then(|p| p.chat(factory, cid));
+        let chat = self.stores.chat(login, factory, cid);
         match chat {
             Ok(Some(c)) => {
                 if let Some(chat) = self.summary(login, &c) {
@@ -1280,7 +1280,7 @@ impl App {
         let read = || -> Result<_, String> {
             let watched = self.stores.watched(login, factory)?;
             let p = self.stores.person(login)?;
-            let chats = p.chats(factory)?;
+            let chats = self.stores.chats(login, factory)?;
             let open = chats
                 .iter()
                 .map(|c| p.lines(&c.cid).map(|l| open_choice(&l)))
@@ -1414,14 +1414,18 @@ impl App {
         self.pending_add(login, cid, 1);
         // Kept in the file too, so a restart that cuts the work short says
         // so in the chat instead of leaving it busy.
-        let person = match self.stores.person(login) {
-            Ok(p) => {
-                self.unkept(cid, "the mark of a turn started", p.turn_started(cid));
-                Some(p)
+        let opened = match self.stores.person(login) {
+            Ok(..) => {
+                self.unkept(
+                    cid,
+                    "the mark of a turn started",
+                    self.stores.turn_started(login, cid),
+                );
+                true
             }
             Err(e) => {
                 self.unkept(cid, "the mark of a turn started", Err::<(), _>(e));
-                None
+                false
             }
         };
         self.send_chat(login, factory, cid);
@@ -1429,17 +1433,19 @@ impl App {
         let (login, factory, cid) = (login.to_owned(), factory.to_owned(), cid.to_owned());
         self.spawn(async move {
             let decision = fut.await;
-            if let Some(p) = &person {
-                app.unkept(&cid, "the mark of a turn ended", p.turn_ended(&cid));
+            if opened {
+                app.unkept(
+                    &cid,
+                    "the mark of a turn ended",
+                    app.stores.turn_ended(&login, &cid),
+                );
             }
             app.pending_add(&login, &cid, -1);
             if !app.busy(&login, &cid) {
                 app.unkept(
                     &cid,
                     "the unread mark of a reply",
-                    app.stores
-                        .person(&login)
-                        .and_then(|p| p.set_unread(&cid, Some("a reply"))),
+                    app.stores.set_unread(&login, &cid, Some("a reply")),
                 );
                 app.hub.to_person(
                     &login,
@@ -1460,14 +1466,17 @@ impl App {
     /// None when the store or the search by words cannot be read: never
     /// nothing found. A search by meaning that fails leaves out only the
     /// related hits, since the words were found without it.
-    pub(crate) fn search_messages(
+    pub fn search_messages(
         &self,
         login: &str,
         factory: &str,
         words: &str,
         limit: usize,
     ) -> Option<Vec<Hit>> {
-        let p = self.stores.person(login).ok()?;
+        // Fail closed, as the comment above promises: a person whose store
+        // cannot be opened is None before anything is asked, not an empty
+        // list that reads as nothing found. The opening is the point.
+        self.stores.person(login).ok()?;
         let mut out: Vec<Hit> = Vec::new();
         let exact = self.memory.search_words(login, words, limit * 2).ok()?;
         let near = self
@@ -1485,7 +1494,7 @@ impl App {
             let here = match alive.get(&h.cid) {
                 Some(here) => *here,
                 None => {
-                    let here = p.chat(factory, &h.cid).ok()?.is_some();
+                    let here = self.stores.chat(login, factory, &h.cid).ok()?.is_some();
                     alive.insert(h.cid.clone(), here);
                     here
                 }
