@@ -163,7 +163,10 @@ export type EditCard = { n: number; titleWas: string; title: string; was: string
 export type Local = { zone: (t: number) => number; date: (t: number) => string; hour: number; stamp: (at: string | null) => number | null; compare: (a: string, b: string) => number };
 // An island's model, as useModel hands it what it reads.
 export type Model<M> = (s: State, props: Props, now: number, z: Local) => M;
-export type Hello = { greet: string; login: string; says: string; release: string };
+// The greeting of a new chat. release asks how the next release is going,
+// by its minor, only once the releases are read and it has a title (OB-123):
+// never while they load, cannot be read, or none is planned (hard rule 4).
+export type Hello = { greet: string; login: string; says: string; release: string | null };
 export type Topic = {
   kind: string; n: number | null; epic: boolean; title: string; cid: string; helper: string; pinned: boolean;
   open: boolean; opens: string; when: string; own: boolean; busyPin: boolean; prio: number | null; logShow: boolean;

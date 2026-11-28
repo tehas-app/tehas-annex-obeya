@@ -2868,8 +2868,10 @@ function hello(c) {
   const items = [
     ["obeya-s-plan", ICON.plus, "Start a new ticket", "Describe an idea or a problem; it is written up with you.", () => wizard(c)],
     ["obeya-s-stop", ICON.bell, "What needs me?", "Decisions and approvals waiting for you.", () => ask("What needs me?", needsMe)],
-    ["obeya-s-build", ICON.flag, "How is 0.9 going?", "How far the next release has come.", () => ask("How is 0.9 going?", release)],
   ];
+  // How the next release is going, by its minor, only while its releases
+  // are read: none while they cannot be read or none is planned (OB-123).
+  if (!RELEASES_UNREAD && !NO_RELEASES) { const q = "How is " + relShort(1) + " going?"; items.push(["obeya-s-build", ICON.flag, q, "How far the next release has come.", () => ask(q, release)]); }
   for (const [cls, ic, title, sub, fn] of items) {
     const b = el("button", "obeya-start " + cls); b.type = "button";
     const i = el("span", "obeya-ic"); i.innerHTML = ic;
