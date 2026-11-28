@@ -1,0 +1,674 @@
+//! The store answers one contract, asked of the fake and the file alike
+//! (OB-77g, R7): one set of port-level cases over `&dyn Store`, each run
+//! twice, once on the tests' `FakeStore` and once on `SqliteStore` opened
+//! on a temp dir. Where the two answer differently at the port, a case
+//! here goes red; the corruption and contract tests in `store.rs` stay
+//! the file's own and are not repeated here.
+
+use obeya_port::memory::Doc;
+use obeya_port::store::{
+    Chat, ChatKind, Draft, Fail as StoreFail, LineData, Speaker, Stale, Store as StorePort, Use,
+};
+use obeya_store::SqliteStore;
+
+use crate::common::{FakeStore, NOW, TestDir};
+
+/// The cases ask both stores as one port: the fake first, then the real
+/// adapter opened on a temp dir of its own. `named` says which store an
+/// assertion names on failure.
+fn ask_both(named: fn(&dyn StorePort, &str)) {
+    let dir = TestDir::new();
+    let fake = FakeStore::new(&dir.path().join("fake-home"));
+    named(&fake, "the fake");
+    let real = SqliteStore::open(dir.path(), obeya::clock::now_ms).expect("the store opens");
+    named(&real, "the file");
+}
+
+/// A chat id the store takes: eight a's and a letter of the id's
+/// alphabet, which leaves out `i`, `l`, `o` and some digits.
+fn cid(i: usize) -> String {
+    let alphabet = ['b', 'c', 'd', 'e', 'f', 'g', 'h', 'j', 'k'];
+    format!("aaaaaaaa{}", alphabet[i - 1])
+}
+
+fn doc(factory: &str, cid: &str, text: &str) -> Doc {
+    Doc {
+        factory: factory.to_owned(),
+        cid: cid.to_owned(),
+        seq: 1,
+        at: NOW,
+        who: Speaker::Person.as_str().to_owned(),
+        text: text.to_owned(),
+    }
+}
+
+fn made(store: &dyn StorePort, factory: &str, id: &str, ticket: Option<u64>, at: i64) {
+    let made = store
+        .make_chat("alice", factory, id, ChatKind::Ticket, ticket, None, at)
+        .expect("a chat can be made");
+    assert!(made.is_some(), "the chat {id} was made");
+}
+
+fn draft() -> Draft {
+    Draft {
+        kind: "idea".to_owned(),
+        title: "A draft".to_owned(),
+        body: "Its body".to_owned(),
+        epic: None,
+        split: false,
+        subs: vec![],
+        filed: None,
+        shaped: None,
+    }
+}
+
+/// A person's chats list newest first, and a line moves its chat to the
+/// top with its version; `bump` answers once on the version it saw.
+fn case_chats_list_newest_first(store: &dyn StorePort, who: &str) {
+    made(store, "acme", &cid(1), Some(431), 100);
+    made(store, "acme", &cid(2), Some(432), 300);
+    made(store, "acme", &cid(3), Some(433), 200);
+    let listed = |store: &dyn StorePort| {
+        store
+            .chats("alice", "acme")
+            .unwrap_or_else(|e| panic!("{who}: the chats read: {e}"))
+    };
+    assert_eq!(
+        listed(store)
+            .iter()
+            .map(|c| (c.cid.as_str(), c.at, c.version))
+            .collect::<Vec<_>>(),
+        vec![
+            (cid(2).as_str(), 300, 1),
+            (cid(3).as_str(), 200, 1),
+            (cid(1).as_str(), 100, 1)
+        ],
+        "{who}: the chats list newest first"
+    );
+    assert_eq!(
+        store
+            .chat_about("alice", "acme", 431)
+            .expect("the chat about a ticket reads")
+            .map(|c| c.cid),
+        Some(cid(1)),
+        "{who}: the chat about ticket 431"
+    );
+    assert!(
+        store
+            .chat_about("alice", "acme", 999)
+            .expect("the chat about a ticket reads")
+            .is_none(),
+        "{who}: no chat is about ticket 999"
+    );
+    let (_, version) = store
+        .append(
+            "alice",
+            &cid(1),
+            400,
+            Speaker::Person,
+            "hello",
+            LineData::default(),
+        )
+        .expect("a line can be appended");
+    assert_eq!(version, 2, "{who}: the append is the chat's second version");
+    assert_eq!(
+        listed(store)
+            .iter()
+            .map(|c| (c.cid.as_str(), c.at))
+            .collect::<Vec<_>>(),
+        vec![
+            (cid(1).as_str(), 400),
+            (cid(2).as_str(), 300),
+            (cid(3).as_str(), 200)
+        ],
+        "{who}: the line moved its chat to the top"
+    );
+    assert_eq!(
+        store.bump("alice", &cid(1), 2).expect("the bump reads"),
+        Ok(3),
+        "{who}: the bump goes up on the version it saw"
+    );
+    assert_eq!(
+        store.bump("alice", &cid(1), 2).expect("the bump reads"),
+        Err(Stale::Changed(3)),
+        "{who}: a bump on a version the store left behind is stale"
+    );
+    assert_eq!(
+        store.bump("alice", &cid(9), 1).expect("the bump reads"),
+        Err(Stale::Gone),
+        "{who}: a bump on no chat is gone"
+    );
+}
+
+#[test]
+fn chats_list_newest_first_and_their_versions_move() {
+    ask_both(case_chats_list_newest_first);
+}
+
+/// A line appends in order, with the chat's at and version; a whole
+/// answer appends all its lines and bumps once.
+fn case_lines_append_in_order(store: &dyn StorePort, who: &str) {
+    made(store, "acme", &cid(1), Some(431), 100);
+    let read = |store: &dyn StorePort| {
+        store
+            .lines("alice", &cid(1))
+            .unwrap_or_else(|e| panic!("{who}: the lines read: {e}"))
+    };
+    let (line, version) = store
+        .append(
+            "alice",
+            &cid(1),
+            200,
+            Speaker::Helper,
+            "first",
+            LineData::default(),
+        )
+        .expect("a line can be appended");
+    assert_eq!(
+        (line.seq, line.at, &line.who, line.text.as_str(), version),
+        (1, 200, &Speaker::Helper, "first", 2),
+        "{who}: the appended line and the chat's new version"
+    );
+    let chat = store
+        .chat("alice", "acme", &cid(1))
+        .expect("the chat reads")
+        .expect("the chat is there");
+    assert_eq!(
+        (chat.at, chat.version),
+        (200, 2),
+        "{who}: the chat moved up"
+    );
+
+    let kept = store
+        .append_all(
+            "alice",
+            &cid(1),
+            300,
+            &[
+                (Speaker::Helper, "second", LineData::default()),
+                (Speaker::Note, "third", LineData::default()),
+            ],
+            Some((&draft(), Some("Renamed"))),
+        )
+        .expect("an answer can be appended");
+    assert_eq!(
+        kept.iter()
+            .map(|l| (l.seq, l.who.as_str(), l.text.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(2, "helper", "second"), (3, "note", "third")],
+        "{who}: the answer's lines follow in order"
+    );
+    let chat = store
+        .chat("alice", "acme", &cid(1))
+        .expect("the chat reads")
+        .expect("the chat is there");
+    assert_eq!(
+        (chat.at, chat.version),
+        (300, 3),
+        "{who}: the whole answer bumps once"
+    );
+    assert_eq!(
+        chat.title.as_deref(),
+        Some("Renamed"),
+        "{who}: the answer renamed the chat"
+    );
+    assert_eq!(
+        chat.draft,
+        Some(draft()),
+        "{who}: the answer's draft is kept"
+    );
+    assert!(!chat.kept, "{who}: a new draft is not kept");
+    assert_eq!(
+        read(store)
+            .iter()
+            .map(|l| (l.seq, l.at, l.who.as_str(), l.text.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            (1, 200, "helper", "first"),
+            (2, 300, "helper", "second"),
+            (3, 300, "note", "third"),
+        ],
+        "{who}: the lines read back in order"
+    );
+    assert_eq!(
+        store
+            .line("alice", &cid(1), 2)
+            .expect("the line reads")
+            .map(|l| l.text),
+        Some("second".to_owned()),
+        "{who}: the line of that seq reads"
+    );
+    assert!(
+        store
+            .line("alice", &cid(1), 9)
+            .expect("the line reads")
+            .is_none(),
+        "{who}: no line has that seq"
+    );
+}
+
+#[test]
+fn lines_append_in_order_and_bump_their_chat() {
+    ask_both(case_lines_append_in_order);
+}
+
+/// Every turn under way ends with one line each, marked unread, and
+/// resets, so nothing waits after it.
+fn case_cut_turns_ends_waiting_chats(store: &dyn StorePort, who: &str) {
+    made(store, "acme", &cid(1), Some(431), 100);
+    made(store, "acme", &cid(2), Some(432), 100);
+    made(store, "acme", &cid(3), Some(433), 100);
+    store.turn_started("alice", &cid(1)).expect("a turn starts");
+    store
+        .turn_started("alice", &cid(1))
+        .expect("a second turn starts");
+    store.turn_started("alice", &cid(2)).expect("a turn starts");
+    assert_eq!(
+        store
+            .turns_under_way("alice")
+            .unwrap_or_else(|e| panic!("{who}: the turns read: {e}")),
+        vec![cid(1), cid(2)],
+        "{who}: the waiting chats list in id order"
+    );
+    let ended = store
+        .cut_turns(
+            "alice",
+            500,
+            (Speaker::Note, "a turn ended", &LineData::default()),
+        )
+        .expect("the turns cut");
+    assert_eq!(
+        ended,
+        vec![cid(1), cid(2)],
+        "{who}: the cut names the chats it ended, in id order"
+    );
+    for id in [cid(1), cid(2)] {
+        let chat = store
+            .chat("alice", "acme", &id)
+            .expect("the chat reads")
+            .expect("the chat is there");
+        assert_eq!(
+            (chat.unread.as_deref(), chat.at, chat.version),
+            (Some("a reply"), 500, 2),
+            "{who}: the ended chat shows its cut line and a new version"
+        );
+        assert_eq!(
+            store
+                .lines("alice", &id)
+                .unwrap_or_else(|e| panic!("{who}: the lines read: {e}"))
+                .iter()
+                .map(|l| (l.seq, l.who.as_str(), l.text.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(1, "note", "a turn ended")],
+            "{who}: the cut line is kept last"
+        );
+    }
+    let chat = store
+        .chat("alice", "acme", &cid(3))
+        .expect("the chat reads")
+        .expect("the chat is there");
+    assert_eq!(
+        (chat.unread.as_deref(), chat.version),
+        (None, 1),
+        "{who}: a chat that never waited is left alone"
+    );
+    assert!(
+        store
+            .turns_under_way("alice")
+            .unwrap_or_else(|e| panic!("{who}: the turns read: {e}"))
+            .is_empty(),
+        "{who}: nothing waits after the cut"
+    );
+    assert_eq!(
+        store
+            .cut_turns("alice", 600, (Speaker::Note, "again", &LineData::default()))
+            .expect("the turns cut again"),
+        Vec::<String>::new(),
+        "{who}: a second cut ends nothing"
+    );
+}
+
+#[test]
+fn cut_turns_ends_every_waiting_chat_and_resets() {
+    ask_both(case_cut_turns_ends_waiting_chats);
+}
+
+/// A line's data is replaced with the chat's version up; a seq of no line
+/// changes no line and no row, and a chat that is not there answers as a
+/// write that failed.
+fn case_set_line_data_bumps_and_no_line_changes_nothing(store: &dyn StorePort, who: &str) {
+    made(store, "acme", &cid(1), Some(431), 100);
+    store
+        .append(
+            "alice",
+            &cid(1),
+            200,
+            Speaker::Helper,
+            "asked",
+            LineData::default(),
+        )
+        .expect("a line can be appended");
+    let marked = LineData {
+        failed: true,
+        ..LineData::default()
+    };
+    let version = store
+        .set_line_data("alice", &cid(1), 1, &marked)
+        .expect("the data is set");
+    assert_eq!(
+        version, 3,
+        "{who}: the data set is the chat's third version"
+    );
+    let line = store
+        .line("alice", &cid(1), 1)
+        .expect("the line reads")
+        .expect("the line is there");
+    assert!(
+        line.data.failed,
+        "{who}: the line reads back with its data set"
+    );
+    assert!(!line.data.unread(), "{who}: the data reads as its type");
+    let version = store
+        .set_line_data("alice", &cid(1), 0, &LineData::default())
+        .expect("a seq of no line is set");
+    assert_eq!(
+        version, 4,
+        "{who}: the chat still answers with a new version"
+    );
+    assert!(
+        store
+            .line("alice", &cid(1), 0)
+            .expect("the line reads")
+            .is_none(),
+        "{who}: a seq of zero is no line, never the first"
+    );
+    let line = store
+        .line("alice", &cid(1), 1)
+        .expect("the line reads")
+        .expect("the line is there");
+    assert!(
+        line.data.failed,
+        "{who}: the seq of no line changed no line"
+    );
+    assert_eq!(
+        store.set_line_data("alice", &cid(9), 1, &LineData::default()),
+        Err(StoreFail::Unwritable),
+        "{who}: a line of no chat is a write that failed"
+    );
+}
+
+#[test]
+fn set_line_data_bumps_and_a_seq_of_no_line_changes_no_row() {
+    ask_both(case_set_line_data_bumps_and_no_line_changes_nothing);
+}
+
+/// The memory index forgets one factory's chat only: rows of another
+/// factory with the same id stand, as the file's DELETE names both
+/// (OB-77g: the fake once dropped them by id alone, the drift in the
+/// final grade's verify-4, finding 3).
+fn case_forget_removes_only_that_factorys_rows(store: &dyn StorePort, who: &str) {
+    made(store, "acme", &cid(1), Some(431), 100);
+    made(store, "other", &cid(2), Some(432), 100);
+    store
+        .keep("alice", &doc("acme", &cid(1), "acme words"))
+        .expect("a line of a chat that is there is kept");
+    store
+        .keep("alice", &doc("other", &cid(2), "other words"))
+        .expect("a line of a chat that is there is kept");
+    // A row of a factory and chat the person has no chat in is not kept,
+    // as the file's keep checks both before it inserts.
+    store
+        .keep("alice", &doc("acme", &cid(2), "nowhere words"))
+        .expect("a keep of no chat answers");
+    // The pinned drift: the id of a chat of acme, named with another
+    // factory, forgets nothing of acme.
+    store
+        .forget("alice", "other", &cid(1))
+        .expect("a forget of no rows answers");
+    let kept = store
+        .kept("alice")
+        .unwrap_or_else(|e| panic!("{who}: the kept rows read: {e}"));
+    assert_eq!(
+        kept.iter()
+            .map(|d| (d.factory.as_str(), d.cid.as_str(), d.text.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("acme", cid(1).as_str(), "acme words"),
+            ("other", cid(2).as_str(), "other words")
+        ],
+        "{who}: a forget of another factory removed nothing"
+    );
+    store
+        .forget("alice", "acme", &cid(1))
+        .expect("the forget answers");
+    let kept = store
+        .kept("alice")
+        .unwrap_or_else(|e| panic!("{who}: the kept rows read: {e}"));
+    assert_eq!(
+        kept.iter()
+            .map(|d| (d.factory.as_str(), d.cid.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("other", cid(2).as_str())],
+        "{who}: the forget removed its own factory's chat only"
+    );
+    store.forget_all("alice").expect("the clearing answers");
+    assert!(
+        store
+            .kept("alice")
+            .unwrap_or_else(|e| panic!("{who}: the kept rows read: {e}"))
+            .is_empty(),
+        "{who}: the clearing left no row"
+    );
+}
+
+#[test]
+fn forget_removes_one_factorys_chat_only() {
+    ask_both(case_forget_removes_only_that_factorys_rows);
+}
+
+/// One chat id never serves a person in two factories: the second make
+/// answers none, as the id is taken, and keeping a second row under it
+/// is a write that failed, as the file's primary key says.
+fn case_one_cid_never_serves_two_factories(store: &dyn StorePort, who: &str) {
+    made(store, "acme", &cid(1), Some(431), 100);
+    assert!(
+        store.has_cid("alice", &cid(1)).expect("the id reads"),
+        "{who}: the id is taken"
+    );
+    assert_eq!(
+        store.make_chat(
+            "alice",
+            "other",
+            &cid(1),
+            ChatKind::Ticket,
+            Some(432),
+            None,
+            200
+        ),
+        Ok(None),
+        "{who}: a make over a taken id, in another factory, answers none"
+    );
+    assert!(
+        store
+            .chats("alice", "other")
+            .unwrap_or_else(|e| panic!("{who}: the chats read: {e}"))
+            .is_empty(),
+        "{who}: no chat stands in the other factory"
+    );
+    let second = Chat {
+        cid: cid(1),
+        factory: "other".to_owned(),
+        helper: "helper".to_owned(),
+        title: None,
+        kind: ChatKind::Ticket,
+        ticket: Some(432),
+        draft: None,
+        kept: false,
+        filed: None,
+        pinned_at: None,
+        unread: None,
+        at: 200,
+        version: 1,
+    };
+    assert_eq!(
+        store.add_chat("alice", &second),
+        Err(StoreFail::Unwritable),
+        "{who}: a second chat under one id is a write that failed"
+    );
+}
+
+#[test]
+fn one_cid_never_serves_two_factories() {
+    ask_both(case_one_cid_never_serves_two_factories);
+}
+
+/// A line whose chat row is not there is a write that failed, never a
+/// line kept beside nothing.
+fn case_a_line_without_its_chat_row_is_unwritable(store: &dyn StorePort, who: &str) {
+    assert_eq!(
+        store.append(
+            "alice",
+            &cid(9),
+            200,
+            Speaker::Person,
+            "hello",
+            LineData::default(),
+        ),
+        Err(StoreFail::Unwritable),
+        "{who}: a line of no chat is a write that failed"
+    );
+    assert_eq!(
+        store.append_all(
+            "alice",
+            &cid(9),
+            200,
+            &[(Speaker::Helper, "answer", LineData::default())],
+            None,
+        ),
+        Err(StoreFail::Unwritable),
+        "{who}: an answer of no chat is a write that failed"
+    );
+    assert!(
+        store
+            .lines("alice", &cid(9))
+            .unwrap_or_else(|e| panic!("{who}: the lines read: {e}"))
+            .is_empty(),
+        "{who}: the failed writes kept no line"
+    );
+}
+
+#[test]
+fn a_line_without_its_chat_row_is_unwritable() {
+    ask_both(case_a_line_without_its_chat_row_is_unwritable);
+}
+
+/// Pinned chats of a factory answer in pin order, and pins of one
+/// factory say nothing of another.
+fn case_pins_answer_in_pin_order(store: &dyn StorePort, who: &str) {
+    made(store, "acme", &cid(1), Some(431), 100);
+    made(store, "acme", &cid(2), Some(432), 100);
+    made(store, "acme", &cid(3), Some(433), 100);
+    made(store, "other", &cid(4), Some(434), 100);
+    store
+        .set_pinned("alice", &cid(1), Some(30))
+        .expect("a pin is set");
+    store
+        .set_pinned("alice", &cid(2), Some(10))
+        .expect("a pin is set");
+    store
+        .set_pinned("alice", &cid(3), Some(20))
+        .expect("a pin is set");
+    store
+        .set_pinned("alice", &cid(4), Some(15))
+        .expect("a pin is set");
+    let pins = |factory: &str| {
+        store
+            .pins("alice", factory)
+            .unwrap_or_else(|e| panic!("{who}: the pins read: {e}"))
+    };
+    assert_eq!(
+        pins("acme"),
+        vec![cid(2), cid(3), cid(1)],
+        "{who}: the pins answer in pin order"
+    );
+    assert_eq!(
+        pins("other"),
+        vec![cid(4)],
+        "{who}: another factory's pin stands alone"
+    );
+    store
+        .set_pinned("alice", &cid(2), None)
+        .expect("a pin is lifted");
+    assert_eq!(
+        pins("acme"),
+        vec![cid(3), cid(1)],
+        "{who}: the lifted pin is gone from the order"
+    );
+}
+
+#[test]
+fn pins_answer_in_pin_order() {
+    ask_both(case_pins_answer_in_pin_order);
+}
+
+/// The limits count uses since a moment, and a use of today forgets the
+/// ones two days old, as the file keeps uses for two days.
+fn case_uses_are_counted_and_old_ones_are_forgotten(store: &dyn StorePort, who: &str) {
+    store
+        .used("alice", Use::Message, 2, NOW)
+        .expect("a use is kept");
+    store
+        .used("alice", Use::Message, 3, NOW)
+        .expect("a use is kept");
+    store
+        .used("alice", Use::Tokens, 40, NOW)
+        .expect("a use is kept");
+    assert_eq!(
+        store
+            .uses_since("alice", Use::Message, NOW)
+            .unwrap_or_else(|e| panic!("{who}: the uses read: {e}")),
+        5,
+        "{who}: the messages of today count"
+    );
+    assert_eq!(
+        store
+            .uses_since("alice", Use::Tokens, NOW)
+            .unwrap_or_else(|e| panic!("{who}: the uses read: {e}")),
+        40,
+        "{who}: the tokens of today count, and no message counts as a token"
+    );
+    assert_eq!(
+        store
+            .uses_since("alice", Use::Message, NOW + 1)
+            .unwrap_or_else(|e| panic!("{who}: the uses read: {e}")),
+        0,
+        "{who}: nothing counts after it happened"
+    );
+    // Three days old: a use kept before, and one now that forgets it.
+    store
+        .used("alice", Use::Message, 7, NOW - 3 * 86_400_000)
+        .expect("an old use is kept");
+    store
+        .used("alice", Use::Message, 1, NOW)
+        .expect("a use is kept");
+    assert_eq!(
+        store
+            .uses_since("alice", Use::Message, NOW - 4 * 86_400_000)
+            .unwrap_or_else(|e| panic!("{who}: the uses read: {e}")),
+        6,
+        "{who}: the use two days past is forgotten, the rest still count"
+    );
+    store.forget_uses("alice").expect("the uses are forgotten");
+    assert_eq!(
+        store
+            .uses_since("alice", Use::Message, 0)
+            .unwrap_or_else(|e| panic!("{who}: the uses read: {e}")),
+        0,
+        "{who}: the clearing leaves nothing to count"
+    );
+}
+
+#[test]
+fn uses_are_counted_and_old_ones_are_forgotten() {
+    ask_both(case_uses_are_counted_and_old_ones_are_forgotten);
+}
