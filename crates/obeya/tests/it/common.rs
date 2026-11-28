@@ -11,6 +11,7 @@ use http_body_util::{BodyExt as _, Full};
 use hyper::{Method, Request};
 use obeya::config::{self, Config, Factory, Limits, MemoryKind, WorkshopReach};
 use obeya::web::App;
+use obeya_adapters::industry::link::Keeper;
 use obeya_adapters::industry::read;
 use obeya_adapters::memory::LocalMemory;
 use obeya_core::answers::{
@@ -2382,6 +2383,9 @@ impl World {
         let app = App::new(
             site,
             industry.clone(),
+            // The stream's policy is the adapter's, composed here as
+            // `main.rs` composes it over the real industry.
+            |i| Arc::new(Keeper::new(i)),
             model.clone(),
             memory.clone(),
             stores,
