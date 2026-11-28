@@ -330,7 +330,9 @@ export async function act(P, n, action) {
   const a = await acting(P, n, { kind: "offered", act: action });
   if (!a.ok) return P.toast(a.said);
   P.closeSheet();
-  if (P.S().cur.n !== n) P.openTicket(n);
+  // The chat's own ticket: a filed draft's presses are on the one it filed.
+  const { cur } = P.S(), c = cur.chat;
+  if ((c ? (isWizard(c) ? c.filed : c.ticket) : cur.n) !== n) P.openTicket(n);
 }
 
 /**
@@ -604,7 +606,8 @@ function askReply(P, n) {
     }
     dlg.close();
     P.closeSheet();
-    if (P.S().cur.n !== n) P.openTicket(n);
+    const { cur } = P.S(), c = cur.chat;
+    if ((c ? (isWizard(c) ? c.filed : c.ticket) : cur.n) !== n) P.openTicket(n);
   });
   dlg.replaceChildren(f);
   P.modal(dlg);
@@ -710,7 +713,8 @@ function askClose(P, n, reasons) {
       dlg.close();
       P.closeSheet();
       P.toast(a.body.said);
-      if (P.S().cur.n !== n) P.openTicket(n);
+      const { cur } = P.S(), c = cur.chat;
+      if ((c ? (isWizard(c) ? c.filed : c.ticket) : cur.n) !== n) P.openTicket(n);
       // The press that opened the dialog goes with the close, so focus goes
       // to the chat's box rather than to the page.
       P.w.setTimeout(() => /** @type {HTMLElement | null} */ (P.d.getElementById("obeya-box"))?.focus(), 0);
