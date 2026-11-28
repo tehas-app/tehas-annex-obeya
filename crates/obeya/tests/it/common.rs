@@ -884,7 +884,8 @@ impl FakeStore {
     /// Record-keeping and record-reading answer with this outcome when the
     /// play names records, and as a person's own store does otherwise.
     fn records_play(&self) -> Result<(), StoreFail> {
-        match *self.play.lock().unwrap() {
+        let play = *self.play.lock().unwrap();
+        match play {
             Some(StorePlay::Records(f)) => Err(f),
             _ => self.own(),
         }
