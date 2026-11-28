@@ -751,7 +751,10 @@ async fn press_sent(
             let Some(text) = act.text.as_deref().and_then(decide::blueprint::reply_of) else {
                 return Err(error(
                     StatusCode::BAD_REQUEST,
-                    "A reply to the planner is 1 to 4000 characters.",
+                    &format!(
+                        "A reply to the planner is 1 to {} characters.",
+                        decide::blueprint::REPLY_MAX
+                    ),
                 ));
             };
             Some(Press::Reply { text })
@@ -857,7 +860,7 @@ async fn answer_press(
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
-                "There is no such open ticket here.",
+                decide::text::NO_SUCH_OPEN_TICKET,
             ));
         }
         Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
@@ -950,7 +953,7 @@ fn press_refused(app: &App, who: &Who, f: Fail) -> Response<Out> {
                 StatusCode::CONFLICT,
                 &r.sentence_or("That press is not allowed now."),
             ),
-            Why::Missing => error(StatusCode::NOT_FOUND, "There is no such open ticket here."),
+            Why::Missing => error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
             _ => error(StatusCode::BAD_GATEWAY, super::DOWN),
         },
         Fail::Unreadable => error(StatusCode::BAD_GATEWAY, super::DOWN),
@@ -1056,7 +1059,7 @@ async fn add_text(
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
-                "There is no such open ticket here.",
+                decide::text::NO_SUCH_OPEN_TICKET,
             ));
         }
         Err(Fail::Refused(_) | Fail::Unreadable) => {
@@ -1129,7 +1132,7 @@ async fn change_text(
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
-                "There is no such open ticket here.",
+                decide::text::NO_SUCH_OPEN_TICKET,
             ));
         }
         Err(Fail::Refused(_) | Fail::Unreadable) => {
@@ -1176,7 +1179,7 @@ async fn change_text(
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
-                "There is no such open ticket here.",
+                decide::text::NO_SUCH_OPEN_TICKET,
             ));
         }
         Err(Fail::Refused(_) | Fail::Unreadable) => {

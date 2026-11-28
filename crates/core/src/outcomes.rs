@@ -15,7 +15,7 @@ pub enum Down {
     /// question (D26) it reads as `Unreachable`.
     Unheard,
     /// The person may not read the factory: industry refused a factory's
-    /// route with 403 because the tracker hides its repository from them.
+    /// route because the tracker hides its repository from them.
     NotReader,
 }
 
@@ -50,73 +50,44 @@ pub struct Refusal {
     pub said: Option<String>,
 }
 
-/// The kinds of no Obeya tells apart. Only industry's reader maps statuses
-/// to them, by `STATUSES`.
+/// The kinds of no Obeya tells apart. Only industry's reader maps its
+/// statuses to them: the core keeps no status number (R2, R4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// 400: the ask is not one industry takes.
+    /// The ask itself is wrong: not one industry takes.
     Invalid,
-    /// 401 on `take`, the one call made with no session: the code was not
-    /// taken.
+    /// The sign-in code was not taken. Obeya meets it only on `take`, the
+    /// one call made with no session.
     Denied,
-    /// 403, other than a factory the person may not read.
+    /// Industry said no to the person, other than a factory the person
+    /// may not read.
     Forbidden,
-    /// 404: no such ticket or route, or Obeya not on for the factory.
+    /// No such ticket or route, or Obeya not on for the factory.
     Missing,
-    /// 409: it changed, or it waits on something first.
+    /// It changed, or it waits on something first.
     Conflict,
-    /// 413.
+    /// What was sent is too large.
     TooLarge,
-    /// 500 or above but 504, so the standing a person had stays.
+    /// Industry itself failed, so the standing a person had stays.
     Failed,
-    /// 504: industry did not hear back from the factory in time. What was
-    /// asked may have been done, and the ticket shows it on its next look.
-    /// The standing a person had stays, as for `Failed`.
+    /// The ask outlasted its limit: industry did not hear back from the
+    /// factory in time. What was asked may have been done, and the ticket
+    /// shows it on its next look. The standing a person had stays, as for
+    /// `Failed`.
     Late,
-    /// Any other status that is not 200 or 201.
+    /// An answer that is neither a yes nor one of the kinds of no named
+    /// above.
     Other,
 }
 
-/// Industry's statuses, one for each kind of no: industry's reader reads a
-/// status into a `Why` by it. A status it does not name is `Failed` at 500
-/// or above, and `Other` below.
-const STATUSES: [(Why, u16); 8] = [
-    (Why::Invalid, 400),
-    (Why::Denied, 401),
-    (Why::Forbidden, 403),
-    (Why::Missing, 404),
-    (Why::Conflict, 409),
-    (Why::TooLarge, 413),
-    (Why::Failed, 503),
-    (Why::Late, 504),
-];
-
-impl Why {
-    fn of_status(status: u16) -> Why {
-        match STATUSES.iter().find(|(_, s)| *s == status) {
-            Some((why, _)) => *why,
-            None if status >= 500 => Why::Failed,
-            None => Why::Other,
-        }
-    }
-}
-
 impl Refusal {
+    /// A refusal by its kind and industry's own sentence, if it gave one.
+    /// The status it came from is read at the seam, in the adapter's
+    /// reader, which maps it to a `Why` (OB-77g).
     pub fn new(why: Why, said: Option<&str>) -> Refusal {
         Refusal {
             why,
             said: said.map(str::to_owned),
-        }
-    }
-
-    /// A refusal as industry gave it: the kind of no read from its status,
-    /// and its sentence. Nothing else of the answer is kept (A10). Only
-    /// industry's reader builds one this way, for a status that is no yes,
-    /// and for a 401 only on the one call made with no session.
-    pub fn answered(said: Option<String>, status: u16) -> Refusal {
-        Refusal {
-            why: Why::of_status(status),
-            said,
         }
     }
 
