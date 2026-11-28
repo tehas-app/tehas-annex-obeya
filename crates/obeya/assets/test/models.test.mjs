@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { model as side } from "../obeya-side.model.js";
-import { model as list } from "../obeya-list.model.js";
+import { model as listOf } from "../obeya-list.model.js";
 import { model as search, mark } from "../obeya-search.model.js";
 import { model as composer, suggest } from "../obeya-composer.model.js";
 import { model as chat, presses, progress, stages } from "../obeya-chat.model.js";
-import { PRESSES_UNREAD, approveOf, dropOf, landing, model as board, pressOf, refuses, rollSays, soundOffer, soundRoll } from "../obeya-board.model.js";
+import { PRESSES_UNREAD, approveOf, dropOf, landing, model as boardOf, pressOf, refuses, rollSays, soundOffer, soundRoll } from "../obeya-board.model.js";
 import { model as mega } from "../obeya-mega.model.js";
 import { model as topbar } from "../obeya-topbar.model.js";
 import { model as ticket } from "../obeya-ticket.model.js";
@@ -13,14 +13,18 @@ import { model as dock } from "../obeya-dock.model.js";
 import { model as commands } from "../obeya-commands.model.js";
 import { logOf, model as logbook } from "../obeya-log.model.js";
 import { fold, width } from "../obeya-columns.js";
-import { PULLS_UNREAD, closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
+import { DOWN, PULLS_UNREAD, closeReasons, closedOf, closedStages, otherWord, planOf, planSaid, stageNameOf, words } from "../obeya-text.js";
 import { rest } from "../obeya-fit.js";
-import { factory, plannedOf, viewOf } from "../obeya-answers.js";
+import { RELEASES, factory, plannedOf, viewOf } from "../obeya-answers.js";
 import { leftOutOf } from "../obeya-store.js";
 
 const NOW = 1_800_000_000_000, H = 3600e3;
-/** The person's zone, day and hour, fixed: UTC, a date in its own words, nine in the morning. @type {import("../obeya-types").Local} */
-const Z = { zone: () => 0, date: (t) => "the day of " + t, hour: 9 };
+/** The person's zone, day, hour and order, fixed: UTC, a date in its own words, nine in the morning, no stamp parsed, and English words in English order. @type {import("../obeya-types").Local} */
+const Z = { zone: () => 0, date: (t) => "the day of " + t, hour: 9, stamp: () => null, compare: new Intl.Collator("en").compare };
+/** The board's model as the page calls it, at the page's clock and with Local, here 0 and Z unless a test gives its own. @param {any} s @param {unknown} [p] @param {number} [now] @param {import("../obeya-types").Local} [z] */
+const board = (s, p = {}, now = 0, z = Z) => boardOf(s, p, now, z);
+/** The list's model as the page calls it, with Local, Z unless a test gives its own. @param {any} s @param {unknown} [p] @param {number} [now] @param {import("../obeya-types").Local} [z] */
+const list = (s, p = {}, now = NOW, z = Z) => listOf(s, p, now, z);
 const T = (n, title, stage, more = {}) => ({ n, title, url: "https://t.test/" + n, author: "bea", stage, kind: "", says: "", urgent: false, frozen: stage === "plan" || stage === "build", pinned: false, epic: null, isEpic: false, parts: [], release: "next", hold: null, asked: false, ...more });
 const tickets = [T(421, "Dark mode for the dashboard", "queue", { isEpic: true, parts: [424, 425] }), T(424, "Charts read in dark", "review", { epic: 421 }), T(425, "Remove the old wizard route", "review", { kind: "not_ready", epic: 421 }),
   T(431, "Index ticket titles", "stop", { release: "next" }), T(440, "Footer overlaps the chat", "build", { release: "current" }), T(409, "Labels", "ship"), T(457, "Faster first load", "queue", { release: "backlog" })];
@@ -67,6 +71,18 @@ test("list: tasks by stage, then by title, and filtered", () => {
   assert.deepEqual(t.rows.map((r) => r.cells[1]), ["Charts read in dark", "Dark mode for the dashboard", "Remove the old wizard route"]);
 });
 
+test("list: words sorted in the order the page hands it, never the browser's", () => {
+  // The model sorts by Local's compare alone: reversed, the titles come
+  // back reversed, and Swedish puts Ä after Z where English puts it with A.
+  const s = state({ tickets: [T(1, "Zebra crossing", "queue"), T(2, "Älv bridge", "queue"), T(3, "Arch", "queue")], list: { kind: "tasks", sort: "title", dir: "asc" } });
+  const titles = (/** @type {import("../obeya-types").Local} */ z) => list(s, {}, NOW, z).rows.map((r) => r.cells[1]);
+  assert.deepEqual(titles(Z), ["Älv bridge", "Arch", "Zebra crossing"]);
+  assert.deepEqual(titles({ ...Z, compare: (a, b) => Z.compare(b, a) }), ["Zebra crossing", "Arch", "Älv bridge"]);
+  assert.deepEqual(titles({ ...Z, compare: new Intl.Collator("sv").compare }), ["Arch", "Zebra crossing", "Älv bridge"]);
+  // Numbers are not words: the ticket's number sorts as a number whatever the locale.
+  assert.deepEqual(list({ ...s, list: { kind: "tasks", sort: "n", dir: "asc" } }, {}, NOW, { ...Z, compare: () => 0 }).rows.map((r) => r.cells[0]), ["#1", "#2", "#3"]);
+});
+
 test("list: a stage, a release, and every chat by age", () => {
   const r = list(state({ list: { kind: "stage", stage: "review", sort: "title", dir: "desc", filter: "dark" } }), {}, NOW);
   assert.deepEqual(r.rows.map((x) => x.cells[1]), ["Remove the old wizard route", "Charts read in dark"]);
@@ -76,6 +92,71 @@ test("list: a stage, a release, and every chat by age", () => {
   const ch = list(state({ list: { kind: "chats" } }), {}, NOW);
   assert.equal(ch.title, "All chats");
   assert.equal(ch.sort, "at");
+});
+
+test("list, mega and top bar: the releases' own sentence passes through unchanged, only a failed read is the unreadable one (OB-109)", () => {
+  const server = factory(null, { error: "Industry is planning the releases." }).releasesError;
+  assert.equal(server, "Industry is planning the releases.");
+  for (const said of [server, "The releases are not made yet."]) {
+    const p = { releases: null, releasesError: said };
+    for (const release of ["all", "next"]) assert.equal(list(state({ ...p, list: { kind: "release", release } }), {}, NOW).down, said, release);
+    assert.equal(mega(state({ ...p, mega: "milestones" }), {}, NOW).none, said);
+    const b = topbar(state(p));
+    assert.equal(b.tag, "Unreadable");
+    assert.equal(b.title, said);
+    assert.equal(b.label, "Milestones. " + said);
+  }
+  // Tickets whose places could not be read are a failed read whatever the releases say.
+  assert.equal(list(state({ placesUnread: true, list: { kind: "release", release: "all" } }), {}, NOW).down, "The releases cannot be read now.");
+});
+
+test("mega and top bar: releases that cannot be read are said so, never waited for (OB-109)", () => {
+  const said = "The releases cannot be read now.", gone = { releases: null, releasesError: factory(null, RELEASES[503]({})).releasesError };
+  const ms = mega(state({ ...gone, mega: "milestones" }), {}, NOW);
+  assert.equal(ms.ready, true);
+  assert.equal(ms.none, said);
+  const b = topbar(state(gone));
+  assert.equal(b.tag, "Unreadable");
+  assert.equal(b.word, "");
+  assert.equal(b.label, "Milestones. " + said);
+  assert.equal(b.title, said);
+  // A factory that plans none keeps industry's words; read whole, the releases as before.
+  assert.equal(mega(state({ releases: null, noReleases: "None planned.", mega: "milestones" }), {}, NOW).none, "None planned.");
+  assert.equal(mega(state({ mega: "milestones" }), {}, NOW).none, undefined);
+  assert.equal(topbar(state()).tag, "0.8");
+  assert.equal(topbar(state()).word, "Current ");
+});
+
+test("board: releases that cannot be read are said so, the factory only when it cannot be read (OB-117)", () => {
+  const said = "The releases cannot be read now.", sheet = { kind: "milestones" };
+  for (const releasesError of [factory(null, RELEASES[503]({})).releasesError, factory(null, RELEASES[502]({ error: "Busy." })).releasesError]) {
+    const b = board(state({ releases: null, releasesError, sheet }));
+    assert.deepEqual([b.error, b.loading, b.cols], [said, false, undefined]);
+  }
+  assert.equal(board(state({ readable: false, releases: null, releasesError: factory(null, RELEASES[503]({})).releasesError, sheet })).error, "Cannot read the factory now.");
+  assert.equal(board(state({ releases: null, releasesError: "", sheet })).loading, true);
+  // The server's own sentence, and releases not made yet, are said as they are.
+  for (const releasesError of [factory(null, { error: "The releases are being rebuilt." }).releasesError, factory(null, null).releasesError]) {
+    assert.ok(releasesError && releasesError !== said);
+    assert.equal(board(state({ releases: null, releasesError, sheet })).error, releasesError);
+  }
+});
+
+test("list: tickets by release whose releases cannot be read say so, never a placeholder or no release (OB-109)", () => {
+  const said = "The releases cannot be read now.", none = factory(null, RELEASES[503]({ error: "The releases cannot be read just now." }));
+  for (const release of ["all", "current"]) {
+    // The releases' read failed, and the tickets read beside them say so too.
+    for (const p of [{ releases: null, releasesError: none.releasesError }, { placesUnread: true }]) {
+      const m = list(state({ ...p, list: { kind: "release", release } }), {}, NOW);
+      assert.equal(m.down, said, release);
+      assert.deepEqual(m.rows, [], release);
+      assert.equal(m.sub, "", release);
+      assert.equal(m.title, release === "all" ? "Tickets by release" : "Current", release);
+    }
+  }
+  // Read whole, it lists by release as before; unreadable tickets are the factory's words.
+  assert.equal(list(state({ list: { kind: "release", release: "all" } }), {}, NOW).down, "");
+  assert.equal(list(state({ tickets: null, readable: false, releases: null, releasesError: none.releasesError, list: { kind: "release", release: "all" } }), {}, NOW).down, DOWN);
 });
 
 test("search: marks the match, and names the release and the chat", () => {
@@ -842,29 +923,39 @@ test("the release presses: always there, off unless they can be made, Approve on
 });
 
 test("the release roll: one quiet line under a press of a factory that rolls, nothing when it does not read (D13)", () => {
-  const now = Date.parse("2026-11-18T12:00:00Z");
+  // The page's clock and the stamps as the page parsed them (Local's
+  // stamp): fixed numbers, 2026-11-18 12:00 and 11:48 UTC.
+  const now = 1795003200000, at = "2026-11-18T11:48:00Z";
+  const z = { ...Z, stamp: (/** @type {string | null} */ s) => (s === at ? 1795002480000 : null) };
   const roll = (state, why = null, at = null, mode = "prepare", auto = false) => ({ mode, state, at, why, auto });
   const offer = (more = {}) => ({ version: "0.9.0", state: "none", prepare: { can: true, why: null }, release: { can: false, why: "Prepare the release first." }, pull: null, changes: [], notes: null, uat: null, ...more });
   const prepared = offer({ state: "prepared", prepare: { can: false, why: "A version bump waits to be released." }, release: { can: true, why: null }, pull: { number: 480, url: "https://t.test/pull/480" } });
-  const says = (o, kind = "minor") => pressOf({ minor: o, patch: o }, kind, false, now).roll;
+  const says = (o, kind = "minor") => pressOf({ minor: o, patch: o }, kind, false, now, z).roll;
   // Waiting: why, in industry's words; a why the press already says is not said twice.
   assert.equal(says(offer({ roll: roll("waiting", "#51 in 0.9 is held.") })), "Rolls on its own once it is done: #51 in 0.9 is held.");
   const off = offer({ prepare: { can: false, why: "2 tickets in 0.9 are still open." }, roll: roll("waiting", "2 tickets in 0.9 are still open.") });
   assert.deepEqual([pressOf({ minor: off, patch: off }, "minor", false, now).why, says(off)], ["2 tickets in 0.9 are still open.", "Rolls on its own once it is done."]);
   assert.equal(says(offer({ roll: roll("due") })), "Done. The version bump is prepared on the next pass.");
   // Prepared on its own: the line, and the Approve dialog says it once.
-  const auto = { ...prepared, roll: roll("prepared", null, "2026-11-18T11:48:00Z", "prepare", true) };
+  const auto = { ...prepared, roll: roll("prepared", null, at, "prepare", true) };
   assert.equal(says(auto), "Prepared on its own 12 min ago. Approve it to release.");
-  assert.equal(pressOf({ minor: auto, patch: auto }, "patch", false, now).approve.auto, "The version bump was prepared on its own 12 min ago, once the release was done.");
-  assert.equal(says({ ...prepared, roll: roll("prepared", null, "soon", "prepare", true) }), "Prepared on its own. Approve it to release.");
+  assert.equal(pressOf({ minor: auto, patch: auto }, "patch", false, now, z).approve.auto, "The version bump was prepared on its own 12 min ago, once the release was done.");
+  // A stamp missing, or one the page could not parse: the line names no
+  // time, never a made-up one. The same without the page's Local at all.
+  for (const t of [null, "soon"]) {
+    const o = { ...prepared, roll: roll("prepared", null, t, "prepare", true) };
+    assert.equal(says(o), "Prepared on its own. Approve it to release.", String(t));
+    assert.equal(pressOf({ minor: o, patch: o }, "patch", false, now, z).approve.auto, "The version bump was prepared on its own, once the release was done.", String(t));
+  }
+  assert.equal(pressOf({ minor: auto, patch: auto }, "patch", false, now).roll, "Prepared on its own. Approve it to release.");
   // A bump a person prepared, while the factory rolls, is not "on its own".
-  const own = { ...prepared, roll: roll("prepared", null, "2026-11-18T11:48:00Z") };
+  const own = { ...prepared, roll: roll("prepared", null, at) };
   assert.equal(says(own), null);
   assert.equal(pressOf({ minor: own, patch: own }, "patch", false, now).approve.auto, null);
   // Industry 2.0 says on every roll whether it prepared the bump: a roll
   // without it, or with anything but a boolean, does not read, and is
   // never taken as "on its own".
-  const bare = { mode: "prepare", state: "prepared", at: "2026-11-18T11:48:00Z", why: null };
+  const bare = { mode: "prepare", state: "prepared", at, why: null };
   for (const r of [bare, { ...auto.roll, auto: "true" }, { ...auto.roll, auto: 1 }, { ...auto.roll, auto: null }]) {
     assert.equal(soundRoll(r), false, JSON.stringify(r));
     assert.equal(says({ ...prepared, roll: r }), null, JSON.stringify(r));
@@ -881,7 +972,7 @@ test("the release roll: one quiet line under a press of a factory that rolls, no
   assert.equal(soundRoll(roll("waiting", "1.4 holds no finished ticket yet.")), true);
   assert.equal(rollSays(offer({ roll: roll("waiting", "The patch release goes first.") }), null, now), "Rolls on its own once it is done: The patch release goes first.");
   // On the board, by the page's clock.
-  const b = board(state({ releases: { ...releases, release: { minor: offer({ roll: roll("due") }), patch: auto } }, sheet: { kind: "milestones", plan: null } }), null, now);
+  const b = board(state({ releases: { ...releases, release: { minor: offer({ roll: roll("due") }), patch: auto } }, sheet: { kind: "milestones", plan: null } }), null, now, z);
   assert.deepEqual([b.presses.next.roll, b.presses.current.roll], ["Done. The version bump is prepared on the next pass.", "Prepared on its own 12 min ago. Approve it to release."]);
 });
 

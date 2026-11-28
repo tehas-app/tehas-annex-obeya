@@ -39,8 +39,9 @@ use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
 };
 use obeya_core::bridge;
+use obeya_core::decide::standing::{Heard, Shut};
 use obeya_core::decide::{self, tickets::Ticket};
-use obeya_core::outcomes::{Down, Fail, Why};
+use obeya_core::outcomes::{Down, Fail};
 use obeya_port::industry::{Industry, On};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
@@ -827,14 +828,14 @@ impl App {
             return page_missing("This address names nothing here.");
         }
         if let Ok(who) = self.who(headers)
-            && let Err(r) = self.standing(&who, factory).await
+            && let Err(shut) = self.standing(&who, factory).await
         {
-            match r.status() {
+            match shut {
                 // Signed out since: the page asks for a sign-in.
-                StatusCode::UNAUTHORIZED => {}
-                StatusCode::FORBIDDEN => return page_said(StatusCode::FORBIDDEN, NO_READ),
-                StatusCode::NOT_FOUND => return page_missing(NO_OBEYA),
-                _ => return page_said(StatusCode::BAD_GATEWAY, DOWN),
+                Shut::SignIn => {}
+                Shut::NotReader => return page_said(StatusCode::FORBIDDEN, NO_READ),
+                Shut::NoObeya => return page_missing(NO_OBEYA),
+                Shut::Down => return page_said(StatusCode::BAD_GATEWAY, DOWN),
             }
         }
         let html = assets::shell(
@@ -944,42 +945,32 @@ impl App {
         }
     }
 
-    /// What `who` may do on `factory`, from industry, kept a minute.
-    async fn standing(&self, who: &Who, factory: &str) -> Result<Standing, Response<Out>> {
+    /// What `who` may do on `factory`, from industry, kept a minute, or why
+    /// they are not let in.
+    async fn standing(&self, who: &Who, factory: &str) -> Result<Standing, Shut> {
         if !self.config.factories.contains_key(factory) {
-            return Err(error(StatusCode::NOT_FOUND, NO_OBEYA));
+            return Err(Shut::NoObeya);
         }
         let now = self.now();
         if let Some(st) = self.sessions.standing(&who.id, factory, now) {
             return gate(st);
         }
-        // Industry out of reach keeps what it last said in this session, so
-        // the person's own chats stay readable and writable; the factory's
-        // records stay unreadable, as every read of them still goes to
-        // industry. A person it never answered for is not let in.
         let on = On {
             session: &who.industry,
             factory,
         };
-        let read = match self.industry.access(on).await {
-            Ok(Access::Granted(read)) => read,
-            Err(Fail::Refused(r)) if matches!(r.why, Why::Failed | Why::Late) => {
-                return self.last_standing(who, factory);
-            }
-            Err(Fail::Down(Down::Unreachable | Down::Unheard)) => {
-                return self.last_standing(who, factory);
-            }
-            Err(Fail::Down(d)) => return Err(self.down(who, d)),
-            Ok(Access::NotServed) => return Err(error(StatusCode::NOT_FOUND, NO_OBEYA)),
-            // The tracker would not let the person see the repository: they
-            // may not read it.
-            Ok(Access::Hidden) => {
+        let read = match decide::standing::heard(self.industry.access(on).await) {
+            Heard::Granted(read) => read,
+            Heard::Last => return self.last_standing(who, factory),
+            Heard::Hidden => {
                 self.sessions.forget_standing(&who.industry, factory);
-                return Err(error(StatusCode::FORBIDDEN, NO_READ));
+                return Err(Shut::NotReader);
             }
-            // An answer that cannot be read lets no one in.
-            Err(Fail::Unreadable | Fail::Refused(_)) => {
-                return Err(error(StatusCode::BAD_GATEWAY, DOWN));
+            Heard::Shut(shut) => {
+                if shut == Shut::SignIn {
+                    self.sessions.end_industry(&who.industry);
+                }
+                return Err(shut);
             }
         };
         let st = Standing {
@@ -992,10 +983,10 @@ impl App {
         gate(st)
     }
 
-    fn last_standing(&self, who: &Who, factory: &str) -> Result<Standing, Response<Out>> {
+    fn last_standing(&self, who: &Who, factory: &str) -> Result<Standing, Shut> {
         match self.sessions.last_standing(&who.id, factory) {
             Some(st) => gate(st),
-            None => Err(error(StatusCode::BAD_GATEWAY, DOWN)),
+            None => Err(Shut::Down),
         }
     }
 
@@ -1642,11 +1633,17 @@ fn open_choice(lines: &[Line]) -> bool {
         .is_some_and(Line::open_question)
 }
 
-fn gate(st: Standing) -> Result<Standing, Response<Out>> {
-    if st.can_read {
-        Ok(st)
-    } else {
-        Err(error(StatusCode::FORBIDDEN, NO_READ))
+fn gate(st: Standing) -> Result<Standing, Shut> {
+    decide::standing::gate(st.can_read).map(|()| st)
+}
+
+/// The API's answer to a person not let into a factory.
+fn shut(s: Shut) -> Response<Out> {
+    match s {
+        Shut::SignIn => sign_in(),
+        Shut::NotReader => error(StatusCode::FORBIDDEN, NO_READ),
+        Shut::NoObeya => error(StatusCode::NOT_FOUND, NO_OBEYA),
+        Shut::Down => error(StatusCode::BAD_GATEWAY, DOWN),
     }
 }
 

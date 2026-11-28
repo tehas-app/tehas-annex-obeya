@@ -1741,9 +1741,13 @@ function busyThen(btn, label, ms, fn) {
   }, ms);
 }
 // A release chosen is busy and off until the move is made, as a press is.
+// Until then it shows the release the ticket is in now, as the built page
+// does: the one chosen shows once the move is made.
 function choose(sel, fn) {
+  const to = +sel.value;
+  for (const o of sel.options) o.selected = o.defaultSelected;
   sel.disabled = true; sel.setAttribute("aria-busy", "true");
-  setTimeout(fn, LAG.short);
+  setTimeout(() => fn(to), LAG.short);
 }
 // Placeholder rows while something loads.
 function skeleton(rows, cls) {
@@ -2517,11 +2521,11 @@ function ticketActions(n, c, row, inSheet) {
       if (inSheet) row.append(ships);
     } else {
       const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of #" + n);
-      RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
+      RELEASES.forEach(({ name, when }, k) => { const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.defaultSelected = k === ri; sel.append(o); });
       // Once moved, the ticket view closes, as after a press, but only if the
       // person is still on it: one who went elsewhere stays there.
-      sel.addEventListener("change", () => choose(sel, () => {
-        const k = +sel.value; if (sheetView === "ticket" && current === c) closeSheet();
+      sel.addEventListener("change", () => choose(sel, (k) => {
+        if (sheetView === "ticket" && current === c) closeSheet();
         moveTicket(n, k, null);
         note(AT + " moved #" + n + " to " + RELEASES[k].name.split(" ")[0], c);
         drawPresses();
@@ -2798,9 +2802,8 @@ function epicActions(t, c, row) {
     row.append(b);
   }
   const sel = el("select", "obeya-t-rel"); sel.setAttribute("aria-label", "Release of epic #" + t.n);
-  RELEASES.forEach(({ name, when }, k) => { if (!epicTakes(k, ri)) return; const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.selected = k === ri; sel.append(o); });
-  sel.addEventListener("change", () => choose(sel, () => {
-    const k = +sel.value;
+  RELEASES.forEach(({ name, when }, k) => { if (!epicTakes(k, ri)) return; const o = el("option", null, name.split(" ")[0] + " (" + when + ")"); o.value = k; o.defaultSelected = k === ri; sel.append(o); });
+  sel.addEventListener("change", () => choose(sel, (k) => {
     moveTicket(members[0], k, null);
     note(AT + " moved epic #" + t.n + " to " + RELEASES[k].name.split(" ")[0], c);
     drawPresses();
@@ -2874,6 +2877,27 @@ function hello(c) {
 }
 const needsMe = "<p>Three things need you:</p><ul><li><b>#418</b> needs a decision on how rate limits count.</li><li><b>#431</b> paused on a check.</li><li><b>#425</b> is ready to start once approved.</li></ul><p>Pick one under <b>Needs you</b> to go through it.</p>";
 const release = "<p><b>0.9 Ripeä Ilves</b>: 7 of 13 tickets finished.</p><ul><li>Dark mode needs a final review.</li><li>The ticket wizard has 3 pieces left.</li><li>Rate limits wait on one decision from you.</li></ul>";
+// /status, as the built status line says it from industry's board: the next
+// release's tickets finished of all, the urgent ones not finished, and those
+// that cannot be read, said as such and never counted as finished. The sample
+// of releases refused with the board beside the error (?sample=board-refused,
+// OB-107) is said as unread: a refusal is never read as a board (A10, hard
+// rule 4). The sample is for /status only: the built board then reads as
+// unreadable and the tickets have no places, which is not shown here, so no
+// scenario opens the board under it.
+const BOARD_REFUSED = new URLSearchParams(location.search).get("sample") === "board-refused";
+function statusLine() {
+  if (BOARD_REFUSED || NO_RELEASES) return "How the next release stands could not be read just now.";
+  const tickets = ORDER[1].filter((n) => TICKETS[n] && isOpen(n));
+  const read = tickets.filter((n) => TICKETS[n][1] !== "unread");
+  const done = read.filter((n) => TICKETS[n][1] === "ship").length;
+  let out = "**" + RELEASES[1].name + "**: " + done + " of " + tickets.length + " tickets finished.";
+  const urgent = read.filter((n) => isUrgent(n) && TICKETS[n][1] !== "ship");
+  if (urgent.length) out += " Urgent: " + urgent.map((n) => "#" + n).join(", ") + ".";
+  const unread = tickets.length - read.length + LEFT_OUT.length;
+  if (unread) out += " " + unread + (unread === 1 ? " ticket cannot" : " tickets cannot") + " be read now.";
+  return out;
+}
 function ask(q, answer) { name(q); me(q); think((c) => bot(answer, c)); }
 // A new chat takes its name from its first words.
 function name(text) {
@@ -4176,10 +4200,11 @@ function drawPipe() {
   const rel = RELEASES[1].name, cur = RELEASES[0].name;
   const segs = releaseSegs(ORDER[1]);
   const m = $("obeya-milestones"); m.replaceChildren();
-  const live = el("span", "obeya-live-tag"); live.append(el("i"), el("span", "obeya-lt-word", "Current "), document.createTextNode(cur.split(" ")[0]));
+  // Releases that cannot be read are said so, never waited for (OB-109).
+  const live = el("span", "obeya-live-tag"); live.append(el("i"), el("span", "obeya-lt-word", RELEASES_UNREAD ? "" : "Current "), document.createTextNode(RELEASES_UNREAD ? "Unreadable" : cur.split(" ")[0]));
   m.append(el("span", "obeya-nl", "Milestones"), live, el("span", "obeya-caret", "▾"));
-  m.title = "Current release: " + cur + ", released " + RELEASED_AT + ". Working on " + rel + ": " + segs.map(([, n, w]) => n + " " + w).join(", ");
-  m.setAttribute("aria-label", "Milestones. Current release: " + cur);
+  m.title = RELEASES_UNREAD ? PLACES_UNREAD : "Current release: " + cur + ", released " + RELEASED_AT + ". Working on " + rel + ": " + segs.map(([, n, w]) => n + " " + w).join(", ");
+  m.setAttribute("aria-label", "Milestones. " + (RELEASES_UNREAD ? PLACES_UNREAD : "Current release: " + cur));
   if (mega === "tasks" || mega === "milestones") drawMega();
   if (typeof drawDock === "function") drawDock();
 }
@@ -4258,6 +4283,11 @@ function megaMilestones(box) {
     box.append(megaHead("Milestones", "Below, the releases and the tickets in each.", [anchorButton("milestones"), open]), el("p", "obeya-col-none", NO_RELEASES));
     return;
   }
+  // Releases that cannot be read are said so, never waited for (OB-109).
+  if (RELEASES_UNREAD) {
+    box.append(megaHead("Milestones", "Below, the releases and the tickets in each.", [anchorButton("milestones"), open, megaButton("View all tickets", () => allReleaseTickets(null), true)]), el("p", "obeya-col-none", PLACES_UNREAD));
+    return;
+  }
   box.append(megaHead("Milestones", "Current release: " + RELEASES[0].name + ", released " + RELEASED_AT + ", which takes patches. Below, the releases and the tickets in each.",
     [anchorButton("milestones"), open, megaButton("View all tickets", () => allReleaseTickets(null), true)]));
   const grid = el("div", "obeya-mega-grid obeya-cols-3");
@@ -4291,7 +4321,10 @@ function megaMilestones(box) {
 // each card do the same without a mouse.
 let dragN = null, proposal = null;
 // The board of a factory that plans no releases: industry's sentence, and
-// nothing to drag or plan.
+// nothing to drag or plan. Releases that cannot be read
+// (?sample=releases-unread, OB-57) are shown as the built board shows them:
+// the page's sentence for a factory it cannot read, and no release or
+// column (hard rule 4).
 function drawNoBoard() {
   sheet.replaceChildren();
   settleDrag();
@@ -4302,6 +4335,7 @@ function drawNoBoard() {
   close.addEventListener("click", () => closeSheet());
   head.append(hd, close);
   const body = el("div", "obeya-sheet-body obeya-board-body");
+  if (RELEASES_UNREAD) { body.append(el("p", "obeya-no-comments", PLACES_UNREAD), el("div", "obeya-board-cols")); sheet.append(head, body); return; }
   body.append(el("p", "obeya-board-none", NO_RELEASES));
   const foot = el("div", "obeya-sheet-foot"), done = el("button", "obeya-btn", "Done"); done.type = "button";
   done.addEventListener("click", () => closeSheet());
@@ -4429,7 +4463,7 @@ function moveUnit(n, ri, dir) {
   placed(n, ri, groupMembers(n));
 }
 function drawBoard() {
-  if (NO_RELEASES) return drawNoBoard();
+  if (NO_RELEASES || RELEASES_UNREAD) return drawNoBoard();
   const keep = sheet.querySelector(".obeya-board-cols");
   const scroll = keep ? [...keep.querySelectorAll(".obeya-board-list")].map((x) => x.scrollTop) : [];
   sheet.replaceChildren();
@@ -4967,10 +5001,12 @@ function boardCard(n, ri, rank, preview, firstUnit, lastUnit) {
   return li;
 }
 // The tickets of one release, or of every release, in the sortable list.
+// Releases that cannot be read place no ticket: it says so, and lists none
+// (hard rule 4, OB-109).
 function allReleaseTickets(only) {
   const rows = [];
   RELEASES.forEach(({ name: rel }, ri) => {
-    if (only != null && ri !== only) return;
+    if (RELEASES_UNREAD || (only != null && ri !== only)) return;
     for (const n of ORDER[ri]) {
       const [title, st] = TICKETS[n], id = stageKey(st), name = stageName(st);
       rows.push({ text: n + " " + title + " " + rel + " " + name, current: isCurrent(n, false), open: () => pick({ n, title }),
@@ -4978,7 +5014,7 @@ function allReleaseTickets(only) {
         sort: { n, title, rel: ri, stage: stageIndex(id), at: age(n) } });
     }
   });
-  showList({ kind: "release", release: only == null ? "all" : RELEASES[only].when }, { title: only == null ? "Tickets by release" : RELEASES[only].name, sub: rows.length + " tickets" + (only == null ? ", in release order" : ""),
+  showList({ kind: "release", release: only == null ? "all" : RELEASES[only].when }, { title: only == null ? "Tickets by release" : RELEASES_UNREAD ? RELEASES[only].when[0].toUpperCase() + RELEASES[only].when.slice(1) : RELEASES[only].name, sub: RELEASES_UNREAD ? "" : rows.length + " tickets" + (only == null ? ", in release order" : ""), down: RELEASES_UNREAD ? PLACES_UNREAD : "",
     sort: only == null ? "rel" : "stage", rows,
     cols: [{ key: "n", label: "#", cls: "obeya-num" }, { key: "title", label: "Ticket" }, { key: "rel", label: "Release" }, { key: "stage", label: "Stage" }, { key: "at", label: "Since", cls: "obeya-n", dir: -1 }] });
 }
@@ -5375,7 +5411,7 @@ function suggestFor(c, tickets) {
 const BUILTIN = [
   { name: "new", text: "Start a new ticket", run: () => { const c = current; wizard(c); } },
   { name: "needs", text: "What needs me", run: (c) => think((c) => bot(needsMe, c)) },
-  { name: "status", text: "How the next release is going", run: (c) => think((c) => bot(release, c)) },
+  { name: "status", text: "How the next release is going", run: (c) => think((c) => bot(statusLine(), c)) },
   { name: "find", text: "Search chats and tickets: /find words", run: (c, arg) => { const q2 = $("obeya-q"); document.body.classList.add("obeya-search-open"); q2.value = arg || ""; q2.focus(); q2.dispatchEvent(new Event("input")); } },
   { name: "define", text: "Define a command: /define name: what it does", run: (c, arg) => defineFromChat(c, arg) },
   { name: "commands", text: "See and manage commands", run: () => showCommands() },
