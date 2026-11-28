@@ -7,22 +7,27 @@
 //! The samples in `tests/industry-samples/` are industry's own answers, made
 //! by its tests; Obeya's tests parse every one of them through these types.
 
-pub mod console;
-pub mod fields;
-pub mod flow;
-pub mod hints;
-pub mod list;
-pub mod moves;
-pub mod offers;
-pub mod plan;
-pub mod presses;
-pub mod releases;
-pub mod report;
-pub mod skills;
-pub mod small;
-pub mod ticket;
-pub mod view;
-pub mod wire;
+// Each answer item is reachable by one public path only: the flat
+// `answers::X` face the whole codebase already uses (OB-77g, R1 and R5).
+// The modules are private and their items are re-exported here; the files
+// are how this module is kept readable, not paths of their own. Serde
+// does not read paths, so the wire shape is untouched by this.
+mod console;
+mod fields;
+mod flow;
+mod hints;
+mod list;
+mod moves;
+mod offers;
+mod plan;
+mod presses;
+mod releases;
+mod report;
+mod skills;
+mod small;
+mod ticket;
+mod view;
+mod wire;
 
 pub use console::*;
 pub use fields::*;
