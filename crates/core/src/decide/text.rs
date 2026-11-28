@@ -74,9 +74,41 @@ pub const CHANGE_ENDS_GO_AHEAD: &str = "Changing the ticket's text ends any earl
 /// The most characters a ticket's title has, on one line, as industry
 /// takes it: a draft's, a sub-ticket's and a change's limit.
 pub const TITLE_CHARS: usize = 256;
+/// The most characters a ticket's text has, grouped as a sentence writes
+/// it, as a literal: the tool's words for the model are a `&'static str`
+/// and are built from it with `concat!`, as [`point_chars!`] is. Code
+/// reads [`TEXT_CHARS`], which this digit is read from.
+#[macro_export]
+macro_rules! text_chars {
+    () => {
+        "20,000"
+    };
+}
 /// The most characters a ticket's text has: a draft's, a sub-ticket's and
 /// a change's limit, under industry's 60,000 bytes.
-pub const TEXT_CHARS: usize = 20_000;
+pub const TEXT_CHARS: usize = grouped_digits(text_chars!());
+/// Obeya's own no when the ticket a press or a view goes to is not open
+/// here: the one sentence, said the same way by every route (R1).
+pub const NO_SUCH_OPEN_TICKET: &str = "There is no such open ticket here.";
+
+/// The digits of a grouped count as a number: `20,000` becomes `20000`.
+const fn grouped_digits(grouped: &str) -> usize {
+    let bytes = grouped.as_bytes();
+    let mut n = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b != b',' {
+            assert!(
+                b.is_ascii_digit(),
+                "a grouped count holds only digits and commas"
+            );
+            n = n * 10 + (b - b'0') as usize;
+        }
+        i += 1;
+    }
+    n
+}
 
 /// Whether `title` is one line of 1 to [`TITLE_CHARS`] characters.
 pub fn is_title(title: &str) -> bool {

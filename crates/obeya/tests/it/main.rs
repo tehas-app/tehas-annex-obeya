@@ -32,5 +32,6 @@ mod row_flags;
 mod serve;
 mod shaped;
 mod store;
+mod store_parity;
 mod turn;
 mod web;

@@ -694,7 +694,7 @@ async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
         },
     };
     let Some(t) = known else {
-        return error(StatusCode::NOT_FOUND, "There is no such open ticket here.");
+        return error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET);
     };
     let kind = if t.is_epic {
         ChatKind::Epic
@@ -744,7 +744,7 @@ async fn session_log(app: &Arc<App>, who: &Who, f: &str, n: u64, q: Option<&str>
             None => error(StatusCode::BAD_GATEWAY, super::DOWN),
         },
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
-            error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
+            error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET)
         }
         Err(Fail::Down(d)) => app.down(who, d),
         Err(Fail::Unreadable | Fail::Refused(_)) => error(StatusCode::BAD_GATEWAY, super::DOWN),
@@ -762,7 +762,7 @@ async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
             ok(&chat::with_stage(app, f, n, &a.read.state, a.doc))
         }
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
-            error(StatusCode::NOT_FOUND, "There is no such open ticket here.")
+            error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET)
         }
         Err(Fail::Down(d)) => app.down(who, d),
         Err(Fail::Unreadable | Fail::Refused(_)) => error(StatusCode::BAD_GATEWAY, super::DOWN),
@@ -1019,7 +1019,9 @@ fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let Some(mut d) = c.draft.clone().filter(|d| d.filed.is_none()) else {
+    // An unreadable draft is none to this press, as the chat's view alone
+    // says it is unreadable (OB-73).
+    let Some(mut d) = c.draft().cloned().filter(|d| d.filed.is_none()) else {
         return error(
             StatusCode::CONFLICT,
             "There is no draft to change in this chat.",
@@ -1101,7 +1103,7 @@ async fn file(
             "You cannot file tickets for this factory.",
         );
     }
-    let Some(d) = c.draft.clone().filter(|d| d.filed.is_none()) else {
+    let Some(d) = c.draft().cloned().filter(|d| d.filed.is_none()) else {
         return error(
             StatusCode::CONFLICT,
             "There is nothing to file in this chat.",
@@ -1222,7 +1224,7 @@ fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         Ok(v) => v,
         Err(r) => return r,
     };
-    if c.draft.clone().is_none_or(|d| d.filed.is_some()) {
+    if c.draft().is_none_or(|d| d.filed.is_some()) {
         return error(
             StatusCode::CONFLICT,
             "There is no draft to keep in this chat.",
@@ -1693,7 +1695,7 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
 /// would not change the rest.
 fn comment_refused(r: &Refusal) -> R {
     match r.why {
-        Why::Missing => error(StatusCode::NOT_FOUND, "There is no such open ticket here."),
+        Why::Missing => error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
         Why::Invalid | Why::Forbidden | Why::Conflict | Why::TooLarge => error(
             StatusCode::CONFLICT,
             &r.sentence_or("That is not allowed now."),
