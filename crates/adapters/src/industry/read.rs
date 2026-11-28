@@ -30,6 +30,31 @@ enum Caller {
     Factory,
 }
 
+/// Industry's statuses, one for each kind of no: the reader reads a status
+/// into a `Why` by it. A status it does not name is `Failed` at 500 or
+/// above, and `Other` below. The statuses are industry's word, so the
+/// number is read here at the seam and never crosses into the core's
+/// outcomes (R2, R4, OB-77g).
+const STATUSES: [(Why, u16); 8] = [
+    (Why::Invalid, 400),
+    (Why::Denied, 401),
+    (Why::Forbidden, 403),
+    (Why::Missing, 404),
+    (Why::Conflict, 409),
+    (Why::TooLarge, 413),
+    (Why::Failed, 503),
+    (Why::Late, 504),
+];
+
+/// The kind of no an industry status names.
+fn why_of_status(status: u16) -> Why {
+    match STATUSES.iter().find(|(_, s)| *s == status) {
+        Some((why, _)) => *why,
+        None if status >= 500 => Why::Failed,
+        None => Why::Other,
+    }
+}
+
 /// The status table, for every route: industry's document on a yes, the
 /// outcome on anything else. A yes that is not JSON is `Fail::Unreadable`;
 /// a no that is not JSON is still the no, saying nothing. A no keeps its
@@ -56,7 +81,12 @@ fn table(caller: Caller, status: u16, bytes: &[u8]) -> Result<Verbatim, Fail> {
     if status == 200 || status == 201 {
         return doc;
     }
-    Err(Fail::Refused(Refusal::answered(said, status)))
+    // A refusal keeps its kind and its sentence alone (A10): the status is
+    // read into a `Why` here, at the seam, and does not travel further.
+    Err(Fail::Refused(Refusal::new(
+        why_of_status(status),
+        said.as_deref(),
+    )))
 }
 
 /// A yes read as `T`, or unreadable: never guessed.
