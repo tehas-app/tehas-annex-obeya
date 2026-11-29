@@ -69,12 +69,19 @@ struct Gate {
     came: UnboundedReceiver<bool>,
 }
 
+/// Where a fake lets a test step in.
+type Step = Mutex<Option<Arc<dyn Fn() + Send + Sync>>>;
+
 impl Gate {
     fn new(w: &World, runtime: Vec<ThreadId>) -> Gate {
+        Gate::at(&w.store.at_files, runtime)
+    }
+
+    fn at(step: &Step, runtime: Vec<ThreadId>) -> Gate {
         let open = Arc::new((Mutex::new(false), Condvar::new()));
         let (say, came) = unbounded_channel();
         let gate = Arc::clone(&open);
-        *w.store.at_files.lock().unwrap() = Some(Arc::new(move || {
+        *step.lock().unwrap() = Some(Arc::new(move || {
             let on_runtime = runtime.contains(&std::thread::current().id());
             let _ = say.send(on_runtime);
             if !on_runtime {
@@ -182,33 +189,48 @@ async fn another_request_is_answered_while_a_file_call_is_held() {
 async fn a_removal_whose_caller_goes_away_still_ends_and_tells_the_pages_once() {
     for call in [Call::Remove, Call::Clear] {
         let (w, cookie, cid) = alice().await;
-        let mut live = crate::web::stream(&w, &cookie).await;
-        let mut gate = Gate::new(&w, one_workers_threads().await);
-        let held = asked(call, &w, &cookie, &cid);
-        gate.comes_off_the_runtime(&format!("{call:?}")).await;
-        held.abort();
-        assert!(
-            held.await.unwrap_err().is_cancelled(),
-            "{call:?}: the caller has gone"
-        );
-        gate.open();
-        let settled = tokio::time::timeout(LIMIT, w.app.settled()).await;
-        assert!(settled.is_ok(), "{call:?}: it ends");
-        let r = w
-            .call(
-                Method::GET,
-                &format!("{F}/chats/{cid}"),
-                None,
-                Some(&cookie),
-            )
-            .await;
-        assert_eq!(r.status, 404, "{call:?}: the chat is gone: {}", r.text);
-        let (said, _) = crate::web::heard(&mut live).await;
-        let gone = said
-            .iter()
-            .filter(|e| e.event == "gone" && e.data["cid"] == cid.as_str());
-        assert_eq!(gone.count(), 1, "{call:?}: the pages are told once");
+        let gate = Gate::new(&w, one_workers_threads().await);
+        ends_without_its_caller(call, &w, &cookie, &cid, gate).await;
     }
+}
+
+/// The same, gone while memory forgets: the store's part still follows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_removal_whose_caller_goes_away_as_memory_forgets_still_removes() {
+    for call in [Call::Remove, Call::Clear] {
+        let (w, cookie, cid) = alice().await;
+        let gate = Gate::at(&w.memory.at_forget, one_workers_threads().await);
+        ends_without_its_caller(call, &w, &cookie, &cid, gate).await;
+    }
+}
+
+async fn ends_without_its_caller(
+    call: Call,
+    w: &Arc<World>,
+    cookie: &str,
+    cid: &str,
+    mut gate: Gate,
+) {
+    let mut live = crate::web::stream(w, cookie).await;
+    let held = asked(call, w, cookie, cid);
+    gate.comes_off_the_runtime(&format!("{call:?}")).await;
+    held.abort();
+    assert!(
+        held.await.unwrap_err().is_cancelled(),
+        "{call:?}: the caller has gone"
+    );
+    gate.open();
+    let settled = tokio::time::timeout(LIMIT, w.app.settled()).await;
+    assert!(settled.is_ok(), "{call:?}: it ends");
+    let r = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(cookie))
+        .await;
+    assert_eq!(r.status, 404, "{call:?}: the chat is gone: {}", r.text);
+    let (said, _) = crate::web::heard(&mut live).await;
+    let gone = said
+        .iter()
+        .filter(|e| e.event == "gone" && e.data["cid"] == cid);
+    assert_eq!(gone.count(), 1, "{call:?}: the pages are told once");
 }
 
 // The places: how many file calls use a thread, and how the rest wait.

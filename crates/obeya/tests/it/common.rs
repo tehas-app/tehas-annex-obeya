@@ -732,6 +732,8 @@ pub struct FakeMemory {
     play: Mutex<Option<MemoryPlay>>,
     /// How many calls memory heard.
     pub heard: AtomicUsize,
+    /// What forgetting a chat, or everything, does first.
+    pub at_forget: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl FakeMemory {
@@ -740,6 +742,14 @@ impl FakeMemory {
             local: LocalMemory::new(index),
             play: Mutex::new(None),
             heard: AtomicUsize::new(0),
+            at_forget: Mutex::new(None),
+        }
+    }
+
+    fn reach_forget(&self) {
+        let at = self.at_forget.lock().unwrap().clone();
+        if let Some(f) = at {
+            f();
         }
     }
 
@@ -798,11 +808,13 @@ impl Memory for FakeMemory {
     }
 
     fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+        self.reach_forget();
         self.hear()?;
         self.local.remove(login, factory, cid)
     }
 
     fn clear(&self, login: &str) -> Result<(), memory::Fail> {
+        self.reach_forget();
         self.hear()?;
         self.local.clear(login)
     }
