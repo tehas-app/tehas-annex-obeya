@@ -107,7 +107,7 @@ async fn keep_up(
         // An ask that hangs, as when industry takes the connection and never
         // answers, is told as out of reach once `HANG` has passed. The ask
         // borrows who it asks as only while it is in flight.
-        let answered = {
+        let answered = while_held(&link, async {
             let on = On {
                 session: &asked,
                 factory: &factory,
@@ -117,12 +117,13 @@ async fn keep_up(
             tokio::select! {
                 a = &mut ask => a,
                 () = tokio::time::sleep(HANG) => {
-                    if link.send(Link::Out).await.is_err() {
-                        return;
-                    }
+                    let _ = link.send(Link::Out).await;
                     ask.await
                 }
             }
+        });
+        let Some(answered) = answered.await else {
+            return;
         };
         match answered {
             // Only this session is over: the shell ends it, and says
@@ -143,7 +144,10 @@ async fn keep_up(
                 if link.send(Link::Out).await.is_err() {
                     return;
                 }
-                tokio::time::sleep(backoff).await;
+                let wait = tokio::time::sleep(backoff);
+                if while_held(&link, wait).await.is_none() {
+                    return;
+                }
                 backoff = (backoff * 2).min(LONGEST);
             }
             Ok(hints) => {
@@ -188,11 +192,28 @@ async fn keep_up(
                     drops = drops.after(opened, start.elapsed(), STEADY);
                 }
                 if dropped && !settled {
-                    rest(&link, &drops, backoff, start).await;
+                    let wait = rest(&link, &drops, backoff, start);
+                    if while_held(&link, wait).await.is_none() {
+                        return;
+                    }
                     backoff = (backoff * 2).min(LONGEST);
                 }
             }
         }
+    }
+}
+
+/// What `wait` comes to, or none as soon as the shell lets the feed go:
+/// `wait` is then dropped, and an ask in it with it. Every wait here that
+/// the feed's end does not end by itself goes through this. Room to say
+/// something and the shell's words do end with the feed. `wait` is looked
+/// at first, so an ask is always made once it is begun: the check before
+/// it is what keeps one from being made for a feed let go.
+async fn while_held<T>(link: &mpsc::Sender<Link>, wait: impl Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        biased;
+        done = wait => Some(done),
+        () = link.closed() => None,
     }
 }
 
