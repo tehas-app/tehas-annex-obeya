@@ -208,4 +208,38 @@ mod tests {
         assert_eq!(f.plain("nul"), "none");
         assert_eq!(f.plain("missing"), "none");
     }
+
+    #[test]
+    fn a_flow_kinds_parts_are_read_from_the_fields_handed_in() {
+        let mut f = Fields::parse(
+            r#"{"press_kind":"answer","choice":null,"words":["raw"],"wrote":{"what":"comment"},"refused":7}"#,
+        );
+        let press = |words: &str| {
+            Some(FlowParts::Press {
+                press_kind: Some(NamedPart {
+                    name: "press_kind",
+                    says: "answer".to_owned(),
+                }),
+                choice: None,
+                words: words.to_owned(),
+                wrote: Some(WrotePart {
+                    what: "comment".to_owned(),
+                    url: "none".to_owned(),
+                }),
+                refused: Some("7".to_owned()),
+            })
+        };
+        assert_eq!(FlowKind::Press.parts(&f), press(r#"["raw"]"#));
+        // Read again each time, so masked fields give masked parts.
+        f.mask(&|_| false, "", &|s| s.replace("raw", "x"));
+        assert_eq!(FlowKind::Press.parts(&f), press(r#"["x"]"#));
+        // Fields of another kind are not read, and none of an unknown one.
+        assert_eq!(
+            FlowKind::StateNow.parts(&f),
+            Some(FlowParts::StateNow {
+                state: "none".to_owned()
+            })
+        );
+        assert_eq!(FlowKind::of("moved").parts(&f), None);
+    }
 }
