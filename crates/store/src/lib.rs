@@ -333,6 +333,20 @@ impl Points {
         Ok(())
     }
 
+    /// Before the sync of `add_file`'s file: it fails, once, when set to.
+    fn syncing_file(&self) -> std::io::Result<()> {
+        self.syncing.reach();
+        Points::cut(&self.cut_sync)
+    }
+
+    /// A sync that `cut` says fails fails, once.
+    fn cut(cut: &AtomicBool) -> std::io::Result<()> {
+        if cut.swap(false, Ordering::SeqCst) {
+            return Err(std::io::Error::other("the point cut the sync"));
+        }
+        Ok(())
+    }
+
     /// A row with no chat, its check put off until the COMMIT, which SQLite
     /// itself then refuses.
     fn committing(&self, db: &Connection) -> rusqlite::Result<()> {

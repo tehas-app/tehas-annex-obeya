@@ -253,13 +253,16 @@ only that way.
   They change bytes only while the person's connection and SQLite's write
   lock are free: first a check in a transaction that is always rolled
   back, then the bytes, then one transaction that checks again and
-  commits. The check does not find every failure of the SQL. A removal
-  that fails after its bytes began to go keeps its rows, says it failed,
-  and a retry finishes. Bytes with no row can be left by an upload that
-  fails twice in a row (its write or its row, then its cleanup), or that
-  meets a crash or a panic, and by an older Obeya or one from before this
-  lock. A clearing takes them with the folder, if it can; an older Obeya
-  can write more after that.
+  commits. An upload's bytes are synced to the disk in its bytes step,
+  under the files lock and with the connection free, before its row
+  commits. A sync that fails is not tried again: the file is deleted and
+  the upload fails, with no row. The check does not find every failure of
+  the SQL. A removal that fails after its bytes began to go keeps its
+  rows, says it failed, and a retry finishes. Bytes with no row can be
+  left by an upload that fails twice in a row (its write, its sync or its
+  row, then its cleanup), or that meets a crash or a panic, and by an
+  older Obeya or one from before this lock. A clearing takes them with
+  the folder, if it can; an older Obeya can write more after that.
 - A chat made after a clearing has listed the chats, and before its
   commit, goes with the others, and its page is not told. From then on,
   each of the page's calls on it answers 404 and writes nothing

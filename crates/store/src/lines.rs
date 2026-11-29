@@ -337,12 +337,14 @@ impl Person {
     /// Keeps an attachment: its bytes in the person's folder, then its row
     /// (`change_files`). The row is tried first, so one that is refused
     /// then, as for a chat that is gone, writes no bytes. The row is kept
-    /// only once the bytes are whole, so no reader finds it without them. A
-    /// file this call made is deleted again when its write fails, or its
-    /// row does after it. Its bytes can still be left with no row:
+    /// only once the bytes are whole and synced to the disk, so no reader
+    /// finds it without them. A file this call made is
+    /// deleted again when its write or its sync fails, or its row does after
+    /// it. Its bytes can still be left with no row:
     ///
-    /// - after two failures in a row: the write or the row fails, and then
-    ///   that delete fails, or the rollback that must come before it;
+    /// - after two failures in a row: the write, the sync or the row fails,
+    ///   and then that delete fails, or the rollback that must come before
+    ///   it;
     /// - after a crash or a panic before the COMMIT;
     /// - by an older Obeya that shares the store, which takes no files lock
     ///   and does not delete them.
@@ -400,6 +402,18 @@ impl Person {
                     std::io::Write::write_all(&mut f, bytes)
                 };
                 if write().is_err() {
+                    take_back();
+                    return Err(StoreFail::Unwritable);
+                }
+                // On the disk before the row is kept, and with the
+                // connection free. A sync that failed is not tried again,
+                // since a second one can say it worked with the bytes lost.
+                let sync = || {
+                    #[cfg(test)]
+                    self.points.syncing_file()?;
+                    f.sync_all()
+                };
+                if sync().is_err() {
                     take_back();
                     return Err(StoreFail::Unwritable);
                 }
