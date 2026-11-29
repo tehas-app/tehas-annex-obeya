@@ -136,7 +136,40 @@ const SECURE_COOKIE: &str = "__Host-obeya_session";
 /// page holds whole already, so a trickle is a stalled client and a stalled
 /// client is let go rather than held (R6: the limit sits in the serving
 /// code, and one named outcome comes out of it). The answer is a plain 408.
-const BODY_LIMIT: Duration = Duration::from_secs(30);
+/// One body may take longer: a file's upload that keeps coming at a steady
+/// rate, in one of [`SLOW_UPLOADS`] places, within the limits of
+/// [`decide::limits::upload_end`] (F3), so a whole file is not refused on a
+/// slow line. It too ends 30 s after its last data, and never before 30 s.
+const BODY_LIMIT: Duration = Duration::from_millis(decide::limits::BODY_MS);
+
+/// How many uploads may be read past [`BODY_LIMIT`] at once, for the whole
+/// Obeya: a judgement, not a measurement. Each holds a connection and up to
+/// a body's 14 MiB for at most the upload's cap (254 s), so eight hold at
+/// most eight of [`MAX_CONNS`] and 112 MiB. Past them an upload is read
+/// within [`BODY_LIMIT`], as every body was before: never refused, never
+/// queued.
+const SLOW_UPLOADS: usize = 8;
+
+/// Which time limit a body is read within.
+enum Within {
+    /// [`BODY_LIMIT`]: every body but a steady upload's.
+    Body,
+    /// An upload's longer limit ([`decide::limits::upload_end`]), in one of
+    /// the [`SLOW_UPLOADS`] places. The place is held as long as this is,
+    /// so it is given back when the read ends, however it ends: a panic and
+    /// a request that goes away drop it too.
+    Upload(tokio::sync::OwnedSemaphorePermit),
+}
+
+/// Why a body was not read.
+enum Unread {
+    /// More than its route takes, or a read that failed: one answer for
+    /// both, as before F3.
+    TooLarge,
+    /// Past its time limit: for an upload's longer one, how long it was
+    /// read and the rule that ended it.
+    Late(Option<(Duration, decide::limits::UploadCut)>),
+}
 
 /// How many connections Obeya serves at once. A page opens its feeds, its
 /// live stream and its assets together, and a browser gives one origin six
@@ -245,6 +278,8 @@ pub struct App {
     /// once it has been: what a page opened since is told after its hello.
     reach: Mutex<HashMap<(String, String), bool>>,
     tasks: Arc<AtomicUsize>,
+    /// The [`SLOW_UPLOADS`] places for uploads read past [`BODY_LIMIT`].
+    slow_uploads: Arc<tokio::sync::Semaphore>,
     key: Option<Secret>,
     /// The header industry's calls to the bridge carry the key in. Without
     /// it the bridge admits no one.
@@ -522,6 +557,84 @@ fn not_found() -> Response<Out> {
     )
 }
 
+/// An upload's body, read frame by frame within `max` and within its
+/// longer time limit, which [`decide::limits::upload_end`] works out again
+/// after each frame with data in it: a frame with none is not progress.
+/// It keeps only the bytes that came, so a length the request claims sets
+/// nothing aside. A size failure or a read error is [`Unread::TooLarge`],
+/// as a body read whole says it.
+async fn upload_body<B>(body: B, max: usize) -> Result<Bytes, Unread>
+where
+    B: Body,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    use bytes::Buf as _;
+    let limit = u64::try_from(max).unwrap_or(u64::MAX);
+    let mut body = std::pin::pin!(Limited::new(body, max));
+    let start = tokio::time::Instant::now();
+    let mut got: u64 = 0;
+    let mut parts: Vec<Bytes> = Vec::new();
+    let mut end = decide::limits::upload_end(0, got, limit);
+    loop {
+        // A deadline past what the clock can hold is no deadline.
+        let deadline = start.checked_add(Duration::from_millis(end.0));
+        let late = async {
+            match deadline {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        let frame = tokio::select! {
+            biased;
+            () = late => return Err(Unread::Late(Some((start.elapsed(), end.1)))),
+            frame = body.frame() => frame,
+        };
+        let data = match frame {
+            None => break,
+            Some(Err(_)) => return Err(Unread::TooLarge),
+            Some(Ok(frame)) => match frame.into_data() {
+                Ok(data) => data,
+                Err(_) => continue,
+            },
+        };
+        let n = data.remaining();
+        if n == 0 {
+            continue;
+        }
+        let mut data = data;
+        parts.push(data.copy_to_bytes(n));
+        got = got.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+        end = decide::limits::upload_end(ms_up(start.elapsed()), got, limit);
+    }
+    Ok(match parts.len() {
+        1 => parts.swap_remove(0),
+        _ => {
+            let mut all = bytes::BytesMut::with_capacity(usize::try_from(got).unwrap_or(max));
+            for part in parts {
+                all.extend_from_slice(&part);
+            }
+            all.freeze()
+        }
+    })
+}
+
+/// A time in whole milliseconds, rounded up, so the 30 s with no data are
+/// never counted from before the data came.
+fn ms_up(d: Duration) -> u64 {
+    let ms = d.as_millis() + u128::from(!d.subsec_nanos().is_multiple_of(1_000_000));
+    u64::try_from(ms).unwrap_or(u64::MAX)
+}
+
+/// Which limit ended an upload's read, as the log says it.
+fn cut_words(cut: decide::limits::UploadCut) -> String {
+    use decide::limits::{UPLOAD_RATE, UploadCut};
+    match cut {
+        UploadCut::Quiet => format!("no data for {}s", BODY_LIMIT.as_secs()),
+        UploadCut::Slow => format!("slower than {} kbit/s", UPLOAD_RATE * 8 / 1024),
+        UploadCut::Cap => "at the most an upload may take".to_owned(),
+    }
+}
+
 fn segments(path: &str) -> Vec<&str> {
     path.strip_prefix('/').unwrap_or(path).split('/').collect()
 }
@@ -612,6 +725,7 @@ impl App {
             upstreams: Mutex::new(HashSet::new()),
             reach: Mutex::new(HashMap::new()),
             tasks: Arc::new(AtomicUsize::new(0)),
+            slow_uploads: Arc::new(tokio::sync::Semaphore::new(SLOW_UPLOADS)),
             key,
             bridge_header: None,
             fixture: None,
@@ -853,7 +967,7 @@ impl App {
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
-                let raw = match self.body(req.into_body(), max).await {
+                let raw = match self.body(req.into_body(), max, Within::Body).await {
                     Ok(raw) => raw,
                     Err(r) => return kit(r),
                 };
@@ -878,32 +992,63 @@ impl App {
         kit(r)
     }
 
-    /// One request's body, read whole within `max` and within
-    /// [`BODY_LIMIT`], or the answer to give instead: too large, or too
+    /// The time limit for an upload that may be slow: the longer one while
+    /// one of the [`SLOW_UPLOADS`] places is free, taken without waiting,
+    /// and [`BODY_LIMIT`] when none is.
+    fn upload_limit(&self) -> Within {
+        Arc::clone(&self.slow_uploads)
+            .try_acquire_owned()
+            .map_or(Within::Body, Within::Upload)
+    }
+
+    /// One request's body, read whole within `max` and within the time
+    /// limit `within`, or the answer to give instead: too large, or too
     /// slow. Effects at the edge (R3): everything that decides on a body
     /// reads the bytes handed here, so no route can buffer past the cap of
     /// its own last word, and none can wait on a stalled client.
-    async fn body<B>(&self, body: B, max: usize) -> Result<Bytes, Response<Out>>
+    async fn body<B>(&self, body: B, max: usize, within: Within) -> Result<Bytes, Response<Out>>
     where
         B: Body + Send + 'static,
         B::Data: Send,
         B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
-        let read = async {
-            Limited::new(body, max)
-                .collect()
-                .await
-                .map(|b| b.to_bytes())
-                .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)
+        let read = match within {
+            Within::Body => {
+                let read = async {
+                    Limited::new(body, max)
+                        .collect()
+                        .await
+                        .map(|b| b.to_bytes())
+                        .map_err(|_| Unread::TooLarge)
+                };
+                tokio::time::timeout(BODY_LIMIT, read)
+                    .await
+                    .unwrap_or(Err(Unread::Late(None)))
+            }
+            Within::Upload(place) => {
+                let read = upload_body(body, max).await;
+                drop(place);
+                read
+            }
         };
-        match tokio::time::timeout(BODY_LIMIT, read).await {
-            Ok(Ok(raw)) => Ok(raw),
-            Ok(Err(status)) => Err(error(status, "That is more than one press may send.")),
-            Err(_) => {
-                self.warn(format_args!(
-                    "a read stopped within {}s",
-                    BODY_LIMIT.as_secs()
-                ));
+        match read {
+            Ok(raw) => Ok(raw),
+            Err(Unread::TooLarge) => Err(error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "That is more than one press may send.",
+            )),
+            Err(Unread::Late(how)) => {
+                match how {
+                    None => self.warn(format_args!(
+                        "a read stopped within {}s",
+                        BODY_LIMIT.as_secs()
+                    )),
+                    Some((after, cut)) => self.warn(format_args!(
+                        "an upload's read stopped after {}s: {}",
+                        after.as_secs(),
+                        cut_words(cut)
+                    )),
+                }
                 Err(error(
                     StatusCode::REQUEST_TIMEOUT,
                     "That took too long to send.",

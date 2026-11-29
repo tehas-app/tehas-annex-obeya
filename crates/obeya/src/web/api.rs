@@ -20,7 +20,7 @@ use super::requests::{
     MoveBody, PinBody, PressAsk, PressLineBody, ReleaseBody, RemoveBody, ReportBody, SayBody,
     SessionAsk, ShareBody, TicketAct, UploadBody, Versioned,
 };
-use super::{App, Out, Who, error, json_reply, ok, sign_in, store_failed};
+use super::{App, Out, Who, Within, error, json_reply, ok, sign_in, store_failed};
 use crate::config::Limits;
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::turn::{self, Mode};
@@ -122,7 +122,7 @@ where
     // make Obeya hold 14 MiB. The sign-in asks first because it is the
     // route with no person yet; its body is the small code and verifier.
     if let (&Method::POST, ["session"]) = (method, s.as_slice()) {
-        let raw = match app.body(body, max).await {
+        let raw = match app.body(body, max, Within::Body).await {
             Ok(raw) => raw,
             Err(r) => return r,
         };
@@ -131,24 +131,38 @@ where
         };
         return session(app, &body).await;
     }
-    let who = match app.who(headers) {
-        Ok(w) => w,
+    let (who, st) = match person(app, headers, &s).await {
+        Ok(p) => p,
         Err(r) => return r,
     };
-    // The person's standing on the factory, asked by its name from the
-    // path before the body is read, as the f route below has always asked
-    // it for its own person.
-    let st = if matches!(s.first().copied(), Some("f")) && s.len() >= 2 {
-        match app.standing(&who, s[1]).await {
-            Ok(st) => Some(st),
-            Err(sh) => return super::shut(sh),
+    // A file's upload to the person's own chat, with attachments on, may
+    // take longer than any other body (F3), in one of the places for slow
+    // uploads. Whatever does not match is read as every body is, and
+    // `upload` still makes its own checks after the read.
+    let within = match (method, s.as_slice()) {
+        (&Method::POST, ["f", f, "chats", cid, "files"])
+            if app.config.obeya.attachments && own(app, &who, f, cid).is_ok() =>
+        {
+            app.upload_limit()
         }
-    } else {
-        None
+        _ => Within::Body,
     };
-    let raw = match app.body(body, max).await {
+    let reading = tokio::time::Instant::now();
+    let raw = match app.body(body, max, within).await {
         Ok(raw) => raw,
         Err(r) => return r,
+    };
+    // A read that took longer than any other body may has checks that are
+    // as old as it: the person may have signed out, or lost the factory,
+    // while it came. So they are asked again before anything of it is
+    // kept. A quicker read goes on as it always has.
+    let (who, st) = if reading.elapsed() > super::BODY_LIMIT {
+        match person(app, headers, &s).await {
+            Ok(p) => p,
+            Err(r) => return r,
+        }
+    } else {
+        (who, st)
     };
     let Some(body) = Body::of(&raw) else {
         return bad("The request must be a JSON object.");
@@ -168,6 +182,28 @@ where
         }
         _ => super::not_found(),
     }
+}
+
+/// Who a request is from, and their standing on the factory its path
+/// names, or the answer to give instead: asked before the body is read,
+/// and again after a read that took longer than any other body may.
+async fn person(
+    app: &Arc<App>,
+    headers: &HeaderMap,
+    s: &[&str],
+) -> Result<(Who, Option<crate::session::Standing>), R> {
+    let who = app.who(headers)?;
+    // The person's standing on the factory, asked by its name from the
+    // path, as the f route below has always asked it for its own person.
+    let st = if matches!(s.first().copied(), Some("f")) && s.len() >= 2 {
+        match app.standing(&who, s[1]).await {
+            Ok(st) => Some(st),
+            Err(sh) => return Err(super::shut(sh)),
+        }
+    } else {
+        None
+    };
+    Ok((who, st))
 }
 
 fn with_cookie(mut r: R, cookie: &str) -> R {
