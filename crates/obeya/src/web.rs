@@ -1632,16 +1632,30 @@ impl App {
         tokio::spawn(async move {
             loop {
                 let ended = chat::upstream(&app, &k.0, &k.1).await;
-                // Its key goes first, under the reach lock, and no page is
-                // told "back": nothing has reached industry. A page opened
-                // meanwhile keeps it running. One that ends for good drops
-                // the state, so a page opened later is told nothing of it;
-                // one that ends with no page open keeps it, as it stands.
+                // All that follows is done in one hold of the reach lock,
+                // the one that `listen` takes to subscribe a page and to
+                // start its upstream. So a page either listens by now, and
+                // is counted below, or comes after it and starts the next.
                 let mut map = app.reach.lock().unwrap_or_else(|e| e.into_inner());
+                // Somebody may have signed in since the end was decided,
+                // and their page found this one still running. The
+                // fixture's session is always live, so it shows nothing.
+                let signed_out = ended == chat::Ended::SignedOut;
+                let live = signed_out && app.fixture.is_none() && app.session_of(&k.1).is_some();
+                // Starting again keeps the key and the reach state, which a
+                // page may have been told, and tells nobody. After an end
+                // with nobody signed in, each start needs a session that
+                // did not exist or was not live when the old ones were
+                // found to be over: a sign-in, which asks industry first,
+                // or a clock set back over the idle limit.
                 let idle = ended == chat::Ended::Idle;
-                if idle && app.hub.listening(&k.1) > 0 {
+                if (idle || live) && app.hub.listening(&k.1) > 0 {
                     continue;
                 }
+                // The key goes before any page is told, and no page is told
+                // "back": nothing has reached industry. An idle end keeps
+                // the reach state, as it stands. Any other drops it, so a
+                // page opened later is told nothing of it.
                 app.upstreams
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -1649,11 +1663,23 @@ impl App {
                 if !idle {
                     map.remove(&k);
                 }
-                // Signed out, the pages were told so and their streams
-                // ended. No longer a reader, they are woken once by the end
-                // itself, so each ends now, not at its next keep-alive.
-                if ended == chat::Ended::NotReader {
-                    app.hub.to_person(&k.1, &k.0, News::Refused);
+                // With nobody signed in, the pages are told so, once, and
+                // their streams end. Somebody can still sign in after the
+                // look above. Their new page comes after this hold and is
+                // not told. One that listened before it is, and must
+                // connect again; its own session was not live at the look,
+                // unless the clock has been set back over the idle limit
+                // since. Nobody has seen a sign-in race this end in
+                // unmodified code, and no run shows how often one would.
+                // No longer a reader, the pages are woken once, so each
+                // ends now, not at its next keep-alive.
+                let news = match ended {
+                    chat::Ended::SignedOut if !live => Some(News::SessionEnded { error: SIGN_IN }),
+                    chat::Ended::NotReader => Some(News::Refused),
+                    chat::Ended::SignedOut | chat::Ended::Idle => None,
+                };
+                if let Some(news) = news {
+                    app.hub.to_person(&k.1, &k.0, news);
                 }
                 break;
             }

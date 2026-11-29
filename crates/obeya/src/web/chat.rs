@@ -1777,24 +1777,6 @@ fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
     }
 }
 
-/// Tells the person's pages on the factory to sign in, and why the
-/// upstream ends.
-///
-/// Nothing holds the sessions between the look that found nobody to ask as
-/// and this, as that would hold their lock while the pages are told. So a
-/// person who signs in between the two can still be told to sign in, and
-/// their page must connect again. There is no wait between the two.
-fn signed_out(app: &App, login: &str, factory: &str) -> Ended {
-    app.hub.to_person(
-        login,
-        factory,
-        News::SessionEnded {
-            error: super::SIGN_IN,
-        },
-    );
-    Ended::SignedOut
-}
-
 /// One hint from industry, acted on. False when the session is over.
 async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint) -> bool {
     match h {
@@ -1837,8 +1819,8 @@ const KEEPALIVE: Duration = Duration::from_secs(15);
 pub(super) enum Ended {
     /// No page of the person listens.
     Idle,
-    /// For good: no session is left to ask as, and the pages were told to
-    /// sign in.
+    /// No session was left to ask as. `App::upstream` looks again, and
+    /// tells the pages only if there is still none.
     SignedOut,
     /// For good: the person may no longer read the factory.
     NotReader,
@@ -1853,7 +1835,8 @@ pub(super) enum Ended {
 /// adapter's hang, or once connections that each dropped before the
 /// steady time have gone on for it, and of its coming back once one has
 /// stayed open for the steady time: back is told only then, never as
-/// this ends. It says only why it ended.
+/// this ends. It says only why it ended, to `App::upstream`, and tells no
+/// page to sign in.
 pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ended {
     let asker = Arc::new(Asking {
         app: Arc::clone(app),
@@ -1886,8 +1869,8 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
                 continue;
             }
             Some(Link::NotReader) => return not_reader(app, login, factory),
-            Some(Link::Nobody) => nobody(app, login, factory),
-            Some(Link::Refused { asked }) => refused(app, login, factory, &asked),
+            Some(Link::Nobody) => nobody(app, login),
+            Some(Link::Refused { asked }) => refused(app, login, &asked),
             Some(Link::Opened { hints, asked }) => {
                 read_open(app, factory, login, &mut feed, hints, &asked).await
             }
@@ -1910,45 +1893,40 @@ struct Asking {
 
 impl Asker for Asking {
     fn session(&self) -> Option<String> {
-        if self.app.hub.listening(&self.login) == 0 {
-            return None;
-        }
-        self.app.session_of(&self.login)
+        wanted(&self.app, &self.login).ok()
     }
 }
 
-/// Whether the person still has a page open and a live session, else why
-/// the upstream ends.
-fn wanted(app: &App, login: &str, factory: &str) -> Result<(), Ended> {
+/// The session to ask as while the person has a page open, else why the
+/// upstream ends. The asker, the answer when it gave nobody and the check
+/// before each hint all look here. So the first two differ only when a
+/// page or a session came or went between them.
+fn wanted(app: &App, login: &str) -> Result<String, Ended> {
     if app.hub.listening(login) == 0 {
-        Err(Ended::Idle)
-    } else if app.session_of(login).is_none() {
-        Err(signed_out(app, login, factory))
-    } else {
-        Ok(())
+        return Err(Ended::Idle);
     }
+    app.session_of(login).ok_or(Ended::SignedOut)
 }
 
 /// The asker gave nobody to ask as: why the upstream ends, or the word to
 /// ask again when someone has signed in since.
-fn nobody(app: &App, login: &str, factory: &str) -> Result<Said, Ended> {
-    wanted(app, login, factory).map(|()| Said::Again)
+fn nobody(app: &App, login: &str) -> Result<Said, Ended> {
+    wanted(app, login).map(|_| Said::Again)
 }
 
 /// Industry said the session `asked` is over, whichever way it did: it
-/// ends alone. The person's pages are told to sign in only when there is
-/// no other session to ask as, and the upstream ends; else the word is to
-/// ask again. If industry has ended the whole person, that ask is refused
-/// too, and comes here.
+/// ends alone. The upstream ends only when there is no other session to
+/// ask as; else the word is to ask again. If industry has ended the whole
+/// person, that ask is refused too, and comes here.
 ///
 /// This cannot go on for ever: each word to ask again has ended a session,
 /// and only a sign-in makes another. The fixture's session is always the
 /// same and never ends, so one that is still `asked` is no other.
-fn refused(app: &App, login: &str, factory: &str, asked: &str) -> Result<Said, Ended> {
+fn refused(app: &App, login: &str, asked: &str) -> Result<Said, Ended> {
     app.sessions.end_industry(asked);
     match app.session_of(login) {
         Some(now) if now != asked => Ok(Said::Again),
-        _ => Err(signed_out(app, login, factory)),
+        _ => Err(Ended::SignedOut),
     }
 }
 
@@ -1970,10 +1948,10 @@ async fn read_open(
     asked: &str,
 ) -> Result<Said, Ended> {
     if app.session_of(login).is_none() {
-        return Err(signed_out(app, login, factory));
+        return Err(Ended::SignedOut);
     }
     if let Err(Down::SignIn) = app.refresh(factory, asked).await {
-        return refused(app, login, factory, asked);
+        return refused(app, login, asked);
     }
     // The adapter counts this open from here: from when the read after it
     // is done, not from before it (OB-98).
@@ -2006,9 +1984,9 @@ async fn read_open(
                 // the adapter's policy counts the run of short ones here.
                 None => return Ok(Said::Gone),
                 Some(h) => {
-                    wanted(app, login, factory)?;
+                    wanted(app, login)?;
                     if !hint(app, factory, login, asked, h).await {
-                        return refused(app, login, factory, asked);
+                        return refused(app, login, asked);
                     }
                 }
             },
