@@ -13,6 +13,7 @@ use hyper::{Response, StatusCode};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use tokio::time::{Instant, MissedTickBehavior};
 
 use super::requests::{CloseAsk, PressAsk};
 use super::{App, Out, Who, error, store_failed};
@@ -1826,8 +1827,9 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
     true
 }
 
-/// How long an open stream may hear nothing before the upstream asks
-/// whether the person still has a page open.
+/// How long the upstream waits between its checks that the person still
+/// has a page open: on its own time while a stream is open, and after each
+/// thing the adapter says while none is.
 const KEEPALIVE: Duration = Duration::from_secs(15);
 
 /// Why `upstream` ended.
@@ -1915,16 +1917,22 @@ impl Asker for Asking {
     }
 }
 
-/// The asker gave nobody to ask as: why the upstream ends, or the word to
-/// ask again when someone has signed in since.
-fn nobody(app: &App, login: &str, factory: &str) -> Result<Said, Ended> {
+/// Whether the person still has a page open and a live session, else why
+/// the upstream ends.
+fn wanted(app: &App, login: &str, factory: &str) -> Result<(), Ended> {
     if app.hub.listening(login) == 0 {
         Err(Ended::Idle)
     } else if app.session_of(login).is_none() {
         Err(signed_out(app, login, factory))
     } else {
-        Ok(Said::Again)
+        Ok(())
     }
+}
+
+/// The asker gave nobody to ask as: why the upstream ends, or the word to
+/// ask again when someone has signed in since.
+fn nobody(app: &App, login: &str, factory: &str) -> Result<Said, Ended> {
+    wanted(app, login, factory).map(|()| Said::Again)
 }
 
 /// Industry said the session `asked` is over, whichever way it did: it
@@ -1947,11 +1955,12 @@ fn refused(app: &App, login: &str, factory: &str, asked: &str) -> Result<Said, E
 /// One open of the stream, asked as `asked`, read until it ends: the one
 /// word that ends it, or why the upstream does.
 ///
-/// With nobody signed in any more, nothing of it is read. Another session
-/// being the person's now does not show that `asked` is over: with two
-/// browsers, `session_of` follows the one used last. So the open stays as
-/// `asked`, even with another session live, until industry refuses `asked`
-/// or the open ends.
+/// With nobody signed in any more, nothing of it is read. Each hint is
+/// acted on only while the person has a page open and a live session.
+/// Another session being the person's now does not show that `asked` is
+/// over: with two browsers, `session_of` follows the one used last. So the
+/// open stays as `asked`, even with another session live, until industry
+/// refuses `asked` or the open ends.
 async fn read_open(
     app: &Arc<App>,
     factory: &str,
@@ -1969,6 +1978,9 @@ async fn read_open(
     // The adapter counts this open from here: from when the read after it
     // is done, not from before it (OB-98).
     let _ = feed.said.send(Said::Read).await;
+    // Its own time: nothing said in the open puts it off.
+    let mut pages = tokio::time::interval_at(Instant::now() + KEEPALIVE, KEEPALIVE);
+    pages.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             biased;
@@ -1983,21 +1995,23 @@ async fn read_open(
                     return Err(Ended::Idle);
                 }
             },
+            // Then the pages, before a hint that is ready.
+            _ = pages.tick() => {
+                if app.hub.listening(login) == 0 {
+                    return Err(Ended::Idle);
+                }
+            }
             h = hints.recv() => match h {
                 // The open died as its reader saw it, its last hint read:
                 // the adapter's policy counts the run of short ones here.
                 None => return Ok(Said::Gone),
                 Some(h) => {
+                    wanted(app, login, factory)?;
                     if !hint(app, factory, login, asked, h).await {
                         return refused(app, login, factory, asked);
                     }
                 }
             },
-            () = tokio::time::sleep(KEEPALIVE) => {
-                if app.hub.listening(login) == 0 {
-                    return Err(Ended::Idle);
-                }
-            }
         }
     }
 }
