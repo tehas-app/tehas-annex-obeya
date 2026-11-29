@@ -22,16 +22,20 @@ const LIMIT: Duration = Duration::from_secs(30);
 struct TestDir(PathBuf);
 
 impl TestDir {
+    /// Made by this call alone: a name left by an earlier run is passed
+    /// over, never used again.
     fn new() -> TestDir {
         static DIRS: AtomicUsize = AtomicUsize::new(0);
-        let n = DIRS.fetch_add(1, Ordering::SeqCst);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let name = format!("obeya-store-unit-{}-{n}-{nanos}", std::process::id());
-        let p = std::env::temp_dir().join(name);
-        std::fs::create_dir_all(&p).expect("the temp folder is made");
-        TestDir(p)
+        loop {
+            let n = DIRS.fetch_add(1, Ordering::SeqCst);
+            let name = format!("obeya-store-unit-{}-{n}", std::process::id());
+            let p = std::env::temp_dir().join(name);
+            match std::fs::create_dir(&p) {
+                Ok(()) => return TestDir(p),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("{}: {e}", p.display()),
+            }
+        }
     }
 }
 
