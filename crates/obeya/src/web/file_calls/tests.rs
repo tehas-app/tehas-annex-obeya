@@ -19,11 +19,12 @@ use obeya_port::industry::{Feed, Industry, On, Stream};
 use obeya_port::memory::{self, Doc, Hit, Memory};
 use obeya_port::model::{Answer, Failure, Message, Model, ToolSpec};
 use obeya_port::store::Store;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::super::{Fixture, WENT_WRONG};
 use super::*;
+use crate::config::{Config, Factory, Limits, MemoryKind, Obeya, WorkshopReach};
 
 /// Industry, which lets alice in and is asked nothing else; a stream and a
 /// model that are never asked.
@@ -144,15 +145,16 @@ impl Fixture for Alice {
     }
 }
 
-/// Asks as alice's page, and gives the status and the body.
-async fn ask(app: &Arc<App>, method: Method, path: &str, body: Value) -> (u16, Value) {
+/// Asks as alice's page, and gives the status and the body's error, if
+/// any, or its new chat's id.
+async fn ask(app: &Arc<App>, method: Method, path: &str, body: &str) -> (u16, Said) {
     use http_body_util::{BodyExt as _, Full};
     let req = Request::builder()
         .method(method)
         .uri(path)
         .header("host", "obeya.example.org")
         .header("origin", "http://obeya.example.org")
-        .body(Full::new(bytes::Bytes::from(body.to_string())))
+        .body(Full::new(bytes::Bytes::from(body.to_owned())))
         .unwrap();
     let r = Arc::clone(app).handle(req).await;
     let status = r.status().as_u16();
@@ -160,24 +162,45 @@ async fn ask(app: &Arc<App>, method: Method, path: &str, body: Value) -> (u16, V
     (status, serde_json::from_slice(&bytes).unwrap_or_default())
 }
 
+/// What the tests read of an answer.
+#[derive(Debug, Default, serde::Deserialize)]
+struct Said {
+    error: Option<String>,
+    chat: Option<Made>,
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+struct Made {
+    cid: String,
+}
+
 #[tokio::test]
 async fn closed_places_fail_every_file_call_with_nothing_changed() {
     let dir = std::env::temp_dir().join(format!("obeya-places-{}", std::process::id()));
     std::fs::create_dir(&dir).expect("a folder of its own");
-    let config = serde_json::from_value(json!({
-        "obeya": {"listen": "127.0.0.1:8766", "url": "http://obeya.example.org",
-                  "model": "m", "pool": "p", "attachments": true,
-                  "limits": {"messages_per_10_minutes": 30, "tokens_per_person_per_day": 1}},
-        "gateway_url": "http://gateway.example.org",
-        "workshop": {"url": "http://industry.example.org",
-                     "landing": "http://industry.example.org"},
-        "industry_version": "0.36.1",
-        "factories": {"acme": {"dashboard": null}},
-    }));
+    let config = Config {
+        obeya: Obeya {
+            listen: "127.0.0.1:8766".parse().unwrap(),
+            url: "http://obeya.example.org".to_owned(),
+            model: "m".to_owned(),
+            pool: "p".to_owned(),
+            limits: Limits::default(),
+            attachments: true,
+            memory: MemoryKind::Local,
+            experimental: false,
+        },
+        gateway_url: "http://gateway.example.org".to_owned(),
+        workshop: WorkshopReach {
+            url: "http://industry.example.org".to_owned(),
+            landing: "http://industry.example.org".to_owned(),
+        },
+        industry_version: "0.36.1".to_owned(),
+        factories: [("acme".to_owned(), Factory { dashboard: None })].into(),
+    };
     let stores = obeya_store::SqliteStore::open(&dir, || 100).expect("the store opens");
     let (heard, alice) = (Arc::new(Heard::default()), Arc::new(Alice::default()));
     let app = App::new(
-        config.expect("the config reads"),
+        config,
         Arc::new(Never),
         |_| Arc::new(Never),
         Arc::new(Never),
@@ -186,12 +209,9 @@ async fn closed_places_fail_every_file_call_with_nothing_changed() {
         None,
     );
     let app = Arc::new(app.with_fixture(Arc::clone(&alice), Duration::ZERO));
-    let (status, made) = ask(&app, Method::POST, "/api/f/acme/chats", json!({})).await;
-    assert_eq!(status, 201, "{made}");
-    let chat = format!(
-        "/api/f/acme/chats/{}",
-        made["chat"]["cid"].as_str().unwrap()
-    );
+    let (status, made) = ask(&app, Method::POST, "/api/f/acme/chats", "{}").await;
+    assert_eq!(status, 201, "{made:?}");
+    let chat = format!("/api/f/acme/chats/{}", made.chat.unwrap().cid);
 
     app.file_calls.close();
     let calls = [
@@ -216,10 +236,10 @@ async fn closed_places_fail_every_file_call_with_nothing_changed() {
     let key = obeya_store::key_of("alice");
     for (method, path, body) in calls {
         let what = format!("{method} {path}");
-        let (status, said) = ask(&app, method, &path, body).await;
+        let (status, said) = ask(&app, method, &path, &body.to_string()).await;
         assert_eq!(
-            (status, &said["error"]),
-            (500, &json!(WENT_WRONG)),
+            (status, said.error.as_deref()),
+            (500, Some(WENT_WRONG)),
             "{what}"
         );
         assert_eq!(heard.0.load(Ordering::SeqCst), 0, "{what}: unforgotten");
@@ -228,7 +248,7 @@ async fn closed_places_fail_every_file_call_with_nothing_changed() {
         let lock = people.join(format!("{key}.files-lock"));
         assert!(!lock.exists(), "{what}: no file call began");
         assert!(!people.join(&key).join("files").exists(), "{what}: no file");
-        let (status, _) = ask(&app, Method::GET, &chat, json!({})).await;
+        let (status, _) = ask(&app, Method::GET, &chat, "{}").await;
         assert_eq!(status, 200, "{what}: the chat still reads");
     }
     drop(app);
