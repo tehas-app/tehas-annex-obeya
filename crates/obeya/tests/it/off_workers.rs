@@ -219,6 +219,12 @@ async fn ends_without_its_caller(
         held.await.unwrap_err().is_cancelled(),
         "{call:?}: the caller has gone"
     );
+    let mut settled = Box::pin(w.app.settled());
+    assert!(
+        polled(&mut settled).await.is_none(),
+        "{call:?}: a stop still waits for it"
+    );
+    drop(settled);
     gate.open();
     let settled = tokio::time::timeout(LIMIT, w.app.settled()).await;
     assert!(settled.is_ok(), "{call:?}: it ends");
