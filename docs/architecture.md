@@ -307,10 +307,28 @@ only that way.
   still waits for its place when the stop's grace ends never starts. One
   that has its place may go on past the grace while the process still
   runs, even to its first change of bytes, if it was waiting for the
-  files lock. The end of the process can cut it off, as a crash would:
-  rows or bytes may stay as said above. One person can take every place,
-  and then other people's file calls wait and may fail: a known limit of
-  1.0.0.
+  files lock. By reading tokio 1.54.1 (`src/runtime/runtime.rs:466`), and
+  not tested, the end of the process waits for a blocking task that is
+  running, so such a call goes on to its end, its COMMIT included. Only a
+  kill cuts it off, as a crash would: rows or bytes may stay as said
+  above. An upload whose sync outlasts the grace is told that the factory
+  cannot be read, as its connection is cut, and its row may still be
+  kept, with a file that no line names until a clearing or the chat's
+  removal. A bounded stop is OB-21's, not this change's. One person can
+  take every place, and then other people's file calls wait and may fail:
+  a known limit of 1.0.0.
+- The person's connection is held for each COMMIT, and SQLite syncs its
+  log inside it. The 2 s limit on that hold was measured only under one
+  load: one person's back-to-back 10 MiB uploads straight into the store,
+  on one host. A backlog of many GB from elsewhere on the same file
+  system, or a disk that leaves a write unanswered, can stall any COMMIT
+  (an upload's row, a chat's lines, any other write) far longer, and every
+  read of that person waits for it. Stalls of tens of seconds were seen
+  on the test host, which logged write timeouts on its disk; they are not
+  numbers for other hosts. A known limit of 1.0.0. An upload's own sync
+  can stall the same way, under the files lock and not the connection:
+  then that person's other file calls answer Busy after 5 s, with the
+  store's general sentence, and slow ones can hold every place.
 
 ### 8. The look
 
