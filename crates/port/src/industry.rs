@@ -177,7 +177,8 @@ pub enum Link {
 
 /// The shell's word on what the stream last did, so the policy can count
 /// opens without knowing the pages. An open has at most one `Read`, and
-/// then exactly one of `Gone` and `Again`, which ends it. `Refused` and
+/// exactly one of `Gone` and `Again`, which ends it. `Gone` comes only
+/// after `Read`, and only `Again` ends an open not read. `Refused` and
 /// `Nobody` have one `Again`. A word is about what was said before it,
 /// and never about a later ask or open.
 #[derive(Debug)]

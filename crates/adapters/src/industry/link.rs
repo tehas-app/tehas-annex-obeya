@@ -1,17 +1,18 @@
 //! The person's stream of hints from industry, kept up: the retries, the
 //! waits and the time limits of industry's stream (R6) are a policy here,
 //! not in the shell. The policy is the one that stream has always kept
-//! (OB-68, OB-98): a refused ask is waited on twice as long as the last,
-//! to a longest wait; an ask industry takes and never answers is out of
-//! reach once the hang has passed; an open counts as back only once it
-//! has stayed for the steady time, and a run of opens that each drop
-//! before that is out of reach once it has gone on for the hang, as
-//! `decide::reach` says. The shell consumes what the stream says, reads
+//! (OB-68, OB-98): after an ask that finds industry out of reach or
+//! unheard, the wait is twice the last, to a longest wait; an ask industry
+//! takes and never answers is out of reach once the hang has passed; an
+//! open counts as back only once it has stayed for the steady time, and a
+//! run of opens that each drop before that is out of reach once it has
+//! gone on for the hang, as `decide::reach` says. The shell consumes what the stream says, reads
 //! each open's hints itself, and speaks of each open as it reads it.
 //!
 //! No session is kept here: each ask is made as the `Asker` says at that
-//! moment. A session that industry refuses is no failure to reach it, so
-//! the refusal leaves the waits and the run of short opens as they are.
+//! moment. An ask is refused when industry says its session is over.
+//! That is no failure to reach industry, so it leaves the waits and the
+//! run of short opens as they are.
 
 use std::sync::Arc;
 use std::time::Duration;
