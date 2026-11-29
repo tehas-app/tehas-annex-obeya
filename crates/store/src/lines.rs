@@ -355,6 +355,8 @@ impl Person {
             .open(&path)
             .and_then(|mut f| std::io::Write::write_all(&mut f, bytes))
             .map_err(|_| StoreFail::Unwritable)?;
+        #[cfg(test)]
+        self.points.locking.reach();
         self.write(|db| {
             db.execute(
                 "INSERT INTO files (id, cid, name, kind, size, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",

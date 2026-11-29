@@ -65,6 +65,8 @@ impl SqliteStore {
             conn: Mutex::new(conn),
             files,
             root: self.root.join("people").join(&key),
+            #[cfg(test)]
+            points: Points::default(),
         });
         write_shared(&self.shared, |db| {
             db.execute(
@@ -298,6 +300,8 @@ impl Person {
                 return Err(StoreFail::Unwritable);
             }
         }
+        #[cfg(test)]
+        self.points.bytes_gone.reach();
         let gone = self.write(|db| {
             let tx = db.transaction()?;
             let n = tx.execute(
@@ -325,6 +329,8 @@ impl Person {
         {
             return Err(StoreFail::Unwritable);
         }
+        #[cfg(test)]
+        self.points.bytes_gone.reach();
         let out = self.write(|db| {
             let tx = db.transaction()?;
             let count = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, i64>(0));
@@ -355,3 +361,6 @@ impl Person {
         Ok(Removal { done: out, after })
     }
 }
+
+#[cfg(test)]
+mod tests;

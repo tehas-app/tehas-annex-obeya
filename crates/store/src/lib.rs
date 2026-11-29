@@ -270,6 +270,39 @@ pub struct Person {
     conn: Mutex<Connection>,
     files: PathBuf,
     root: PathBuf,
+    #[cfg(test)]
+    points: Points,
+}
+
+/// Where the store's own tests step into one person's calls. Each point is
+/// one `Person`'s, so tests that run side by side never share one, and each
+/// acts once.
+#[cfg(test)]
+#[derive(Default)]
+struct Points {
+    /// `add_file` is about to take the lock.
+    locking: Pause,
+    /// A removal's bytes are gone.
+    bytes_gone: Pause,
+}
+
+/// What a test has a call do when it gets here: by default, nothing.
+#[cfg(test)]
+#[derive(Default)]
+struct Pause(Mutex<Option<Box<dyn FnOnce() + Send>>>);
+
+#[cfg(test)]
+impl Pause {
+    fn set(&self, f: impl FnOnce() + Send + 'static) {
+        *self.0.lock().unwrap() = Some(Box::new(f));
+    }
+
+    fn reach(&self) {
+        let f = self.0.lock().unwrap().take();
+        if let Some(f) = f {
+            f();
+        }
+    }
 }
 
 fn i(n: u64) -> i64 {
