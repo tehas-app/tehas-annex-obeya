@@ -814,7 +814,11 @@ enum Way {
 /// Eight places taken; the first ends in `way`; then a slow upload gets
 /// the freed place and is kept, while the other seven still hold theirs.
 async fn a_place_is_free_again_after(way: Way) {
-    let (w, c, cid) = alice(false).await;
+    // Two uploads are kept here, so their files' ids are the system's, not
+    // the one pinned id the other worlds give every file.
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let cid = new_chat(&w, &c).await;
     let t0 = Instant::now();
     // The first: an upload whose body the test ends in `way`.
     let first = ask(&w, Method::POST, &files(&cid), Some(&c));
