@@ -532,6 +532,8 @@ fn each_login_is_asked_as_its_own_session_and_refused_alone() {
     limited(|| async {
         let w = World::new();
         w.industry.hints_answer(Some(Down::Unreachable));
+        // Bob is signed in from the start, so a wrong look finds somebody.
+        let bob = w.sign_in("bob").await;
         let a = sign_in(&w, A).await;
         let b = sign_in(&w, B).await;
         let _page_a = page(&w, &a).await;
@@ -539,8 +541,6 @@ fn each_login_is_asked_as_its_own_session_and_refused_alone() {
         // Bob's asks come between alice's: hers are made 0, 1, 3 and 7
         // seconds after her first, and his the same after his.
         tokio::time::sleep(Duration::from_millis(500)).await;
-        later(&w);
-        let bob = w.sign_in("bob").await;
         let mut page_bob = page(&w, &bob).await;
         asks(&w, 6).await;
         assert_eq!(asked_as(&w), [A, BOB, A, BOB, A, BOB]);
