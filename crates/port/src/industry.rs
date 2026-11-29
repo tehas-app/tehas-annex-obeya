@@ -170,9 +170,9 @@ pub enum Link {
     /// An open stayed open for the adapter's steady time: the pages are
     /// to say it is back.
     Back,
-    /// For good, and the reason: the person may no longer read the
-    /// factory, and the adapter asks no more.
-    Ended(Down),
+    /// For good: the person may no longer read the factory, and the
+    /// adapter asks no more.
+    NotReader,
 }
 
 /// The shell's word on what the stream last did, so the policy can count

@@ -129,7 +129,7 @@ fn name(link: &Link) -> &'static str {
         Link::Nobody => "Nobody",
         Link::Out => "Out",
         Link::Back => "Back",
-        Link::Ended(_) => "Ended",
+        Link::NotReader => "NotReader",
     }
 }
 

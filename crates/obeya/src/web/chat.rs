@@ -1883,7 +1883,7 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
                 app.reach(factory, login, true);
                 continue;
             }
-            Some(Link::Ended(d)) => return ended_for_good(app, login, factory, d),
+            Some(Link::NotReader) => return not_reader(app, login, factory),
             Some(Link::Nobody) => nobody(app, login, factory),
             Some(Link::Refused { asked }) => refused(app, login, factory, &asked),
             Some(Link::Opened { hints, asked }) => {
@@ -1977,7 +1977,7 @@ async fn read_open(
             e = feed.link.recv() => match e {
                 Some(Link::Out) => app.reach(factory, login, false),
                 Some(Link::Back) => app.reach(factory, login, true),
-                Some(Link::Ended(d)) => return Err(ended_for_good(app, login, factory, d)),
+                Some(Link::NotReader) => return Err(not_reader(app, login, factory)),
                 // Nothing is asked until the word that ends this open.
                 Some(Link::Opened { .. } | Link::Refused { .. } | Link::Nobody) | None => {
                     return Err(Ended::Idle);
@@ -2002,25 +2002,14 @@ async fn read_open(
     }
 }
 
-/// What an ask that ends industry's stream for good means for the
-/// person's pages, and why the upstream ends.
-fn ended_for_good(app: &App, login: &str, factory: &str, d: Down) -> Ended {
-    match d {
-        // The person may no longer read the factory: nothing more of it
-        // is passed on, and their pages find out on their next read.
-        // Each page of theirs asks industry again on its next connect,
-        // and is refused there, rather than let in from a kept standing
-        // to start the next upstream and be refused again.
-        Down::NotReader => {
-            app.sessions.forget_standing_of(login, factory);
-            Ended::NotReader
-        }
-        // The adapter says a refused session as `Link::Refused`, and
-        // waits the other two out; it never says them here. Ending idle
-        // of its own keeps the person's reach state as it stands, as any
-        // idle end does.
-        Down::SignIn | Down::Unreachable | Down::Unheard => Ended::Idle,
-    }
+/// The person may no longer read the factory: nothing more of it is
+/// passed on, and their pages find out on their next read. Each page of
+/// theirs asks industry again on its next connect, and is refused there,
+/// rather than let in from a kept standing to start the next upstream and
+/// be refused again.
+fn not_reader(app: &App, login: &str, factory: &str) -> Ended {
+    app.sessions.forget_standing_of(login, factory);
+    Ended::NotReader
 }
 
 /// What the helper says once a draft is filed: where the tickets are, and

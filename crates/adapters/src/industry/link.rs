@@ -135,8 +135,8 @@ async fn keep_up(
             }
             // This is about the person, whichever session asks: the shell
             // forgets the standing, and nothing is asked again.
-            Err(d @ Down::NotReader) => {
-                let _ = link.send(Link::Ended(d)).await;
+            Err(Down::NotReader) => {
+                let _ = link.send(Link::NotReader).await;
                 return;
             }
             Err(Down::Unreachable | Down::Unheard) => {
