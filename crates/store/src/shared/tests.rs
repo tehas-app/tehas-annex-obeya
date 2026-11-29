@@ -773,3 +773,17 @@ fn an_upload_holds_both_locks_and_a_removal_after_it_takes_everything() {
         }
     }
 }
+
+/// A removal that cannot read which files are the chat's is a failed read,
+/// not a failed write, and takes nothing.
+#[test]
+fn pin_a_removal_that_cannot_read_its_files() {
+    let w = World::new();
+    w.other()
+        .execute_batch("DROP TABLE files")
+        .expect("the files' rows go");
+    let said = w.s.remove_chat("alice", "acme", CID);
+    assert_eq!(said, Err(StoreFail::Unreadable));
+    assert_eq!(w.chat(), (None, None), "the chat is still there");
+    assert!(w.bytes("f1").is_file(), "no bytes are deleted");
+}
