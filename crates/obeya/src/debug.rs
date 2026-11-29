@@ -5,7 +5,7 @@
 //! a file is named with its size, never its body. Only the chats handed in
 //! are read, and the route hands in the viewer's own (AGENTS rule 3). Pure.
 
-use obeya_core::answers::{Fields, Flow, FlowEvent, FlowKind};
+use obeya_core::answers::{Fields, Flow, FlowEvent, FlowKind, FlowParts};
 use obeya_core::bridge::rfc3339;
 use obeya_port::store::{Line, Record, RecordKind, Speaker};
 
@@ -223,69 +223,68 @@ fn line(e: &Event) -> String {
             .unwrap_or_default();
     let mut head = format!("{at} {who} ");
     let mut more: Vec<String> = Vec::new();
-    // Industry's kinds match as the answer read them, and never a word
-    // here; Obeya's own events and a flow kind it does not know fall to
-    // the words the output has always matched on its own records.
-    match &e.what {
-        What::Flow(FlowKind::Label) => head.push_str(&format!(
-            "label {} {}",
-            e.f.plain("action"),
-            e.f.plain("label")
-        )),
-        What::Flow(FlowKind::State) => {
-            head.push_str(&format!(
-                "state from {} to {}, read from {}",
-                e.f.plain("from"),
-                e.f.plain("to"),
-                e.f.plain("read_from")
-            ));
-            if let Some(s) = e.f.text("says") {
-                more.push(s.to_owned());
-            }
+    // Industry's fields come as the parts of their kind, read here from
+    // the masked event and never kept, so they are masked too. Obeya's own
+    // events and a flow kind it does not know have none, and fall to the
+    // words the output has always matched on its own records.
+    let parts = match &e.what {
+        What::Flow(kind) => kind.parts(&e.f),
+        What::Own(_) => None,
+    };
+    match parts {
+        Some(FlowParts::Label { action, label }) => {
+            head.push_str(&format!("label {action} {label}"));
         }
-        What::Flow(FlowKind::StateNow) => {
-            head.push_str(&format!("state now {}", e.f.plain("state")))
+        Some(FlowParts::State {
+            from,
+            to,
+            read_from,
+            says,
+        }) => {
+            head.push_str(&format!("state from {from} to {to}, read from {read_from}"));
+            more.extend(says);
         }
-        What::Flow(FlowKind::Comment) => {
-            head.push_str(&format!(
-                "comment {}{} {}",
-                e.f.plain("id"),
-                if e.f.truthy("by_bot") { " (bot)" } else { "" },
-                e.f.plain("url")
-            ));
-            more.push(e.f.plain("body"));
+        Some(FlowParts::StateNow { state }) => head.push_str(&format!("state now {state}")),
+        Some(FlowParts::Comment {
+            id,
+            by_bot,
+            url,
+            body,
+        }) => {
+            let bot = if by_bot { " (bot)" } else { "" };
+            head.push_str(&format!("comment {id}{bot} {url}"));
+            more.push(body);
         }
-        What::Flow(FlowKind::Press) => {
+        Some(FlowParts::Press {
+            press_kind,
+            choice,
+            words,
+            wrote,
+            refused,
+        }) => {
             head.push_str("press");
-            for k in ["press_kind", "choice"] {
-                if e.f.present(k) {
-                    head.push_str(&format!(" {k} {}", e.f.plain(k)));
-                }
+            for p in [press_kind, choice].into_iter().flatten() {
+                head.push_str(&format!(" {} {}", p.name, p.says));
             }
-            more.push(e.f.plain("words"));
-            if e.f.is_object("wrote")
-                && let Some(w) = e.f.get("wrote")
-            {
-                more.push(format!("wrote {} {}", w.plain("what"), w.plain("url")));
-            }
-            if e.f.present("refused") {
-                more.push(format!("refused: {}", e.f.plain("refused")));
-            }
+            more.push(words);
+            more.extend(wrote.map(|w| format!("wrote {} {}", w.what, w.url)));
+            more.extend(refused.map(|r| format!("refused: {r}")));
         }
-        What::Flow(FlowKind::Factory) => {
+        Some(FlowParts::Factory {
+            turn,
+            from,
+            started,
+            ended,
+            input,
+            plan_line,
+        }) => {
             head.push_str(&format!(
-                "factory turn {} ({}), started {}, ended {}",
-                e.f.plain("turn"),
-                e.f.plain("from"),
-                e.f.plain("started"),
-                e.f.plain("ended")
+                "factory turn {turn} ({from}), started {started}, ended {ended}"
             ));
-            if e.f.present("input") {
-                more.push(format!("input: {}", e.f.plain("input")));
-            }
-            more.push(format!("plan line: {}", e.f.json_of("plan_line")));
+            more.extend(input.map(|i| format!("input: {i}")));
+            more.push(format!("plan line: {plan_line}"));
         }
-        _ => match kind {
+        None => match kind {
             "message" => {
                 head.push_str(&format!("message{chat}"));
                 more.push(e.f.plain("text"));
