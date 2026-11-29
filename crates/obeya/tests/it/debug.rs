@@ -15,7 +15,7 @@ use obeya_adapters::memory::LocalMemory;
 use obeya_core::answers::{self, Flow};
 use obeya_core::asks::AsCame;
 use obeya_port::store::{
-    Chat, ChatKind, Given, Line, Record, RecordData, RecordKind, Sent, Shared, Speaker,
+    Chat, ChatKind, Given, Line, Record, RecordData, RecordKind, Refused, Sent, Shared, Speaker,
 };
 use obeya_store::SqliteStore;
 use serde_json::{Value, json};
@@ -276,6 +276,169 @@ fn a_field_named_as_a_secret_is_hidden_whatever_its_value_looks_like() {
     }
     assert!(out.jsonl.contains("\"token\":\"[hidden]\""));
     assert!(out.jsonl.contains("\"plain\":\"kept\""));
+}
+
+/// Made-up secrets put into texts, each of a shape the masking knows, and
+/// what the output must say in place of each text.
+#[derive(Default)]
+struct Planted(Vec<(String, String)>);
+
+impl Planted {
+    /// A text for the field `tag` with a secret in it, each shape in turn.
+    fn text(&mut self, tag: &str) -> String {
+        let secret = format!("ghp_{tag}_0123456789abcdef");
+        let (before, after) = match self.0.len() % 5 {
+            0 => ("", ""),
+            1 => ("GITHUB_TOKEN=", ""),
+            2 => ("Bearer ", ""),
+            3 => ("https://bot:", "@t.example/431"),
+            _ => ("--password ", ""),
+        };
+        // Only the bare shape is a known token: the others are hidden for
+        // where they stand.
+        let secret = match before {
+            "" => secret,
+            _ => secret.replacen("ghp_", "made-up-", 1),
+        };
+        let text = format!("({tag}) {before}{secret}{after}");
+        let shown = format!("({tag}) {before}[hidden]{after}");
+        self.0.push((secret, shown));
+        text
+    }
+
+    /// Asserts that `form` holds none of the secrets, and says every text
+    /// with its secret hidden.
+    #[track_caller]
+    fn hidden_in(&self, name: &str, form: &str) {
+        for (secret, shown) in &self.0 {
+            assert!(!form.contains(secret), "{secret} in {name}:\n{form}");
+            assert!(form.contains(shown), "no {shown} in {name}:\n{form}");
+        }
+    }
+}
+
+/// The line is made of the masked event alone (D17): a secret in any text
+/// it says, however deep, is hidden in all four forms.
+#[test]
+fn a_secret_in_any_text_a_line_says_is_hidden_in_every_form() {
+    let mut p = Planted::default();
+    let mut events = json!([
+        {"kind": "label", "action": p.text("label-action"), "label": p.text("label-label")},
+        {"kind": "state", "from": p.text("state-from"), "to": p.text("state-to"),
+         "read_from": p.text("state-read-from"), "says": p.text("state-says")},
+        {"kind": "state_now", "state": p.text("state-now-state")},
+        {"kind": "comment", "id": p.text("comment-id"), "by_bot": true,
+         "url": p.text("comment-url"), "body": format!("Pasted:\n{}", p.text("comment-body"))},
+        {"kind": "press", "press_kind": p.text("press-kind"), "choice": p.text("press-choice"),
+         "words": p.text("press-words"),
+         "wrote": {"what": p.text("wrote-what"), "url": p.text("wrote-url")},
+         "refused": p.text("press-refused")},
+        // A part that should be a text and holds one deeper.
+        {"kind": "press", "press_kind": [p.text("odd-kind")], "choice": {"k": p.text("odd-choice")},
+         "words": [[p.text("odd-words")]], "wrote": {"what": [p.text("odd-what")],
+         "url": {"k": p.text("odd-url")}}, "refused": {"k": [p.text("odd-refused")]}},
+        {"kind": "factory", "turn": p.text("factory-turn"), "from": p.text("factory-from"),
+         "started": p.text("factory-started"), "ended": p.text("factory-ended"),
+         "input": p.text("factory-input"),
+         "plan_line": {"outcome": p.text("plan-outcome"), "deep": [{"k": p.text("plan-deep")}],
+                       "apiKey": "made-up-by-its-name"}},
+        {"kind": p.text("odd"), "chat": p.text("odd-chat"), "note": p.text("odd-note")},
+    ]);
+    // Hidden whole for its name, its value being of no known shape.
+    p.0.push((
+        "made-up-by-its-name".to_owned(),
+        r#""apiKey":"[hidden]""#.to_owned(),
+    ));
+    for (i, e) in events.as_array_mut().unwrap().iter_mut().enumerate() {
+        e["at"] = json!(format!(
+            "2026-11-20T10:00:0{i}Z {}",
+            p.text(&format!("at-{i}"))
+        ));
+        e["who"] = json!(p.text(&format!("who-{i}")));
+    }
+    let flow: Flow = answers::read(&json!({
+        "api": 1, "issue": 431, "events": events, "capped": false, "unread": []
+    }))
+    .unwrap();
+
+    // Obeya's own events, which the flow alone leaves out.
+    let mut mine = Planted::default();
+    let at = "2026-11-20T10:05:00Z";
+    let lines = vec![
+        line(
+            1,
+            at,
+            Speaker::Person,
+            &mine.text("message-text"),
+            json!({"files": [{"id": "f1", "name": mine.text("file-name"), "kind": "image", "size": 1}]}),
+        ),
+        line(
+            2,
+            at,
+            Speaker::Helper,
+            &mine.text("reply-text"),
+            json!({"choices": {"offer": false, "chosen": "c1", "items": [
+                 {"id": "c1", "label": mine.text("reply-label"), "enabled": true, "why": null,
+                  "action": {"kind": "reply"}}]}}),
+        ),
+        line(
+            3,
+            at,
+            Speaker::Status,
+            &mine.text("status-text"),
+            json!({"status": {"n": 431, "from": null, "to": null, "by": mine.text("status-by"),
+                   "fromName": "Queued", "toName": "Running", "says": mine.text("status-says")}}),
+        ),
+    ];
+    let records = vec![
+        given(
+            ms(at),
+            &json!({"says": mine.text("given-says")}).to_string(),
+        ),
+        Record {
+            at: ms(at),
+            kind: RecordKind::Sent,
+            data: Some(RecordData::Sent(Sent {
+                n: 431,
+                press: AsCame::of(json!({"choice": mine.text("sent-choice")})),
+                answer: mine.text("sent-answer"),
+                refused: Some(Refused::of_sentence(&mine.text("sent-refused"))),
+            })),
+        },
+    ];
+    let (name, helper) = (mine.text("chat-name"), mine.text("helper"));
+    let chats = [debug::Chat {
+        name,
+        helper: &helper,
+        lines: &lines,
+        records: &records,
+    }];
+    let own = debug::own_events(&mine.text("login"), &chats);
+
+    // What goes in holds every secret, so none is hidden by not being there.
+    let (theirs_in, mine_in) = (format!("{flow:?}"), format!("{own:?}"));
+    for (secret, _) in &p.0 {
+        assert!(theirs_in.contains(secret), "{secret} is not in the flow");
+    }
+    for (secret, _) in &mine.0 {
+        assert!(mine_in.contains(secret), "{secret} is not in the record");
+    }
+
+    let out = debug::output("acme-web", 431, &flow, own, 0);
+    for (name, form) in [
+        ("the text", &out.text),
+        ("the flow", &out.flow),
+        ("the Markdown", &out.markdown),
+        ("the JSON Lines", &out.jsonl),
+    ] {
+        p.hidden_in(name, form);
+        if name != "the flow" {
+            mine.hidden_in(name, form);
+        }
+    }
+    for (secret, _) in &mine.0 {
+        assert!(!out.flow.contains(secret), "{secret} in the flow");
+    }
 }
 
 #[test]
