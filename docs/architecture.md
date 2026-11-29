@@ -744,7 +744,10 @@ has 10. OB-85 adds 4, each a limit or a check given its one owner:
 added), so the report reads 4 more than before it. OB-60a adds 3, each
 a limit given its one owner: `limits::FILE_NAME_CHARS`,
 `limits::SEARCH_CHARS` and `text::point_chars!`, the exported literal
-that `POINT_CHARS` and the point tool's text are built from.
+that `POINT_CHARS` and the point tool's text are built from. F3 (branch
+ob-77g-upload-time) adds 4, the time a body and an upload may take, each
+given its one owner: `limits::BODY_MS`, `limits::UPLOAD_RATE`,
+`limits::UploadCut` and `limits::upload_end`.
 
 | Module | What it knows | Decisions | Public items at 532f53f1 |
 | --- | --- | --- | --- |
@@ -758,7 +761,7 @@ that `POINT_CHARS` and the point tool's text are built from.
 | `decide/commands.rs` | A person's commands: the built-in ones, names and definitions | | 5: `BUILTIN`, `TEXT_CHARS`, `is_command_name`, `command_of`, `definition` |
 | `decide/needs.rs` | What needs the person, the rows under "Needs you" | | 3: `Need`, `ChatFacts`, `needs` |
 | `decide/choices.rs` | Where a helper's choice stands, and a press on it | | 5: `LineFacts`, `ChoiceNow`, `choice_now`, `ChoicePress`, `choice_press` |
-| `decide/limits.rs` | What a person may send, and how much is listed | | 9: `WINDOW_MS`, `DAY_MS`, `PINS_MAX`, `FILE_BYTES`, `CHATS_LISTED`, `Refusal` (`text`), `may_send`, `may_call` |
+| `decide/limits.rs` | What a person may send, and how much is listed; since F3, how long a body may take, and when an upload's read ends | | 9: `WINDOW_MS`, `DAY_MS`, `PINS_MAX`, `FILE_BYTES`, `CHATS_LISTED`, `Refusal` (`text`), `may_send`, `may_call` |
 | `decide/logbook.rs` | A chat as one comment on the ticket, within industry's limit | | 3: `COMMENT_BYTES`, `comment_fits`, `logbook` |
 | `decide/presses.rs` | Presses on a ticket: their words and labels, a press that waits, the helper's names for them | D5, D16, D26 | 13: `speaks_of_press`, `press_words`, `press_label`, `REPLY`, `SENT_ALREADY`, `Waiting`, `same_press`, `waits_already`, `pending_said`, `stale_said`, `PENDING_STALE_MS`, `own_names`, `frozen_refuses` |
 | `decide/closing.rs` | Closing a ticket: what the page sent, held to industry's shape | D15 | 6: `CLOSE_NOTE_CHARS`, `Field`, `Asked`, `close_request`, `close_words`, `close_said` |
