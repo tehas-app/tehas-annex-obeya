@@ -302,8 +302,14 @@ impl Industry for HttpIndustry {
             let mut body = res.into_body();
             tokio::spawn(async move {
                 let mut buf: Vec<u8> = Vec::new();
-                while let Some(frame) = body.frame().await {
-                    let Ok(frame) = frame else { break };
+                loop {
+                    // A receiver let go ends the connection there and
+                    // then, whatever industry sends, or if it sends nothing.
+                    let frame = tokio::select! {
+                        frame = body.frame() => frame,
+                        () = tx.closed() => return,
+                    };
+                    let Some(Ok(frame)) = frame else { break };
                     let Some(data) = frame.data_ref() else {
                         continue;
                     };
