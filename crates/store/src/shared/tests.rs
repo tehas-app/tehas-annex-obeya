@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-use obeya_port::store::{ChatKind, Lines as _, Shared as _, Store as _};
+use obeya_port::store::{ChatKind, LineData, Lines as _, Shared as _, Speaker, Store as _};
 
 use super::*;
 
@@ -279,4 +279,88 @@ fn pin_busy() {
     assert_eq!(Remove::Chat.run(&w.s), Err(StoreFail::Busy));
     assert_eq!(Remove::All.run(&w.s), Err(StoreFail::Busy));
     drop(held);
+}
+
+// A transaction that an earlier call left open on the store's own
+// connection, as a COMMIT and then its ROLLBACK that both fail would.
+
+impl World {
+    /// Leaves a transaction open, with a change in it.
+    fn left_open(&self) {
+        lock(&self.p.conn)
+            .execute_batch("BEGIN IMMEDIATE; UPDATE chats SET title = 'left open';")
+            .expect("a transaction is left open");
+    }
+
+    /// The same store, its connections closed and opened again.
+    fn reopened(self) -> World {
+        let World { dir, s, p } = self;
+        assert!(Arc::into_inner(s).is_some(), "nothing else holds the store");
+        assert!(Arc::into_inner(p).is_some(), "nothing else holds alice's");
+        let s = SqliteStore::open(&dir.0, || 100).expect("the store opens again");
+        let p = s.person("alice").expect("alice's store opens again");
+        World {
+            dir,
+            s: Arc::new(s),
+            p,
+        }
+    }
+
+    /// The chat's title and when it was pinned.
+    fn chat(&self) -> (Option<String>, Option<i64>) {
+        let c = self.p.chat("acme", CID).expect("the chat reads");
+        let c = c.expect("the chat is there");
+        (c.title, c.pinned_at)
+    }
+}
+
+#[test]
+fn a_read_sees_nothing_of_a_transaction_left_open() {
+    let w = World::new();
+    w.left_open();
+    assert_eq!(w.chat(), (None, None));
+}
+
+#[test]
+fn a_statement_after_a_transaction_left_open_is_kept() {
+    let w = World::new();
+    w.left_open();
+    assert!(w.p.set_pinned(CID, Some(5)).is_ok(), "the pin is answered");
+    let w = w.reopened();
+    assert_eq!(w.chat(), (None, Some(5)), "the pin alone is kept");
+}
+
+#[test]
+fn a_transaction_after_a_transaction_left_open_is_kept() {
+    let w = World::new();
+    w.left_open();
+    let said =
+        w.p.append(CID, 100, Speaker::Person, "hello", LineData::default());
+    assert_eq!(said.map(|(l, _)| l.seq), Ok(1));
+    let w = w.reopened();
+    assert_eq!(w.chat(), (None, None), "nothing left open is kept");
+    assert_eq!(w.p.lines(CID).map(|l| l.len()), Ok(1), "the line is kept");
+}
+
+#[test]
+fn an_upload_after_a_transaction_left_open_is_kept() {
+    let w = World::new();
+    w.left_open();
+    assert_eq!(w.add("f2"), Ok(()));
+    let w = w.reopened();
+    assert_eq!(w.chat(), (None, None), "nothing left open is kept");
+    assert_eq!(w.rows().1, ["f1", "f2"], "the upload's row is kept");
+    assert!(w.bytes("f2").is_file(), "and its bytes");
+}
+
+#[test]
+fn a_removal_after_a_transaction_left_open_is_kept() {
+    for how in [Remove::Chat, Remove::All] {
+        let w = World::new();
+        w.left_open();
+        assert_eq!(how.run(&w.s), Ok(true), "{how:?}");
+        let w = w.reopened();
+        assert_eq!(w.rows(), (0, vec![]), "{how:?}: no row is left");
+        assert!(!w.bytes("f1").exists(), "{how:?}: no bytes are left");
+    }
 }
