@@ -59,11 +59,13 @@ impl SqliteStore {
         let path = self.root.join("people").join(format!("{key}.db"));
         let conn = open_person(&path).map_err(|e| e.fail)?;
         let files = self.root.join("people").join(&key).join("files");
+        let files_lock = path.with_extension("files-lock");
         let p = Arc::new(Person {
             key: key.clone(),
             login: login.clone(),
             conn: Mutex::new(conn),
             files,
+            files_lock,
             root: self.root.join("people").join(&key),
             #[cfg(test)]
             points: Points::default(),
@@ -271,7 +273,15 @@ fn gone(deleted: std::io::Result<()>) -> Result<(), StoreFail> {
     }
 }
 
-/// The ids of a chat's files, or None when the chat is not `factory`'s.
+/// The ids of every file of the person's, in order, so two reads compare.
+fn every_file(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    db.prepare("SELECT id FROM files ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect()
+}
+
+/// The ids of a chat's files, in order, so two reads compare, or None when
+/// the chat is not `factory`'s.
 fn owned_files(db: &Connection, factory: &str, cid: &str) -> rusqlite::Result<Option<Vec<String>>> {
     let owns = db
         .prepare("SELECT 1 FROM chats WHERE factory = ?1 AND cid = ?2")?
@@ -279,7 +289,7 @@ fn owned_files(db: &Connection, factory: &str, cid: &str) -> rusqlite::Result<Op
     if !owns {
         return Ok(None);
     }
-    db.prepare("SELECT id FROM files WHERE cid = ?1")?
+    db.prepare("SELECT id FROM files WHERE cid = ?1 ORDER BY id")?
         .query_map([cid], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()
         .map(Some)
@@ -318,24 +328,18 @@ fn delete_history(db: &Connection) -> rusqlite::Result<Cleared> {
 }
 
 impl Person {
-    /// One chat's rows and its files' bytes, under one lock
-    /// (`write_with_files`). Some of the bytes may go before a later file
-    /// will not, or before a COMMIT that fails: the removal has failed,
-    /// every row stands, and a retry takes a file already gone as gone.
-    /// Bytes that no row names stay (`add_file`).
+    /// One chat's rows and its files' bytes (`change_files`). Some or all
+    /// of the bytes may go before a later file will not, or before its
+    /// rows fail to go: the removal has failed, every row stands, and a
+    /// retry takes a file already gone as gone. Bytes that no row names
+    /// stay (`add_file`).
     fn remove_chat(&self, factory: &str, cid: &str) -> Result<Removal<bool>, StoreFail> {
-        let owned = self.write_with_files(
+        let (owned, ()) = self.change_files(
             // The chat is this factory's, or the removal touches nothing:
             // the bytes, the memory rows and the commands' note are named
             // by id alone, so the owning factory is asked before a single
             // one of them is taken (hard rule 3, OB-77g).
-            |db| {
-                let ids = owned_files(db, factory, cid).map_err(|e| StoreFail::of(&e))?;
-                if ids.is_some() {
-                    delete_chat(db, factory, cid).map_err(|e| StoreFail::of_write(&e))?;
-                }
-                Ok(ids)
-            },
+            |db| owned_files(db, factory, cid).map_err(|e| StoreFail::of(&e)),
             // A file that will not go is a removal that failed (hard rule
             // 4, OB-77g).
             |ids| {
@@ -346,6 +350,10 @@ impl Person {
                 self.points.bytes_gone.reach();
                 Ok(())
             },
+            |db, ids| match ids {
+                Some(_) => delete_chat(db, factory, cid).map_err(|e| StoreFail::of_write(&e)),
+                None => Ok(()),
+            },
             || {},
         )?;
         let done = owned.is_some();
@@ -355,20 +363,21 @@ impl Person {
         Ok(Removal { done, after })
     }
 
-    /// The history's rows and the files' folder, under one lock
-    /// (`write_with_files`), as a chat's removal: when the folder will not
-    /// go (hard rule 4, OB-77g), or the COMMIT fails, the clearing has
-    /// failed and every row stands, some or all without their bytes. A
-    /// retry takes what is already gone as gone.
+    /// The history's rows and the files' folder (`change_files`), as a
+    /// chat's removal: when the folder will not go (hard rule 4, OB-77g),
+    /// or its rows fail to, the clearing has failed and every row stands,
+    /// some or all without their bytes. A retry takes what is already gone
+    /// as gone. The lock file is not in the folder, so it stays.
     fn clear(&self) -> Result<Removal<Cleared>, StoreFail> {
-        let out = self.write_with_files(
-            |db| delete_history(db).map_err(|e| StoreFail::of_write(&e)),
+        let (_, done) = self.change_files(
+            |db| every_file(db).map_err(|e| StoreFail::of_write(&e)),
             |_| {
                 gone(std::fs::remove_dir_all(&self.files))?;
                 #[cfg(test)]
                 self.points.bytes_gone.reach();
                 Ok(())
             },
+            |db, _| delete_history(db).map_err(|e| StoreFail::of_write(&e)),
             || {},
         )?;
         let after = self
@@ -377,7 +386,7 @@ impl Person {
                 checkpoint(db)
             })
             .err();
-        Ok(Removal { done: out, after })
+        Ok(Removal { done, after })
     }
 }
 

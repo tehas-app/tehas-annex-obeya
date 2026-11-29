@@ -572,16 +572,29 @@ fn a_removal_whose_commit_fails_keeps_its_rows_and_a_retry_finishes() {
 }
 
 /// What `add_file` finds as it is about to delete its file: the file's
-/// length, and whether another connection can take the write lock.
-fn watch_taking_back(w: &World, id: &str) -> Receiver<(Option<u64>, bool)> {
+/// length, whether another connection can take the write lock, whether the
+/// store's connection is free, and whether the files lock is held.
+fn watch_taking_back(w: &World, id: &str) -> Receiver<(Option<u64>, bool, bool, bool)> {
     let (seen, was_seen) = channel();
-    let (path, other) = (w.bytes(id), w.other());
+    let (path, other, p) = (w.bytes(id), w.other(), Arc::downgrade(&w.p));
     w.p.points.taking_back.set(move || {
         let len = std::fs::metadata(path).ok().map(|m| m.len());
         let free = other.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").is_ok();
-        seen.send((len, free)).expect("the test is there");
+        let p = p.upgrade().expect("the store stands");
+        let conn = p.conn.try_lock().is_ok();
+        let files = files_lock_of(&p).try_lock().is_err();
+        seen.send((len, free, conn, files))
+            .expect("the test is there");
     });
     was_seen
+}
+
+/// A handle of the test's own to the person's files lock, not yet locked.
+fn files_lock_of(p: &Person) -> std::fs::File {
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&p.files_lock)
+        .expect("the lock file opens")
 }
 
 #[test]
@@ -594,8 +607,8 @@ fn an_upload_whose_commit_fails_deletes_its_bytes_once_rolled_back() {
     assert_eq!(said, Err(StoreFail::Unwritable));
     assert_eq!(
         seen.try_recv(),
-        Ok((Some(3), true)),
-        "the write lock was free before the bytes went"
+        Ok((Some(3), true, true, true)),
+        "only the files lock was held before the bytes went"
     );
     assert_eq!(w.rows().1, ["f1"], "no row is kept");
     assert!(!w.bytes("f2").exists(), "no bytes are kept");
@@ -610,7 +623,7 @@ fn an_upload_whose_commit_and_rollback_fail_leaves_its_bytes() {
     let w = World::new();
     let seen = watch_taking_back(&w, "f2");
     w.p.points.refuse_commit.store(true, Ordering::SeqCst);
-    w.p.points.refuse_rollback.store(true, Ordering::SeqCst);
+    w.refuse_rollback_at(&w.p.points.bytes_written);
     assert_eq!(w.add("f2"), Err(StoreFail::Unwritable));
     w.p.points.refuse_rollback.store(false, Ordering::SeqCst);
     assert!(seen.try_recv().is_err(), "nothing was deleted");
@@ -625,7 +638,7 @@ fn a_removal_whose_commit_and_rollback_fail_keeps_its_rows() {
     for how in [Remove::Chat, Remove::All] {
         let w = World::new();
         w.p.points.refuse_commit.store(true, Ordering::SeqCst);
-        w.p.points.refuse_rollback.store(true, Ordering::SeqCst);
+        w.refuse_rollback_at(&w.p.points.bytes_gone);
         assert_eq!(how.run(&w.s), Err(StoreFail::Unwritable), "{how:?}");
         w.p.points.refuse_rollback.store(false, Ordering::SeqCst);
         assert_eq!(w.rows(), (1, vec!["f1".to_owned()]), "{how:?}");
@@ -652,15 +665,15 @@ fn no_file_changes_while_a_transaction_left_open_cannot_be_rolled_back() {
 }
 
 #[test]
-fn a_partly_written_file_is_deleted_before_the_rollback() {
+fn a_partly_written_file_is_deleted_under_the_files_lock_alone() {
     let w = World::new();
     let seen = watch_taking_back(&w, "f2");
     w.p.points.cut_write.store(true, Ordering::SeqCst);
     assert_eq!(w.add("f2"), Err(StoreFail::Unwritable));
     assert_eq!(
         seen.try_recv(),
-        Ok((Some(1), false)),
-        "one byte was written, and the transaction was still open"
+        Ok((Some(1), true, true, true)),
+        "one byte was written, and only the files lock was held"
     );
     assert_eq!(w.rows().1, ["f1"], "no row is kept");
     assert!(!w.bytes("f2").exists(), "no bytes are kept");
@@ -734,37 +747,28 @@ fn an_upload_to_an_unknown_chat_leaves_nothing() {
     assert!(!w.bytes("f2").exists(), "no bytes are written");
 }
 
-/// The upload first: its bytes are written and its transaction is open, so
-/// it holds both locks, and the removal after it takes its row and its
-/// bytes.
+/// The upload first: its bytes are written and its row is not. It holds
+/// the files lock and nothing else, and the removal after it takes its row
+/// and its bytes.
 #[test]
-fn an_upload_holds_both_locks_and_a_removal_after_it_takes_everything() {
+fn an_upload_holds_the_files_lock_alone_and_a_removal_after_it_takes_everything() {
     for how in [Remove::Chat, Remove::All] {
         let w = World::new();
-        let (written, is_written) = channel();
-        let (go, may_go) = channel::<()>();
-        w.p.points.bytes_written.set(move || {
-            written.send(()).expect("the test is waiting");
-            may_go.recv_timeout(LIMIT).expect("the upload is let go on");
-        });
+        let (is_here, go) = hold(&w.p.points.bytes_written);
         let s = Arc::clone(&w.s);
         let upload = spawn(move || add(&s, CID, "f2"));
-        is_written
+        is_here
             .recv_timeout(LIMIT)
             .expect("the upload's bytes are written");
         assert!(w.bytes("f2").is_file(), "{how:?}: the bytes are there");
+        w.nothing_is_held(&format!("{how:?}"));
         assert!(
             matches!(
-                w.p.conn.try_lock(),
-                Err(std::sync::TryLockError::WouldBlock)
+                files_lock_of(&w.p).try_lock(),
+                Err(TryLockError::WouldBlock)
             ),
-            "{how:?}: no other call here has the connection"
+            "{how:?}: no other call here, or in another process, has the files"
         );
-        let e = w
-            .other()
-            .execute_batch("BEGIN IMMEDIATE")
-            .expect_err("another process cannot write");
-        assert_eq!(StoreFail::of_write(&e), StoreFail::Busy, "{how:?}");
         go.send(()).expect("the upload is waiting");
         let uploaded = upload.recv_timeout(LIMIT).expect("the upload answers");
         assert_eq!(uploaded, Ok(()), "{how:?}: the upload is kept");
@@ -793,6 +797,18 @@ fn pin_a_removal_that_cannot_read_its_files() {
 }
 
 // What another caller finds while a call changes the person's bytes.
+
+impl World {
+    /// From when a call reaches `point`, SQLite refuses what is sent for a
+    /// ROLLBACK.
+    fn refuse_rollback_at(&self, point: &Pause) {
+        let p = Arc::downgrade(&self.p);
+        point.set(move || {
+            let p = p.upgrade().expect("the store stands");
+            p.points.refuse_rollback.store(true, Ordering::SeqCst);
+        });
+    }
+}
 
 /// Each call that changes a file's bytes, as whether it was done.
 #[derive(Clone, Copy, Debug)]
@@ -928,4 +944,512 @@ fn what_comes_while_a_removals_bytes_go_is_kept_unless_it_is_removed() {
         }
         assert!(!w.bytes("f1").exists(), "{how:?}: its bytes are gone");
     }
+}
+
+// The files lock: who it keeps out, and how long it is waited for.
+
+/// The chat rows, the file rows, and the files on the disk, in order.
+type Kept = (i64, Vec<String>, Vec<String>);
+
+impl World {
+    fn kept(&self) -> Kept {
+        let mut on_disk: Vec<String> = match std::fs::read_dir(&self.p.files) {
+            Ok(files) => files
+                .map(|f| f.expect("a file is listed").file_name())
+                .map(|n| n.into_string().expect("a plain name"))
+                .collect(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
+            Err(e) => panic!("the files are listed: {e}"),
+        };
+        on_disk.sort();
+        let (chats, rows) = self.rows();
+        (chats, rows, on_disk)
+    }
+
+    /// The files lock, held by a handle of the test's own.
+    fn files_held(&self) -> std::fs::File {
+        let held = files_lock_of(&self.p);
+        held.try_lock().expect("the files lock is free");
+        held
+    }
+
+    /// Calls wait for the files lock for `wait`, not `FILES_WAIT`.
+    fn wait_for_files(&self, wait: Duration) {
+        *self.p.points.files_wait.lock().unwrap() = Some(wait);
+    }
+}
+
+/// Long enough for several tries, and short enough for a test.
+const SHORT: Duration = Duration::from_millis(50);
+
+#[test]
+fn a_call_waits_5_s_for_the_files_lock() {
+    assert_eq!(FILES_WAIT, Duration::from_secs(5));
+    let w = World::new();
+    assert_eq!(*w.p.points.files_wait.lock().unwrap(), None);
+}
+
+#[test]
+fn a_call_that_cannot_have_the_files_lock_in_time_is_busy_and_changes_nothing() {
+    for call in CALLS {
+        let w = World::new();
+        let before = w.kept();
+        w.wait_for_files(SHORT);
+        let held = w.files_held();
+        let s = Arc::clone(&w.s);
+        let said = spawn(move || {
+            let from = Instant::now();
+            (call.run(&s), from.elapsed())
+        });
+        let (said, took) = said
+            .recv_timeout(LIMIT)
+            .unwrap_or_else(|e| panic!("{call:?}: the wait has a limit: {e}"));
+        assert_eq!(said, Err(StoreFail::Busy), "{call:?}");
+        assert!(took >= SHORT, "{call:?}: it waited only {took:?}");
+        assert_eq!(w.kept(), before, "{call:?}: nothing changed");
+        drop(held);
+        assert_eq!(call.run(&w.s), Ok(true), "{call:?}: a retry is done");
+    }
+}
+
+/// The lock is let go once the call has found it held, so the call has
+/// waited for it.
+#[test]
+fn a_call_that_waits_for_the_files_lock_goes_on_once_it_is_free() {
+    for call in CALLS {
+        let w = World::new();
+        let held = w.files_held();
+        let (waits, waited) = channel();
+        w.p.points.waiting.set(move || {
+            drop(held);
+            waits.send(()).expect("the test is waiting");
+        });
+        let s = Arc::clone(&w.s);
+        let said = spawn(move || call.run(&s));
+        let waited = waited.recv_timeout(LIMIT);
+        assert_eq!(waited, Ok(()), "{call:?}: it found the lock held");
+        let said = said.recv_timeout(LIMIT).expect("the call answers");
+        assert_eq!(said, Ok(true), "{call:?}");
+    }
+}
+
+#[test]
+fn a_files_lock_that_cannot_be_opened_is_unwritable_and_changes_nothing() {
+    for call in CALLS {
+        let w = World::new();
+        let before = w.kept();
+        std::fs::remove_file(&w.p.files_lock).expect("the lock file goes");
+        std::fs::create_dir(&w.p.files_lock).expect("a folder is in its place");
+        assert_eq!(call.run(&w.s), Err(StoreFail::Unwritable), "{call:?}");
+        assert_eq!(w.kept(), before, "{call:?}: nothing changed");
+    }
+}
+
+#[test]
+fn the_lock_file_is_the_owners_alone_empty_and_outlives_every_call() {
+    use std::os::unix::fs::MetadataExt as _;
+    let w = World::new();
+    let key = key_of("alice");
+    let people = w.dir.0.join("people");
+    assert_eq!(w.p.files_lock, people.join(format!("{key}.files-lock")));
+    let lock = || std::fs::metadata(&w.p.files_lock).expect("the lock file is there");
+    let first = lock();
+    assert_eq!((first.mode() & 0o777, first.len()), (0o600, 0));
+    for call in CALLS {
+        assert_eq!(call.run(&w.s), Ok(true), "{call:?}");
+        assert_eq!(lock().ino(), first.ino(), "{call:?}: it is the same file");
+        if matches!(call, Call::Removal(Remove::Chat)) {
+            w.p.make_chat("acme", CID, ChatKind::Wizard, None, None, 100)
+                .expect("a chat can be made")
+                .expect("the chat is made again");
+        }
+    }
+    // A store opened with lock files in its folder passes over them.
+    let w = w.reopened();
+    assert_eq!(lock_ino(&w), first.ino());
+}
+
+fn lock_ino(w: &World) -> u64 {
+    use std::os::unix::fs::MetadataExt as _;
+    std::fs::metadata(&w.p.files_lock)
+        .expect("the lock file is there")
+        .ino()
+}
+
+/// While another call is where its bytes have changed and its rows have
+/// not, `second` is Busy and changes nothing. Then the other is let go on.
+fn keeps_out(w: &World, what: &str, second: impl FnOnce() -> String, end_first: impl FnOnce()) {
+    let between = w.kept();
+    assert_eq!(second(), said(&Err(StoreFail::Busy)), "{what}");
+    assert_eq!(w.kept(), between, "{what}: the second changed nothing");
+    end_first();
+}
+
+fn said(answer: &Result<bool, StoreFail>) -> String {
+    format!("{answer:?}")
+}
+
+/// The rows and the bytes name the same files.
+fn agree(w: &World, what: &str) {
+    let (_, rows, on_disk) = w.kept();
+    assert_eq!(rows, on_disk, "{what}: each row has bytes, and no more");
+}
+
+#[test]
+fn the_files_lock_keeps_out_another_thread() {
+    for first in CALLS {
+        for second in CALLS {
+            let what = format!("{first:?}, then {second:?}");
+            let w = World::new();
+            let (is_here, go) = hold(first.bytes_changed(&w.p));
+            let s = Arc::clone(&w.s);
+            let done = spawn(move || first.run(&s));
+            is_here.recv_timeout(LIMIT).expect("the first is under way");
+            w.wait_for_files(SHORT);
+            keeps_out(
+                &w,
+                &what,
+                || said(&second.run(&w.s)),
+                || go.send(()).expect("the first is waiting"),
+            );
+            let done = done.recv_timeout(LIMIT).expect("the first answers");
+            assert_eq!(done, Ok(true), "{what}");
+            agree(&w, &what);
+            let _ = second.run(&w.s);
+            agree(&w, &what);
+        }
+    }
+}
+
+// Another process: this test program, started again for one test.
+
+const CHILD_STORE: &str = "OBEYA_STORE_TEST_CHILD";
+const CHILD_CALL: &str = "OBEYA_STORE_TEST_CHILD_CALL";
+const CHILD_HELD: &str = "OBEYA_STORE_TEST_CHILD_HELD";
+
+/// Not a test of its own: what `OtherProcess` starts. On its own it has no
+/// store, and does nothing.
+#[test]
+fn another_process() {
+    use std::io::Write as _;
+    let Ok(dir) = std::env::var(CHILD_STORE) else {
+        return;
+    };
+    let tell = |what: &str| {
+        let mut out = std::io::stdout();
+        writeln!(out, "child: {what}").expect("the parent hears");
+        out.flush().expect("the parent hears");
+    };
+    let call = std::env::var(CHILD_CALL).expect("a call is asked for");
+    let call = CALLS
+        .into_iter()
+        .find(|c| format!("{c:?}") == call)
+        .expect("the call is known");
+    let s = SqliteStore::open(std::path::Path::new(&dir), || 100).expect("the store opens");
+    let p = s.person("alice").expect("alice's store opens");
+    if std::env::var(CHILD_HELD).is_ok() {
+        call.bytes_changed(&p).set(move || {
+            tell("here");
+            let mut go = String::new();
+            let read = std::io::stdin().read_line(&mut go);
+            assert!(read.is_ok_and(|n| n > 0), "the parent lets it go on");
+        });
+    } else {
+        *p.points.files_wait.lock().unwrap() = Some(SHORT);
+    }
+    tell(&said(&call.run(&s)));
+}
+
+/// This program again, making one call on the same store. It is killed if
+/// the test ends first.
+struct OtherProcess {
+    process: std::process::Child,
+    lines: Receiver<String>,
+}
+
+impl OtherProcess {
+    fn start(w: &World, call: Call, held: bool) -> OtherProcess {
+        use std::io::BufRead as _;
+        use std::process::{Command, Stdio};
+        let program = std::env::current_exe().expect("this program is known");
+        let mut c = Command::new(program);
+        c.args(["--exact", "shared::tests::another_process", "--nocapture"])
+            .env(CHILD_STORE, &w.dir.0)
+            .env(CHILD_CALL, format!("{call:?}"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        if held {
+            c.env(CHILD_HELD, "1");
+        }
+        let mut process = c.spawn().expect("the other process starts");
+        let out = process.stdout.take().expect("its output is piped");
+        let (say, lines) = channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                if let Some((_, told)) = line.split_once("child: ") {
+                    let _ = say.send(told.to_owned());
+                }
+            }
+        });
+        OtherProcess { process, lines }
+    }
+
+    /// The next thing it tells.
+    fn tells(&self) -> String {
+        self.lines
+            .recv_timeout(LIMIT)
+            .expect("the other process tells")
+    }
+
+    fn go_on(&mut self) {
+        use std::io::Write as _;
+        let to = self.process.stdin.as_mut().expect("its input is piped");
+        to.write_all(b"go\n").expect("it is waiting");
+    }
+
+    fn kill(&mut self) {
+        self.process.kill().expect("it is killed");
+        self.process.wait().expect("it has ended");
+    }
+}
+
+impl Drop for OtherProcess {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+#[test]
+fn the_files_lock_keeps_out_another_process() {
+    for first in CALLS {
+        for second in CALLS {
+            let what = format!("here {first:?}, there {second:?}");
+            let w = World::new();
+            let (is_here, go) = hold(first.bytes_changed(&w.p));
+            let s = Arc::clone(&w.s);
+            let done = spawn(move || first.run(&s));
+            is_here.recv_timeout(LIMIT).expect("the first is under way");
+            keeps_out(
+                &w,
+                &what,
+                || OtherProcess::start(&w, second, false).tells(),
+                || go.send(()).expect("the first is waiting"),
+            );
+            let done = done.recv_timeout(LIMIT).expect("the first answers");
+            assert_eq!(done, Ok(true), "{what}");
+            agree(&w, &what);
+        }
+    }
+}
+
+#[test]
+fn another_processs_files_lock_keeps_this_one_out() {
+    for first in CALLS {
+        for second in CALLS {
+            let what = format!("there {first:?}, here {second:?}");
+            let w = World::new();
+            let mut there = OtherProcess::start(&w, first, true);
+            assert_eq!(there.tells(), "here", "{what}");
+            w.wait_for_files(SHORT);
+            keeps_out(&w, &what, || said(&second.run(&w.s)), || there.go_on());
+            assert_eq!(there.tells(), said(&Ok(true)), "{what}");
+            agree(&w, &what);
+        }
+    }
+}
+
+/// Killed once its bytes have changed and before its COMMIT, as a crash:
+/// the lock is free again, and what is left is what `change_files` says.
+#[test]
+fn a_process_killed_before_its_commit_leaves_what_a_retry_finishes() {
+    for call in CALLS {
+        let w = World::new();
+        let mut there = OtherProcess::start(&w, call, true);
+        assert_eq!(there.tells(), "here", "{call:?}");
+        there.kill();
+        let f = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect::<Vec<_>>();
+        w.wait_for_files(Duration::ZERO);
+        match call {
+            Call::Upload => {
+                assert_eq!(w.kept(), (1, f(&["f1"]), f(&["f1", "f2"])), "no row");
+                assert_eq!(w.add("f3"), Ok(()), "another upload is kept");
+                assert_eq!(Remove::All.run(&w.s), Ok(true), "a clearing");
+            }
+            Call::Removal(how) => {
+                assert_eq!(w.kept(), (1, f(&["f1"]), f(&[])), "{how:?}: no bytes");
+                assert_eq!(how.run(&w.s), Ok(true), "{how:?}: a retry finishes");
+            }
+        }
+        assert_eq!(w.kept(), (0, f(&[]), f(&[])), "{call:?}: nothing is left");
+    }
+}
+
+#[test]
+fn a_panic_in_the_files_step_lets_go_of_the_files_lock() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    for call in CALLS {
+        let w = World::new();
+        w.wait_for_files(Duration::ZERO);
+        call.bytes_changed(&w.p).set(|| panic!("in the files step"));
+        let caught = catch_unwind(AssertUnwindSafe(|| call.run(&w.s)));
+        assert!(caught.is_err(), "{call:?}");
+        w.nothing_is_held(&format!("{call:?}"));
+        drop(w.files_held());
+        assert_eq!(Remove::All.run(&w.s), Ok(true), "{call:?}: the next call");
+        assert_eq!(w.kept(), (0, vec![], vec![]), "{call:?}");
+    }
+}
+
+// What the check finds, before a byte changes.
+
+#[test]
+fn a_check_whose_rollback_fails_changes_nothing() {
+    for call in CALLS {
+        let w = World::new();
+        let before = w.kept();
+        w.p.points.refuse_rollback.store(true, Ordering::SeqCst);
+        assert_eq!(call.run(&w.s), Err(StoreFail::Unwritable), "{call:?}");
+        w.p.points.refuse_rollback.store(false, Ordering::SeqCst);
+        assert_eq!(w.kept(), before, "{call:?}: nothing changed");
+        assert_eq!(call.run(&w.s), Ok(true), "{call:?}: a retry is done");
+    }
+}
+
+#[test]
+fn a_check_that_cannot_read_the_files_changes_nothing() {
+    // The removal of a chat says its read failed (a pin above). A clearing
+    // answers as it did when the delete of those rows was what failed.
+    let answers = [
+        (Remove::Chat, StoreFail::Unreadable),
+        (Remove::All, StoreFail::Unwritable),
+    ];
+    for (how, fail) in answers {
+        let w = World::new();
+        w.other()
+            .execute_batch("ALTER TABLE files RENAME TO files_away")
+            .expect("the files' rows are out of reach");
+        assert_eq!(how.run(&w.s), Err(fail), "{how:?}");
+        w.other()
+            .execute_batch("ALTER TABLE files_away RENAME TO files")
+            .expect("the files' rows are back");
+        let f1 = || vec!["f1".to_owned()];
+        assert_eq!(w.kept(), (1, f1(), f1()), "{how:?}: nothing changed");
+        assert_eq!(how.run(&w.s), Ok(true), "{how:?}: a retry finishes");
+    }
+}
+
+#[test]
+fn an_insert_that_the_check_finds_refused_writes_no_bytes() {
+    let w = World::new();
+    std::fs::remove_file(w.bytes("f1")).expect("the first file's bytes go");
+    assert_eq!(w.add("f1"), Err(StoreFail::Unwritable), "the id is used");
+    assert!(!w.bytes("f1").exists(), "no bytes are written");
+    let said = add(&w.s, "aaaaaaaac", "f2");
+    assert_eq!(said, Err(StoreFail::Unwritable), "the chat is missing");
+    assert!(!w.bytes("f2").exists(), "no bytes are written");
+}
+
+// What fails once the bytes have changed, whatever the check found.
+
+/// What is left by `call`, whose rows did not change after its bytes had.
+fn left_after(w: &World, call: Call, rows: &[&str]) {
+    let rows: Vec<String> = rows.iter().map(|&id| id.to_owned()).collect();
+    let on_disk = match call {
+        // The upload's own file is deleted again, and only that one.
+        Call::Upload => vec!["f1".to_owned()],
+        Call::Removal(_) => vec![],
+    };
+    assert_eq!(w.kept(), (1, rows, on_disk), "{call:?}");
+}
+
+#[test]
+fn a_call_busy_after_its_bytes_changed_fails_and_a_retry_finishes() {
+    for call in CALLS {
+        let w = World::new();
+        lock(&w.p.conn)
+            .busy_timeout(Duration::ZERO)
+            .expect("the store's connection does not wait");
+        let (other, (keep, kept)) = (w.other(), channel());
+        call.bytes_changed(&w.p).set(move || {
+            let begun = other.execute_batch("BEGIN IMMEDIATE");
+            begun.expect("another process takes the write lock");
+            keep.send(other).expect("the test is there");
+        });
+        assert_eq!(call.run(&w.s), Err(StoreFail::Busy), "{call:?}");
+        drop(kept.try_recv().expect("the write lock was held"));
+        left_after(&w, call, &["f1"]);
+        assert_eq!(call.run(&w.s), Ok(true), "{call:?}: a retry finishes");
+        agree(&w, &format!("{call:?}"));
+    }
+}
+
+/// A removal's statement fails, and an upload's INSERT, only once the bytes
+/// have changed: no check can find these.
+#[test]
+fn a_statement_that_fails_after_the_bytes_changed_fails_the_call() {
+    for how in [Remove::Chat, Remove::All] {
+        let call = Call::Removal(how);
+        let w = World::new();
+        let other = w.other();
+        call.bytes_changed(&w.p).set(move || {
+            other
+                .execute_batch("ALTER TABLE commands RENAME TO commands_away")
+                .expect("the commands are out of reach");
+        });
+        assert_eq!(how.run(&w.s), Err(StoreFail::Unwritable), "{how:?}");
+        left_after(&w, call, &["f1"]);
+        w.other()
+            .execute_batch("ALTER TABLE commands_away RENAME TO commands")
+            .expect("the commands are back");
+        assert_eq!(how.run(&w.s), Ok(true), "{how:?}: a retry finishes");
+        assert_eq!(w.kept(), (0, vec![], vec![]), "{how:?}");
+    }
+
+    let w = World::new();
+    let seen = watch_taking_back(&w, "f2");
+    let other = w.other();
+    w.p.points.bytes_written.set(move || {
+        other
+            .execute_batch("UPDATE files SET id = 'f2' WHERE id = 'f1'")
+            .expect("another has the id now");
+    });
+    assert_eq!(w.add("f2"), Err(StoreFail::Unwritable));
+    assert_eq!(
+        seen.try_recv(),
+        Ok((Some(3), true, true, true)),
+        "only the files lock was held before the bytes went"
+    );
+    left_after(&w, Call::Upload, &["f2"]);
+}
+
+/// As an older Obeya could change them: it does not take the files lock.
+#[test]
+fn rows_that_are_not_as_the_check_found_them_fail_a_removal() {
+    const ADDED: &str = "INSERT INTO files (id, cid, name, kind, size, at)
+         VALUES ('f9', 'aaaaaaaab', 'a.txt', 'text/plain', 3, 100)";
+    for how in [Remove::Chat, Remove::All] {
+        let call = Call::Removal(how);
+        let w = World::new();
+        let other = w.other();
+        call.bytes_changed(&w.p).set(move || {
+            other.execute_batch(ADDED).expect("a file row is added");
+        });
+        assert_eq!(how.run(&w.s), Err(StoreFail::Unwritable), "{how:?}");
+        left_after(&w, call, &["f1", "f9"]);
+        assert_eq!(how.run(&w.s), Ok(true), "{how:?}: a retry finishes");
+        assert_eq!(w.kept(), (0, vec![], vec![]), "{how:?}");
+    }
+
+    // The chat is another factory's by then.
+    let w = World::new();
+    let other = w.other();
+    w.p.points.bytes_gone.set(move || {
+        other
+            .execute_batch("UPDATE chats SET factory = 'beta'")
+            .expect("the chat moves");
+    });
+    let said = Remove::Chat.run(&w.s);
+    assert_eq!(said, Err(StoreFail::Unwritable));
+    left_after(&w, Call::Removal(Remove::Chat), &["f1"]);
 }

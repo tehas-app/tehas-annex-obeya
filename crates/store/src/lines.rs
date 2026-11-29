@@ -334,17 +334,18 @@ impl Person {
         })
     }
 
-    /// Keeps an attachment: its row here, then its bytes in the person's
-    /// folder, under one lock (`write_with_files`). A row that is refused,
-    /// as for a chat that is gone, writes no bytes. A file this call made is
-    /// deleted again when its write or the COMMIT fails. Its bytes can
-    /// still be left with no row:
+    /// Keeps an attachment: its bytes in the person's folder, then its row
+    /// (`change_files`). The row is tried first, so one that is refused
+    /// then, as for a chat that is gone, writes no bytes. The row is kept
+    /// only once the bytes are whole, so no reader finds it without them. A
+    /// file this call made is deleted again when its write fails, or its
+    /// row does after it. Its bytes can still be left with no row:
     ///
-    /// - after two failures in a row: the write or the COMMIT fails, and
-    ///   then that delete fails, or the rollback that must come before it;
+    /// - after two failures in a row: the write or the row fails, and then
+    ///   that delete fails, or the rollback that must come before it;
     /// - after a crash or a panic before the COMMIT;
-    /// - by an older Obeya that shares the store, which writes the bytes
-    ///   outside the lock and does not delete them.
+    /// - by an older Obeya that shares the store, which takes no files lock
+    ///   and does not delete them.
     ///
     /// No row names such bytes to their chat's removal. A clearing takes
     /// them with the folder, if it can.
@@ -367,7 +368,7 @@ impl Person {
         };
         #[cfg(test)]
         self.points.locking.reach();
-        self.write_with_files(
+        self.change_files(
             |db| {
                 db.execute(
                     "INSERT INTO files (id, cid, name, kind, size, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -406,8 +407,11 @@ impl Person {
                 self.points.bytes_written.reach();
                 Ok(())
             },
+            // The check is the INSERT itself: there is no more to apply.
+            |_, ()| Ok(()),
             take_back,
         )
+        .map(drop)
     }
 
     /// Files of one chat by id, as a line lists them.

@@ -26,12 +26,13 @@ mod records;
 mod shared;
 
 use std::collections::HashMap;
+use std::fs::TryLockError;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, TransactionBehavior};
 
@@ -93,6 +94,13 @@ const PERSON_STEPS: [Step; 3] = [
         )
     },
 ];
+
+/// How long a call waits for a person's files lock, then answers Busy: as
+/// long as SQLite waits for its own lock. A judgement, not a measurement.
+const FILES_WAIT: Duration = Duration::from_secs(5);
+
+/// How often a call that waits for the files lock tries it again.
+const FILES_TRY: Duration = Duration::from_millis(10);
 
 /// Why the stores could not be opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -271,6 +279,11 @@ pub struct Person {
     pub login: String,
     conn: Mutex<Connection>,
     files: PathBuf,
+    /// The file whose lock a call holds while it changes `files`
+    /// (`lock_files`). It is beside the person's database and outside
+    /// `files`, so no removal takes it: a new file of its name would be
+    /// another lock. It holds nothing.
+    files_lock: PathBuf,
     root: PathBuf,
     #[cfg(test)]
     points: Points,
@@ -282,11 +295,15 @@ pub struct Person {
 #[cfg(test)]
 #[derive(Default)]
 struct Points {
-    /// `add_file` is about to take the lock.
+    /// `add_file` is about to take the files lock.
     locking: Pause,
-    /// A removal's bytes are gone.
+    /// A call has found the files lock held, and is to wait for it.
+    waiting: Pause,
+    /// How long a call waits for the files lock, when not `FILES_WAIT`.
+    files_wait: Mutex<Option<Duration>>,
+    /// A removal's bytes are gone, and its rows are not.
     bytes_gone: Pause,
-    /// `add_file`'s bytes are written, and its transaction is open.
+    /// `add_file`'s bytes are written, and its row is not.
     bytes_written: Pause,
     /// `add_file` is about to delete the file it made.
     taking_back: Pause,
@@ -390,59 +407,128 @@ impl Person {
         f(&mut db).map_err(|e| StoreFail::of_write(&e))
     }
 
-    /// A write whose rows and files change together, all of it under the
-    /// person's lock and SQLite's write lock: `rows` in one IMMEDIATE
-    /// transaction, then `files`, then the COMMIT. It starts, as every
-    /// write does, only with nothing open on the connection (`conn`). Every
-    /// statement of `rows` has run before a file changes, so one that
-    /// fails, or a busy database, leaves the files as they were. When
-    /// `files` fails, the rows roll back, and what it already did to the
-    /// files is its own to undo. Until this returns, no other call here
-    /// reads or writes the person's database.
+    /// The person's files lock, held until the file it answers is
+    /// dropped, by a panic too. Each call opens the lock file for itself,
+    /// so the lock holds between two threads and between two processes
+    /// that run this code (`flock`, on Unix). It does not hold against an
+    /// older Obeya, which never takes it.
     ///
-    /// When the COMMIT fails, `files` has already changed the disk, and
-    /// `undo` may put that right. It runs only once the connection is out
-    /// of the transaction: a COMMIT that SQLite refuses can leave it open,
-    /// so it is rolled back first. If that rollback fails too, the call
-    /// still fails and `undo` does not run, so an upload's bytes stay. A
-    /// removal has no undo: its rows stand, and its bytes are gone.
-    /// Dropping the transaction then tries the rollback once more. If it is
-    /// still open after that, SQLite's write lock stays held, so another
-    /// process cannot write. The next call here tries the rollback again
-    /// before its own work, and fails while it cannot be done.
-    ///
-    /// The disk and SQLite have no shared commit. A crash after the files
-    /// changed and before the COMMIT leaves an upload's bytes with no row,
-    /// or a removal's rows with some or all of their bytes gone. A panic in
-    /// `files` is like a crash, and leaves the same: `undo` does not run,
-    /// and the transaction rolls back as it is dropped. An older Obeya that
-    /// shares the store does not change its files under this lock, so
-    /// nothing here holds against its calls.
-    fn write_with_files<T>(
-        &self,
-        rows: impl FnOnce(&Connection) -> Result<T, StoreFail>,
-        files: impl FnOnce(&T) -> Result<(), StoreFail>,
-        undo: impl FnOnce(),
-    ) -> Result<T, StoreFail> {
-        self.write(|db| {
-            // Dropped with the transaction open, it tries to roll back.
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let done = rows(&tx).and_then(|out| files(&out).map(|()| out));
-            if done.is_err() {
-                return Ok(done);
+    /// It is taken first, before the connection, and never with another
+    /// lock held. It is waited for on the calling thread, for at most
+    /// `FILES_WAIT`, so it is not for a runtime's own threads. Who gets it
+    /// next is not in the order asked. A lock that cannot be had fails the
+    /// call before anything changes (hard rule 4).
+    fn lock_files(&self) -> Result<std::fs::File, StoreFail> {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(&self.files_lock)
+            .map_err(|_| StoreFail::Unwritable)?;
+        let wait = FILES_WAIT;
+        #[cfg(test)]
+        let wait = self.points.files_wait.lock().unwrap().unwrap_or(wait);
+        let until = Instant::now() + wait;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(file),
+                Err(TryLockError::Error(_)) => return Err(StoreFail::Unwritable),
+                Err(TryLockError::WouldBlock) => {}
             }
             #[cfg(test)]
-            self.points.committing(&tx)?;
-            // Not `tx.commit()`, which rolls back a failed COMMIT as it
-            // drops and does not say whether that worked.
-            if let Err(e) = tx.execute_batch("COMMIT") {
-                if self.rolled_back(&tx) {
-                    undo();
-                }
-                return Err(e);
+            self.points.waiting.reach();
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(StoreFail::Busy);
             }
+            std::thread::sleep(FILES_TRY.min(left));
+        }
+    }
+
+    /// One IMMEDIATE transaction: committed when `keep` and `f` worked,
+    /// and otherwise rolled back. It says too whether the connection is out
+    /// of it. Where it is not, dropping the transaction tries the rollback
+    /// once more, and so does the next call (`conn`).
+    fn transaction<T>(
+        &self,
+        keep: bool,
+        f: impl FnOnce(&Connection) -> Result<T, StoreFail>,
+    ) -> (Result<T, StoreFail>, bool) {
+        let mut over = false;
+        let done = self.write(|db| {
+            // Nothing was open before this, so nothing is if BEGIN fails.
+            over = true;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let mut done = f(&tx);
+            if keep && done.is_ok() {
+                #[cfg(test)]
+                let refused = self.points.committing(&tx);
+                #[cfg(test)]
+                refused.expect("the point's row is taken until the COMMIT");
+                // Not `tx.commit()`, which rolls back a failed COMMIT as it
+                // drops and does not say whether that worked.
+                if let Err(e) = tx.execute_batch("COMMIT") {
+                    done = Err(StoreFail::of_write(&e));
+                }
+            }
+            over = self.rolled_back(&tx);
             Ok(done)
-        })?
+        });
+        (done.and_then(|d| d), over)
+    }
+
+    /// A change to the person's files and their rows, under the files lock
+    /// for all of it, with the connection never held while a byte changes:
+    ///
+    /// 1. `check`, in a transaction that is always rolled back. Busy, or a
+    ///    failure in `check` or the rollback, stops here with nothing
+    ///    changed.
+    /// 2. `files` changes the bytes. When it fails, what it already did is
+    ///    its own to undo.
+    /// 3. `check` again, in a transaction of its own, and `apply` after it
+    ///    when the answer is the same, then the COMMIT. An upload's
+    ///    `check` is its INSERT, which this keeps.
+    ///
+    /// The first check does not find every failure of the SQL: a statement
+    /// of `apply`, a busy database or the COMMIT can fail after the bytes
+    /// have changed. The call has failed, its transaction is rolled back,
+    /// and `undo` runs, with the connection free, once nothing is open on
+    /// it. If the rollback fails too, `undo` does not run. A removal has no
+    /// undo: its rows stand without their bytes, and a retry finishes.
+    ///
+    /// The disk and SQLite have no shared commit. A crash after the bytes
+    /// began to change and before the COMMIT leaves an upload's bytes with
+    /// no row, or a removal's rows with some or all of their bytes gone. A
+    /// panic in `files` leaves the same, with no transaction open, and lets
+    /// go of the files lock. An older Obeya that shares the store does not
+    /// take the files lock: a file row it has added by step 3 makes a
+    /// removal fail, but bytes it has written without a row are not seen.
+    ///
+    /// It answers what `check` did, and what `apply` did.
+    fn change_files<T: PartialEq, U>(
+        &self,
+        check: impl Fn(&Connection) -> Result<T, StoreFail>,
+        files: impl FnOnce(&T) -> Result<(), StoreFail>,
+        apply: impl FnOnce(&Connection, &T) -> Result<U, StoreFail>,
+        undo: impl FnOnce(),
+    ) -> Result<(T, U), StoreFail> {
+        let _held = self.lock_files()?;
+        let (seen, over) = self.transaction(false, &check);
+        let seen = seen?;
+        if !over {
+            return Err(StoreFail::Unwritable);
+        }
+        files(&seen)?;
+        let (done, over) = self.transaction(true, |db| {
+            if check(db)? != seen {
+                return Err(StoreFail::Unwritable);
+            }
+            apply(db, &seen)
+        });
+        if done.is_err() && over {
+            undo();
+        }
+        done.map(|out| (seen, out))
     }
 
     /// A read of the person's database, its failure named, so a caller can
