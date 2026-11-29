@@ -76,7 +76,9 @@ pub enum MemoryKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkshopReach {
-    /// Where the workshop is reached from Obeya's host.
+    /// Where the workshop is reached from Obeya's host. http only: the
+    /// industry client speaks no TLS, so an https address is refused by
+    /// the check below rather than fail every call.
     pub url: String,
     /// The landing site's origin, `[workshop] url`, sent as `Host`.
     pub landing: String,
@@ -209,6 +211,10 @@ pub fn problems(c: &Config) -> Vec<String> {
     check(
         is_server_url(&c.workshop.url),
         "workshop url is not an http(s) URL without a user or a query",
+    );
+    check(
+        !c.workshop.url.starts_with("https://"),
+        "workshop url is https, which is not supported yet: the workshop address must be http",
     );
     check(
         is_origin(&c.workshop.landing) && authority(&c.workshop.landing).is_some(),
