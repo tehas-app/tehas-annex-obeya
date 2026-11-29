@@ -4,8 +4,9 @@
 # the assets of the tag its settings pin and checks them with the public
 # half of that key, which the owner keeps in the settings repository.
 #
-# Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N or a beta
-# vX.Y.Z-beta.N, published as a pre-release), for ARCH x86_64 and aarch64:
+# Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N, a beta
+# vX.Y.Z-beta.N or a release candidate vX.Y.Z-rc.N, each published as a
+# pre-release), for ARCH x86_64 and aarch64:
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz          tehas-obeya, alone, at the top
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.sha256   its hash, for sha256sum -c
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig  its signature
@@ -21,9 +22,11 @@
 name: release
 on:
   push:
-    # A release vX.Y.Z, an alpha vX.Y.Z-alpha.N (the owner, 2026-11-24), or a
-    # beta vX.Y.Z-beta.N (the owner, 2026-11-25).
-    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+']
+    # A release vX.Y.Z, an alpha vX.Y.Z-alpha.N (the owner, 2026-11-24), a
+    # beta vX.Y.Z-beta.N (the owner, 2026-11-25), or a release candidate
+    # vX.Y.Z-rc.N (tehas-8d's ruling, 2026-11-29). The same stages as
+    # scripts/release-version.sh, on one line: pack-release_test.sh reads it.
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+']
 permissions:
   contents: read
 defaults:
@@ -123,8 +126,8 @@ jobs:
         run: |
           api=https://api.github.com/repos/$REPO
           auth=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
-          # An alpha or a beta is published as a pre-release, so it is never
-          # the latest.
+          # An alpha, a beta or a release candidate is published as a
+          # pre-release, so it is never the latest.
           . scripts/release-version.sh
           pre=false; prerelease "$TAG" && pre=true
           body=$(jq -n --arg tag "$TAG" --argjson pre "$pre" '{tag_name: $tag, name: $tag, draft: true, prerelease: $pre, generate_release_notes: true}')
