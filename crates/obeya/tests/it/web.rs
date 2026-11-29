@@ -3828,7 +3828,7 @@ async fn read_to(
 
 /// The events the stream says up to and with the first that `until` holds
 /// for. Not told within thirty seconds is a failure.
-async fn told(
+pub(crate) async fn told(
     live: &mut Live,
     until: impl Fn(&crate::common::Heard) -> bool,
 ) -> Vec<crate::common::Heard> {
@@ -3839,14 +3839,17 @@ async fn told(
 }
 
 /// What the stream says in `span`, as it comes.
-async fn said_in(live: &mut Live, span: std::time::Duration) -> Vec<crate::common::Heard> {
+pub(crate) async fn said_in(
+    live: &mut Live,
+    span: std::time::Duration,
+) -> Vec<crate::common::Heard> {
     read_to(live, tokio::time::Instant::now() + span, |_| false)
         .await
         .0
 }
 
 /// What the stream said of industry's reach, in order.
-fn reaches(said: &[crate::common::Heard]) -> Vec<String> {
+pub(crate) fn reaches(said: &[crate::common::Heard]) -> Vec<String> {
     said.iter()
         .filter(|e| e.event == "reach")
         .map(|e| e.data["error"].as_str().unwrap_or("?").to_owned())

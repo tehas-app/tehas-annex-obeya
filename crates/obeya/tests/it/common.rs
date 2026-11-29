@@ -226,6 +226,25 @@ fn posted(v: &Value) -> Result<Comment, Fail> {
     doc::<Commented>(v).map(Comment::Posted)
 }
 
+/// What industry answers an ask for its stream made as one session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HintsAs {
+    Open,
+    Held,
+    Down(Down),
+}
+
+/// One ask for industry's stream: who it was made as, and when.
+#[derive(Clone, Debug)]
+pub struct HintsAsk {
+    pub session: String,
+    pub at: tokio::time::Instant,
+}
+
+/// Past this many asks, one with an answer set for its session is never
+/// answered, so a loop that never rests ends as a count that is wrong.
+const HINTS_MOST: usize = 50;
+
 /// Industry as the tests set it: an answer per ask, set by outcome on
 /// factory "acme" unless a test names another, and every ask kept. An ask
 /// not set answers as industry's 404.
@@ -244,6 +263,14 @@ pub struct FakeIndustry {
     /// Set, each ask for the stream opens it, sends the queue, as industry
     /// does on each open, and drops it at once.
     hints_flap: std::sync::atomic::AtomicBool,
+    /// Every ask for the stream, in order.
+    hints_asks: Mutex<Vec<HintsAsk>>,
+    /// The stream's answer to the asks made as a session, in place of the
+    /// switches above.
+    hints_as: Mutex<HashMap<String, HintsAs>>,
+    /// The sessions whose every ask but the stream's is refused as one
+    /// that is over.
+    reads_over: Mutex<BTreeSet<String>>,
     /// How long each read of the tickets takes, as industry slow to answer.
     tickets_wait: Mutex<std::time::Duration>,
 }
@@ -328,6 +355,36 @@ impl FakeIndustry {
         self.hints_flap.store(flapping, Ordering::SeqCst);
     }
 
+    /// An ask for the stream made as `session` answers `how` from now on,
+    /// whatever the switches above say. One already `Held` hears it too.
+    pub fn hints_answer_as(&self, session: &str, how: HintsAs) {
+        self.hints_as
+            .lock()
+            .unwrap()
+            .insert(session.to_owned(), how);
+    }
+
+    fn hints_for(&self, session: &str) -> Option<HintsAs> {
+        self.hints_as.lock().unwrap().get(session).copied()
+    }
+
+    /// Every ask for the stream so far, in order.
+    pub fn hints_asks(&self) -> Vec<HintsAsk> {
+        self.hints_asks.lock().unwrap().clone()
+    }
+
+    /// How many streams are open that Obeya still holds.
+    pub fn hints_open(&self) -> usize {
+        let all = self.hints.lock().unwrap();
+        all.iter().filter(|tx| !tx.is_closed()).count()
+    }
+
+    /// Every ask made as `session`, but for the stream, is refused from
+    /// now on as a session that is over.
+    pub fn reads_end(&self, session: &str) {
+        self.reads_over.lock().unwrap().insert(session.to_owned());
+    }
+
     /// Each read of the tickets takes `wait` from now on, as industry slow
     /// to answer; zero answers at once.
     pub fn tickets_take(&self, wait: std::time::Duration) {
@@ -360,6 +417,9 @@ impl FakeIndustry {
             factory: factory.map(str::to_owned),
             sent,
         });
+        if session.is_some_and(|s| self.reads_over.lock().unwrap().contains(s)) {
+            return Some(Given::Fail(Down::SignIn.into()));
+        }
         self.given
             .lock()
             .unwrap()
@@ -576,9 +636,32 @@ impl Industry for FakeIndustry {
         })
     }
 
-    fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
+    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             self.streams.fetch_add(1, Ordering::SeqCst);
+            let asks = {
+                let mut asks = self.hints_asks.lock().unwrap();
+                asks.push(HintsAsk {
+                    session: on.session.to_owned(),
+                    at: tokio::time::Instant::now(),
+                });
+                asks.len()
+            };
+            if self.hints_for(on.session).is_some() && asks > HINTS_MOST {
+                return std::future::pending().await;
+            }
+            while self.hints_for(on.session) == Some(HintsAs::Held) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            match self.hints_for(on.session) {
+                Some(HintsAs::Down(d)) => return Err(d),
+                Some(_) => {
+                    let (tx, rx) = mpsc::channel(16);
+                    self.hints.lock().unwrap().push(tx);
+                    return Ok(rx);
+                }
+                None => {}
+            }
             while self.hints_held.load(Ordering::SeqCst) {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
@@ -2440,8 +2523,12 @@ impl World {
 
     /// Signs `login` in through the fake industry; their cookie.
     pub async fn sign_in(&self, login: &str) -> String {
-        self.industry
-            .set(Ask::Take, json!({"session": format!("frame-{login}")}));
+        self.sign_in_with(login, &format!("frame-{login}")).await
+    }
+
+    /// As `sign_in`, with industry's session `frame`.
+    pub async fn sign_in_with(&self, login: &str, frame: &str) -> String {
+        self.industry.set(Ask::Take, json!({"session": frame}));
         self.industry.set(Ask::Me, json!({"login": login}));
         let r = self
             .call(
