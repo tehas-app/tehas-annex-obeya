@@ -28,6 +28,8 @@ mod shared;
 use std::collections::HashMap;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -276,7 +278,7 @@ pub struct Person {
 
 /// Where the store's own tests step into one person's calls. Each point is
 /// one `Person`'s, so tests that run side by side never share one, and each
-/// acts once.
+/// pause acts once.
 #[cfg(test)]
 #[derive(Default)]
 struct Points {
@@ -284,6 +286,21 @@ struct Points {
     locking: Pause,
     /// A removal's bytes are gone.
     bytes_gone: Pause,
+    /// While set, SQLite refuses what is sent for a ROLLBACK.
+    refuse_rollback: AtomicBool,
+}
+
+#[cfg(test)]
+impl Points {
+    /// What is sent for `sql`, a ROLLBACK: a savepoint that is not there,
+    /// which SQLite refuses with the transaction still open, or `sql`.
+    fn rolling_back<'a>(&self, sql: &'a str) -> &'a str {
+        if self.refuse_rollback.load(Ordering::SeqCst) {
+            "ROLLBACK TO no_such_savepoint"
+        } else {
+            sql
+        }
+    }
 }
 
 /// What a test has a call do when it gets here: by default, nothing.
@@ -310,6 +327,30 @@ fn i(n: u64) -> i64 {
 }
 
 impl Person {
+    /// The person's connection, with nothing open on it. A transaction can
+    /// be left open by a call whose COMMIT and ROLLBACK both failed. The
+    /// next call would read what is in it, or write into it, answer success
+    /// and lose the write with it. So it is rolled back first, and None
+    /// says it could not be: the call fails before it does anything (hard
+    /// rule 4).
+    fn conn(&self) -> Option<MutexGuard<'_, Connection>> {
+        let db = lock(&self.conn);
+        self.rolled_back(&db).then_some(db)
+    }
+
+    /// Rolls back a transaction that is open, and says whether the
+    /// connection is now out of one. The connection is asked, whatever the
+    /// ROLLBACK answered.
+    fn rolled_back(&self, db: &Connection) -> bool {
+        if !db.is_autocommit() {
+            let sql = "ROLLBACK";
+            #[cfg(test)]
+            let sql = self.points.rolling_back(sql);
+            let _ = db.execute_batch(sql);
+        }
+        db.is_autocommit()
+    }
+
     /// A write to the person's database, one statement or transaction, its
     /// failure named. The memory index lives here too. It stays inside the
     /// store: everything else asks by method.
@@ -317,7 +358,7 @@ impl Person {
         &self,
         f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
     ) -> Result<T, StoreFail> {
-        let mut db = lock(&self.conn);
+        let mut db = self.conn().ok_or(StoreFail::Unwritable)?;
         f(&mut db).map_err(|e| StoreFail::of_write(&e))
     }
 
@@ -327,7 +368,7 @@ impl Person {
         &self,
         f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
     ) -> Result<T, StoreFail> {
-        let mut db = lock(&self.conn);
+        let mut db = self.conn().ok_or(StoreFail::Unreadable)?;
         f(&mut db).map_err(|e| StoreFail::of(&e))
     }
 

@@ -364,3 +364,31 @@ fn a_removal_after_a_transaction_left_open_is_kept() {
         assert!(!w.bytes("f1").exists(), "{how:?}: no bytes are left");
     }
 }
+
+/// A ROLLBACK that SQLite refuses, played by the point: nothing else here
+/// makes a real one fail. The call fails, its work never runs, and once the
+/// rollback works again, the next call is as it should be.
+#[test]
+fn a_call_fails_while_a_transaction_left_open_cannot_be_rolled_back() {
+    let w = World::new();
+    w.left_open();
+    w.p.points.refuse_rollback.store(true, Ordering::SeqCst);
+    assert_eq!(
+        w.p.write(|_| -> rusqlite::Result<()> { panic!("the write runs") }),
+        Err(StoreFail::Unwritable)
+    );
+    assert_eq!(
+        w.p.read(|_| -> rusqlite::Result<()> { panic!("the read runs") }),
+        Err(StoreFail::Unreadable)
+    );
+    assert_eq!(w.p.set_pinned(CID, Some(5)), Err(StoreFail::Unwritable));
+    assert!(
+        !lock(&w.p.conn).is_autocommit(),
+        "the transaction is still open"
+    );
+    w.p.points.refuse_rollback.store(false, Ordering::SeqCst);
+    assert_eq!(w.chat(), (None, None), "nothing left open is seen");
+    assert!(w.p.set_pinned(CID, Some(6)).is_ok(), "a pin is answered");
+    let w = w.reopened();
+    assert_eq!(w.chat(), (None, Some(6)), "that pin alone is kept");
+}
