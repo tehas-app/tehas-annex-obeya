@@ -1,7 +1,7 @@
 # How Obeya plugs into tehas and industry
 
 Date: 2026-11-18, kept current since. Status: the architecture of Obeya
-as built for v1.0.0-beta.5 (the Contract section unchanged since beta.4, the API freeze), at the tip of `refactor/coding-standard-v2`
+as built for v1.0.0-beta.5 (the Contract section unchanged since beta.4; one narrowing it does not yet name, an https `workshop.url` refused with 78, #362; the API freeze), at the tip of `refactor/coding-standard-v2`
 (graded "adopting" at 03641eb, the final grade before alpha.1). It began as a proposal for the owner;
 the decisions are in `decisions.md` and the details in
 `specs/2026-11-18-obeya.md`. What is not yet as the rubric asks is
