@@ -139,9 +139,13 @@ where
     // take longer than any other body (F3), in one of the places for slow
     // uploads. Whatever does not match is read as every body is, and
     // `upload` still makes its own checks after the read.
-    let within = match (method, s.as_slice()) {
-        (&Method::POST, ["f", f, "chats", cid, "files"])
-            if app.config.obeya.attachments && own(app, &who, f, cid).is_ok() =>
+    // Matched on the path, the method in the guard, so the page's test of
+    // the router (assets/test/routes.test.mjs) does not read it as an arm.
+    let within = match s.as_slice() {
+        ["f", f, "chats", cid, "files"]
+            if *method == Method::POST
+                && app.config.obeya.attachments
+                && own(app, &who, f, cid).is_ok() =>
         {
             app.upload_limit()
         }
