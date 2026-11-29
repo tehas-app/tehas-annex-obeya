@@ -376,3 +376,178 @@ fn a_feed_let_go_while_the_adapter_waits_for_room_asks_nothing_more() {
         assert_eq!(Arc::strong_count(&now), 1);
     });
 }
+
+/// What ends an open, or an ask, with no drop of the stream.
+#[derive(Clone, Copy, Debug)]
+enum NoDrop {
+    /// `Again` ends an open not read.
+    Unread,
+    /// `Again` ends a read open that is not steady.
+    Short,
+    /// The ask is refused.
+    Refused,
+}
+
+/// A run of drops, with something in the middle that is no drop: the run
+/// is told as out of reach four seconds after its first drop, as it would
+/// be without it.
+async fn in_a_run_of_drops(no_drop: NoDrop) {
+    let mut k = Kept::new(HintsAs::Open).await;
+    let _first = k.opens(A).await;
+    k.say(Said::Read).await;
+    k.say(Said::Gone).await;
+    let dropped = Instant::now();
+    if let NoDrop::Refused = no_drop {
+        k.industry.hints_answer_as(A, HintsAs::Down(Down::SignIn));
+        k.refuses(A).await;
+        k.industry.hints_answer_as(A, HintsAs::Open);
+    } else {
+        let _open = k.opens(A).await;
+        if let NoDrop::Short = no_drop {
+            k.say(Said::Read).await;
+        }
+    }
+    k.say(Said::Again).await;
+    // Drops again one second and three seconds after the first. The
+    // second wait is four seconds, and the run falls due within it.
+    for at in [1, 3] {
+        let _open = k.opens(A).await;
+        assert_eq!(dropped.elapsed().as_secs(), at, "{no_drop:?}");
+        k.say(Said::Read).await;
+        k.say(Said::Gone).await;
+    }
+    let said = k.next().await;
+    assert!(matches!(said, Link::Out), "{no_drop:?}: {}", name(&said));
+    assert_eq!(dropped.elapsed().as_secs(), 4, "{no_drop:?}");
+}
+
+#[test]
+fn an_unread_open_ended_by_again_leaves_a_run_of_drops_as_it_was() {
+    limited(|| in_a_run_of_drops(NoDrop::Unread));
+}
+
+#[test]
+fn a_short_open_ended_by_again_leaves_a_run_of_drops_as_it_was() {
+    limited(|| in_a_run_of_drops(NoDrop::Short));
+}
+
+#[test]
+fn a_refused_ask_leaves_a_run_of_drops_as_it_was() {
+    limited(|| in_a_run_of_drops(NoDrop::Refused));
+}
+
+/// Lets the feed go: within a millisecond the adapter has let go of the
+/// asker, so its task has ended. No ask is under way, and over more than
+/// the longest wait none is made, though the asker still gives a session.
+async fn ends_at_once(k: Kept, in_what: &str) {
+    let asks = k.asks();
+    let Kept {
+        industry,
+        now,
+        feed,
+    } = k;
+    drop(feed);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    assert_eq!(industry.hints_running(), 0, "{in_what}");
+    assert_eq!(Arc::strong_count(&now), 1, "{in_what}");
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(industry.hints_asks().len(), asks, "{in_what}");
+}
+
+#[test]
+fn a_feed_let_go_ends_an_ask_at_once() {
+    limited(|| async {
+        let k = Kept::new(HintsAs::Held).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(k.industry.hints_running(), 1);
+        ends_at_once(k, "an ask").await;
+    });
+}
+
+#[test]
+fn a_feed_let_go_ends_an_ask_past_the_hang_at_once() {
+    limited(|| async {
+        let mut k = Kept::new(HintsAs::Held).await;
+        let said = k.next().await;
+        assert!(matches!(said, Link::Out), "{}", name(&said));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(k.industry.hints_running(), 1);
+        ends_at_once(k, "an ask past the hang").await;
+    });
+}
+
+#[test]
+fn a_feed_let_go_ends_a_backoff_at_once() {
+    limited(|| async {
+        let mut k = Kept::new(HintsAs::Down(Down::Unreachable)).await;
+        for _ in 0..3 {
+            let said = k.next().await;
+            assert!(matches!(said, Link::Out), "{}", name(&said));
+        }
+        ends_at_once(k, "a backoff").await;
+    });
+}
+
+/// Both waits of `rest`: until the run of drops falls due, and from there
+/// to the end of the wait.
+#[test]
+fn a_feed_let_go_ends_the_rest_after_a_drop_at_once() {
+    limited(|| async {
+        for past_due in [false, true] {
+            let mut k = Kept::new(HintsAs::Open).await;
+            for _ in 0..3 {
+                let _open = k.opens(A).await;
+                k.say(Said::Read).await;
+                k.say(Said::Gone).await;
+            }
+            if past_due {
+                let said = k.next().await;
+                assert!(matches!(said, Link::Out), "{}", name(&said));
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            ends_at_once(k, if past_due { "past due" } else { "until due" }).await;
+        }
+    });
+}
+
+/// The waits for the shell's word: after a refusal, after `Nobody`, and on
+/// an open, read or not.
+#[test]
+fn a_feed_let_go_ends_a_wait_for_a_word_at_once() {
+    limited(|| async {
+        let mut k = Kept::new(HintsAs::Down(Down::SignIn)).await;
+        k.refuses(A).await;
+        ends_at_once(k, "refused").await;
+        for read in [false, true] {
+            let mut k = Kept::new(HintsAs::Open).await;
+            let _open = k.opens(A).await;
+            if read {
+                k.say(Said::Read).await;
+            }
+            ends_at_once(k, "an open").await;
+        }
+        let mut k = Kept::new(HintsAs::Open).await;
+        let _open = k.opens(A).await;
+        k.now.is(None);
+        k.say(Said::Again).await;
+        let said = k.next().await;
+        assert!(matches!(said, Link::Nobody), "{}", name(&said));
+        k.now.is(Some(A));
+        ends_at_once(k, "nobody").await;
+    });
+}
+
+/// A feed let go before the adapter has made its first ask, or with a word
+/// to ask again still to be taken, is not asked for.
+#[test]
+fn a_feed_let_go_before_an_ask_is_not_asked() {
+    limited(|| async {
+        let k = Kept::new(HintsAs::Open).await;
+        assert_eq!(k.asks(), 0, "the adapter has not run yet");
+        ends_at_once(k, "before the first ask").await;
+        let mut k = Kept::new(HintsAs::Down(Down::SignIn)).await;
+        k.refuses(A).await;
+        k.feed.said.try_send(Said::Again).unwrap();
+        ends_at_once(k, "with a word to ask again").await;
+    });
+}

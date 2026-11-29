@@ -36,7 +36,7 @@ use obeya_port::store::{
 use obeya_store::SqliteStore;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 pub const KEY: &str = "k3y-of-industry-for-obeya-0123456789abcdef";
 pub const URL: &str = "http://obeya.example.org";
@@ -241,6 +241,26 @@ pub struct HintsAsk {
     pub at: tokio::time::Instant,
 }
 
+/// Another industry, and how many times its asks have been polled.
+type Counted = (Arc<dyn Industry>, watch::Sender<usize>);
+
+/// One ask for the stream under way, counted until it is answered or let
+/// go.
+struct Running(Arc<AtomicUsize>);
+
+impl Running {
+    fn new(of: &Arc<AtomicUsize>) -> Running {
+        of.fetch_add(1, Ordering::SeqCst);
+        Running(Arc::clone(of))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Past this many asks, one with an answer set for its session is never
 /// answered, so a loop that never rests ends as a count that is wrong.
 const HINTS_MOST: usize = 50;
@@ -268,6 +288,11 @@ pub struct FakeIndustry {
     /// The stream's answer to the asks made as a session, in place of the
     /// switches above.
     hints_as: Mutex<HashMap<String, HintsAs>>,
+    /// How many asks for the stream are under way.
+    hints_running: Arc<AtomicUsize>,
+    /// Set, each ask for the stream is made of this industry instead, and
+    /// each poll of it is counted.
+    hints_of: Mutex<Option<Counted>>,
     /// The sessions whose every ask but the stream's is refused as one
     /// that is over.
     reads_over: Mutex<BTreeSet<String>>,
@@ -371,6 +396,20 @@ impl FakeIndustry {
     /// Every ask for the stream so far, in order.
     pub fn hints_asks(&self) -> Vec<HintsAsk> {
         self.hints_asks.lock().unwrap().clone()
+    }
+
+    /// How many asks for the stream are under way: neither answered nor
+    /// let go.
+    pub fn hints_running(&self) -> usize {
+        self.hints_running.load(Ordering::SeqCst)
+    }
+
+    /// Each ask for the stream is made of `other` from now on; how many
+    /// times such an ask has been polled, so a test can see one go on.
+    pub fn hints_ask(&self, other: Arc<dyn Industry>) -> watch::Receiver<usize> {
+        let (polled, polls) = watch::channel(0);
+        *self.hints_of.lock().unwrap() = Some((other, polled));
+        polls
     }
 
     /// How many streams are open that Obeya still holds.
@@ -639,6 +678,7 @@ impl Industry for FakeIndustry {
     fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             self.streams.fetch_add(1, Ordering::SeqCst);
+            let _running = Running::new(&self.hints_running);
             let asks = {
                 let mut asks = self.hints_asks.lock().unwrap();
                 asks.push(HintsAsk {
@@ -647,6 +687,15 @@ impl Industry for FakeIndustry {
                 });
                 asks.len()
             };
+            let other = self.hints_of.lock().unwrap().clone();
+            if let Some((other, polled)) = other {
+                let mut ask = other.hints(on);
+                return std::future::poll_fn(|cx| {
+                    polled.send_modify(|n| *n += 1);
+                    ask.as_mut().poll(cx)
+                })
+                .await;
+            }
             if self.hints_for(on.session).is_some() && asks > HINTS_MOST {
                 return std::future::pending().await;
             }

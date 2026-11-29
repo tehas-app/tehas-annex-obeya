@@ -20,22 +20,27 @@ use crate::common::{Ask, Heard, HintsAs, World};
 use crate::web::{Live, heard, reaches, said_in, stream, told};
 
 /// Industry's sessions of alice's two sign-ins.
-const A: &str = "frame-alice";
-const B: &str = "frame-alice-two";
+pub(crate) const A: &str = "frame-alice";
+pub(crate) const B: &str = "frame-alice-two";
 
 /// Runs `test` on the paused clock, in a thread of its own, and fails if
 /// it is not done in a real minute. A loop that never rests keeps the
 /// paused clock still, and with it every limit kept on that clock.
 pub(crate) fn limited<F: Future<Output = ()>>(test: impl FnOnce() -> F + Send + 'static) {
+    let mut paused = tokio::runtime::Builder::new_current_thread();
+    paused.enable_all().start_paused(true);
+    limited_on(paused, test);
+}
+
+/// Runs `test` as `limited` does, on the runtime that `of` builds.
+pub(crate) fn limited_on<F: Future<Output = ()>>(
+    mut of: tokio::runtime::Builder,
+    test: impl FnOnce() -> F + Send + 'static,
+) {
     use std::sync::mpsc::RecvTimeoutError;
     let (done, ended) = std::sync::mpsc::channel();
     let run = std::thread::spawn(move || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .start_paused(true)
-            .build()
-            .unwrap()
-            .block_on(test());
+        of.build().unwrap().block_on(test());
         let _ = done.send(());
     });
     match ended.recv_timeout(Duration::from_secs(60)) {
@@ -48,30 +53,30 @@ pub(crate) fn limited<F: Future<Output = ()>>(test: impl FnOnce() -> F + Send + 
     }
 }
 
-fn secs(n: u64) -> Duration {
+pub(crate) fn secs(n: u64) -> Duration {
     Duration::from_secs(n)
 }
 
 /// Moves the sessions' clock on, so which session was used last is sure.
-fn later(w: &World) {
+pub(crate) fn later(w: &World) {
     w.clock.fetch_add(1000, Ordering::SeqCst);
 }
 
 /// Alice signs in, holding industry's session `frame`; her cookie. It is
 /// the session used last.
-async fn sign_in(w: &World, frame: &str) -> String {
+pub(crate) async fn sign_in(w: &World, frame: &str) -> String {
     later(w);
     w.sign_in_with("alice", frame).await
 }
 
 /// A page of alice's, open on the factory. Its session is the one used
 /// last.
-async fn page(w: &World, cookie: &str) -> Live {
+pub(crate) async fn page(w: &World, cookie: &str) -> Live {
     later(w);
     stream(w, cookie).await
 }
 
-async fn sign_out(w: &World, cookie: &str) {
+pub(crate) async fn sign_out(w: &World, cookie: &str) {
     let r = w
         .call(Method::POST, "/api/signout", None, Some(cookie))
         .await;
@@ -79,7 +84,7 @@ async fn sign_out(w: &World, cookie: &str) {
 }
 
 /// What `/api/me` answers the session of `cookie`.
-async fn me(w: &World, cookie: &str) -> u16 {
+pub(crate) async fn me(w: &World, cookie: &str) -> u16 {
     w.call(Method::GET, "/api/me", None, Some(cookie))
         .await
         .status
@@ -109,7 +114,7 @@ async fn asks(w: &World, n: usize) {
 }
 
 /// How many times the page was told to sign in.
-fn sign_ins(said: &[Heard]) -> usize {
+pub(crate) fn sign_ins(said: &[Heard]) -> usize {
     said.iter().filter(|e| e.event == "signed_out").count()
 }
 
@@ -513,5 +518,196 @@ fn a_refusal_that_crosses_the_word_that_the_stream_is_back_goes_on() {
         not_told_to_sign_in(&mut page_b, secs(1)).await;
         assert_eq!(w.industry.calls(&Ask::Tickets).len(), read + 1);
         assert_eq!((me(&w, &a).await, me(&w, &b).await), (401, 200));
+    });
+}
+
+/// Alice and bob are both signed in, with a page each, and bob was the
+/// last to do anything. Every ask for one of them is made as a session of
+/// theirs. When one of alice's is refused, her next ask is made as her
+/// other one, not as bob's. When that one is refused too, only her pages
+/// are told, and bob's session, page and stream go on.
+#[test]
+fn each_login_is_asked_as_its_own_session_and_refused_alone() {
+    const BOB: &str = "frame-bob";
+    limited(|| async {
+        let w = World::new();
+        w.industry.hints_answer(Some(Down::Unreachable));
+        let a = sign_in(&w, A).await;
+        let b = sign_in(&w, B).await;
+        let mut page_a = page(&w, &a).await;
+        asks(&w, 1).await;
+        // Bob's asks come between alice's: hers are made 0, 1, 3 and 7
+        // seconds after her first, and his the same after his.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        later(&w);
+        let bob = w.sign_in("bob").await;
+        let mut page_bob = page(&w, &bob).await;
+        asks(&w, 6).await;
+        assert_eq!(asked_as(&w), [A, BOB, A, BOB, A, BOB]);
+
+        w.industry.hints_answer_as(A, HintsAs::Down(Down::SignIn));
+        w.industry.hints_answer_as(B, HintsAs::Open);
+        w.industry.hints_answer_as(BOB, HintsAs::Open);
+        tokio::time::sleep(secs(6)).await;
+        assert_eq!(asked_as(&w)[6..], [A, B, BOB]);
+        assert_eq!((me(&w, &a).await, me(&w, &b).await), (401, 200));
+        // Bob's was the last session used, and alice's stream still ends
+        // as hers: the read for a hint on B's open is refused.
+        later(&w);
+        assert_eq!(me(&w, &bob).await, 200);
+        let before = said_in(&mut page_bob, Duration::from_millis(1)).await;
+        assert_eq!(sign_ins(&before), 0, "{before:?}");
+        w.industry.reads_end(B);
+        w.industry.hint(Hint::Queue).await;
+        let said = said_in(&mut page_a, secs(2)).await;
+        assert_eq!(sign_ins(&said), 1, "{said:?}");
+        not_told_to_sign_in(&mut page_bob, secs(20)).await;
+        assert_eq!(me(&w, &b).await, 401);
+        assert_eq!(me(&w, &bob).await, 200);
+        assert_eq!(w.industry.hints_open(), 1);
+        assert_eq!(asked_as(&w)[6..], [A, B, BOB]);
+    });
+}
+
+/// How long after `over` ended A the ask made as B came, with B live.
+async fn asked_as_b_after(over: Over) -> Duration {
+    let (w, _cookies, _pages) = in_an_ask_with_b(HintsAs::Open).await;
+    end_a(&w, over).await;
+    let ended = Instant::now();
+    tokio::time::sleep(secs(5)).await;
+    assert_eq!(asked_as(&w), [A, B], "{over:?}");
+    w.industry.hints_asks()[1]
+        .at
+        .saturating_duration_since(ended)
+}
+
+/// A hint says A is over, with B live: B is asked at once, with no wait as
+/// after a drop.
+#[test]
+fn a_hint_that_the_session_is_over_asks_as_the_other_at_once() {
+    limited(|| async {
+        let after = asked_as_b_after(Over::Said).await;
+        assert!(after < Duration::from_millis(100), "{after:?}");
+    });
+}
+
+/// The same when the read that a hint asks for is refused.
+#[test]
+fn a_read_refused_for_a_hint_asks_as_the_other_at_once() {
+    limited(|| async {
+        let after = asked_as_b_after(Over::HintRead).await;
+        assert!(after < Duration::from_millis(100), "{after:?}");
+    });
+}
+
+/// Alice's stream open as A, hints every five seconds, never a lull of
+/// fifteen; how many reads of the tickets there were.
+async fn hints_every_five_seconds() -> (World, String, Live, usize) {
+    let w = World::new();
+    let a = sign_in(&w, A).await;
+    let live = page(&w, &a).await;
+    asks(&w, 1).await;
+    for _ in 0..6 {
+        tokio::time::sleep(secs(5)).await;
+        w.industry.hint(Hint::Queue).await;
+    }
+    tokio::time::sleep(secs(1)).await;
+    let read = w.industry.calls(&Ask::Tickets).len();
+    assert_eq!(read, 7, "one as the stream opened, and one a hint");
+    (w, a, live, read)
+}
+
+/// With hints that never leave a lull, the first after a sign-out is not
+/// read: the stream is let go, and the page is told.
+#[test]
+fn the_first_hint_after_a_sign_out_is_not_read() {
+    limited(|| async {
+        let (w, a, mut live, read) = hints_every_five_seconds().await;
+        said_in(&mut live, Duration::from_millis(1)).await;
+        sign_out(&w, &a).await;
+        tokio::time::sleep(secs(4)).await;
+        w.industry.hint(Hint::Queue).await;
+        let said = said_in(&mut live, secs(1)).await;
+        assert_eq!(w.industry.calls(&Ask::Tickets).len(), read);
+        assert_eq!(w.industry.hints_open(), 0);
+        assert_eq!(sign_ins(&said), 1, "{said:?}");
+        assert_eq!(asked_as(&w), [A]);
+    });
+}
+
+/// The same once the last page has closed: the stream is let go, and the
+/// next page has it asked for again.
+#[test]
+fn the_first_hint_after_the_last_page_closed_is_not_read() {
+    limited(|| async {
+        let (w, a, live, read) = hints_every_five_seconds().await;
+        close(&w, live).await;
+        tokio::time::sleep(secs(4)).await;
+        w.industry.hint(Hint::Queue).await;
+        tokio::time::sleep(secs(1)).await;
+        assert_eq!(w.industry.calls(&Ask::Tickets).len(), read);
+        assert_eq!(w.industry.hints_open(), 0);
+        assert_eq!(asked_as(&w), [A]);
+        let _again = page(&w, &a).await;
+        asks(&w, 2).await;
+        assert_eq!(asked_as(&w), [A, A]);
+    });
+}
+
+/// The check that a page still listens comes every fifteen seconds of an
+/// open, whatever else is said in it. The word that the stream is back,
+/// ten seconds in, does not put it off.
+#[test]
+fn the_page_check_of_an_open_keeps_its_own_time() {
+    limited(|| async {
+        let w = World::new();
+        let a = sign_in(&w, A).await;
+        let live = page(&w, &a).await;
+        asks(&w, 1).await;
+        tokio::time::sleep(secs(9)).await;
+        close(&w, live).await;
+        tokio::time::sleep(secs(5)).await;
+        assert_eq!(w.industry.hints_open(), 1, "fourteen seconds in");
+        tokio::time::sleep(secs(2)).await;
+        assert_eq!(w.industry.hints_open(), 0, "sixteen seconds in");
+    });
+}
+
+/// An open asked as a session that has signed out goes on while another
+/// of the person's is live: its hints are still read.
+#[test]
+fn an_open_of_a_signed_out_session_goes_on_while_another_is_live() {
+    limited(|| async {
+        let (w, a, _live, read) = hints_every_five_seconds().await;
+        let b = sign_in(&w, B).await;
+        let _page_b = page(&w, &b).await;
+        sign_out(&w, &a).await;
+        w.industry.hint(Hint::Queue).await;
+        tokio::time::sleep(secs(1)).await;
+        assert_eq!(w.industry.calls(&Ask::Tickets).len(), read + 1);
+        assert_eq!(w.industry.hints_open(), 1);
+        assert_eq!(asked_as(&w), [A]);
+    });
+}
+
+/// A page opened on an ask that industry holds, and closed again, ten
+/// times: each ask is let go with its page, and so is what it held of the
+/// app. Counted by the asks under way, not by how many were made.
+#[test]
+fn held_asks_of_closed_pages_do_not_add_up() {
+    limited(|| async {
+        let w = World::new();
+        let a = sign_in(&w, A).await;
+        w.industry.hints_answer_as(A, HintsAs::Held);
+        let apps = Arc::strong_count(&w.app);
+        for n in 1..=10 {
+            let live = page(&w, &a).await;
+            asks(&w, n).await;
+            close(&w, live).await;
+            tokio::time::sleep(secs(31)).await;
+        }
+        assert_eq!(asked_as(&w).len(), 10);
+        assert_eq!(w.industry.hints_running(), 0);
+        assert_eq!(Arc::strong_count(&w.app), apps);
     });
 }
