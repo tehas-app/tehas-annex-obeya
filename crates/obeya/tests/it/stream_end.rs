@@ -533,3 +533,42 @@ fn nobody_to_ask_as_with_someone_signed_in_since_asks_again() {
         assert!(feeds.try_recv().is_err(), "started again");
     });
 }
+
+/// How many of `marks` events the fixture's page hears, when they are put
+/// in its queue in the gap of an end, before the app tells it. Nothing
+/// else runs on this one thread until the app has told it.
+async fn marks_heard(marks: usize) -> usize {
+    let mut w = World::new();
+    let (to, mut feeds) = mpsc::unbounded_channel();
+    let mut app = Arc::try_unwrap(w.app).ok().expect("only this holds it");
+    app.stream = Arc::new(Played(to));
+    let sample = Arc::new(obeya::fixture::World::new());
+    w.app = Arc::new(app.with_fixture(sample, Duration::ZERO));
+    let mut live = page(&w, "").await;
+    let mut first = feed(&mut feeds).await;
+    let app = Arc::clone(&w.app);
+    first.at_the_end(move || {
+        for _ in 0..marks {
+            let mark = News::Opened { at: 0 };
+            app.hub.to_person("alice", "acme", mark);
+        }
+    });
+    let asked = "fixture".to_owned();
+    first.says(Link::Refused { asked }).await;
+    let said = told(&mut live, |e| e.event == "signed_out").await;
+    assert_eq!(sign_ins(&said), 1, "{said:?}");
+    said.iter().filter(|e| e.event == "hello").count()
+}
+
+/// The app tells a page of an end once. A page stops at the first such
+/// message, so a second would show only in the room it takes: a page's
+/// queue holds 256 events, and drops the oldest past that. With 255 in it,
+/// one message fills it, and the page hears them all. With 256 the page
+/// loses one, which shows that the queue was full.
+#[test]
+fn a_page_is_sent_one_message_for_an_end() {
+    limited(|| async {
+        assert_eq!(marks_heard(255).await, 255);
+        assert_eq!(marks_heard(256).await, 255);
+    });
+}

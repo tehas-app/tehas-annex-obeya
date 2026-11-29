@@ -551,3 +551,44 @@ fn a_feed_let_go_before_an_ask_is_not_asked() {
         ends_at_once(k, "with a word to ask again").await;
     });
 }
+
+/// Counts each look for who to ask as, which is always A.
+struct Looks(std::sync::atomic::AtomicUsize);
+
+impl Looks {
+    fn made(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl Asker for Looks {
+    fn session(&self) -> Option<String> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(A.to_owned())
+    }
+}
+
+/// A feed let go is not even looked up for: not before the first ask, and
+/// not with a word to ask again still to be taken.
+#[test]
+fn a_feed_let_go_before_an_ask_looks_up_nobody() {
+    limited(|| async {
+        let industry = Arc::new(FakeIndustry::default());
+        industry.hints_answer_as(A, HintsAs::Down(Down::SignIn));
+        let keeper = Keeper::new(industry.clone());
+        let looks = Arc::new(Looks(Default::default()));
+        drop(keeper.keep(looks.clone(), "acme").await);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(looks.made(), 0, "before the first ask");
+
+        let mut feed = keeper.keep(looks.clone(), "acme").await;
+        let said = tokio::time::timeout(Duration::from_secs(60), feed.link.recv()).await;
+        assert!(matches!(said, Ok(Some(Link::Refused { .. }))));
+        assert_eq!(looks.made(), 1);
+        feed.said.try_send(Said::Again).unwrap();
+        drop(feed);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(looks.made(), 1, "with a word to ask again");
+        assert_eq!(industry.hints_asks().len(), 1);
+    });
+}
