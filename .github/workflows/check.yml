@@ -102,6 +102,8 @@ jobs:
           fetch-depth: 0
       - name: Tests of the architecture test
         run: python3 -I scripts/architecture_test.py
+      - name: Tests of Obeya's own architecture patterns
+        run: python3 -I scripts/page_models_pure_test.py
       - name: The architecture test
         env:
           BASE_REF: ${{ github.base_ref }}

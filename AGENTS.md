@@ -124,7 +124,8 @@ The architecture test, `python3 -I scripts/architecture.py`, holds the
 counts in `architecture.toml`, with its own tests in
 `scripts/architecture_test.py`. The script is the same file in every
 tehas repository: a change to it is made in all of them together, never in
-this copy alone. A count may not rise, the pull request that lowers one
+this copy alone. So is its test file. Obeya's own tests of its patterns
+are in `scripts/page_models_pure_test.py`. A count may not rise, the pull request that lowers one
 lowers its `max`, a `max` above 0 says `why`, and a changed scope says a
 new `why`. At `v1` it is skipped; on a pull request into the branch it
 runs with `--force --base origin/refactor/coding-standard-v2`, in CI and
@@ -162,7 +163,8 @@ branch, and every one from `v2` on, against the questions in
 - The architecture test: `python3 -I scripts/architecture.py`
   (`--base origin/main` as CI runs it on a pull request into main, and
   `--force --base origin/refactor/coding-standard-v2` into the branch),
-  and its own tests, `python3 -I scripts/architecture_test.py`. What it
+  and its own tests, `python3 -I scripts/architecture_test.py` and
+  `python3 -I scripts/page_models_pure_test.py`. What it
   holds is under "Coding standard".
 - All of these pass, the oracle on both, before a pull request opens.
 - A change to the prototype adds or updates the scenario that shows it.
