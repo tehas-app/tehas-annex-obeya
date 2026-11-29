@@ -129,6 +129,25 @@ pub trait Fixture: Send + Sync {
 const COOKIE: &str = "obeya_session";
 const SECURE_COOKIE: &str = "__Host-obeya_session";
 
+/// How long a body may take as a whole, from the first byte read to the
+/// last. The family it belongs to: industry answers in 60 s, the gateway in
+/// 120 s, headers in 30 s. A body that trickles is not waited on: one of
+/// these is a press of some thousands of bytes, a report or an upload the
+/// page holds whole already, so a trickle is a stalled client and a stalled
+/// client is let go rather than held (R6: the limit sits in the serving
+/// code, and one named outcome comes out of it). The answer is a plain 408.
+const BODY_LIMIT: Duration = Duration::from_secs(30);
+
+/// How many connections Obeya serves at once. A page opens its feeds, its
+/// live stream and its assets together, and a browser gives one origin six
+/// connections at most, so a person at one page costs a handful and even
+/// twelve people with a page open each are nowhere near this. Past the cap a
+/// new connection is refused plainly and never queued: fail closed.
+const MAX_CONNS: usize = 128;
+
+/// What a connection past [`MAX_CONNS`] is answered with.
+const TOO_MANY: &str = "Too many are asking at once. Try again soon.";
+
 /// What a page shows while industry's stream cannot be reached.
 const UNREACHABLE: &str = "Live updates cannot be reached; trying again.";
 
@@ -714,6 +733,23 @@ impl App {
         // The open connections; those left at the end of the grace are cut
         // when the set is dropped.
         let mut conns = tokio::task::JoinSet::new();
+        // The whole refusal for a connection past the cap, ready to write
+        // without reading what was asked first: the request is never waited
+        // for, so a stalled client cannot hold this answer either.
+        let refusal: Bytes = {
+            let said = json!({"error": TOO_MANY}).to_string();
+            format!(
+                "HTTP/1.1 503 Service Unavailable\r\n\
+                 content-type: application/json\r\n\
+                 content-length: {}\r\n\
+                 cache-control: no-store\r\n\
+                 x-content-type-options: nosniff\r\n\
+                 connection: close\r\n\r\n{said}",
+                said.len()
+            )
+            .into_bytes()
+            .into()
+        };
         tokio::pin!(stop);
         loop {
             // The stop first: nothing is accepted once it has come.
@@ -727,6 +763,18 @@ impl App {
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             };
+            if conns.len() >= MAX_CONNS {
+                // Past the cap nothing is queued: a plain no, then the
+                // connection is let go.
+                let refusal = Bytes::clone(&refusal);
+                conns.spawn(async move {
+                    use tokio::io::AsyncWriteExt;
+                    let mut stream = stream;
+                    let _ = stream.write_all(&refusal).await;
+                    let _ = stream.shutdown().await;
+                });
+                continue;
+            }
             let app = Arc::clone(&self);
             let mut ending = stopped.clone();
             let stopped = stopped.clone();
@@ -776,18 +824,11 @@ impl App {
         let headers = req.headers().clone();
         let segs: Vec<String> = segments(&path).into_iter().map(str::to_owned).collect();
         let s: Vec<&str> = segs.iter().map(String::as_str).collect();
-        let raw = match Limited::new(req.into_body(), api::body_max(s.last().copied()))
-            .collect()
-            .await
-        {
-            Ok(b) => b.to_bytes(),
-            Err(_) => {
-                return kit(error(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    "That is more than one press may send.",
-                ));
-            }
-        };
+        // The cap is the route's, named by its last word, but the body is
+        // read only where a route asks for it and after that route's own
+        // checks have answered (R6, audit F3): a request that is refused by
+        // routing, by the person or by standing is never buffered.
+        let max = api::body_max(s.last().copied());
         let r = match (&method, s.as_slice()) {
             (&Method::GET, ["health"]) => reply(StatusCode::OK, "text/plain; charset=utf-8", "ok"),
             (&Method::GET, ["f", f]) if self.config.factories.contains_key(*f) => {
@@ -812,16 +853,63 @@ impl App {
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
+                let raw = match self.body(req.into_body(), max).await {
+                    Ok(raw) => raw,
+                    Err(r) => return kit(r),
+                };
                 self.reset(&raw);
                 ok(&json!({"reset": true}))
             }
             (_, ["api", rest @ ..]) => {
                 let rest: Vec<String> = rest.iter().map(|x| (*x).to_owned()).collect();
-                api::route(&self, &method, &rest, q.as_deref(), &headers, &raw).await
+                api::route(
+                    &self,
+                    &method,
+                    &rest,
+                    q.as_deref(),
+                    &headers,
+                    req.into_body(),
+                    max,
+                )
+                .await
             }
             _ => not_found(),
         };
         kit(r)
+    }
+
+    /// One request's body, read whole within `max` and within
+    /// [`BODY_LIMIT`], or the answer to give instead: too large, or too
+    /// slow. Effects at the edge (R3): everything that decides on a body
+    /// reads the bytes handed here, so no route can buffer past the cap of
+    /// its own last word, and none can wait on a stalled client.
+    async fn body<B>(&self, body: B, max: usize) -> Result<Bytes, Response<Out>>
+    where
+        B: Body + Send + 'static,
+        B::Data: Send,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        let read = async {
+            Limited::new(body, max)
+                .collect()
+                .await
+                .map(|b| b.to_bytes())
+                .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)
+        };
+        match tokio::time::timeout(BODY_LIMIT, read).await {
+            Ok(Ok(raw)) => Ok(raw),
+            Ok(Err(status)) => Err(error(status, "That is more than one press may send.")),
+            Err(_) => {
+                self.warn(format_args!(
+                    "a read stopped within {}s",
+                    BODY_LIMIT.as_secs()
+                ));
+                Err(error(
+                    StatusCode::REQUEST_TIMEOUT,
+                    "That took too long to send.",
+                ))
+            }
+        }
     }
 
     /// A factory's page. It holds no data until the person signs in; once
@@ -924,9 +1012,16 @@ impl App {
                 industry: "fixture".to_owned(),
             });
         }
-        let id = cookie(headers, SECURE_COOKIE)
-            .or_else(|| cookie(headers, COOKIE))
-            .ok_or_else(sign_in)?;
+        // Over https the plain name is never read: a sibling host or a
+        // plain-http answer could toss it, and the `__Host-` prefix exists
+        // to stop exactly that. Over http nothing changes: the plain name
+        // is what the cookie is set under, and is read as today.
+        let id = if self.config.obeya.url.starts_with("https://") {
+            cookie(headers, SECURE_COOKIE)
+        } else {
+            cookie(headers, SECURE_COOKIE).or_else(|| cookie(headers, COOKIE))
+        }
+        .ok_or_else(sign_in)?;
         let s = self.sessions.get(&id, self.now()).ok_or_else(sign_in)?;
         Ok(Who {
             login: s.login,

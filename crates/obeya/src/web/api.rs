@@ -95,14 +95,20 @@ const UPLOAD_MAX: usize = decide::limits::FILE_BYTES + (4 << 20);
 /// twice as long), with the person's words (D17).
 const REPORT_MAX: usize = 2 * ReportAsk::OUTPUT_MAX + BODY_MAX;
 
-pub(super) async fn route(
+pub(super) async fn route<B>(
     app: &Arc<App>,
     method: &Method,
     rest: &[String],
     q: Option<&str>,
     headers: &HeaderMap,
-    raw: &Bytes,
-) -> R {
+    body: B,
+    max: usize,
+) -> R
+where
+    B: hyper::body::Body + Send + 'static,
+    B::Data: Send,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     let s: Vec<&str> = rest.iter().map(String::as_str).collect();
     let writes = matches!(
         *method,
@@ -111,15 +117,41 @@ pub(super) async fn route(
     if writes && !app.is_from_page(headers) {
         return error(StatusCode::FORBIDDEN, super::NOT_FROM_PAGE);
     }
-    let Some(body) = Body::of(raw) else {
-        return bad("The request must be a JSON object.");
-    };
+    // Routing, the person and standing answer before one byte of the body
+    // is buffered (audit F3): an anonymous or unauthorised request cannot
+    // make Obeya hold 14 MiB. The sign-in asks first because it is the
+    // route with no person yet; its body is the small code and verifier.
     if let (&Method::POST, ["session"]) = (method, s.as_slice()) {
+        let raw = match app.body(body, max).await {
+            Ok(raw) => raw,
+            Err(r) => return r,
+        };
+        let Some(body) = Body::of(&raw) else {
+            return bad("The request must be a JSON object.");
+        };
         return session(app, &body).await;
     }
     let who = match app.who(headers) {
         Ok(w) => w,
         Err(r) => return r,
+    };
+    // The person's standing on the factory, asked by its name from the
+    // path before the body is read, as the f route below has always asked
+    // it for its own person.
+    let st = if matches!(s.first().copied(), Some("f")) && s.len() >= 2 {
+        match app.standing(&who, s[1]).await {
+            Ok(st) => Some(st),
+            Err(sh) => return super::shut(sh),
+        }
+    } else {
+        None
+    };
+    let raw = match app.body(body, max).await {
+        Ok(raw) => raw,
+        Err(r) => return r,
+    };
+    let Some(body) = Body::of(&raw) else {
+        return bad("The request must be a JSON object.");
     };
     match (method, s.as_slice()) {
         (&Method::GET, ["me"]) => ok(&json!({"login": who.login})),
@@ -127,11 +159,12 @@ pub(super) async fn route(
         (&Method::POST, ["history", "clear"]) => clear(app, &who, &body),
         (_, ["f", f, rest @ ..]) => {
             let f = (*f).to_owned();
-            let st = match app.standing(&who, &f).await {
-                Ok(st) => st,
-                Err(s) => return super::shut(s),
-            };
-            factory(app, &who, &f, st, method, rest, q, &body).await
+            match st {
+                Some(st) => factory(app, &who, &f, st, method, rest, q, &body).await,
+                // The shape this arm matches is the shape that asked for
+                // standing: no factory name, no answer.
+                None => super::not_found(),
+            }
         }
         _ => super::not_found(),
     }
