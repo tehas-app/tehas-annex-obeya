@@ -392,3 +392,131 @@ fn a_call_fails_while_a_transaction_left_open_cannot_be_rolled_back() {
     let w = w.reopened();
     assert_eq!(w.chat(), (None, Some(6)), "that pin alone is kept");
 }
+
+// The race again, with the other order forced: the removal has the lock
+// first, and has answered before the upload tries to take it.
+
+fn an_upload_that_locks_after_a_removal_leaves_no_bytes(how: Remove) {
+    let w = World::new();
+    let (gone, is_gone) = channel();
+    let (go, may_go) = channel::<()>();
+    w.p.points.bytes_gone.set(move || {
+        gone.send(()).expect("the test is waiting");
+        may_go
+            .recv_timeout(LIMIT)
+            .expect("the removal is let go on");
+    });
+    let (locking, is_locking) = channel();
+    let (take, may_take) = channel::<()>();
+    w.p.points.locking.set(move || {
+        locking.send(()).expect("the test is waiting");
+        may_take
+            .recv_timeout(LIMIT)
+            .expect("the upload is let go on");
+    });
+
+    let s = Arc::clone(&w.s);
+    let removal = spawn(move || how.run(&s));
+    is_gone
+        .recv_timeout(LIMIT)
+        .expect("the removal's bytes are gone");
+    let s = Arc::clone(&w.s);
+    let upload = spawn(move || add(&s, CID, "f2"));
+    is_locking
+        .recv_timeout(LIMIT)
+        .expect("the upload is about to take the lock");
+    go.send(()).expect("the removal is waiting");
+    let removed = removal.recv_timeout(LIMIT).expect("the removal answers");
+    assert_eq!(removed, Ok(true), "{how:?}: the removal is done");
+    take.send(()).expect("the upload is waiting");
+    let uploaded = upload.recv_timeout(LIMIT).expect("the upload answers");
+
+    assert_eq!(
+        uploaded,
+        Err(StoreFail::Unwritable),
+        "{how:?}: the upload's chat is gone"
+    );
+    assert_eq!(w.rows(), (0, vec![]), "{how:?}: no row is left");
+    assert!(
+        !w.bytes("f2").exists(),
+        "{how:?}: the removal is done, the upload failed after it, \
+         and its bytes are still on the disk"
+    );
+}
+
+#[test]
+fn an_upload_that_locks_after_a_chats_removal_leaves_no_bytes() {
+    an_upload_that_locks_after_a_removal_leaves_no_bytes(Remove::Chat);
+}
+
+#[test]
+fn an_upload_that_locks_after_a_clearing_leaves_no_bytes() {
+    an_upload_that_locks_after_a_removal_leaves_no_bytes(Remove::All);
+}
+
+// Busy comes first: while another process has the write lock, nothing else
+// is asked, and nothing changes.
+
+#[test]
+fn busy_comes_before_a_missing_chat() {
+    let w = World::new();
+    let held = w.held_elsewhere();
+    let said = w.s.remove_chat("alice", "acme", "aaaaaaaac");
+    assert_eq!(said, Err(StoreFail::Busy));
+    drop(held);
+    assert_eq!(w.rows(), (1, vec!["f1".to_owned()]));
+    assert!(w.bytes("f1").is_file());
+}
+
+#[test]
+fn busy_comes_before_the_wrong_factory() {
+    let w = World::new();
+    let held = w.held_elsewhere();
+    let said = w.s.remove_chat("alice", "beta", CID);
+    assert_eq!(said, Err(StoreFail::Busy));
+    drop(held);
+    assert_eq!(w.rows(), (1, vec!["f1".to_owned()]));
+    assert!(w.bytes("f1").is_file());
+}
+
+#[test]
+fn busy_comes_before_a_file_that_already_exists() {
+    let w = World::new();
+    std::fs::write(w.bytes("f2"), b"another's").expect("the file is there first");
+    let held = w.held_elsewhere();
+    assert_eq!(w.add("f2"), Err(StoreFail::Busy));
+    drop(held);
+    assert_eq!(w.rows(), (1, vec!["f1".to_owned()]));
+    assert_eq!(
+        std::fs::read(w.bytes("f2")).expect("the file reads"),
+        b"another's"
+    );
+}
+
+#[test]
+fn busy_comes_before_a_folder_that_cannot_be_made() {
+    let w = World::new();
+    std::fs::remove_dir_all(&w.p.files).expect("the folder goes");
+    std::fs::write(&w.p.files, b"not a folder").expect("a file is in its place");
+    let held = w.held_elsewhere();
+    assert_eq!(w.add("f2"), Err(StoreFail::Busy));
+    drop(held);
+    assert_eq!(w.rows(), (1, vec!["f1".to_owned()]));
+    assert_eq!(
+        std::fs::read(&w.p.files).expect("the file reads"),
+        b"not a folder"
+    );
+}
+
+#[test]
+fn a_busy_upload_writes_no_bytes() {
+    let w = World::new();
+    let held = w.held_elsewhere();
+    assert_eq!(w.add("f2"), Err(StoreFail::Busy));
+    drop(held);
+    assert_eq!(w.rows(), (1, vec!["f1".to_owned()]));
+    assert!(
+        !w.bytes("f2").exists(),
+        "the upload answered Busy, and its bytes are on the disk"
+    );
+}
