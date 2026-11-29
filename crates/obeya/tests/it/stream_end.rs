@@ -10,6 +10,7 @@ use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
+use std::thread::ThreadId;
 use std::time::Duration;
 
 use obeya::live::News;
@@ -17,7 +18,7 @@ use obeya::session::IDLE_MS;
 use obeya_core::outcomes::Down;
 use obeya_port::Fut;
 use obeya_port::industry::{Asker, Feed, Link, Said, Stream};
-use tokio::runtime::Builder;
+use tokio::runtime::{Builder, Handle};
 use tokio::sync::mpsc;
 
 use crate::common::{Heard, HintsAs, World};
@@ -570,5 +571,282 @@ fn a_page_is_sent_one_message_for_an_end() {
     limited(|| async {
         assert_eq!(marks_heard(255).await, 255);
         assert_eq!(marks_heard(256).await, 255);
+    });
+}
+
+/// In the gap of alice's end, bob signs in and opens a page. The look is
+/// for alice's sessions alone, so bob's does not start hers again: she is
+/// told, and his page has a stream of its own, asked as him.
+async fn another_person_in_the_gap() {
+    let (w, mut feeds) = played();
+    let a = sign_in(&w, A).await;
+    let mut page_a = page(&w, &a).await;
+    let mut first = feed(&mut feeds).await;
+    let slot = Slot::default();
+    let (w2, into) = (Arc::clone(&w), Arc::clone(&slot));
+    first.at_the_end(move || {
+        let bob = at_once(w2.sign_in("bob"));
+        *into.lock().unwrap() = Some(at_once(connect(&w2, &bob)));
+    });
+    sign_out(&w, &a).await;
+    first.says(Link::Nobody).await;
+    let next = feed(&mut feeds).await;
+    let asked = next.asker.session();
+    assert_eq!(asked.as_deref(), Some("frame-bob"), "alice's started again");
+    let more = tokio::time::timeout(secs(1), feeds.recv()).await;
+    assert!(more.is_err(), "alice's stream started again for bob");
+    told_once(&mut page_a).await;
+    let mut page_bob = taken(&slot);
+    hello(&mut page_bob).await;
+    fed_and_not_told(&next, &mut page_bob).await;
+}
+
+#[test]
+fn another_persons_sign_in_in_the_gap_starts_nothing_of_alices() {
+    on_both(another_person_in_the_gap);
+}
+
+/// What the app's clock does once, the next time it is read on the thread
+/// that armed it. Armed in the gap of an end, on the upstream's own
+/// thread, that read is the look for a live session, inside the one hold
+/// of the reach lock. The act is given the time, and says what the look
+/// reads.
+#[derive(Default)]
+struct Look(Mutex<Option<(ThreadId, Reads)>>);
+
+/// What the look reads, from the time.
+type Reads = Box<dyn FnOnce(i64) -> i64 + Send>;
+
+impl Look {
+    fn arm(&self, act: impl FnOnce(i64) -> i64 + Send + 'static) {
+        let here = std::thread::current().id();
+        *self.0.lock().unwrap() = Some((here, Box::new(act)));
+    }
+
+    fn read(&self, now: i64) -> i64 {
+        let here = std::thread::current().id();
+        let act = {
+            let mut armed = self.0.lock().unwrap();
+            match armed.as_ref() {
+                Some((on, _)) if *on == here => armed.take(),
+                _ => None,
+            }
+        };
+        match act {
+            Some((_, act)) => act(now),
+            None => now,
+        }
+    }
+}
+
+/// As `played`, with a clock that `Look` can act in.
+fn played_with_a_look() -> (Arc<World>, mpsc::UnboundedReceiver<Play>, Arc<Look>) {
+    let (w, feeds) = played();
+    let mut w = Arc::try_unwrap(w).ok().expect("only this holds it");
+    let app = Arc::try_unwrap(w.app).ok().expect("only this holds it");
+    let look = Arc::new(Look::default());
+    let (clock, at) = (Arc::clone(&w.clock), Arc::clone(&look));
+    w.app = Arc::new(app.with_clock(move || at.read(clock.load(Ordering::SeqCst))));
+    (Arc::new(w), feeds, look)
+}
+
+/// How long a page that connects during the look is given to get in
+/// before the look goes on. It cannot get in while the look holds the
+/// reach lock, so the time passes in full on each run.
+const IN_THE_LOOK: Duration = Duration::from_secs(1);
+
+/// The look for a live session is inside the one hold of the reach lock:
+/// a page of the person's that connects during it, on another thread,
+/// gets in only once the hold is over. This look finds nobody live, so
+/// the page that listened already is told, and the new page, which came
+/// after the telling, is not, and gets the next stream.
+async fn a_page_in_the_look() {
+    let (w, mut feeds, look) = played_with_a_look();
+    let a = sign_in(&w, A).await;
+    let mut page_a = page(&w, &a).await;
+    let mut first = feed(&mut feeds).await;
+    sign_out(&w, &a).await;
+    let got_in: Arc<Mutex<Option<bool>>> = Arc::default();
+    let slot = Slot::default();
+    let (connected, came) = std::sync::mpsc::channel();
+    let handle = Handle::current();
+    let (w2, at, into, page_in) = (
+        Arc::clone(&w),
+        Arc::clone(&look),
+        Arc::clone(&got_in),
+        Arc::clone(&slot),
+    );
+    first.at_the_end(move || {
+        let b = at_once(sign_in(&w2, B));
+        at.arm(move |now| {
+            let (got, gets) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _runtime = handle.enter();
+                *page_in.lock().unwrap() = Some(at_once(connect(&w2, &b)));
+                let _ = got.send(());
+                let _ = connected.send(());
+            });
+            *into.lock().unwrap() = Some(gets.recv_timeout(IN_THE_LOOK).is_ok());
+            // B signed in a moment ago, and is not live at the look.
+            now + IDLE_MS
+        });
+    });
+    first.says(Link::Nobody).await;
+    // A blocking wait, so the paused clock does not run on past it.
+    let wait = tokio::task::spawn_blocking(move || came.recv_timeout(secs(10)));
+    let came = wait.await.unwrap();
+    let got_in = *got_in.lock().unwrap();
+    assert_eq!(got_in, Some(false), "true: in during the look; none: none");
+    assert!(came.is_ok(), "the page never got in");
+    told_once(&mut page_a).await;
+    let mut page_b = taken(&slot);
+    hello(&mut page_b).await;
+    let second = feed(&mut feeds).await;
+    assert_eq!(second.asker.session().as_deref(), Some(B));
+    fed_and_not_told(&second, &mut page_b).await;
+}
+
+#[test]
+fn a_page_that_connects_during_the_look_gets_in_after_the_hold() {
+    on_both(a_page_in_the_look);
+}
+
+/// The pages are counted inside the one hold, after the look. The look
+/// here finds B live, signed in in the gap, and during it the person's
+/// only page closes. Counted after the look, no page listens: the upstream
+/// ends, and nobody is told. Counted before, it would start again for no
+/// page. On four threads only: the page's own task has to end on another
+/// thread while the look waits for it.
+#[test]
+fn the_pages_are_counted_after_the_look() {
+    let mut four = Builder::new_multi_thread();
+    four.enable_all().worker_threads(4);
+    limited_on(four, || async {
+        let (w, mut feeds, look) = played_with_a_look();
+        let a = sign_in(&w, A).await;
+        let page_a: Slot = Arc::new(Mutex::new(Some(page(&w, &a).await)));
+        let mut first = feed(&mut feeds).await;
+        sign_out(&w, &a).await;
+        let let_go: Arc<Mutex<Option<bool>>> = Arc::default();
+        let cookie: Arc<Mutex<Option<String>>> = Arc::default();
+        let handle = Handle::current();
+        let (w2, at, into, b_into) = (
+            Arc::clone(&w),
+            Arc::clone(&look),
+            Arc::clone(&let_go),
+            Arc::clone(&cookie),
+        );
+        first.at_the_end(move || {
+            *b_into.lock().unwrap() = Some(at_once(sign_in(&w2, B)));
+            at.arm(move |now| {
+                let apps = Arc::strong_count(&w2.app);
+                let tasks = handle.metrics().num_alive_tasks();
+                drop(page_a.lock().unwrap().take());
+                // Woken from a thread of its own, so that another worker
+                // runs the page's task, not this one, which waits here.
+                let w3 = Arc::clone(&w2);
+                let nudge = std::thread::spawn(move || {
+                    let mark = News::Opened { at: 0 };
+                    w3.app.hub.to_person("alice", "acme", mark);
+                });
+                nudge.join().unwrap();
+                // Its task has ended, and let go of all it held, the
+                // page's place among the listeners too, once the runtime
+                // counts it gone.
+                let end = std::time::Instant::now() + secs(10);
+                let ended = loop {
+                    let ended = Arc::strong_count(&w2.app) < apps
+                        && handle.metrics().num_alive_tasks() < tasks;
+                    if ended || std::time::Instant::now() > end {
+                        break ended;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                };
+                *into.lock().unwrap() = Some(ended);
+                now
+            });
+        });
+        // The page's task and the upstream's each hold the app once.
+        let apps = Arc::strong_count(&w.app);
+        first.says(Link::Nobody).await;
+        let next = tokio::time::timeout(secs(10), async {
+            loop {
+                if let Ok(play) = feeds.try_recv() {
+                    return Some(play);
+                }
+                if Arc::strong_count(&w.app) <= apps - 2 {
+                    return None;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await;
+        let let_go = *let_go.lock().unwrap();
+        assert_eq!(let_go, Some(true), "the page's task went on in the look");
+        let next = next.expect("the upstream neither ended nor started again");
+        assert!(next.is_none(), "it started again with no page listening");
+        let b = cookie.lock().unwrap().take().expect("the gap came");
+        let mut page_b = page(&w, &b).await;
+        let second = feed(&mut feeds).await;
+        assert_eq!(second.asker.session().as_deref(), Some(B));
+        fed_and_not_told(&second, &mut page_b).await;
+    });
+}
+
+/// A stream started again in the gap keeps its place: a page opened after
+/// it finds it running, and no second stream is kept for the person.
+#[test]
+fn a_stream_started_again_is_the_one_a_later_page_finds() {
+    limited(|| async {
+        let (w, mut feeds) = played();
+        let a = sign_in(&w, A).await;
+        let _page_a = page(&w, &a).await;
+        let mut first = feed(&mut feeds).await;
+        let slot = b_comes_at_the_end(&w, &mut first);
+        sign_out(&w, &a).await;
+        first.says(Link::Nobody).await;
+        let second = feed(&mut feeds).await;
+        assert_eq!(second.asker.session().as_deref(), Some(B));
+        let mut page_b = taken(&slot);
+        hello(&mut page_b).await;
+        let c = sign_in(&w, B).await;
+        let mut later = page(&w, &c).await;
+        no_feed(&mut feeds).await;
+        fed_and_not_told(&second, &mut later).await;
+    });
+}
+
+/// An end for good with a live session and no page listening also drops
+/// what was known of industry's reach: a page opened after it is told
+/// nothing of it.
+#[test]
+fn a_real_end_with_a_live_session_and_no_page_drops_the_reach_state() {
+    limited(|| async {
+        let (w, mut feeds) = played();
+        let a = sign_in(&w, A).await;
+        let mut live = page(&w, &a).await;
+        let mut first = feed(&mut feeds).await;
+        fed_and_not_told(&first, &mut live).await;
+        drop(live);
+        let nudge = News::Opened { at: 0 };
+        w.app.hub.to_person("alice", "acme", nudge);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        sign_out(&w, &a).await;
+        let cookie = Arc::new(Mutex::new(None));
+        let (w2, into) = (Arc::clone(&w), Arc::clone(&cookie));
+        first.at_the_end(move || {
+            *into.lock().unwrap() = Some(at_once(sign_in(&w2, B)));
+        });
+        // An open looks for a session alone, so this end is one of nobody
+        // signed in, with no page listening. B is live at the look.
+        let (_hints, hints) = mpsc::channel(1);
+        let asked = A.to_owned();
+        first.says(Link::Opened { hints, asked }).await;
+        no_feed(&mut feeds).await;
+        let b = cookie.lock().unwrap().take().expect("the gap came");
+        let mut page_b = page(&w, &b).await;
+        let _second = feed(&mut feeds).await;
+        let said = said_in(&mut page_b, secs(5)).await;
+        assert!(reaches(&said).is_empty(), "{said:?}");
     });
 }

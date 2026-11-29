@@ -112,6 +112,59 @@ fn a_403_whose_body_stalls_is_out_of_reach_in_a_minute() {
     limited(|| a_stalled_body("403 Forbidden"));
 }
 
+/// The minute is the whole body's, not each part's: a body that comes a
+/// byte every five seconds is out of reach a minute after the head, though
+/// no wait between its bytes is long.
+#[test]
+fn a_refusal_whose_body_drips_has_one_minute_in_all() {
+    limited(|| async {
+        let _still = still();
+        let (listener, http) = served().await;
+        let industry = Arc::new(FakeIndustry::default());
+        let mut polls = industry.hints_ask(http);
+        let asking = Arc::clone(&industry);
+        let ask = tokio::spawn(async move { asking.hints(ON).await.map(|_| ()) });
+        let mut conn = asked(&listener).await;
+        settle().await;
+        polls.borrow_and_update();
+        let head = "HTTP/1.1 401 Unauthorized\r\ncontent-length: 100\r\n\r\n";
+        conn.write_all(head.as_bytes()).await.unwrap();
+        polls.changed().await.unwrap();
+        settle().await;
+        for _ in 0..11 {
+            pass(5).await;
+            polls.borrow_and_update();
+            conn.write_all(b"x").await.unwrap();
+            polls.changed().await.unwrap();
+            settle().await;
+        }
+        pass(4).await;
+        assert!(!ask.is_finished(), "before its minute is over");
+        pass(2).await;
+        assert!(ask.is_finished(), "a byte each five seconds kept it on");
+        assert_eq!(ask.await.unwrap(), Err(Down::Unreachable));
+    });
+}
+
+/// A refusal whose body is cut short is read as far as it came, as it
+/// always has been: a 401 still says to sign in.
+#[test]
+fn a_401_whose_body_is_cut_short_still_says_to_sign_in() {
+    let mut one = Builder::new_current_thread();
+    one.enable_all();
+    limited_on(one, || async {
+        let (listener, http) = served().await;
+        let ask = tokio::spawn(async move { http.hints(ON).await.map(|_| ()) });
+        let mut conn = asked(&listener).await;
+        let head = "HTTP/1.1 401 Unauthorized\r\ncontent-length: 10\r\n\r\nabc";
+        conn.write_all(head.as_bytes()).await.unwrap();
+        drop(conn);
+        let answer = tokio::time::timeout(secs(5), ask).await;
+        let answer = answer.expect("no answer in five seconds").unwrap();
+        assert_eq!(answer, Err(Down::SignIn));
+    });
+}
+
 /// The same through the app: the ask ends, and industry is asked again.
 /// The person stays signed in, their standing stays, and their page goes
 /// on and is only told that industry is out of reach.

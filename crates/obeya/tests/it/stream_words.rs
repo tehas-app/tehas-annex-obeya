@@ -537,6 +537,23 @@ fn a_feed_let_go_ends_a_wait_for_a_word_at_once() {
     });
 }
 
+/// The wait for a word in a read open ends with the feed's link alone. The
+/// shell here keeps a sender of its words after it lets the feed go, which
+/// a shell of the app never does: its feed holds both ends, and lets them
+/// go together. So this is a guard: the open does not rely on the words
+/// ending with the feed.
+#[test]
+fn a_read_open_ends_with_its_feed_though_a_sender_of_words_is_kept() {
+    limited(|| async {
+        let mut k = Kept::new(HintsAs::Open).await;
+        let _open = k.opens(A).await;
+        k.say(Said::Read).await;
+        let kept = k.feed.said.clone();
+        ends_at_once(k, "a read open, its words kept").await;
+        drop(kept);
+    });
+}
+
 /// A feed let go before the adapter has made its first ask, or with a word
 /// to ask again still to be taken, is not asked for.
 #[test]

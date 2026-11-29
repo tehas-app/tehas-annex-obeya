@@ -674,6 +674,29 @@ fn the_page_check_of_an_open_keeps_its_own_time() {
     });
 }
 
+/// Nor does a hint read eight seconds in put it off: the page closed after
+/// it is found out fifteen seconds into the open, not fifteen after the
+/// hint.
+#[test]
+fn the_page_check_of_an_open_is_not_put_off_by_a_hint() {
+    limited(|| async {
+        let w = World::new();
+        let a = sign_in(&w, A).await;
+        let live = page(&w, &a).await;
+        asks(&w, 1).await;
+        tokio::time::sleep(secs(8)).await;
+        let read = w.industry.calls(&Ask::Tickets).len();
+        w.industry.hint(Hint::Queue).await;
+        tokio::time::sleep(secs(1)).await;
+        assert_eq!(w.industry.calls(&Ask::Tickets).len(), read + 1, "the hint");
+        close(&w, live).await;
+        tokio::time::sleep(secs(5)).await;
+        assert_eq!(w.industry.hints_open(), 1, "fourteen seconds in");
+        tokio::time::sleep(secs(2)).await;
+        assert_eq!(w.industry.hints_open(), 0, "sixteen seconds in");
+    });
+}
+
 /// An open asked as a session that has signed out goes on while another
 /// of the person's is live: its hints are still read.
 #[test]
