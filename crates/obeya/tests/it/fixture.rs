@@ -1673,7 +1673,7 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
     let presses: Vec<(String, String)> = flow
         .events
         .iter()
-        .filter(|e| e.kind == "press" && !e.rest().present("refused"))
+        .filter(|e| e.kind == a::FlowKind::Press && !e.rest().present("refused"))
         .map(|e| (e.rest().json_of("words"), e.rest().json_of("wrote")))
         .collect();
     let (end, update, none) = (
@@ -1682,7 +1682,11 @@ async fn the_blueprint_sample_takes_an_answer_by_its_word_and_posts_nothing() {
         "null".to_owned(),
     );
     assert_eq!(presses, [(end.clone(), none.clone()), (update, none)]);
-    assert!(flow.events.iter().all(|e| e.kind != "edit"));
+    assert!(
+        flow.events
+            .iter()
+            .all(|e| e.kind != a::FlowKind::of("edit"))
+    );
 }
 
 /// The fixture's industry, where an answer press comes to `outcome`. Every

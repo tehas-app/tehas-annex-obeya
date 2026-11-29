@@ -88,6 +88,36 @@ fn every_problem_is_listed_at_once() {
     assert_eq!(p.len(), 13, "{p:?}");
 }
 
+/// The industry client speaks http only: an https workshop address would
+/// pass the shape check and then answer every call Unreachable, so the
+/// config refuses it before a page is served (AGENTS rule 4).
+#[test]
+fn an_https_workshop_url_is_refused() {
+    let dir = TestDir::new();
+    let path = dir.path().join("config.json");
+    let mut v = good_config();
+    v["workshop"]["url"] = json!("https://workshop.tehas");
+    std::fs::write(&path, v.to_string()).unwrap();
+    let e = config::load(&path).unwrap_err();
+    assert_eq!(
+        e,
+        vec![format!(
+            "{}: workshop url is https, which is not supported yet: the workshop address must be http",
+            path.display()
+        )]
+    );
+}
+
+#[test]
+fn an_http_workshop_url_still_loads() {
+    let dir = TestDir::new();
+    let path = dir.path().join("config.json");
+    let mut v = good_config();
+    v["workshop"]["url"] = json!("http://10.0.3.1:8481");
+    std::fs::write(&path, v.to_string()).unwrap();
+    assert!(config::load(&path).is_ok());
+}
+
 #[test]
 fn no_factory_is_a_problem() {
     let mut v = good_config();

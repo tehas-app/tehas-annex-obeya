@@ -79,7 +79,7 @@ const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secret
           --state    where it keeps the people's chats, mode 0700
           --secrets  the secrets as files: INDUSTRY_GATEWAY_KEY_MILLWRIGHT
           --fixture  the sample world instead of industry, for the oracle
-          --listen   where the fixture listens (default 0.0.0.0:8766)
+          --listen   where the fixture listens (default 127.0.0.1:8766)
           --gateway  with --fixture: the chats and helpers ask this model
                      gateway, in --pool, for --model, with the key in
                      --secrets, instead of the canned answers
@@ -328,7 +328,12 @@ impl Drop for Killed {
 /// `serve --fixture` started on a port of the system's, once it says
 /// where it serves: the child and its address.
 fn serving(state: &Path) -> (Killed, String) {
-    let mut child = Killed(serve_fixture(state, "127.0.0.1:0"));
+    address_of(serve_fixture(state, "127.0.0.1:0"))
+}
+
+/// Once the fixture says where it serves: the child and its address.
+fn address_of(child: Child) -> (Killed, String) {
+    let mut child = Killed(child);
     // A read blocks, so stderr is read on a thread and the deadline is
     // kept here, where a start that stalls still fails.
     let err = BufReader::new(child.0.stderr.take().unwrap());
@@ -364,6 +369,30 @@ fn terminate(child: &Killed) {
         .status()
         .unwrap();
     assert!(killed.success());
+}
+
+/// The fixture keeps to itself: with no `--listen` it binds the loopback
+/// and answers there, never on every address of the host.
+#[test]
+fn the_fixture_listens_on_the_loopback_by_default() {
+    let dir = TestDir::new();
+    let state = dir.path().join("state");
+    let child = Command::new(BIN)
+        .args(["serve", "--fixture", "--state"])
+        .arg(&state)
+        .env_remove("INDUSTRY_OBEYA_KEY")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (child, at) = address_of(child);
+    assert_eq!(at, "127.0.0.1:8766");
+    let mut conn = TcpStream::connect(&at).expect("the fixture answers on the loopback");
+    conn.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1:8766\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let got = read_until(&mut conn, "HTTP/");
+    assert!(got.starts_with("HTTP/1.1"), "{got}");
+    terminate(&child);
 }
 
 /// Reads from `conn` until what it has read holds `want`, or panics after
@@ -504,10 +533,13 @@ async fn a_request_still_open_at_the_grace_is_cut_and_the_serve_returns() {
     let grace = Duration::from_millis(200);
     let (stop, serving, at) = w.serving(grace).await;
     let mut conn = tokio::net::TcpStream::connect(at).await.unwrap();
-    // The body is asked for and never sent: the request stays open.
+    // The body is asked for and never sent: the request stays open. It is
+    // the sign-in's ask, the route that reads a body with no person yet,
+    // the one a stalled client can still hold open.
     conn.write_all(
-        b"POST /health HTTP/1.1\r\nhost: obeya\r\ncontent-length: 2\r\n\
-          expect: 100-continue\r\n\r\n",
+        b"POST /api/session HTTP/1.1\r\nhost: obeya.example.org\r\n\
+          origin: http://obeya.example.org\r\ncontent-type: application/json\r\n\
+          content-length: 2\r\nexpect: 100-continue\r\n\r\n",
     )
     .await
     .unwrap();
