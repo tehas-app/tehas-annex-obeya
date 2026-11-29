@@ -752,3 +752,25 @@ fn a_full_stderr_does_not_hold_up_a_stuck_stop() {
     assert!(full(&mut end), "the pipe was read");
     drop(s.err);
 }
+
+/// A stop while Obeya starts, its stores not yet open, is a stop too: once
+/// they open, the serve ends at once, with 0. The main thread waits for a
+/// lock on a person's file, after its SIGTERM handler is set.
+#[test]
+fn a_stop_while_it_starts_is_0() {
+    let dir = TestDir::new();
+    let state = dir.path().join("state");
+    let (mut child, _) = serving(&state);
+    terminate(&child);
+    assert_eq!(exited(&mut child).code(), Some(0));
+    let lock = write_locked(&state, obeya::fixture::LOGIN);
+    let mut child = Killed(serve_fixture(&state, "127.0.0.1:0"));
+    asleep(&child, "tehas-obeya");
+    terminate(&child);
+    drop(lock);
+    let asked = Instant::now();
+    let status = exited(&mut child);
+    assert_eq!(status.code(), Some(0), "{status}");
+    let took = asked.elapsed();
+    assert!(took < Duration::from_secs(5), "the stop took {took:?}");
+}
