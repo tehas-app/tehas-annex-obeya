@@ -879,7 +879,8 @@ fn an_upload_syncs_its_folder_and_the_folders_above_a_new_one() {
     let synced = || std::mem::take(&mut *w.p.points.synced_dirs.lock().unwrap());
     assert_eq!(synced(), new, "the first upload ever made the folder");
     assert_eq!(w.add("f2"), Ok(()));
-    assert_eq!(synced(), [files.clone()], "the folder was there");
+    let one = std::slice::from_ref(&files);
+    assert_eq!(synced(), one, "the folder was there");
     assert!(w.s.clear("alice").is_ok(), "the history is cleared");
     assert!(!files.exists(), "the clearing took the folder");
     w.p.make_chat("acme", CID, ChatKind::Wizard, None, None, 100)
