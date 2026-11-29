@@ -534,7 +534,7 @@ fn each_login_is_asked_as_its_own_session_and_refused_alone() {
         w.industry.hints_answer(Some(Down::Unreachable));
         let a = sign_in(&w, A).await;
         let b = sign_in(&w, B).await;
-        let mut page_a = page(&w, &a).await;
+        let _page_a = page(&w, &a).await;
         asks(&w, 1).await;
         // Bob's asks come between alice's: hers are made 0, 1, 3 and 7
         // seconds after her first, and his the same after his.
@@ -551,16 +551,17 @@ fn each_login_is_asked_as_its_own_session_and_refused_alone() {
         tokio::time::sleep(secs(6)).await;
         assert_eq!(asked_as(&w)[6..], [A, B, BOB]);
         assert_eq!((me(&w, &a).await, me(&w, &b).await), (401, 200));
-        // Bob's was the last session used, and alice's stream still ends
-        // as hers: the read for a hint on B's open is refused.
+        // Alice's page on A ends with A, so she opens one on B. Bob's was
+        // the last session used, and alice's stream still ends as hers:
+        // the read for a hint on B's open is refused.
+        let mut page_b = page(&w, &b).await;
         later(&w);
         assert_eq!(me(&w, &bob).await, 200);
         let before = said_in(&mut page_bob, Duration::from_millis(1)).await;
         assert_eq!(sign_ins(&before), 0, "{before:?}");
         w.industry.reads_end(B);
         w.industry.hint(Hint::Queue).await;
-        let said = said_in(&mut page_a, secs(2)).await;
-        assert_eq!(sign_ins(&said), 1, "{said:?}");
+        told_to_sign_in(&mut page_b, secs(1)).await;
         not_told_to_sign_in(&mut page_bob, secs(20)).await;
         assert_eq!(me(&w, &b).await, 401);
         assert_eq!(me(&w, &bob).await, 200);
