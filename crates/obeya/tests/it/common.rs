@@ -941,6 +941,8 @@ pub struct FakeStore {
     /// Whether the world asks this fake: a world that serves the real
     /// adapter holds a fake no play may be set on.
     plugged: bool,
+    /// What an upload, a removal or a clearing does first.
+    pub at_files: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl FakeStore {
@@ -953,6 +955,14 @@ impl FakeStore {
             records: Mutex::new(HashMap::new()),
             home: home.to_owned(),
             plugged: true,
+            at_files: Mutex::new(None),
+        }
+    }
+
+    fn reach_files(&self) {
+        let at = self.at_files.lock().unwrap().clone();
+        if let Some(f) = at {
+            f();
         }
     }
 
@@ -1035,6 +1045,7 @@ impl FakeStore {
     /// A removal or a clearing: the removal play first, then a person's
     /// store that cannot be opened, as the real removal opens it.
     fn removal(&self, login: &str) -> Result<(), StoreFail> {
+        self.reach_files();
         if let Some(StorePlay::Removal(f)) = self.played() {
             return Err(f);
         }
@@ -1861,6 +1872,7 @@ impl Lines for FakeStore {
         bytes: &[u8],
         _at: i64,
     ) -> Result<(), StoreFail> {
+        self.reach_files();
         self.ask(login, false)?;
         let mut rows = self.rows(login);
         // The real store adds the row beside its chat first, then writes
