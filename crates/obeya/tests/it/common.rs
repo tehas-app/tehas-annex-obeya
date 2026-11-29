@@ -1069,12 +1069,21 @@ impl FakeStore {
 
     /// Everything of one chat, out of the person's rows: the chat, its
     /// lines and attachments, the memory rows that name it, and the note
-    /// the commands keep of it. As the real removal's one transaction.
+    /// the commands keep of it. As the real removal's one transaction,
+    /// ownership first: those other rows are named by id alone, so the
+    /// chat's own factory is checked before any of them is taken, and a
+    /// call naming no chat of the factory leaves every row standing
+    /// (OB-77g).
     fn drop_chat_rows(rows: &mut OwnRows, factory: &str, cid: &str) -> bool {
-        let before = rows.chats.len();
+        if !rows
+            .chats
+            .iter()
+            .any(|c| c.chat.factory == factory && c.chat.cid == cid)
+        {
+            return false;
+        }
         rows.chats
             .retain(|c| !(c.chat.factory == factory && c.chat.cid == cid));
-        let gone = rows.chats.len() != before;
         rows.lines.remove(cid);
         rows.files.retain(|_, (chat, ..)| chat != cid);
         rows.memory.retain(|d| d.cid != cid);
@@ -1083,7 +1092,7 @@ impl FakeStore {
                 c.cid = None;
             }
         }
-        gone
+        true
     }
 
     /// One field of a chat set, and its version up: a chat that is not

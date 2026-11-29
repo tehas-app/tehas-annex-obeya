@@ -262,6 +262,26 @@ impl obeya_port::store::Shared for SqliteStore {
 
 impl Person {
     fn remove_chat(&self, factory: &str, cid: &str) -> Result<Removal<bool>, StoreFail> {
+        // The chat is this factory's, or the removal touches nothing:
+        // the bytes, the memory rows and the commands' note are named by
+        // id alone, so the owning factory is asked before a single one of
+        // them is taken (hard rule 3, OB-77g). A call naming no chat of
+        // the factory answers as a removal of nothing, having written
+        // nothing.
+        let owns = self.read(|db| {
+            db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM chats WHERE factory = ?1 AND cid = ?2)",
+                params![factory, cid],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|v| v != 0)
+        })?;
+        if !owns {
+            return Ok(Removal {
+                done: false,
+                after: None,
+            });
+        }
         let ids: Vec<String> = self.read(|db| {
             let mut s = db.prepare("SELECT id FROM files WHERE cid = ?1")?;
             let rows = s.query_map([cid], |r| r.get(0))?;
