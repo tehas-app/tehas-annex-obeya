@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
 use obeya_port::store::{ChatKind, LineData, Lines as _, Shared as _, Speaker, Store as _};
 
@@ -1147,6 +1148,19 @@ impl World {
 /// Long enough for several tries, and short enough for a test.
 const SHORT: Duration = Duration::from_millis(50);
 
+/// A process started from this one holds a copy of each file this one has
+/// open until it runs its program, and a copy of a lock file holds its
+/// files lock (`flock`). So a test that needs the lock free the moment this
+/// process lets go of it, with no wait, keeps process starts out while it
+/// opens the lock file: it holds this as a reader, and `OtherProcess`
+/// starts a process only with this held as a writer.
+static STARTS: RwLock<()> = RwLock::new(());
+
+/// No process is started from this one while it is held.
+fn apart_from_starts() -> RwLockReadGuard<'static, ()> {
+    STARTS.read().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[test]
 fn a_call_waits_5_s_for_the_files_lock() {
     assert_eq!(FILES_WAIT, Duration::from_secs(5));
@@ -1157,6 +1171,7 @@ fn a_call_waits_5_s_for_the_files_lock() {
 #[test]
 fn a_call_that_cannot_have_the_files_lock_in_time_is_busy_and_changes_nothing() {
     for call in CALLS {
+        let _apart = apart_from_starts();
         let w = World::new();
         let before = w.kept();
         w.wait_for_files(SHORT);
@@ -1182,6 +1197,7 @@ fn a_call_that_cannot_have_the_files_lock_in_time_is_busy_and_changes_nothing() 
 #[test]
 fn a_call_that_waits_for_the_files_lock_goes_on_once_it_is_free() {
     for call in CALLS {
+        let _apart = apart_from_starts();
         let w = World::new();
         let held = w.files_held();
         let (waits, waited) = channel();
@@ -1346,7 +1362,10 @@ impl OtherProcess {
         if held {
             c.env(CHILD_HELD, "1");
         }
-        let mut process = c.spawn().expect("the other process starts");
+        let mut process = {
+            let _starting = STARTS.write().unwrap_or_else(PoisonError::into_inner);
+            c.spawn().expect("the other process starts")
+        };
         let out = process.stdout.take().expect("its output is piped");
         let (say, lines) = channel();
         std::thread::spawn(move || {
@@ -1429,10 +1448,16 @@ fn another_processs_files_lock_keeps_this_one_out() {
 #[test]
 fn a_process_killed_before_its_commit_leaves_what_a_retry_finishes() {
     for call in CALLS {
-        let w = World::new();
+        // Not held across the start of its own process, which waits for
+        // every reader to let go, this one too.
+        let w = {
+            let _apart = apart_from_starts();
+            World::new()
+        };
         let mut there = OtherProcess::start(&w, call, true);
         assert_eq!(there.tells(), "here", "{call:?}");
         there.kill();
+        let _apart = apart_from_starts();
         let f = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect::<Vec<_>>();
         w.wait_for_files(Duration::ZERO);
         match call {
@@ -1454,6 +1479,7 @@ fn a_process_killed_before_its_commit_leaves_what_a_retry_finishes() {
 fn a_panic_in_the_files_step_lets_go_of_the_files_lock() {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     for call in CALLS {
+        let _apart = apart_from_starts();
         let w = World::new();
         w.wait_for_files(Duration::ZERO);
         call.bytes_changed(&w.p).set(|| panic!("in the files step"));
