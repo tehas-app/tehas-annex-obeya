@@ -15,7 +15,7 @@ use obeya_core::asks::{
 };
 use obeya_core::outcomes::{Down, Fail};
 use obeya_port::Fut;
-use obeya_port::industry::{Feed, Industry, On, Stream};
+use obeya_port::industry::{Asker, Feed, Industry, On, Stream};
 use obeya_port::memory::{self, Doc, Hit, Memory};
 use obeya_port::model::{Answer, Failure, Message, Model, ToolSpec};
 use obeya_port::store::Store;
@@ -81,7 +81,7 @@ impl Industry for Never {
 
 #[allow(unused_variables)]
 impl Stream for Never {
-    never_asked! { keep(on: On<'a>) -> Feed; }
+    never_asked! { keep(asker: std::sync::Arc<dyn Asker>, factory: &'a str) -> Feed; }
 }
 
 #[allow(unused_variables)]
