@@ -309,6 +309,14 @@ struct Points {
     taking_back: Pause,
     /// `add_file`'s write fails after its first byte.
     cut_write: AtomicBool,
+    /// `add_file`'s bytes are whole, and it is about to sync them.
+    syncing: Pause,
+    /// `add_file`'s next sync of its file fails.
+    cut_sync: AtomicBool,
+    /// `add_file`'s next sync of a folder fails.
+    cut_dir_sync: AtomicBool,
+    /// Each folder that `add_file` is about to sync, in order.
+    synced_dirs: Mutex<Vec<PathBuf>>,
     /// SQLite refuses the next COMMIT that follows a file step.
     refuse_commit: AtomicBool,
     /// While set, SQLite refuses what is sent for a ROLLBACK.

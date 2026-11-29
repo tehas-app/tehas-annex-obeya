@@ -756,6 +756,139 @@ fn a_panic_after_the_files_changed_leaves_what_a_crash_does() {
     }
 }
 
+// The sync: an upload's bytes are on the disk before its row is kept.
+
+#[test]
+fn an_upload_whose_sync_fails_keeps_no_bytes_and_no_row() {
+    let w = World::new();
+    let seen = watch_taking_back(&w, "f2");
+    w.p.points.cut_sync.store(true, Ordering::SeqCst);
+    assert_eq!(w.add("f2"), Err(StoreFail::Unwritable), "the sync fails");
+    assert_eq!(
+        seen.try_recv(),
+        Ok((Some(3), true, true, true)),
+        "the bytes were whole, and only the files lock was held"
+    );
+    assert_eq!(w.rows().1, ["f1"], "no row is kept");
+    assert!(!w.bytes("f2").exists(), "no bytes are kept");
+    assert_eq!(w.add("f2"), Ok(()), "a retry is kept");
+}
+
+/// The sync fails, and so does the delete of what it synced.
+#[test]
+fn an_upload_whose_sync_fails_and_whose_delete_fails_leaves_bytes_until_a_clearing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let w = World::new();
+    let files = w.p.files.clone();
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    let shut = files.clone();
+    w.p.points.taking_back.set(move || {
+        std::fs::set_permissions(&shut, mode(0o500)).expect("the folder is shut");
+    });
+    w.p.points.cut_sync.store(true, Ordering::SeqCst);
+    let said = w.add("f2");
+    std::fs::set_permissions(&files, mode(0o700)).expect("the folder is open");
+    assert_eq!(said, Err(StoreFail::Unwritable), "the sync fails");
+    assert_eq!(w.rows().1, ["f1"], "no row is kept");
+    assert!(w.bytes("f2").is_file(), "the bytes stay");
+    assert_eq!(Remove::Chat.run(&w.s), Ok(true));
+    assert!(w.bytes("f2").is_file(), "no row names them to a removal");
+    assert!(w.s.clear("alice").is_ok(), "the history is cleared");
+    assert!(!w.bytes("f2").exists(), "a clearing takes them");
+}
+
+#[test]
+fn an_upload_is_synced_before_its_row_is_kept() {
+    let w = World::new();
+    let (is_here, go) = hold(&w.p.points.syncing);
+    let s = Arc::clone(&w.s);
+    let said = spawn(move || add(&s, CID, "f2"));
+    is_here
+        .recv_timeout(LIMIT)
+        .expect("the upload comes to its sync");
+    let len = std::fs::metadata(w.bytes("f2")).map(|m| m.len()).ok();
+    assert_eq!(len, Some(3), "the bytes are whole before the sync");
+    assert_eq!(w.rows().1, ["f1"], "no row is kept before the sync");
+    go.send(()).expect("the upload waits");
+    assert_eq!(said.recv_timeout(LIMIT), Ok(Ok(())), "the upload is kept");
+    assert_eq!(w.rows().1, ["f1", "f2"], "its row is kept after the sync");
+}
+
+/// While a sync is held, the person's connection and SQLite's write lock
+/// are free, and the files lock is not: a read works, a removal waits and
+/// gives up having changed nothing, and another person's upload is kept.
+#[test]
+fn a_held_sync_holds_the_files_lock_and_not_the_connection() {
+    let w = World::new();
+    let (is_here, go) = hold(&w.p.points.syncing);
+    let s = Arc::clone(&w.s);
+    let said = spawn(move || add(&s, CID, "f2"));
+    is_here
+        .recv_timeout(LIMIT)
+        .expect("the upload comes to its sync");
+    w.nothing_is_held("a sync");
+    let p = Arc::clone(&w.p);
+    let read = spawn(move || p.chat("acme", CID).map(|c| c.is_some()));
+    assert_eq!(read.recv_timeout(LIMIT), Ok(Ok(true)), "a read works");
+    w.wait_for_files(SHORT);
+    let before = w.kept();
+    let s = Arc::clone(&w.s);
+    let removal = spawn(move || Remove::Chat.run(&s));
+    let removal = removal.recv_timeout(LIMIT).expect("the removal answers");
+    assert_eq!(removal, Err(StoreFail::Busy), "it waits, then fails");
+    assert_eq!(w.kept(), before, "the removal changed nothing");
+    w.s.own("bob").expect("bob's store opens");
+    let bob = w.s.person("bob").expect("bob's store opens");
+    bob.make_chat("acme", CID, ChatKind::Wizard, None, None, 100)
+        .expect("a chat can be made")
+        .expect("the chat is made");
+    let s = Arc::clone(&w.s);
+    let bobs = spawn(move || s.add_file("bob", CID, "g1", "a.txt", "text/plain", b"abc", 100));
+    assert_eq!(bobs.recv_timeout(LIMIT), Ok(Ok(())), "bob's upload is kept");
+    go.send(()).expect("the upload waits");
+    assert_eq!(said.recv_timeout(LIMIT), Ok(Ok(())), "the upload is kept");
+    assert_eq!(w.rows().1, ["f1", "f2"], "its row is kept");
+}
+
+#[test]
+fn an_upload_whose_folder_sync_fails_keeps_no_bytes_and_no_row() {
+    let w = World::new();
+    let seen = watch_taking_back(&w, "f2");
+    w.p.points.cut_dir_sync.store(true, Ordering::SeqCst);
+    assert_eq!(w.add("f2"), Err(StoreFail::Unwritable), "the sync fails");
+    assert_eq!(
+        seen.try_recv(),
+        Ok((Some(3), true, true, true)),
+        "the bytes were whole, and only the files lock was held"
+    );
+    assert_eq!(w.rows().1, ["f1"], "no row is kept");
+    assert!(!w.bytes("f2").exists(), "no bytes are kept");
+    assert_eq!(w.add("f2"), Ok(()), "a retry is kept");
+}
+
+/// The folder of the files is synced after each new file. When this upload
+/// made that folder, as the first one ever does and the first after a
+/// clearing, the two folders above it are synced too.
+#[test]
+fn an_upload_syncs_its_folder_and_the_folders_above_a_new_one() {
+    let w = World::new();
+    let files = w.p.files.clone();
+    let person = files.parent().expect("the person's folder").to_owned();
+    let people = person.parent().expect("the people's folder").to_owned();
+    let new = [files.clone(), person, people];
+    let synced = || std::mem::take(&mut *w.p.points.synced_dirs.lock().unwrap());
+    assert_eq!(synced(), new, "the first upload ever made the folder");
+    assert_eq!(w.add("f2"), Ok(()));
+    assert_eq!(synced(), [files.clone()], "the folder was there");
+    assert!(w.s.clear("alice").is_ok(), "the history is cleared");
+    assert!(!files.exists(), "the clearing took the folder");
+    w.p.make_chat("acme", CID, ChatKind::Wizard, None, None, 100)
+        .expect("a chat can be made")
+        .expect("the chat is made");
+    assert_eq!(w.add("f3"), Ok(()));
+    assert_eq!(synced(), new, "the first upload after a clearing");
+}
+
 // An upload that is refused.
 
 #[test]

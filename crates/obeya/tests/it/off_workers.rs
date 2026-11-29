@@ -479,6 +479,32 @@ async fn a_busy_removal_of_a_chat_that_has_gone_says_so_on_a_retry() {
     assert_eq!((r.status, said), (404, Some("This chat is not here.")));
 }
 
+/// An upload while the person's files lock is held, as by another upload
+/// whose sync is slow: after its 5 s wait it answers the store's failure,
+/// and no file is kept. Once the lock is free, the next one is kept.
+#[tokio::test]
+async fn an_upload_that_cannot_have_the_files_lock_keeps_no_file() {
+    let (w, cookie, cid) = alice_over_the_real_store().await;
+    let files = w.dir.path().join("state/people");
+    let files = files.join(obeya_store::key_of("alice")).join("files");
+    let on_disk = || std::fs::read_dir(&files).map_or(0, Iterator::count);
+    let held = alices_files_lock(&w);
+    let from = Instant::now();
+    let r = tokio::time::timeout(LIMIT, Call::Upload.ask(&w, &cookie, &cid)).await;
+    let r = r.expect("the wait for the files lock has a limit");
+    let took = from.elapsed();
+    assert!(took >= Duration::from_secs(5), "it waited {took:?}");
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (500, Some(WENT_WRONG))
+    );
+    assert_eq!(on_disk(), 0, "no file is kept");
+    drop(held);
+    let r = Call::Upload.ask(&w, &cookie, &cid).await;
+    assert_eq!(r.status, Call::Upload.done(), "the next: {}", r.text);
+    assert_eq!(on_disk(), 1, "its file is kept");
+}
+
 // A stop, for a call that waits when it begins.
 
 /// Asks over a real connection to remove the chat `cid`, with an entry in
