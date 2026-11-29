@@ -262,96 +262,115 @@ impl obeya_port::store::Shared for SqliteStore {
     }
 }
 
+/// What a removal's delete of a file or folder answers: one already gone is
+/// gone.
+fn gone(deleted: std::io::Result<()>) -> Result<(), StoreFail> {
+    match deleted {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(StoreFail::Unwritable),
+        _ => Ok(()),
+    }
+}
+
+/// The ids of a chat's files, or None when the chat is not `factory`'s.
+fn owned_files(db: &Connection, factory: &str, cid: &str) -> rusqlite::Result<Option<Vec<String>>> {
+    let owns = db
+        .prepare("SELECT 1 FROM chats WHERE factory = ?1 AND cid = ?2")?
+        .exists(params![factory, cid])?;
+    if !owns {
+        return Ok(None);
+    }
+    db.prepare("SELECT id FROM files WHERE cid = ?1")?
+        .query_map([cid], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()
+        .map(Some)
+}
+
+/// A chat's rows, and what names it by id alone.
+fn delete_chat(db: &Connection, factory: &str, cid: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "DELETE FROM chats WHERE factory = ?1 AND cid = ?2",
+        params![factory, cid],
+    )?;
+    db.execute("DELETE FROM memory WHERE cid = ?1", [cid])?;
+    db.execute("UPDATE commands SET cid = NULL WHERE cid = ?1", [cid])?;
+    Ok(())
+}
+
+/// Every row of a history, counted and then deleted.
+fn delete_history(db: &Connection) -> rusqlite::Result<Cleared> {
+    let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0));
+    let n = |v: i64| u64::try_from(v).unwrap_or(0);
+    let out = Cleared {
+        chats: n(count("SELECT COUNT(*) FROM chats")?),
+        drafts: n(count(
+            "SELECT COUNT(*) FROM chats WHERE draft IS NOT NULL AND filed IS NULL",
+        )?),
+        pins: n(count(
+            "SELECT COUNT(*) FROM chats WHERE pinned_at IS NOT NULL",
+        )?),
+        recent: n(count("SELECT COUNT(*) FROM recent")?),
+    };
+    db.execute_batch(
+        "DELETE FROM records; DELETE FROM lines; DELETE FROM files; DELETE FROM chats;
+         DELETE FROM memory; DELETE FROM recent; UPDATE commands SET cid = NULL;",
+    )?;
+    Ok(out)
+}
+
 impl Person {
+    /// One chat's rows and its files' bytes, under one lock
+    /// (`write_with_files`). Some of the bytes may go before a later file
+    /// will not, or before a COMMIT that fails: the removal has failed,
+    /// every row stands, and a retry takes a file already gone as gone.
+    /// Bytes that no row names stay (`add_file`).
     fn remove_chat(&self, factory: &str, cid: &str) -> Result<Removal<bool>, StoreFail> {
-        // The chat is this factory's, or the removal touches nothing:
-        // the bytes, the memory rows and the commands' note are named by
-        // id alone, so the owning factory is asked before a single one of
-        // them is taken (hard rule 3, OB-77g). A call naming no chat of
-        // the factory answers as a removal of nothing, having written
-        // nothing.
-        let owns = self.read(|db| {
-            db.query_row(
-                "SELECT EXISTS (SELECT 1 FROM chats WHERE factory = ?1 AND cid = ?2)",
-                params![factory, cid],
-                |r| r.get::<_, i64>(0),
-            )
-            .map(|v| v != 0)
-        })?;
-        if !owns {
-            return Ok(Removal {
-                done: false,
-                after: None,
-            });
-        }
-        let ids: Vec<String> = self.read(|db| {
-            let mut s = db.prepare("SELECT id FROM files WHERE cid = ?1")?;
-            let rows = s.query_map([cid], |r| r.get(0))?;
-            rows.collect()
-        })?;
-        // The bytes are this Obeya's to take, so they go first: a file
-        // that will not go is a removal that failed, no row is deleted,
-        // and a retry can finish the whole removal later (hard rule 4,
-        // OB-77g). A file already gone is gone.
-        for id in &ids {
-            if let Err(e) = std::fs::remove_file(self.files.join(id))
-                && e.kind() != std::io::ErrorKind::NotFound
-            {
-                return Err(StoreFail::Unwritable);
-            }
-        }
-        #[cfg(test)]
-        self.points.bytes_gone.reach();
-        let gone = self.write(|db| {
-            let tx = db.transaction()?;
-            let n = tx.execute(
-                "DELETE FROM chats WHERE factory = ?1 AND cid = ?2",
-                params![factory, cid],
-            )?;
-            tx.execute("DELETE FROM memory WHERE cid = ?1", [cid])?;
-            tx.execute("UPDATE commands SET cid = NULL WHERE cid = ?1", [cid])?;
-            tx.commit()?;
-            Ok(n > 0)
-        })?;
+        let owned = self.write_with_files(
+            // The chat is this factory's, or the removal touches nothing:
+            // the bytes, the memory rows and the commands' note are named
+            // by id alone, so the owning factory is asked before a single
+            // one of them is taken (hard rule 3, OB-77g).
+            |db| {
+                let ids = owned_files(db, factory, cid).map_err(|e| StoreFail::of(&e))?;
+                if ids.is_some() {
+                    delete_chat(db, factory, cid).map_err(|e| StoreFail::of_write(&e))?;
+                }
+                Ok(ids)
+            },
+            // A file that will not go is a removal that failed (hard rule
+            // 4, OB-77g).
+            |ids| {
+                for id in ids.iter().flatten() {
+                    gone(std::fs::remove_file(self.files.join(id)))?;
+                }
+                #[cfg(test)]
+                self.points.bytes_gone.reach();
+                Ok(())
+            },
+            || {},
+        )?;
+        let done = owned.is_some();
         // A removal of nothing has nothing to checkpoint.
-        let after = gone.then(|| self.write(|db| checkpoint(db)).err());
+        let after = done.then(|| self.write(|db| checkpoint(db)).err());
         let after = after.flatten();
-        Ok(Removal { done: gone, after })
+        Ok(Removal { done, after })
     }
 
+    /// The history's rows and the files' folder, under one lock
+    /// (`write_with_files`), as a chat's removal: when the folder will not
+    /// go (hard rule 4, OB-77g), or the COMMIT fails, the clearing has
+    /// failed and every row stands, some or all without their bytes. A
+    /// retry takes what is already gone as gone.
     fn clear(&self) -> Result<Removal<Cleared>, StoreFail> {
-        // The bytes are this Obeya's to take, folder and all, so they go
-        // first: a folder that will not go is a clearing that failed, no
-        // row is deleted, and a retry can finish the whole clearing later
-        // (hard rule 4, OB-77g). A folder already gone is gone.
-        if let Err(e) = std::fs::remove_dir_all(&self.files)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            return Err(StoreFail::Unwritable);
-        }
-        #[cfg(test)]
-        self.points.bytes_gone.reach();
-        let out = self.write(|db| {
-            let tx = db.transaction()?;
-            let count = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, i64>(0));
-            let n = |v: i64| u64::try_from(v).unwrap_or(0);
-            let out = Cleared {
-                chats: n(count("SELECT COUNT(*) FROM chats")?),
-                drafts: n(count(
-                    "SELECT COUNT(*) FROM chats WHERE draft IS NOT NULL AND filed IS NULL",
-                )?),
-                pins: n(count(
-                    "SELECT COUNT(*) FROM chats WHERE pinned_at IS NOT NULL",
-                )?),
-                recent: n(count("SELECT COUNT(*) FROM recent")?),
-            };
-            tx.execute_batch(
-                "DELETE FROM records; DELETE FROM lines; DELETE FROM files; DELETE FROM chats;
-                 DELETE FROM memory; DELETE FROM recent; UPDATE commands SET cid = NULL;",
-            )?;
-            tx.commit()?;
-            Ok(out)
-        })?;
+        let out = self.write_with_files(
+            |db| delete_history(db).map_err(|e| StoreFail::of_write(&e)),
+            |_| {
+                gone(std::fs::remove_dir_all(&self.files))?;
+                #[cfg(test)]
+                self.points.bytes_gone.reach();
+                Ok(())
+            },
+            || {},
+        )?;
         let after = self
             .write(|db| {
                 db.execute_batch("VACUUM")?;

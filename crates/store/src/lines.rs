@@ -334,7 +334,20 @@ impl Person {
         })
     }
 
-    /// Keeps an attachment: its bytes in the person's folder, its row here.
+    /// Keeps an attachment: its row here, then its bytes in the person's
+    /// folder, under one lock (`write_with_files`). A row that is refused,
+    /// as for a chat that is gone, writes no bytes. A file this call made is
+    /// deleted again when its write or the COMMIT fails. Its bytes can
+    /// still be left with no row:
+    ///
+    /// - after two failures in a row: the write or the COMMIT fails, and
+    ///   then that delete fails, or the rollback that must come before it;
+    /// - after a crash or a panic before the COMMIT;
+    /// - by an older Obeya that shares the store, which writes the bytes
+    ///   outside the lock and does not delete them.
+    ///
+    /// No row names such bytes to their chat's removal. A clearing takes
+    /// them with the folder, if it can.
     pub fn add_file(
         &self,
         cid: &str,
@@ -344,33 +357,57 @@ impl Person {
         bytes: &[u8],
         at: i64,
     ) -> Result<(), StoreFail> {
-        // The bytes are the person's: a folder or file that cannot be made
-        // is a write that failed, whatever the system's reason.
-        dir(&self.files).map_err(|_| StoreFail::Unwritable)?;
         let path = self.files.join(id);
-        std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&path)
-            .and_then(|mut f| std::io::Write::write_all(&mut f, bytes))
-            .map_err(|_| StoreFail::Unwritable)?;
+        // Only ever for a file this call made. A delete that fails leaves
+        // the bytes, as said above; the call has failed either way.
+        let take_back = || {
+            #[cfg(test)]
+            self.points.taking_back.reach();
+            let _ = std::fs::remove_file(&path);
+        };
         #[cfg(test)]
         self.points.locking.reach();
-        self.write(|db| {
-            db.execute(
-                "INSERT INTO files (id, cid, name, kind, size, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    id,
-                    cid,
-                    name,
-                    kind,
-                    i64::try_from(bytes.len()).unwrap_or(i64::MAX),
-                    at
-                ],
-            )
-            .map(drop)
-        })
+        self.write_with_files(
+            |db| {
+                db.execute(
+                    "INSERT INTO files (id, cid, name, kind, size, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        id,
+                        cid,
+                        name,
+                        kind,
+                        i64::try_from(bytes.len()).unwrap_or(i64::MAX),
+                        at
+                    ],
+                )
+                .map(drop)
+                .map_err(|e| StoreFail::of_write(&e))
+            },
+            // The bytes are the person's: a folder or file that cannot be
+            // made is a write that failed, whatever the system's reason.
+            |()| {
+                dir(&self.files).map_err(|_| StoreFail::Unwritable)?;
+                let mut f = std::fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(&path)
+                    .map_err(|_| StoreFail::Unwritable)?;
+                let mut write = || {
+                    #[cfg(test)]
+                    self.points.writing(&mut f, bytes)?;
+                    std::io::Write::write_all(&mut f, bytes)
+                };
+                if write().is_err() {
+                    take_back();
+                    return Err(StoreFail::Unwritable);
+                }
+                #[cfg(test)]
+                self.points.bytes_written.reach();
+                Ok(())
+            },
+            take_back,
+        )
     }
 
     /// Files of one chat by id, as a line lists them.

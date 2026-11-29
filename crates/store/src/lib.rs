@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 // The answer types are owned by the store port (OB-77a, R2); this adapter
 // names them at the crate that owns them, and so does every caller (PM
@@ -212,7 +212,7 @@ fn open_person(path: &Path) -> Result<Connection, OpenError> {
 /// refused.
 fn migrate(db: &mut Connection, path: &Path, steps: &[Step]) -> Result<(), OpenError> {
     let want = i64::try_from(steps.len()).unwrap_or(i64::MAX);
-    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let have: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if have > want {
         return Err(OpenError {
@@ -286,12 +286,40 @@ struct Points {
     locking: Pause,
     /// A removal's bytes are gone.
     bytes_gone: Pause,
+    /// `add_file`'s bytes are written, and its transaction is open.
+    bytes_written: Pause,
+    /// `add_file` is about to delete the file it made.
+    taking_back: Pause,
+    /// `add_file`'s write fails after its first byte.
+    cut_write: AtomicBool,
+    /// SQLite refuses the next COMMIT that follows a file step.
+    refuse_commit: AtomicBool,
     /// While set, SQLite refuses what is sent for a ROLLBACK.
     refuse_rollback: AtomicBool,
 }
 
 #[cfg(test)]
 impl Points {
+    fn writing(&self, f: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
+        if self.cut_write.swap(false, Ordering::SeqCst) {
+            std::io::Write::write_all(f, &bytes[..1])?;
+            return Err(std::io::ErrorKind::StorageFull.into());
+        }
+        Ok(())
+    }
+
+    /// A row with no chat, its check put off until the COMMIT, which SQLite
+    /// itself then refuses.
+    fn committing(&self, db: &Connection) -> rusqlite::Result<()> {
+        if self.refuse_commit.swap(false, Ordering::SeqCst) {
+            db.execute_batch(
+                "PRAGMA defer_foreign_keys = ON;
+                 INSERT INTO records (cid, at, kind, data) VALUES ('no chat', 0, '', '');",
+            )?;
+        }
+        Ok(())
+    }
+
     /// What is sent for `sql`, a ROLLBACK: a savepoint that is not there,
     /// which SQLite refuses with the transaction still open, or `sql`.
     fn rolling_back<'a>(&self, sql: &'a str) -> &'a str {
@@ -360,6 +388,61 @@ impl Person {
     ) -> Result<T, StoreFail> {
         let mut db = self.conn().ok_or(StoreFail::Unwritable)?;
         f(&mut db).map_err(|e| StoreFail::of_write(&e))
+    }
+
+    /// A write whose rows and files change together, all of it under the
+    /// person's lock and SQLite's write lock: `rows` in one IMMEDIATE
+    /// transaction, then `files`, then the COMMIT. It starts, as every
+    /// write does, only with nothing open on the connection (`conn`). Every
+    /// statement of `rows` has run before a file changes, so one that
+    /// fails, or a busy database, leaves the files as they were. When
+    /// `files` fails, the rows roll back, and what it already did to the
+    /// files is its own to undo. Until this returns, no other call here
+    /// reads or writes the person's database.
+    ///
+    /// When the COMMIT fails, `files` has already changed the disk, and
+    /// `undo` may put that right. It runs only once the connection is out
+    /// of the transaction: a COMMIT that SQLite refuses can leave it open,
+    /// so it is rolled back first. If that rollback fails too, the call
+    /// still fails and `undo` does not run, so an upload's bytes stay. A
+    /// removal has no undo: its rows stand, and its bytes are gone.
+    /// Dropping the transaction then tries the rollback once more. If it is
+    /// still open after that, SQLite's write lock stays held, so another
+    /// process cannot write. The next call here tries the rollback again
+    /// before its own work, and fails while it cannot be done.
+    ///
+    /// The disk and SQLite have no shared commit. A crash after the files
+    /// changed and before the COMMIT leaves an upload's bytes with no row,
+    /// or a removal's rows with some or all of their bytes gone. A panic in
+    /// `files` is like a crash, and leaves the same: `undo` does not run,
+    /// and the transaction rolls back as it is dropped. An older Obeya that
+    /// shares the store does not change its files under this lock, so
+    /// nothing here holds against its calls.
+    fn write_with_files<T>(
+        &self,
+        rows: impl FnOnce(&Connection) -> Result<T, StoreFail>,
+        files: impl FnOnce(&T) -> Result<(), StoreFail>,
+        undo: impl FnOnce(),
+    ) -> Result<T, StoreFail> {
+        self.write(|db| {
+            // Dropped with the transaction open, it tries to roll back.
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let done = rows(&tx).and_then(|out| files(&out).map(|()| out));
+            if done.is_err() {
+                return Ok(done);
+            }
+            #[cfg(test)]
+            self.points.committing(&tx)?;
+            // Not `tx.commit()`, which rolls back a failed COMMIT as it
+            // drops and does not say whether that worked.
+            if let Err(e) = tx.execute_batch("COMMIT") {
+                if self.rolled_back(&tx) {
+                    undo();
+                }
+                return Err(e);
+            }
+            Ok(done)
+        })?
     }
 
     /// A read of the person's database, its failure named, so a caller can

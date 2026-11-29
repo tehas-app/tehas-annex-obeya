@@ -520,3 +520,256 @@ fn a_busy_upload_writes_no_bytes() {
         "the upload answered Busy, and its bytes are on the disk"
     );
 }
+
+// A step that fails once the files have changed.
+
+/// The point makes a real COMMIT fail: SQLite takes its row and then
+/// refuses the COMMIT, and the transaction is still open.
+#[test]
+fn the_points_row_makes_sqlite_refuse_the_commit() {
+    let w = World::new();
+    let db = lock(&w.p.conn);
+    w.p.points.refuse_commit.store(true, Ordering::SeqCst);
+    db.execute_batch("BEGIN IMMEDIATE")
+        .expect("a transaction begins");
+    w.p.points
+        .committing(&db)
+        .expect("the row is taken until the COMMIT");
+    let e = db
+        .execute_batch("COMMIT")
+        .expect_err("SQLite refuses the COMMIT");
+    assert_eq!(
+        e.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::ConstraintViolation)
+    );
+    assert!(!db.is_autocommit(), "the transaction is still open");
+}
+
+#[test]
+fn a_removal_whose_commit_fails_keeps_its_rows_and_a_retry_finishes() {
+    for how in [Remove::Chat, Remove::All] {
+        let w = World::new();
+        w.p.points.refuse_commit.store(true, Ordering::SeqCst);
+        let said = how.run(&w.s);
+        assert!(
+            lock(&w.p.conn).is_autocommit(),
+            "{how:?}: the transaction is over"
+        );
+        assert_eq!(said, Err(StoreFail::Unwritable), "{how:?}");
+        assert_eq!(
+            w.rows(),
+            (1, vec!["f1".to_owned()]),
+            "{how:?}: every row stands"
+        );
+        assert!(!w.bytes("f1").exists(), "{how:?}: its bytes are gone");
+        assert_eq!(how.run(&w.s), Ok(true), "{how:?}: a retry finishes");
+        assert_eq!(w.rows(), (0, vec![]), "{how:?}: no row is left");
+    }
+}
+
+/// What `add_file` finds as it is about to delete its file: the file's
+/// length, and whether another connection can take the write lock.
+fn watch_taking_back(w: &World, id: &str) -> Receiver<(Option<u64>, bool)> {
+    let (seen, was_seen) = channel();
+    let (path, other) = (w.bytes(id), w.other());
+    w.p.points.taking_back.set(move || {
+        let len = std::fs::metadata(path).ok().map(|m| m.len());
+        let free = other.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").is_ok();
+        seen.send((len, free)).expect("the test is there");
+    });
+    was_seen
+}
+
+#[test]
+fn an_upload_whose_commit_fails_deletes_its_bytes_once_rolled_back() {
+    let w = World::new();
+    let seen = watch_taking_back(&w, "f2");
+    w.p.points.refuse_commit.store(true, Ordering::SeqCst);
+    let said = w.add("f2");
+    assert!(lock(&w.p.conn).is_autocommit(), "the transaction is over");
+    assert_eq!(said, Err(StoreFail::Unwritable));
+    assert_eq!(
+        seen.try_recv(),
+        Ok((Some(3), true)),
+        "the write lock was free before the bytes went"
+    );
+    assert_eq!(w.rows().1, ["f1"], "no row is kept");
+    assert!(!w.bytes("f2").exists(), "no bytes are kept");
+    assert_eq!(w.add("f2"), Ok(()), "a retry is kept");
+}
+
+/// The COMMIT fails, and so does the rollback that must come before the
+/// bytes are deleted (a statement SQLite refuses, sent in its place). The
+/// bytes stay, and a clearing takes them.
+#[test]
+fn an_upload_whose_commit_and_rollback_fail_leaves_its_bytes() {
+    let w = World::new();
+    let seen = watch_taking_back(&w, "f2");
+    w.p.points.refuse_commit.store(true, Ordering::SeqCst);
+    w.p.points.refuse_rollback.store(true, Ordering::SeqCst);
+    assert_eq!(w.add("f2"), Err(StoreFail::Unwritable));
+    w.p.points.refuse_rollback.store(false, Ordering::SeqCst);
+    assert!(seen.try_recv().is_err(), "nothing was deleted");
+    assert_eq!(w.rows().1, ["f1"], "no row is kept");
+    assert!(w.bytes("f2").is_file(), "the bytes stay");
+    assert_eq!(Remove::All.run(&w.s), Ok(true));
+    assert!(!w.bytes("f2").exists(), "a clearing takes them");
+}
+
+#[test]
+fn a_removal_whose_commit_and_rollback_fail_keeps_its_rows() {
+    for how in [Remove::Chat, Remove::All] {
+        let w = World::new();
+        w.p.points.refuse_commit.store(true, Ordering::SeqCst);
+        w.p.points.refuse_rollback.store(true, Ordering::SeqCst);
+        assert_eq!(how.run(&w.s), Err(StoreFail::Unwritable), "{how:?}");
+        w.p.points.refuse_rollback.store(false, Ordering::SeqCst);
+        assert_eq!(w.rows(), (1, vec!["f1".to_owned()]), "{how:?}");
+        assert!(!w.bytes("f1").exists(), "{how:?}: its bytes are gone");
+        assert_eq!(how.run(&w.s), Ok(true), "{how:?}: a retry finishes");
+    }
+}
+
+/// The file steps are behind the same check as every read and write.
+#[test]
+fn no_file_changes_while_a_transaction_left_open_cannot_be_rolled_back() {
+    let w = World::new();
+    w.left_open();
+    w.p.points.refuse_rollback.store(true, Ordering::SeqCst);
+    assert_eq!(w.add("f2"), Err(StoreFail::Unwritable));
+    for how in [Remove::Chat, Remove::All] {
+        assert_eq!(how.run(&w.s), Err(StoreFail::Unwritable), "{how:?}");
+    }
+    assert!(!w.bytes("f2").exists(), "no bytes are written");
+    assert!(w.bytes("f1").is_file(), "no bytes are deleted");
+    assert_eq!(w.rows(), (1, vec!["f1".to_owned()]), "every row stands");
+    w.p.points.refuse_rollback.store(false, Ordering::SeqCst);
+    assert_eq!(w.chat(), (None, None), "nothing left open is kept");
+}
+
+#[test]
+fn a_partly_written_file_is_deleted_before_the_rollback() {
+    let w = World::new();
+    let seen = watch_taking_back(&w, "f2");
+    w.p.points.cut_write.store(true, Ordering::SeqCst);
+    assert_eq!(w.add("f2"), Err(StoreFail::Unwritable));
+    assert_eq!(
+        seen.try_recv(),
+        Ok((Some(1), false)),
+        "one byte was written, and the transaction was still open"
+    );
+    assert_eq!(w.rows().1, ["f1"], "no row is kept");
+    assert!(!w.bytes("f2").exists(), "no bytes are kept");
+    assert_eq!(w.add("f2"), Ok(()), "a retry is kept");
+}
+
+/// The write fails, and so does the delete of what it wrote.
+#[test]
+fn a_partly_written_file_that_will_not_go_stays_until_a_clearing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let w = World::new();
+    let files = w.p.files.clone();
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    let shut = files.clone();
+    w.p.points.taking_back.set(move || {
+        std::fs::set_permissions(&shut, mode(0o500)).expect("the folder is shut");
+    });
+    w.p.points.cut_write.store(true, Ordering::SeqCst);
+    assert_eq!(w.add("f2"), Err(StoreFail::Unwritable));
+    std::fs::set_permissions(&files, mode(0o700)).expect("the folder is open");
+    assert_eq!(w.rows().1, ["f1"], "no row is kept");
+    assert!(w.bytes("f2").is_file(), "the bytes stay");
+    assert_eq!(Remove::Chat.run(&w.s), Ok(true));
+    assert!(w.bytes("f2").is_file(), "no row names them to a removal");
+    assert!(w.s.clear("alice").is_ok(), "the history is cleared");
+    assert!(!w.bytes("f2").exists(), "a clearing takes them");
+}
+
+/// A panic in the file step leaves what a crash there does, and the next
+/// call works.
+#[test]
+fn a_panic_after_the_files_changed_leaves_what_a_crash_does() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    let w = World::new();
+    w.p.points.bytes_written.set(|| panic!("in the file step"));
+    assert!(catch_unwind(AssertUnwindSafe(|| w.add("f2"))).is_err());
+    assert!(lock(&w.p.conn).is_autocommit(), "it rolled back");
+    assert_eq!(w.rows().1, ["f1"], "no row is kept");
+    assert!(w.bytes("f2").is_file(), "the bytes stay");
+
+    for how in [Remove::Chat, Remove::All] {
+        let w = World::new();
+        w.p.points.bytes_gone.set(|| panic!("in the file step"));
+        assert!(catch_unwind(AssertUnwindSafe(|| how.run(&w.s))).is_err());
+        assert!(lock(&w.p.conn).is_autocommit(), "{how:?}: it rolled back");
+        assert_eq!(w.rows(), (1, vec!["f1".to_owned()]), "{how:?}");
+        assert!(!w.bytes("f1").exists(), "{how:?}: its bytes are gone");
+        assert_eq!(how.run(&w.s), Ok(true), "{how:?}: a retry finishes");
+    }
+}
+
+// An upload that is refused.
+
+#[test]
+fn a_file_that_already_exists_is_left_as_it_was() {
+    let w = World::new();
+    std::fs::write(w.bytes("f2"), b"another's").expect("the file is there first");
+    assert_eq!(w.add("f2"), Err(StoreFail::Unwritable));
+    assert_eq!(
+        std::fs::read(w.bytes("f2")).expect("the file reads"),
+        b"another's"
+    );
+    assert_eq!(w.rows().1, ["f1"], "no row is kept");
+}
+
+#[test]
+fn an_upload_to_an_unknown_chat_leaves_nothing() {
+    let w = World::new();
+    assert_eq!(add(&w.s, "aaaaaaaac", "f2"), Err(StoreFail::Unwritable));
+    assert_eq!(w.rows().1, ["f1"], "no row is kept");
+    assert!(!w.bytes("f2").exists(), "no bytes are written");
+}
+
+/// The upload first: its bytes are written and its transaction is open, so
+/// it holds both locks, and the removal after it takes its row and its
+/// bytes.
+#[test]
+fn an_upload_holds_both_locks_and_a_removal_after_it_takes_everything() {
+    for how in [Remove::Chat, Remove::All] {
+        let w = World::new();
+        let (written, is_written) = channel();
+        let (go, may_go) = channel::<()>();
+        w.p.points.bytes_written.set(move || {
+            written.send(()).expect("the test is waiting");
+            may_go.recv_timeout(LIMIT).expect("the upload is let go on");
+        });
+        let s = Arc::clone(&w.s);
+        let upload = spawn(move || add(&s, CID, "f2"));
+        is_written
+            .recv_timeout(LIMIT)
+            .expect("the upload's bytes are written");
+        assert!(w.bytes("f2").is_file(), "{how:?}: the bytes are there");
+        assert!(
+            matches!(
+                w.p.conn.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ),
+            "{how:?}: no other call here has the connection"
+        );
+        let e = w
+            .other()
+            .execute_batch("BEGIN IMMEDIATE")
+            .expect_err("another process cannot write");
+        assert_eq!(StoreFail::of_write(&e), StoreFail::Busy, "{how:?}");
+        go.send(()).expect("the upload is waiting");
+        let uploaded = upload.recv_timeout(LIMIT).expect("the upload answers");
+        assert_eq!(uploaded, Ok(()), "{how:?}: the upload is kept");
+        assert_eq!(w.rows().1, ["f1", "f2"], "{how:?}");
+
+        assert_eq!(how.run(&w.s), Ok(true), "{how:?}: the removal is done");
+        assert_eq!(w.rows(), (0, vec![]), "{how:?}: no row is left");
+        for id in ["f1", "f2"] {
+            assert!(!w.bytes(id).exists(), "{how:?}: {id}'s bytes are gone");
+        }
+    }
+}
