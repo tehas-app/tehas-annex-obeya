@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 use hyper::Method;
 use obeya::fixture::World as Sample;
 use serde_json::json;
-use tokio::sync::OwnedSemaphorePermit;
 
 use crate::common::{Ask, Got, World};
 use crate::gate::{Gate, LIMIT, until};
@@ -185,7 +184,7 @@ async fn ends_without_its_caller(
 // The places: how many file calls use a thread, and how the rest wait.
 
 /// How many file calls use a blocking thread at once.
-const PLACES: u32 = 64;
+const PLACES: usize = 64;
 
 /// How long a file call waits for its place, as the app has it.
 const PLACE_WAIT: Duration = Duration::from_secs(5);
@@ -205,11 +204,66 @@ async fn polled<T>(f: &mut Pin<Box<impl Future<Output = T>>>) -> Option<T> {
     .await
 }
 
-/// Every place, once each is free again.
-async fn every_place(w: &World) -> OwnedSemaphorePermit {
-    let all = Arc::clone(&w.app.file_calls).acquire_many_owned(PLACES);
-    let all = tokio::time::timeout(LIMIT, all).await;
-    all.expect("every place is free").expect("places are given")
+/// Every place, each taken by a call that a gate holds.
+struct Full {
+    gate: Gate,
+    held: Vec<tokio::task::JoinHandle<(u16, String)>>,
+}
+
+impl Full {
+    /// 64 of `call` at once. Each one comes to the gate, so each has a place.
+    async fn of(call: Call, w: &Arc<World>, cookie: &str, cid: &str, mut gate: Gate) -> Full {
+        let held = (0..PLACES).map(|_| asked(call, w, cookie, cid)).collect();
+        for _ in 0..PLACES {
+            gate.comes_off_the_runtime("one of 64").await;
+        }
+        Full { gate, held }
+    }
+
+    /// Lets them all end. The statuses that they answer.
+    async fn end(&mut self) -> Vec<u16> {
+        self.gate.open();
+        let mut said = Vec::new();
+        for one in self.held.drain(..) {
+            said.push(answered(one).await.0);
+        }
+        said
+    }
+}
+
+/// Every place is free: 64 new calls have one each at the same time. No
+/// other call comes, so none that still waited has been given a place: the
+/// places are given in the order asked.
+async fn every_place_is_free(w: &Arc<World>, cookie: &str) {
+    let path = format!("{F}/chats");
+    let r = w
+        .call(Method::POST, &path, Some(json!({})), Some(cookie))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let gate = Gate::new(w, vec![std::thread::current().id()]);
+    let mut full = Full::of(Call::Upload, w, cookie, &cid, gate).await;
+    assert_eq!(full.end().await, [Call::Upload.done(); PLACES]);
+    assert!(full.gate.nothing_came(), "no other call came");
+}
+
+/// `ask` waits 5 s for a place, gets none, and is refused. The clock is
+/// moved by hand. A call that had a place would be held at the gate, and so
+/// would not be answered.
+async fn gets_no_place(what: &str, ask: impl Future<Output = Got>) {
+    tokio::time::pause();
+    let mut waits = Box::pin(ask);
+    assert!(polled(&mut waits).await.is_none(), "{what}: it waits");
+    tokio::time::advance(PLACE_WAIT - Duration::from_millis(10)).await;
+    assert!(polled(&mut waits).await.is_none(), "{what}: it waits on");
+    tokio::time::advance(Duration::from_millis(20)).await;
+    let r = polled(&mut waits).await;
+    tokio::time::resume();
+    let r = r.unwrap_or_else(|| panic!("{what}: its wait is over after 5 s"));
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (500, Some(WENT_WRONG)),
+        "{what}"
+    );
 }
 
 /// Whether alice's chat still reads.
@@ -222,16 +276,8 @@ async fn still_there(w: &World, cookie: &str, cid: &str) -> bool {
 #[tokio::test]
 async fn sixty_four_file_calls_at_once_leave_the_other_blocking_threads_free() {
     let (w, cookie, cid) = alice().await;
-    assert_eq!(w.app.file_calls.available_permits(), PLACES as usize);
-    let mut gate = Gate::new(&w, vec![std::thread::current().id()]);
-    let mut held = Vec::new();
-    for _ in 0..PLACES {
-        held.push(asked(Call::Upload, &w, &cookie, &cid));
-    }
-    for _ in 0..PLACES {
-        gate.comes_off_the_runtime("one of 64").await;
-    }
-    assert_eq!(w.app.file_calls.available_permits(), 0);
+    let gate = Gate::new(&w, vec![std::thread::current().id()]);
+    let mut full = Full::of(Call::Upload, &w, &cookie, &cid, gate).await;
     let other = tokio::task::spawn_blocking(|| "ran");
     let other = tokio::time::timeout(LIMIT, other).await;
     assert_eq!(other.expect("a thread is free").unwrap(), "ran");
@@ -239,46 +285,41 @@ async fn sixty_four_file_calls_at_once_leave_the_other_blocking_threads_free() {
     // The 65th waits with no thread, for 5 s, and then fails.
     let heard = w.memory.heard.load(Ordering::SeqCst);
     for call in CALLS {
-        tokio::time::pause();
-        let mut waits = Box::pin(call.ask(&w, &cookie, &cid));
-        assert!(polled(&mut waits).await.is_none(), "{call:?}: it waits");
-        let almost = PLACE_WAIT - Duration::from_millis(10);
-        tokio::time::advance(almost).await;
-        assert!(polled(&mut waits).await.is_none(), "{call:?}: it waits on");
-        tokio::time::advance(Duration::from_millis(20)).await;
-        let r = polled(&mut waits).await;
-        tokio::time::resume();
-        let r = r.unwrap_or_else(|| panic!("{call:?}: its wait is over after 5 s"));
-        assert_eq!(
-            (r.status, r.body["error"].as_str()),
-            (500, Some(WENT_WRONG))
+        gets_no_place(&format!("{call:?}"), call.ask(&w, &cookie, &cid)).await;
+        assert!(
+            full.gate.nothing_came(),
+            "{call:?}: the store was not called"
         );
-        assert!(gate.nothing_came(), "{call:?}: the store was not called");
         assert!(still_there(&w, &cookie, &cid).await, "{call:?}");
     }
     let heard_since = w.memory.heard.load(Ordering::SeqCst) - heard;
     assert_eq!(heard_since, 0, "memory has forgotten nothing");
 
-    gate.open();
-    for one in held {
-        assert_eq!(answered(one).await.0, Call::Upload.done());
-    }
-    drop(every_place(&w).await);
+    assert_eq!(full.end().await, [Call::Upload.done(); PLACES]);
+    every_place_is_free(&w, &cookie).await;
 }
 
+/// All 64 callers go away, and not one place is free until the calls end.
 #[tokio::test]
 async fn a_place_is_kept_until_the_call_ends_even_when_its_caller_goes_away() {
     for call in CALLS {
         let (w, cookie, cid) = alice().await;
-        let mut gate = Gate::new(&w, vec![std::thread::current().id()]);
-        let held = asked(call, &w, &cookie, &cid);
-        gate.comes_off_the_runtime(&format!("{call:?}")).await;
-        held.abort();
-        assert!(held.await.unwrap_err().is_cancelled(), "{call:?}");
-        let free = w.app.file_calls.available_permits();
-        assert_eq!(free, PLACES as usize - 1, "{call:?}: its place is taken");
-        gate.open();
-        drop(every_place(&w).await);
+        let gate = Gate::new(&w, vec![std::thread::current().id()]);
+        let mut full = Full::of(call, &w, &cookie, &cid, gate).await;
+        for caller in full.held.drain(..) {
+            caller.abort();
+            assert!(caller.await.unwrap_err().is_cancelled(), "{call:?}");
+        }
+        let what = format!("{call:?}: every place is taken");
+        gets_no_place(&what, Call::Upload.ask(&w, &cookie, &cid)).await;
+        assert!(full.gate.nothing_came(), "{what}");
+        full.gate.open();
+        // A clearing still at work would take the chat that the next step
+        // makes. The stop counts a removal and a clearing, not an upload,
+        // and an upload takes no chat.
+        let settled = tokio::time::timeout(LIMIT, w.app.settled()).await;
+        assert!(settled.is_ok(), "{call:?}: the calls end");
+        every_place_is_free(&w, &cookie).await;
     }
 }
 
@@ -292,28 +333,10 @@ async fn a_panic_in_a_file_call_is_the_stores_failure_and_frees_its_place() {
             (r.status, r.body["error"].as_str()),
             (500, Some(WENT_WRONG))
         );
-        drop(every_place(&w).await);
+        every_place_is_free(&w, &cookie).await;
         *w.store.at_files.lock().unwrap() = None;
         let r = call.ask(&w, &cookie, &cid).await;
         assert_eq!(r.status, call.done(), "{call:?}: the next: {}", r.text);
-    }
-}
-
-#[tokio::test]
-async fn closed_places_fail_every_file_call_with_nothing_changed() {
-    for call in CALLS {
-        let (w, cookie, cid) = alice().await;
-        let mut gate = Gate::new(&w, vec![std::thread::current().id()]);
-        let heard = w.memory.heard.load(Ordering::SeqCst);
-        w.app.file_calls.close();
-        let r = call.ask(&w, &cookie, &cid).await;
-        assert_eq!(
-            (r.status, r.body["error"].as_str()),
-            (500, Some(WENT_WRONG))
-        );
-        assert!(gate.nothing_came(), "{call:?}: the store was not called");
-        assert_eq!(w.memory.heard.load(Ordering::SeqCst), heard, "{call:?}");
-        assert!(still_there(&w, &cookie, &cid).await, "{call:?}");
     }
 }
 
@@ -329,28 +352,36 @@ async fn the_fixtures_reset_takes_a_place_and_runs_off_the_runtime() {
         ..w
     });
     let mut gate = Gate::new(&w, vec![std::thread::current().id()]);
-    let w2 = Arc::clone(&w);
-    let reset = tokio::spawn(async move {
-        let r = w2.call(Method::POST, "/fixture/reset", None, None).await;
-        (r.status, r.text)
-    });
+    let reset = || {
+        let w = Arc::clone(&w);
+        tokio::spawn(async move {
+            let r = w.call(Method::POST, "/fixture/reset", None, None).await;
+            (r.status, r.text)
+        })
+    };
+    let one = reset();
     gate.comes_off_the_runtime("the person's clearing").await;
-    let free = w.app.file_calls.available_permits();
-    assert_eq!(free, PLACES as usize - 1, "the reset has a place");
     gate.open();
-    let (status, text) = answered(reset).await;
+    let (status, text) = answered(one).await;
     assert_eq!(status, 200, "{text}");
     gate.comes_off_the_runtime("the other person's clearing")
         .await;
     assert!(gate.nothing_came(), "there are two clearings");
 
-    w.app.file_calls.close();
-    let r = w.call(Method::POST, "/fixture/reset", None, None).await;
-    assert_eq!(
-        (r.status, r.body["error"].as_str()),
-        (500, Some(WENT_WRONG))
-    );
+    // 64 resets take every place, so each reset takes one.
+    let mut gate = Gate::new(&w, vec![std::thread::current().id()]);
+    let held: Vec<_> = (0..PLACES).map(|_| reset()).collect();
+    for _ in 0..PLACES {
+        gate.comes_off_the_runtime("one of 64 resets").await;
+    }
+    let ask = w.call(Method::POST, "/fixture/reset", None, None);
+    gets_no_place("a 65th reset", ask).await;
     assert!(gate.nothing_came(), "nothing is cleared without a place");
+    gate.open();
+    for one in held {
+        let (status, text) = answered(one).await;
+        assert_eq!(status, 200, "{text}");
+    }
 }
 
 /// alice's files lock in the real store, held by the test: what an upload,
@@ -382,13 +413,18 @@ async fn alice_over_the_real_store() -> (Arc<World>, String, String) {
 
 /// A call waits for its place, and then, with it, for the files lock. Each
 /// has a limit of its own, so the two can add up to about 10 s. The wait
-/// for the place is on tokio's clock, moved by hand to just before its end.
-/// The wait for the lock is on the real one, and takes all its 5 s.
+/// for the place is on tokio's clock, moved by hand to just before its end,
+/// and stopped there until the call has its place. tokio never moves it
+/// while blocking work runs. The wait for the lock is on the real clock, and
+/// takes all its 5 s. Every place is held by another person's clearings, as
+/// memory forgets, so they never ask for this person's lock.
 #[tokio::test]
 async fn the_wait_for_a_place_and_the_wait_for_the_files_lock_add_up() {
     let (w, cookie, cid) = alice_over_the_real_store().await;
+    let bob = w.sign_in("bob").await;
     let held = alices_files_lock(&w);
-    let all = every_place(&w).await;
+    let gate = Gate::at(&w.memory.at_forget, vec![std::thread::current().id()]);
+    let mut full = Full::of(Call::Clear, &w, &bob, "", gate).await;
     let heard = w.memory.heard.load(Ordering::SeqCst);
 
     tokio::time::pause();
@@ -397,10 +433,15 @@ async fn the_wait_for_a_place_and_the_wait_for_the_files_lock_add_up() {
     tokio::time::advance(PLACE_WAIT - Duration::from_millis(10)).await;
     assert!(polled(&mut waits).await.is_none(), "it still waits");
     assert_eq!(w.memory.heard.load(Ordering::SeqCst), heard, "unforgotten");
-    tokio::time::resume();
+    assert!(full.gate.nothing_came(), "memory was not asked to forget");
 
     let from = Instant::now();
-    drop(all);
+    full.gate.open();
+    tokio::select! {
+        r = &mut waits => panic!("it did not wait for the lock: {}", r.text),
+        () = full.gate.comes_off_the_runtime("the removal, with a place") => {}
+    }
+    tokio::time::resume();
     let r = tokio::time::timeout(LIMIT, waits).await;
     let r = r.expect("the second wait has a limit too");
     let took = from.elapsed();
@@ -409,11 +450,33 @@ async fn the_wait_for_a_place_and_the_wait_for_the_files_lock_add_up() {
         (r.status, r.body["error"].as_str()),
         (500, Some(CHAT_FORGOTTEN))
     );
-    assert!(w.memory.heard.load(Ordering::SeqCst) > heard);
     assert!(still_there(&w, &cookie, &cid).await, "the chat stands");
     drop(held);
     let r = w.remove_chat(&cookie, &cid, false).await;
     assert_eq!(r.status, 200, "a retry finishes: {}", r.text);
+}
+
+/// A removal that passed the page's first check, and then found its chat
+/// already removed and the files lock held, answers as a Busy one does. A
+/// retry says that the chat is not there.
+#[tokio::test]
+async fn a_busy_removal_of_a_chat_that_has_gone_says_so_on_a_retry() {
+    use obeya_port::store::Shared as _;
+    let (w, cookie, cid) = alice_over_the_real_store().await;
+    let mut gate = Gate::at(&w.memory.at_forget, vec![std::thread::current().id()]);
+    let busy = asked(Call::Remove, &w, &cookie, &cid);
+    gate.comes_off_the_runtime("the removal").await;
+    let gone = w.real().remove_chat("alice", "acme", &cid);
+    assert!(gone.is_ok_and(|r| r.done), "another removal is done");
+    let held = alices_files_lock(&w);
+    gate.open();
+    let (status, text) = answered(busy).await;
+    assert_eq!(status, 500, "{text}");
+    assert!(text.contains(CHAT_FORGOTTEN), "{text}");
+    drop(held);
+    let r = w.remove_chat(&cookie, &cid, false).await;
+    let said = r.body["error"].as_str();
+    assert_eq!((r.status, said), (404, Some("This chat is not here.")));
 }
 
 // A stop, for a call that waits when it begins.
@@ -444,15 +507,15 @@ async fn ask_to_remove(
 /// that sees the entry knows that the call waits for its place.
 #[tokio::test]
 async fn a_call_still_waiting_for_a_place_when_the_stop_ends_never_starts() {
-    let (w, cookie, _) = alice().await;
+    let (w, cookie, other) = alice().await;
     let path = format!("{F}/t/431");
     let r = w.call(Method::GET, &path, None, Some(&cookie)).await;
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
     w.app.settled().await;
     let comment = json!({"url": "https://t/431#c"});
     w.industry.set(Ask::Comment(431), comment);
-    let mut gate = Gate::new(&w, vec![std::thread::current().id()]);
-    let all = every_place(&w).await;
+    let gate = Gate::new(&w, vec![std::thread::current().id()]);
+    let mut full = Full::of(Call::Upload, &w, &cookie, &other, gate).await;
     let heard = w.memory.heard.load(Ordering::SeqCst);
 
     let (stop, serving, at) = w.serving(Duration::from_millis(100)).await;
@@ -463,11 +526,11 @@ async fn a_call_still_waiting_for_a_place_when_the_stop_ends_never_starts() {
     let served = tokio::time::timeout(LIMIT, serving).await;
     served.expect("the serve returns").unwrap();
 
-    drop(all);
-    drop(every_place(&w).await);
+    assert_eq!(full.end().await, [Call::Upload.done(); PLACES]);
     let settled = tokio::time::timeout(LIMIT, w.app.settled()).await;
     assert!(settled.is_ok(), "nothing is left running");
-    assert!(gate.nothing_came(), "the store was never called");
+    assert!(full.gate.nothing_came(), "the store was never called");
+    every_place_is_free(&w, &cookie).await;
     assert_eq!(w.memory.heard.load(Ordering::SeqCst), heard, "unforgotten");
     assert!(still_there(&w, &cookie, &cid).await, "the chat stands");
 }
@@ -489,11 +552,9 @@ async fn a_call_waiting_for_the_files_lock_when_the_stop_ends_still_goes_on() {
     stop.send(()).unwrap();
     let served = tokio::time::timeout(LIMIT, serving).await;
     served.expect("the serve returns").unwrap();
-    assert_eq!(
-        w.app.file_calls.available_permits(),
-        PLACES as usize - 1,
-        "the call still runs"
-    );
+    let mut running = Box::pin(w.app.settled());
+    assert!(polled(&mut running).await.is_none(), "the call still runs");
+    drop(running);
     drop(held);
     let settled = tokio::time::timeout(LIMIT, w.app.settled()).await;
     assert!(settled.is_ok(), "the call ends");

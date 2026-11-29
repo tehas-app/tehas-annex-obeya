@@ -247,7 +247,7 @@ pub struct App {
     reach: Mutex<HashMap<(String, String), bool>>,
     tasks: Arc<AtomicUsize>,
     /// The places for calls that change a person's files (`file_calls`).
-    pub file_calls: Arc<tokio::sync::Semaphore>,
+    file_calls: Arc<tokio::sync::Semaphore>,
     key: Option<Secret>,
     /// The header industry's calls to the bridge carry the key in. Without
     /// it the bridge admits no one.

@@ -492,6 +492,28 @@ fn busy_comes_before_the_wrong_factory() {
     assert!(w.bytes("f1").is_file());
 }
 
+/// Each of those, once the write lock is free: the retry says that the chat
+/// is not there, and changes nothing. The chat's own factory still has it.
+#[test]
+fn a_busy_removal_of_no_chat_of_the_factory_says_so_on_a_retry() {
+    for (factory, cid) in [("acme", "aaaaaaaac"), ("beta", CID)] {
+        let w = World::new();
+        let before = w.kept();
+        let held = w.held_elsewhere();
+        let said = w.s.remove_chat("alice", factory, cid);
+        assert_eq!(said, Err(StoreFail::Busy), "{factory} {cid}");
+        drop(held);
+        let said = w.s.remove_chat("alice", factory, cid);
+        let not_there = Removal {
+            done: false,
+            after: None,
+        };
+        assert_eq!(said, Ok(not_there), "{factory} {cid}: a retry");
+        assert_eq!(w.kept(), before, "{factory} {cid}: nothing changed");
+        assert_eq!(Remove::Chat.run(&w.s), Ok(true), "{factory} {cid}");
+    }
+}
+
 #[test]
 fn busy_comes_before_a_file_that_already_exists() {
     let w = World::new();

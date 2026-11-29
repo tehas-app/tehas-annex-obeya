@@ -62,3 +62,6 @@ pub(super) async fn blocking<T: Send + 'static>(
     .await
     .ok()
 }
+
+#[cfg(test)]
+mod tests;
