@@ -2184,7 +2184,13 @@ pub(crate) struct Live {
 
 /// A live stream of `w`'s factory acme for cookie `c`, past its hello.
 pub(crate) async fn stream(w: &World, c: &str) -> Live {
-    use http_body_util::BodyExt as _;
+    let mut live = connect(w, c).await;
+    hello(&mut live).await;
+    live
+}
+
+/// A live stream of `w`'s factory acme for cookie `c`, its hello not read.
+pub(crate) async fn connect(w: &World, c: &str) -> Live {
     let req = hyper::Request::builder()
         .uri(format!("{F}/live"))
         .header("cookie", c)
@@ -2192,10 +2198,15 @@ pub(crate) async fn stream(w: &World, c: &str) -> Live {
         .unwrap();
     let r = std::sync::Arc::clone(&w.app).handle(req).await;
     assert_eq!(r.status(), 200);
-    let mut live = Live {
+    Live {
         body: r.into_body(),
         frames: crate::common::Frames::default(),
-    };
+    }
+}
+
+/// Reads the hello, which a live stream says first.
+pub(crate) async fn hello(live: &mut Live) {
+    use http_body_util::BodyExt as _;
     let first = live
         .body
         .frame()
@@ -2207,7 +2218,6 @@ pub(crate) async fn stream(w: &World, c: &str) -> Live {
     let hello = live.frames.read(&first);
     assert_eq!(hello.len(), 1, "{hello:?}");
     assert_eq!(hello[0].event, "hello");
-    live
 }
 
 /// The events the stream says until it ends or is quiet for a second; and
@@ -3828,7 +3838,7 @@ async fn read_to(
 
 /// The events the stream says up to and with the first that `until` holds
 /// for. Not told within thirty seconds is a failure.
-async fn told(
+pub(crate) async fn told(
     live: &mut Live,
     until: impl Fn(&crate::common::Heard) -> bool,
 ) -> Vec<crate::common::Heard> {
@@ -3839,14 +3849,17 @@ async fn told(
 }
 
 /// What the stream says in `span`, as it comes.
-async fn said_in(live: &mut Live, span: std::time::Duration) -> Vec<crate::common::Heard> {
+pub(crate) async fn said_in(
+    live: &mut Live,
+    span: std::time::Duration,
+) -> Vec<crate::common::Heard> {
     read_to(live, tokio::time::Instant::now() + span, |_| false)
         .await
         .0
 }
 
 /// What the stream said of industry's reach, in order.
-fn reaches(said: &[crate::common::Heard]) -> Vec<String> {
+pub(crate) fn reaches(said: &[crate::common::Heard]) -> Vec<String> {
     said.iter()
         .filter(|e| e.event == "reach")
         .map(|e| e.data["error"].as_str().unwrap_or("?").to_owned())
