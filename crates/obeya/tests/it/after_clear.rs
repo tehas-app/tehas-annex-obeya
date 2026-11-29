@@ -550,10 +550,13 @@ async fn a_reply_under_way_as_a_clearing_commits_is_kept_nowhere() {
     let r = done(cleared).await;
     assert_eq!(r.body["removed"]["chats"], 2, "{}", r.text);
     page.nothing_is_of_the_chat("the clearing is done");
+    let heard = w.memory.heard.load(Ordering::SeqCst);
 
     held.notify_one();
     page.settled().await;
     assert_eq!(w.model.asked.lock().unwrap().len(), asked + 1);
+    let heard_since = w.memory.heard.load(Ordering::SeqCst) - heard;
+    assert_eq!(heard_since, 0, "nothing of the reply is sent to memory");
     for (place, cells) in page.kept() {
         let said = cells.iter().any(|c| c.contains("for 0.9"));
         assert!(!said, "the reply is kept: {place}: {cells:?}");
