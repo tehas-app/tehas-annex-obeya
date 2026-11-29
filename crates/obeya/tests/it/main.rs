@@ -8,6 +8,7 @@ mod bridge;
 mod config;
 mod crates;
 mod debug;
+mod debug_lines;
 mod decide;
 mod e2e_seam;
 mod ending;
