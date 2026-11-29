@@ -20,8 +20,11 @@ pub struct Flow {
 /// is named here, where its answer is read, and nowhere else: the debug
 /// output matches these variants and never a word. A word this Obeya does
 /// not know is `Other`, its spelling kept inside it to be said in the
-/// output, never compared. The one owner, as `decide::state::Kind` and
-/// `decide::state::BoardStage` are for their word sets.
+/// output, never compared as one of industry's kinds. The output does
+/// compare it with the words of Obeya's own records, so one spelled as a
+/// record of Obeya's own is said as that record is. The one owner, as
+/// `decide::state::Kind` and `decide::state::BoardStage` are for their
+/// word sets.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FlowKind {
     Label,
