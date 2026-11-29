@@ -5,7 +5,6 @@
 //! the API and the bridge fragment.
 
 use std::collections::BTreeMap;
-use std::io::Write as _;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -25,7 +24,7 @@ use obeya_port::memory::Memory;
 use obeya_port::model::Model;
 use obeya_port::store::Store;
 use obeya_store::SqliteStore;
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 
 /// The usage, built from the names it states, so it cannot drift from them.
 fn usage() -> String {
@@ -55,12 +54,11 @@ const FIXTURE_LISTEN: &str = "127.0.0.1:8766";
 const FIXTURE_DELAY: Duration = Duration::from_millis(800);
 /// How long a stop lets the open requests and the background work finish.
 const STOP_GRACE: Duration = Duration::from_secs(9);
-/// How long after the watch hears SIGTERM it ends the process, whatever
+/// How long after the watch sees SIGTERM it ends the process, whatever
 /// still runs (`watch_stop`). Past the grace, so a stop whose work yields
-/// ends by itself. The rest of the 10 s promised is for the process to end.
+/// ends by itself. The rest of the 10 s is for the watch to see SIGTERM and
+/// for the process to end.
 const STOP_LIMIT: Duration = Duration::from_millis(9500);
-/// How much of `STOP_LIMIT` is kept for its line on stderr.
-const LINE_WAIT: Duration = Duration::from_millis(100);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Serve {
@@ -245,20 +243,18 @@ fn failed(e: impl std::fmt::Display) -> ExitCode {
 /// stores open, so a stop while Obeya starts is a stop, not a kill. One
 /// that cannot be set is a failure that is not a setting. Once set it stays
 /// set, so a second SIGTERM is heard and ignored.
-fn terminated() -> Result<impl Future<Output = ()>, ExitCode> {
-    let mut term = signal(SignalKind::terminate()).map_err(failed)?;
-    Ok(async move {
-        term.recv().await;
-    })
+fn terminated() -> Result<Signal, ExitCode> {
+    signal(SignalKind::terminate()).map_err(failed)
 }
 
 /// Holds a stop to `STOP_LIMIT` when the app's runtime can't end it. Work
 /// that never yields can hold every worker, and then nothing there hears
 /// SIGTERM or keeps time. It also holds the runtime's drop, after the
-/// serve. So a thread and a runtime of their own, which run no other work,
-/// hear SIGTERM and keep the time. A stop that ends by itself returns from
-/// `main` first. Returns once the watch is listening; a watch that can't be
-/// set up is a failure that is not a setting.
+/// serve. So a thread with a runtime of its own, which runs no other work,
+/// hears SIGTERM too, sleeps, and ends the process with 0. The work still
+/// running is cut off as by a crash. A stop that ends by itself returns
+/// from `main` first. Returns once the watch is listening; a watch that
+/// can't be set up is a failure that is not a setting.
 fn watch_stop() -> Result<(), ExitCode> {
     let (ready, set) = mpsc::channel();
     std::thread::Builder::new()
@@ -266,38 +262,24 @@ fn watch_stop() -> Result<(), ExitCode> {
         .spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_io() // the signal driver needs it
-                .enable_time()
                 .build();
-            let watched = runtime.map_err(failed).and_then(|runtime| {
+            let failure = runtime.map_err(failed).and_then(|runtime| {
                 runtime.block_on(async {
-                    let stop = terminated()?;
+                    let mut term = terminated()?;
                     let _ = ready.send(Ok(()));
-                    stop.await;
-                    tokio::time::sleep(STOP_LIMIT - LINE_WAIT).await;
-                    cut_off()
+                    term.recv().await;
+                    // Only the sleep and the exit from here, in this poll:
+                    // dropping `term` or the runtime, a lock, an allocation
+                    // or another thread could hold the exit up with no
+                    // limit.
+                    std::thread::sleep(STOP_LIMIT);
+                    std::process::exit(0)
                 })
             });
-            let _ = ready.send(watched);
+            let _ = ready.send(failure);
         })
         .map_err(failed)?;
     set.recv().unwrap_or_else(|e| Err(failed(e)))
-}
-
-/// The end of a stop at its limit: exit 0, with no runtime's drop. The
-/// work still running is cut off as by a crash. A full stderr can hold a
-/// write for good, so another thread writes the line, and the exit waits
-/// for it no longer than `LINE_WAIT`. If that thread can't start, the
-/// channel closes and the wait ends at once.
-fn cut_off() -> ! {
-    let (said, line) = mpsc::channel::<()>();
-    let _ = std::thread::Builder::new().spawn(move || {
-        let _ = std::io::stderr().write_all(
-            b"tehas-obeya: the stop reached its limit; the work still running was cut off\n",
-        );
-        drop(said);
-    });
-    let _ = line.recv_timeout(LINE_WAIT);
-    std::process::exit(0)
 }
 
 /// Serves until `stop`, then lets what is open finish within `STOP_GRACE`:
@@ -473,13 +455,16 @@ async fn main() -> ExitCode {
             return ExitCode::from(64);
         }
     };
-    let stop = match terminated() {
-        Ok(s) => s,
+    let mut term = match terminated() {
+        Ok(t) => t,
         Err(code) => return code,
     };
     if let Err(code) = watch_stop() {
         return code;
     }
+    let stop = async move {
+        term.recv().await;
+    };
     match serve {
         Serve::Real {
             config,

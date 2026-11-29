@@ -473,7 +473,7 @@ fn a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0() {
 
 /// A page's live stream never ends by itself, so the stop ends it at once:
 /// an open stream does not hold the exit to the grace the other requests
-/// have (10 s).
+/// have (9 s).
 #[test]
 fn an_open_live_stream_does_not_delay_the_stop() {
     let dir = TestDir::new();
@@ -530,7 +530,7 @@ fn a_request_open_at_the_stop_is_answered_before_the_exit() {
 
 /// A request still open when the grace ends is cut, and the serve returns
 /// all the same: however a client holds on, the stop ends well inside
-/// systemd's 90 s. In process, since the program's grace is fixed at 10 s
+/// systemd's 90 s. In process, since the program's grace is fixed at 9 s
 /// and its command line is a frozen contract.
 #[tokio::test]
 async fn a_request_still_open_at_the_grace_is_cut_and_the_serve_returns() {
@@ -697,8 +697,8 @@ fn stopped_in_time(child: &mut Killed, and_then: impl FnOnce(&Killed)) {
     assert!(took >= Duration::from_secs(9), "the stop took {took:?}");
 }
 
-/// Work that never yields cannot hold a stop past 10 s, and a second
-/// SIGTERM does not move its end. The one line it says names nobody.
+/// A stop whose work never yields ends within 10 s, and a second SIGTERM
+/// does not move its end. It says nothing.
 #[test]
 fn a_stop_with_its_work_stuck_is_0_within_10_s() {
     let mut s = stuck(false);
@@ -709,10 +709,7 @@ fn a_stop_with_its_work_stuck_is_0_within_10_s() {
     });
     let mut said = String::new();
     s.err.read_to_string(&mut said).unwrap();
-    assert_eq!(
-        said,
-        "tehas-obeya: the stop reached its limit; the work still running was cut off\n"
-    );
+    assert_eq!(said, "");
 }
 
 /// The same with one worker, stuck before the SIGTERM: then nothing of the
@@ -733,7 +730,8 @@ fn a_stop_with_its_only_worker_stuck_is_0_within_10_s() {
     assert!(!wal.exists(), "the next stop closed the shared file");
 }
 
-/// A stderr that is full and never read cannot hold the stop up.
+/// The same with the program's own stderr a full pipe that nobody reads:
+/// the stop does not wait for it.
 #[test]
 fn a_full_stderr_does_not_hold_up_a_stuck_stop() {
     let mut s = stuck(true);
