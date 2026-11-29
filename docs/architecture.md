@@ -246,6 +246,21 @@ only that way.
   first, so the pages can be told, and chats that cannot be read stop it
   before anything is removed. Decided by work-69 as chief, 2026-11-25,
   for the owner's review.
+- With `vipune` memory, which the config refuses until its adapter is
+  finished (`crates/obeya/src/config.rs`), a removal and a clearing have a
+  window: memory has forgotten (`removed` and `cleared`,
+  `crates/obeya/src/web/api.rs`) and the store has not yet committed. A
+  line kept in that window, in the chat being removed or, for a
+  clearing, in any of the person's chats, is still remembered (`kept`,
+  `crates/obeya/src/web.rs`), and `VipuneMemory::add`
+  (`crates/adapters/src/memory.rs`) adds it to vipune after memory was
+  forgotten. The store's commit takes its row from the local index, but
+  its words stay in the person's vipune store on disk
+  (`people/<key>/vipune/`) until the next refill, which comes with
+  memory's next removal or clearing for that person. Search does not
+  show them, because its hits are filtered by the chats still there
+  (`App::search_messages`, `crates/obeya/src/web.rs`). A known limit of
+  1.0.0. A follow-up before rc.1 forgets again after the store commits.
 - An upload, a chat's removal and a clearing take the person's files lock
   for all of their run (`Person::change_files`, `crates/store/src/lib.rs`).
   It is an OS file lock on `people/<key>.files-lock`, so it also holds
@@ -259,7 +274,12 @@ only that way.
   that folder, as the first one ever does and the first after a clearing,
   the two folders above it are synced too. A sync that fails is not tried
   again: the file is deleted and the upload fails, with no row. The check does not find every failure of
-  the SQL. A removal that fails after its bytes began to go keeps its
+  the SQL. For a removal and a clearing it runs only reads
+  (`owned_files` and `every_file`, `crates/store/src/shared.rs`), not the
+  DELETEs and the UPDATE that follow: a departure from design-f2b section
+  2, which named all the call's SQL, then ROLLBACK, accepted by the PM on
+  2026-11-29. A DELETE that fails after the bytes are gone leaves the
+  rows without their bytes, and a retry finishes. A removal that fails after its bytes began to go keeps its
   rows, says it failed, and a retry finishes. Bytes with no row can be
   left by an upload that fails twice in a row (its write, its sync or its
   row, then its cleanup), or that meets a crash or a panic, and by an

@@ -563,8 +563,10 @@ async fn a_call_still_waiting_for_a_place_when_the_stop_ends_never_starts() {
 
 /// A call that has its place has started, and the stop doesn't end its wait
 /// for the files lock. If the lock is let go after the stop's grace, while
-/// the process still runs, the call goes on to change bytes then. The end
-/// of the process can cut it off.
+/// the process still runs, the call goes on to change bytes then. By
+/// reading tokio, the end of the process waits for a running blocking
+/// task, so the call goes on to its end; only a kill cuts it off
+/// (`docs/architecture.md`).
 #[tokio::test]
 async fn a_call_waiting_for_the_files_lock_when_the_stop_ends_still_goes_on() {
     let (w, cookie, cid) = alice_over_the_real_store().await;
