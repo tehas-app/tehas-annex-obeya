@@ -66,7 +66,9 @@ same_stages() (
   } | sort)
   got=$(sed -n 's/^    tags: \[\(.*\)\]$/\1/p' "$1" | sed 's/, */\n/g' | sort)
   [ -n "$got" ] || { echo "no tag filter in the workflow"; exit; }
-  if [ "$got" = "$want" ]; then echo same; else diff <(echo "$got") <(echo "$want") | grep '^[<>]'; fi
+  if [ "$got" = "$want" ]; then echo same; exit; fi
+  # diff's own code, 1 for a difference, would end the test before it says why.
+  diff <(echo "$got") <(echo "$want") | grep '^[<>]' || true
 )
 workflow=$root/.github/workflows/release.yml forms=$root/scripts/release-version.sh
 stages=$(same_stages "$workflow" "$forms")
