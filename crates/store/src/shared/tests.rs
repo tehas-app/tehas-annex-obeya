@@ -1350,6 +1350,35 @@ fn an_insert_that_the_check_finds_refused_writes_no_bytes() {
     assert!(!w.bytes("f2").exists(), "no bytes are written");
 }
 
+/// Not only are no bytes left: none were ever written.
+#[test]
+fn an_upload_that_the_check_stops_never_reaches_the_files() {
+    let never = |what: &str, id: &str, cid: &str, held: bool, fail: StoreFail| {
+        let w = World::new();
+        let (reached, was_reached) = channel();
+        let taking = reached.clone();
+        let (written, taken) = (&w.p.points.bytes_written, &w.p.points.taking_back);
+        written.set(move || reached.send("bytes written").expect("the test is there"));
+        taken.set(move || taking.send("taking back").expect("the test is there"));
+        if id == "f1" {
+            std::fs::remove_file(w.bytes("f1")).expect("the first file's bytes go");
+        }
+        let held = held.then(|| w.held_elsewhere());
+        assert_eq!(add(&w.s, cid, id), Err(fail), "{what}");
+        drop(held);
+        assert!(was_reached.try_recv().is_err(), "{what}: no file was made");
+    };
+    never(
+        "a missing chat",
+        "f2",
+        "aaaaaaaac",
+        false,
+        StoreFail::Unwritable,
+    );
+    never("a used id", "f1", CID, false, StoreFail::Unwritable);
+    never("a busy database", "f2", CID, true, StoreFail::Busy);
+}
+
 // What fails once the bytes have changed, whatever the check found.
 
 /// What is left by `call`, whose rows did not change after its bytes had.
