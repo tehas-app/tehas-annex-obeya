@@ -14,6 +14,7 @@ mod e2e_seam;
 mod ending;
 mod fixture;
 mod frozen;
+mod gate;
 mod gateway_port;
 mod gateway_samples;
 mod golden;

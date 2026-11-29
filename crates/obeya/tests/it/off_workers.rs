@@ -5,8 +5,8 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Condvar, Mutex};
 use std::task::Poll;
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
@@ -15,23 +15,17 @@ use hyper::Method;
 use obeya::fixture::World as Sample;
 use serde_json::json;
 use tokio::sync::OwnedSemaphorePermit;
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::common::{Ask, Got, World};
-
-#[path = "../../../store/tests/support/repeat.rs"]
-mod repeat;
+use crate::gate::{Gate, LIMIT, until};
 
 /// Repeats this module's tests, when asked to.
 #[test]
 fn repeated() {
-    repeat::repeat(&["off_workers::"]);
+    crate::gate::repeat::repeat(&["off_workers::"]);
 }
 
 const F: &str = "/api/f/acme";
-
-/// The longest a test waits for a call.
-const LIMIT: Duration = Duration::from_secs(30);
 
 /// Each call that changes a person's files.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,66 +60,6 @@ impl Call {
             Call::Upload => 201,
             Call::Remove | Call::Clear => 200,
         }
-    }
-}
-
-/// Where the fake store holds each call, until it is opened. A call on a
-/// thread of the runtime is not held, since that could stop the runtime
-/// and the test with it. It is only said.
-struct Gate {
-    open: Arc<(Mutex<bool>, Condvar)>,
-    /// Each call that has come: whether it came on a thread of the runtime.
-    came: UnboundedReceiver<bool>,
-}
-
-/// Where a fake lets a test step in.
-type Step = Mutex<Option<Arc<dyn Fn() + Send + Sync>>>;
-
-impl Gate {
-    fn new(w: &World, runtime: Vec<ThreadId>) -> Gate {
-        Gate::at(&w.store.at_files, runtime)
-    }
-
-    fn at(step: &Step, runtime: Vec<ThreadId>) -> Gate {
-        let open = Arc::new((Mutex::new(false), Condvar::new()));
-        let (say, came) = unbounded_channel();
-        let gate = Arc::clone(&open);
-        *step.lock().unwrap() = Some(Arc::new(move || {
-            let on_runtime = runtime.contains(&std::thread::current().id());
-            let _ = say.send(on_runtime);
-            if !on_runtime {
-                let (open, opened) = &*gate;
-                let shut = open.lock().unwrap();
-                let _ = opened.wait_timeout_while(shut, LIMIT, |o| !*o).unwrap();
-            }
-        }));
-        Gate { open, came }
-    }
-
-    /// The next call has come, and not on a thread of the runtime.
-    async fn comes_off_the_runtime(&mut self, what: &str) {
-        let came = tokio::time::timeout(LIMIT, self.came.recv()).await;
-        let on_runtime = came.expect("a call comes").expect("the gate stands");
-        assert!(
-            !on_runtime,
-            "{what}: the store is called on a thread of the runtime"
-        );
-    }
-
-    fn nothing_came(&mut self) -> bool {
-        self.came.try_recv().is_err()
-    }
-
-    fn open(&self) {
-        *self.open.0.lock().unwrap() = true;
-        self.open.1.notify_all();
-    }
-}
-
-// A failed test still lets its held calls end.
-impl Drop for Gate {
-    fn drop(&mut self) {
-        self.open();
     }
 }
 
@@ -503,17 +437,6 @@ async fn ask_to_remove(
     let mut conn = tokio::net::TcpStream::connect(at).await.unwrap();
     conn.write_all(asked.as_bytes()).await.unwrap();
     conn
-}
-
-/// Waits until `met`, for at most [`LIMIT`].
-async fn until(what: &str, met: impl Fn() -> bool) {
-    let wait = async {
-        while !met() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    let met = tokio::time::timeout(LIMIT, wait).await;
-    assert!(met.is_ok(), "{what}");
 }
 
 /// The logbook entry is posted just before the wait for a place, with
