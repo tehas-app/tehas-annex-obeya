@@ -34,5 +34,6 @@ mod shaped;
 mod store;
 mod store_parity;
 mod stream_asker;
+mod stream_words;
 mod turn;
 mod web;

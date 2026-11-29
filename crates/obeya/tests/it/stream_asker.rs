@@ -487,3 +487,31 @@ fn a_person_ended_is_told_once_after_the_hint() {
 fn a_person_ended_is_told_once_after_the_read_for_a_hint() {
     limited(|| a_person_over_in_an_open(Over::HintRead));
 }
+
+/// The stream becomes steady while the shell is still in a read for a
+/// hint, and that read is then refused. So the shell's word to ask again
+/// and the stream's word that it is back, not read yet, are said across
+/// each other. Neither side waits for the other: the next ask is made as
+/// B, its stream becomes steady, and its hints are still read.
+#[test]
+fn a_refusal_that_crosses_the_word_that_the_stream_is_back_goes_on() {
+    limited(|| async {
+        let (w, [a, b], [_page_a, mut page_b]) = in_an_ask_with_b(HintsAs::Open).await;
+        w.industry.hints_answer_as(A, HintsAs::Open);
+        tokio::time::sleep(secs(1)).await;
+        w.industry.tickets_take(secs(12));
+        w.industry.hint(Hint::Queue).await;
+        tokio::time::sleep(secs(11)).await;
+        assert_eq!(asked_as(&w), [A]);
+        w.industry.reads_end(A);
+        w.industry.tickets_take(Duration::ZERO);
+        not_told_to_sign_in(&mut page_b, secs(20)).await;
+        assert_eq!(asked_as(&w), [A, B]);
+        assert_eq!(w.industry.hints_open(), 1);
+        let read = w.industry.calls(&Ask::Tickets).len();
+        w.industry.hint(Hint::Queue).await;
+        not_told_to_sign_in(&mut page_b, secs(1)).await;
+        assert_eq!(w.industry.calls(&Ask::Tickets).len(), read + 1);
+        assert_eq!((me(&w, &a).await, me(&w, &b).await), (401, 200));
+    });
+}
