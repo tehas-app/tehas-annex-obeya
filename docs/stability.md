@@ -61,9 +61,8 @@ Stable.
   v2.0.0-beta.1 (`vendor/tehas/MANIFEST:5-7`: the tag, commit 5f2600fc
   and the release's hash; pinned at OB-22, #273, landed at 9fb82369, no
   longer an unsigned pull, and re-pinned to the signed beta kit by OB-35;
-  Obeya 1.0.0 takes the kit of the tehas release candidate that is
-  current when the final trio is tagged, the owner, 2026-11-29, which
-  replaces OB-35's ruling of 2026-11-27). The kit's own files there are byte
+  Obeya 1.0.0's kit: D23 (the owner, 2026-11-29)). The kit's own files
+  there are byte
   for byte what they were at the old pin 422328ba (the OB-22 Log row in
   the plan; the OB-35 re-pin moved only the theme and pages.css, not one
   kit byte), so the

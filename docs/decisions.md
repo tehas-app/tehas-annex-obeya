@@ -15,11 +15,8 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   by a pull step with a manifest, never by hand. Since OB-22 the pin is
   tehas's signed tag, at the signed beta kit v2.0.0-beta.1 since OB-35,
   and each beta takes tehas's newest signed tag (A20, D23; before OB-22,
-  one unsigned commit of tehas's v2 branch). Obeya 1.0.0 takes the kit of
-  the tehas release candidate that is current when the final trio is
-  tagged (the owner, 2026-11-29, which replaces OB-35's ruling of
-  2026-11-27 that 1.0.0 ships on the latest signed beta kit and 1.0.1
-  re-pins to the signed v2.0.0).
+  one unsigned commit of tehas's v2 branch). Obeya 1.0.0's kit: D23 (the
+  owner, 2026-11-29).
   Obeya is the Toyota "big room" where people see how the
   work stands, talk it through and decide where it goes. It sits beside
   yokoten, from the same vocabulary.
@@ -1144,7 +1141,8 @@ found, the dialog says the ticket is not open here.
     that names a secret, an `Authorization` or `Bearer` value, a password
     in an address) is hidden, and a field named as a secret is hidden
     whole. The masking does not catch every secret: one the rules do not
-    recognise shows as it came. A file is
+    recognise shows as it came. (Corrected 2026-11-29: this said tokens
+    and keys never show.) A file is
     named with its size, never its body. A chat or record that cannot be
     read stops the output, or says so, never left out in silence.
   - "File as a GitHub ticket" shows in the same dialog only when industry
@@ -1468,9 +1466,15 @@ found, the dialog says the ticket is not open here.
   signed tag, and the final takes v2.0.0 (OB-35). The pin on one unsigned
   commit above is the history. Amended again 2026-11-29 (the owner): the
   final, Obeya 1.0.0, takes the kit of the tehas release candidate that
-  is current when the final trio is tagged, in place of v2.0.0. From that
-  release candidate to the final, only the kit pin's version and what it
-  vendors may change, and only while the kit's content is the same.
+  is current when the final trio is tagged, in place of v2.0.0. This
+  replaces OB-35's ruling of 2026-11-27, that 1.0.0 ships on the latest
+  signed beta kit and 1.0.1 re-pins to the signed v2.0.0, and tehas-8d's
+  reading of 2026-11-29T09:35Z that 1.0.0 takes the signed v2.0.0 kit.
+  From that release candidate to the final, only the pin's tag, commit
+  and hash may change (the `tag`, `commit` and `release` lines of
+  `vendor/tehas/MANIFEST`); the vendored files stay byte for byte the
+  same. A kit file that changed between tehas's release candidate and its
+  final stops the release.
 
 - D24. Industry always offers the release presses on the board's answer,
   so an answer without `release` is one that does not read: both presses

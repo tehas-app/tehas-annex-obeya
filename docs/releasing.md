@@ -142,14 +142,8 @@ writes it:
   Since OB-22 the folder is pulled from tehas's signed releases, so the
   branch pull is not in use. It is now re-pinned to the signed beta kit
   v2.0.0-beta.1 (`scripts/tehas.py pull v2.0.0-beta.1`, OB-35). Pull
-  again at tehas's beta if the kit moved. Obeya 1.0.0 takes the kit of
-  the tehas release candidate that is current when the final trio is
-  tagged (the owner, 2026-11-29, which replaces OB-35's ruling of
-  2026-11-27 that 1.0.0 ships on the latest signed beta kit and 1.0.1
-  re-pins to the signed v2.0.0). From that release candidate to the
-  final, only the kit pin's version and what it vendors may change, and
-  only while the kit's content is the same: changed kit content stops
-  the release.
+  again at tehas's beta if the kit moved. Obeya 1.0.0's kit: D23 (the
+  owner, 2026-11-29).
   `scripts/tehas_test.py` checks all four, with no network.
 
 A pull takes the theme, the business rules (`host/fun/pages.css`, of which
