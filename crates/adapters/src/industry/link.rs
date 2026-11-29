@@ -185,6 +185,9 @@ async fn keep_up(
                             Some(Said::Read) => {}
                             None => return,
                         },
+                        // The words end with the feed only while nothing
+                        // else keeps a sender of them: a guard.
+                        () = link.closed() => return,
                     }
                 };
                 // A session's end is no drop. A steady open still ends the
