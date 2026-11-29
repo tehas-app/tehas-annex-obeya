@@ -247,14 +247,14 @@ fn terminated() -> Result<Signal, ExitCode> {
     signal(SignalKind::terminate()).map_err(failed)
 }
 
-/// Holds a stop to `STOP_LIMIT` when the app's runtime can't end it. Work
-/// that never yields can hold every worker, and then nothing there hears
-/// SIGTERM or keeps time. It also holds the runtime's drop, after the
-/// serve. So a thread with a runtime of its own, which runs no other work,
-/// hears SIGTERM too, sleeps, and ends the process with 0. The work still
-/// running is cut off as by a crash. A stop that ends by itself returns
-/// from `main` first. Returns once the watch is listening; a watch that
-/// can't be set up is a failure that is not a setting.
+/// For a stop that the app's runtime can't end. Work that never yields can
+/// hold every worker, and then nothing there hears SIGTERM or keeps time.
+/// It also holds the runtime's drop, after the serve. So a thread with a
+/// runtime of its own, which runs no other work, hears SIGTERM too, sleeps,
+/// and ends the process with 0. Work still running is cut off as by a
+/// crash. `docs/architecture.md` says what can delay the exit. A stop that
+/// ends by itself returns from `main` first. Returns once the watch is
+/// listening; a watch that can't be set up is a failure, not a setting.
 fn watch_stop() -> Result<(), ExitCode> {
     let (ready, set) = mpsc::channel();
     std::thread::Builder::new()
