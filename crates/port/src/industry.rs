@@ -4,6 +4,8 @@
 //! knows industry's routes, headers, bodies and limits, and only its
 //! `industry::read` industry's statuses and sentences.
 
+use std::sync::Arc;
+
 use tokio::sync::mpsc;
 
 use crate::Fut;
@@ -126,48 +128,74 @@ pub trait Industry: Send + Sync {
     fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>>;
 }
 
+/// Who industry's stream is asked as. The shell answers it, and the
+/// adapter asks it again for each ask it makes.
+pub trait Asker: Send + Sync {
+    /// The person's session as it is now, or none when nobody should be
+    /// asked for. A quick look at the shell's memory: it never waits, and
+    /// is never called with a lock held.
+    fn session(&self) -> Option<String>;
+}
+
 /// Industry's stream of hints, kept up (OB-77g, R6): `keep` asks industry
-/// once and re-establishes the stream while the returned feed is held,
-/// per the industry adapter's named policy. The stream's waits, retries
-/// and time limits are the adapter's own; the port names the states of
-/// the stream alone, as a person's pages are told of them.
+/// and re-establishes the stream while the returned feed is held, per the
+/// industry adapter's named policy. The stream's waits, retries and time
+/// limits are the adapter's own; the port names the states of the stream
+/// alone, as a person's pages are told of them.
 pub trait Stream: Send + Sync {
-    /// Industry's stream for the factory and person, kept until the
-    /// returned `Feed` is dropped.
-    fn keep<'a>(&'a self, on: On<'a>) -> Fut<'a, Feed>;
+    /// Industry's stream for the factory, kept until the returned `Feed`
+    /// is dropped. Each ask is made as `asker` says at that moment, with
+    /// no wait between the two.
+    fn keep<'a>(&'a self, asker: Arc<dyn Asker>, factory: &'a str) -> Fut<'a, Feed>;
 }
 
 /// What the kept stream does, as the adapter keeping it up saw it.
+/// `Opened`, `Refused` and `Nobody` each wait for the shell's word.
 pub enum Link {
-    /// Industry opened the stream: its hints come on `rx` until it ends.
-    Opened(mpsc::Receiver<Hint>),
+    /// Industry opened the stream, asked as `asked`: its hints come on
+    /// `hints` until it ends. The word `Gone` or `Again` ends the open.
+    Opened {
+        hints: mpsc::Receiver<Hint>,
+        asked: String,
+    },
+    /// Industry says the session `asked`, which it was asked as, is over.
+    /// Nothing more is asked until the word `Again`.
+    Refused { asked: String },
+    /// The asker gave no session, so nothing was asked. Nothing is until
+    /// the word `Again`.
+    Nobody,
     /// Industry could not be reached, or left an ask unanswered for the
     /// adapter's time: the pages are to say so, once per spell.
     Out,
     /// An open stayed open for the adapter's steady time: the pages are
     /// to say it is back.
     Back,
-    /// For good, and the reason: the adapter asks no more.
+    /// For good, and the reason: the person may no longer read the
+    /// factory, and the adapter asks no more.
     Ended(Down),
 }
 
-/// The shell's word on the open it is reading, so the policy can count
-/// opens without knowing the pages: what it has read, that it died, and
-/// who the next ask is as.
+/// The shell's word on what the stream last did, so the policy can count
+/// opens without knowing the pages. An open has at most one `Read`, and
+/// then exactly one of `Gone` and `Again`, which ends it. `Refused` and
+/// `Nobody` have one `Again`. A word is about what was said before it,
+/// and never about a later ask or open.
+#[derive(Debug)]
 pub enum Said {
     /// The open has been read: the steady time starts here.
     Read,
     /// The open has died: its last hint was the one read.
     Gone,
-    /// Ask next as this person: their standing moved since the ask.
-    Again(String),
+    /// Ask again now, as whoever the asker then says. During an open, its
+    /// session is over: the open ends, and is not counted as a drop.
+    Again,
 }
 
-/// One ask to keep the stream up: what the stream says, and the way to
-/// speak of each open. Dropping it asks industry no more.
+/// The kept stream: what it says, and the way to answer it. Dropping it
+/// asks industry no more.
 pub struct Feed {
     /// What the stream does, as it happens.
     pub link: mpsc::Receiver<Link>,
-    /// The shell's word on the open it is reading.
+    /// The shell's word on what the stream last did.
     pub said: mpsc::Sender<Said>,
 }

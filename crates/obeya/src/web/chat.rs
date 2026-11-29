@@ -12,6 +12,7 @@ use http_body_util::BodyExt as _;
 use hyper::{Response, StatusCode};
 use serde::Serialize;
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 
 use super::requests::{CloseAsk, PressAsk};
 use super::{App, Out, Who, error, store_failed};
@@ -27,7 +28,7 @@ use obeya_core::decide::news;
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Stage;
 use obeya_core::outcomes::{Down, Fail, Why};
-use obeya_port::industry::{Link, On, Said};
+use obeya_port::industry::{Asker, Feed, Link, On, Said};
 use obeya_port::store::{
     Act, Action, Chat, ChatKind, Choice, Choices, Command, EditState, Internal, Line, LineData,
     Pressed, Queued, RecordData, Refused, Sent, Speaker, Status,
@@ -1775,7 +1776,14 @@ fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
     }
 }
 
-fn signed_out(app: &App, login: &str, factory: &str) {
+/// Tells the person's pages on the factory to sign in, and why the
+/// upstream ends.
+///
+/// Nothing holds the sessions between the look that found nobody to ask as
+/// and this, as that would hold their lock while the pages are told. So a
+/// person who signs in between the two can still be told to sign in, and
+/// their page must connect again. There is no wait between the two.
+fn signed_out(app: &App, login: &str, factory: &str) -> Ended {
     app.hub.to_person(
         login,
         factory,
@@ -1783,6 +1791,7 @@ fn signed_out(app: &App, login: &str, factory: &str) {
             error: super::SIGN_IN,
         },
     );
+    Ended::SignedOut
 }
 
 /// One hint from industry, acted on. False when the session is over.
@@ -1826,7 +1835,8 @@ const KEEPALIVE: Duration = Duration::from_secs(15);
 pub(super) enum Ended {
     /// No page of the person listens.
     Idle,
-    /// For good: the session is over, and the pages were told to sign in.
+    /// For good: no session is left to ask as, and the pages were told to
+    /// sign in.
     SignedOut,
     /// For good: the person may no longer read the factory.
     NotReader,
@@ -1843,38 +1853,12 @@ pub(super) enum Ended {
 /// stayed open for the steady time: back is told only then, never as
 /// this ends. It says only why it ended.
 pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ended {
-    if app.hub.listening(login) == 0 {
-        return Ended::Idle;
-    }
-    let Some(session) = app.session_of(login) else {
-        signed_out(app, login, factory);
-        return Ended::SignedOut;
-    };
-    // The stream is asked as the person stands now; the words below keep
-    // it so, as the loop that asked from here did before each ask.
-    let mut asked = session;
-    let mut feed = app
-        .stream
-        .keep(On {
-            session: &asked,
-            factory,
-        })
-        .await;
+    let asker = Arc::new(Asking {
+        app: Arc::clone(app),
+        login: login.to_owned(),
+    });
+    let mut feed = app.stream.keep(asker, factory).await;
     loop {
-        if app.hub.listening(login) == 0 {
-            return Ended::Idle;
-        }
-        match app.session_of(login) {
-            None => {
-                signed_out(app, login, factory);
-                return Ended::SignedOut;
-            }
-            Some(now) if now != asked => {
-                asked = now;
-                let _ = feed.said.send(Said::Again(asked.clone())).await;
-            }
-            Some(_) => {}
-        }
         let event = loop {
             tokio::select! {
                 e = feed.link.recv() => break e,
@@ -1885,56 +1869,134 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
                 }
             }
         };
-        match event {
+        // `Nobody`, `Refused` and an open each get one word that ends
+        // them, sent below and nowhere else, or the upstream ends.
+        let word = match event {
             // The adapter asks no more without one of the reasons below,
             // which cannot happen while this is held.
             None => return Ended::Idle,
-            Some(Link::Out) => app.reach(factory, login, false),
-            Some(Link::Back) => app.reach(factory, login, true),
-            Some(Link::Ended(d)) => {
-                return ended_for_good(app, login, factory, &asked, d);
+            Some(Link::Out) => {
+                app.reach(factory, login, false);
+                continue;
             }
-            Some(Link::Opened(mut rx)) => {
-                let _ = app.refresh(factory, &asked).await;
-                // The adapter counts this open from here: from when the
-                // read after it is done, not from before it (OB-98).
-                let _ = feed.said.send(Said::Read).await;
-                let mut open = true;
-                while open {
-                    tokio::select! {
-                        biased;
-                        // A word of the stream first, as the steady time
-                        // was polled first: it is told before a hint.
-                        e = feed.link.recv() => match e {
-                            Some(Link::Out) => app.reach(factory, login, false),
-                            Some(Link::Back) => app.reach(factory, login, true),
-                            Some(Link::Ended(d)) => {
-                                return ended_for_good(app, login, factory, &asked, d);
-                            }
-                            // The open cannot end twice: what says it
-                            // died is sent below.
-                            Some(Link::Opened(_)) | None => return Ended::Idle,
-                        },
-                        h = rx.recv() => match h {
-                            None => open = false,
-                            Some(h) => {
-                                if !hint(app, factory, login, &asked, h).await {
-                                    app.sessions.end_industry(&asked);
-                                    signed_out(app, login, factory);
-                                    return Ended::SignedOut;
-                                }
-                            }
-                        },
-                        () = tokio::time::sleep(KEEPALIVE) => {
-                            if app.hub.listening(login) == 0 {
-                                return Ended::Idle;
-                            }
-                        }
-                    }
+            Some(Link::Back) => {
+                app.reach(factory, login, true);
+                continue;
+            }
+            Some(Link::Ended(d)) => return ended_for_good(app, login, factory, d),
+            Some(Link::Nobody) => nobody(app, login, factory),
+            Some(Link::Refused { asked }) => refused(app, login, factory, &asked),
+            Some(Link::Opened { hints, asked }) => {
+                read_open(app, factory, login, &mut feed, hints, &asked).await
+            }
+        };
+        match word {
+            Ok(word) => {
+                let _ = feed.said.send(word).await;
+            }
+            Err(ended) => return ended,
+        }
+    }
+}
+
+/// Who the person's stream is asked as: this login's session and no one
+/// else's, while a page of theirs listens.
+struct Asking {
+    app: Arc<App>,
+    login: String,
+}
+
+impl Asker for Asking {
+    fn session(&self) -> Option<String> {
+        if self.app.hub.listening(&self.login) == 0 {
+            return None;
+        }
+        self.app.session_of(&self.login)
+    }
+}
+
+/// The asker gave nobody to ask as: why the upstream ends, or the word to
+/// ask again when someone has signed in since.
+fn nobody(app: &App, login: &str, factory: &str) -> Result<Said, Ended> {
+    if app.hub.listening(login) == 0 {
+        Err(Ended::Idle)
+    } else if app.session_of(login).is_none() {
+        Err(signed_out(app, login, factory))
+    } else {
+        Ok(Said::Again)
+    }
+}
+
+/// Industry said the session `asked` is over, whichever way it did: it
+/// ends alone. The person's pages are told to sign in only when there is
+/// no other session to ask as, and the upstream ends; else the word is to
+/// ask again. If industry has ended the whole person, that ask is refused
+/// too, and comes here.
+///
+/// This cannot go on for ever: each word to ask again has ended a session,
+/// and only a sign-in makes another. The fixture's session is always the
+/// same and never ends, so one that is still `asked` is no other.
+fn refused(app: &App, login: &str, factory: &str, asked: &str) -> Result<Said, Ended> {
+    app.sessions.end_industry(asked);
+    match app.session_of(login) {
+        Some(now) if now != asked => Ok(Said::Again),
+        _ => Err(signed_out(app, login, factory)),
+    }
+}
+
+/// One open of the stream, asked as `asked`, read until it ends: the one
+/// word that ends it, or why the upstream does.
+///
+/// With nobody signed in any more, nothing of it is read. Another session
+/// being the person's now does not show that `asked` is over: with two
+/// browsers, `session_of` follows the one used last. So the open stays as
+/// `asked`, even with another session live, until industry refuses `asked`
+/// or the open ends.
+async fn read_open(
+    app: &Arc<App>,
+    factory: &str,
+    login: &str,
+    feed: &mut Feed,
+    mut hints: mpsc::Receiver<Hint>,
+    asked: &str,
+) -> Result<Said, Ended> {
+    if app.session_of(login).is_none() {
+        return Err(signed_out(app, login, factory));
+    }
+    if let Err(Down::SignIn) = app.refresh(factory, asked).await {
+        return refused(app, login, factory, asked);
+    }
+    // The adapter counts this open from here: from when the read after it
+    // is done, not from before it (OB-98).
+    let _ = feed.said.send(Said::Read).await;
+    loop {
+        tokio::select! {
+            biased;
+            // A word of the stream first, as the steady time was polled
+            // first: it is told before a hint.
+            e = feed.link.recv() => match e {
+                Some(Link::Out) => app.reach(factory, login, false),
+                Some(Link::Back) => app.reach(factory, login, true),
+                Some(Link::Ended(d)) => return Err(ended_for_good(app, login, factory, d)),
+                // Nothing is asked until the word that ends this open.
+                Some(Link::Opened { .. } | Link::Refused { .. } | Link::Nobody) | None => {
+                    return Err(Ended::Idle);
                 }
+            },
+            h = hints.recv() => match h {
                 // The open died as its reader saw it, its last hint read:
                 // the adapter's policy counts the run of short ones here.
-                let _ = feed.said.send(Said::Gone).await;
+                None => return Ok(Said::Gone),
+                Some(h) => {
+                    if !hint(app, factory, login, asked, h).await {
+                        return refused(app, login, factory, asked);
+                    }
+                }
+            },
+            () = tokio::time::sleep(KEEPALIVE) => {
+                if app.hub.listening(login) == 0 {
+                    return Err(Ended::Idle);
+                }
             }
         }
     }
@@ -1942,13 +2004,8 @@ pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ende
 
 /// What an ask that ends industry's stream for good means for the
 /// person's pages, and why the upstream ends.
-fn ended_for_good(app: &Arc<App>, login: &str, factory: &str, session: &str, d: Down) -> Ended {
+fn ended_for_good(app: &App, login: &str, factory: &str, d: Down) -> Ended {
     match d {
-        Down::SignIn => {
-            app.sessions.end_industry(session);
-            signed_out(app, login, factory);
-            Ended::SignedOut
-        }
         // The person may no longer read the factory: nothing more of it
         // is passed on, and their pages find out on their next read.
         // Each page of theirs asks industry again on its next connect,
@@ -1958,10 +2015,11 @@ fn ended_for_good(app: &Arc<App>, login: &str, factory: &str, session: &str, d: 
             app.sessions.forget_standing_of(login, factory);
             Ended::NotReader
         }
-        // The adapter keeps these two open, waited on with its own waits;
-        // it never says them here. Ending idle of its own keeps the
-        // person's reach state as it stands, as any idle end does.
-        Down::Unreachable | Down::Unheard => Ended::Idle,
+        // The adapter says a refused session as `Link::Refused`, and
+        // waits the other two out; it never says them here. Ending idle
+        // of its own keeps the person's reach state as it stands, as any
+        // idle end does.
+        Down::SignIn | Down::Unreachable | Down::Unheard => Ended::Idle,
     }
 }
 
