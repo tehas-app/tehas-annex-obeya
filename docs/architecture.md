@@ -255,8 +255,10 @@ only that way.
   back, then the bytes, then one transaction that checks again and
   commits. An upload's bytes are synced to the disk in its bytes step,
   under the files lock and with the connection free, before its row
-  commits. A sync that fails is not tried again: the file is deleted and
-  the upload fails, with no row. The check does not find every failure of
+  commits, and then the folder that names the file. When the upload made
+  that folder, as the first one ever does and the first after a clearing,
+  the two folders above it are synced too. A sync that fails is not tried
+  again: the file is deleted and the upload fails, with no row. The check does not find every failure of
   the SQL. A removal that fails after its bytes began to go keeps its
   rows, says it failed, and a retry finishes. Bytes with no row can be
   left by an upload that fails twice in a row (its write, its sync or its

@@ -339,6 +339,13 @@ impl Points {
         Points::cut(&self.cut_sync)
     }
 
+    /// Before the sync of a folder by `add_file`: it is noted, and fails,
+    /// once, when set to.
+    fn syncing_folder(&self, folder: &Path) -> std::io::Result<()> {
+        self.synced_dirs.lock().unwrap().push(folder.to_owned());
+        Points::cut(&self.cut_dir_sync)
+    }
+
     /// A sync that `cut` says fails fails, once.
     fn cut(cut: &AtomicBool) -> std::io::Result<()> {
         if cut.swap(false, Ordering::SeqCst) {
