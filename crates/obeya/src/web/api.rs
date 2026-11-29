@@ -156,7 +156,7 @@ where
     match (method, s.as_slice()) {
         (&Method::GET, ["me"]) => ok(&json!({"login": who.login})),
         (&Method::POST, ["signout"]) => signout(app, &who).await,
-        (&Method::POST, ["history", "clear"]) => clear(app, &who, &body),
+        (&Method::POST, ["history", "clear"]) => clear(app, &who, &body).await,
         (_, ["f", f, rest @ ..]) => {
             let f = (*f).to_owned();
             match st {
@@ -225,13 +225,22 @@ async fn signout(app: &Arc<App>, who: &Who) -> R {
     with_cookie(ok(&json!({"signed_out": true})), &app.cookie("", Some(0)))
 }
 
-fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
+async fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
     let confirmed = body
         .read::<ClearAsk>()
         .is_some_and(|a| a.confirm == "clear");
     if !confirmed {
         return bad("Clearing needs its confirmation.");
     }
+    let Some(place) = app.file_place().await else {
+        return store_failed();
+    };
+    let who = who.clone();
+    app.file_task(place, move |app| cleared(app, &who)).await
+}
+
+/// A confirmed clearing, whole: it does not stop when its caller goes away.
+fn cleared(app: &App, who: &Who) -> R {
     // The chats the pages are told are gone; chats that cannot be read
     // stop the clearing before anything is removed.
     let mut gone: Vec<(String, String)> = Vec::new();
@@ -367,7 +376,7 @@ async fn factory(
         (&Method::POST, ["chats", cid, "draft", "keep"]) => keep(app, who, f, cid, body),
         (&Method::POST, ["chats", cid, "pin"]) => pin(app, who, f, cid, body),
         (&Method::POST, ["chats", cid, "read"]) => read(app, who, f, cid),
-        (&Method::POST, ["chats", cid, "files"]) => upload(app, who, f, cid, body),
+        (&Method::POST, ["chats", cid, "files"]) => upload(app, who, f, cid, body).await,
         (&Method::GET, ["t", n]) => match decide::refs::ticket_number(n) {
             Some(n) => ticket_chat(app, who, f, n).await,
             None => super::not_found(),
@@ -1330,7 +1339,7 @@ fn kind_of(name: &str) -> &'static str {
     }
 }
 
-fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
+async fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     if !app.config.obeya.attachments {
         return error(StatusCode::NOT_FOUND, "Attachments are off here.");
     }
@@ -1369,23 +1378,24 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     else {
         return store_failed();
     };
-    let kind = kind_of(name);
-    if app
-        .stores
-        .add_file(&who.login, cid, &id, name, kind, &bytes, app.now())
-        .is_err()
-    {
+    let file = File {
+        id,
+        name: name.to_owned(),
+        kind: kind_of(name).to_owned(),
+        size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+    };
+    let Some(place) = app.file_place().await else {
         return store_failed();
+    };
+    let (stores, login, cid) = (Arc::clone(&app.stores), who.login.clone(), cid.to_owned());
+    let (row, now) = (file.clone(), app.now());
+    let kept = super::file_calls::blocking(place, move || {
+        stores.add_file(&login, &cid, &row.id, &row.name, &row.kind, &bytes, now)
+    });
+    match kept.await {
+        Some(Ok(())) => json_reply(StatusCode::CREATED, &json!({"file": file})),
+        _ => store_failed(),
     }
-    json_reply(
-        StatusCode::CREATED,
-        &json!({"file": File {
-            id,
-            name: name.to_owned(),
-            kind: kind.to_owned(),
-            size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-        }}),
-    )
 }
 
 /// The chat as one comment, as the person posts it to the ticket.
@@ -1451,6 +1461,17 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
             Err(Fail::Down(d)) => return app.down(who, d),
         }
     }
+    let Some(place) = app.file_place().await else {
+        return store_failed();
+    };
+    let (who, f, cid) = (who.clone(), f.to_owned(), cid.to_owned());
+    app.file_task(place, move |app| removed(app, &who, &f, &cid, logged))
+        .await
+}
+
+/// A chat's removal, whole, once its logbook entry is posted: it does not
+/// stop when its caller goes away.
+fn removed(app: &App, who: &Who, f: &str, cid: &str, logged: Option<String>) -> R {
     // Memory first, as in `clear`; the pages hear the chat is gone only
     // once the store has removed it.
     if app.memory.remove(&who.login, f, cid).is_err() {

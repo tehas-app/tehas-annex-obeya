@@ -5,6 +5,7 @@
 
 mod api;
 mod chat;
+mod file_calls;
 mod requests;
 
 pub(crate) use chat::newest_press;
@@ -245,6 +246,8 @@ pub struct App {
     /// once it has been: what a page opened since is told after its hello.
     reach: Mutex<HashMap<(String, String), bool>>,
     tasks: Arc<AtomicUsize>,
+    /// The places for calls that change a person's files (`file_calls`).
+    pub file_calls: Arc<tokio::sync::Semaphore>,
     key: Option<Secret>,
     /// The header industry's calls to the bridge carry the key in. Without
     /// it the bridge admits no one.
@@ -612,6 +615,7 @@ impl App {
             upstreams: Mutex::new(HashSet::new()),
             reach: Mutex::new(HashMap::new()),
             tasks: Arc::new(AtomicUsize::new(0)),
+            file_calls: Arc::new(tokio::sync::Semaphore::new(file_calls::PLACES)),
             key,
             bridge_header: None,
             fixture: None,
@@ -857,7 +861,9 @@ impl App {
                     Ok(raw) => raw,
                     Err(r) => return kit(r),
                 };
-                self.reset(&raw);
+                if !self.reset(&raw).await {
+                    return kit(store_failed());
+                }
                 ok(&json!({"reset": true}))
             }
             (_, ["api", rest @ ..]) => {
@@ -992,13 +998,21 @@ impl App {
     }
 
     /// The fixture's world reset as `asked`, what it changed forgotten,
-    /// and the person's store seeded again.
-    fn reset(&self, asked: &[u8]) {
-        if let Some(world) = &self.fixture {
-            let first = world.reset_from(asked, self.now());
-            self.forget();
-            let _ = world.seed(&*self.stores, &*self.memory, first, self.now());
-        }
+    /// and the person's store seeded again. False when the seed, which
+    /// clears the store, has no place to run: nothing has changed.
+    async fn reset(self: &Arc<Self>, asked: &[u8]) -> bool {
+        let Some(world) = self.fixture.clone() else {
+            return true;
+        };
+        let Some(place) = self.file_place().await else {
+            return false;
+        };
+        let first = world.reset_from(asked, self.now());
+        self.forget();
+        let app = Arc::clone(self);
+        let seed = move || world.seed(&*app.stores, &*app.memory, first, app.now());
+        let _ = file_calls::blocking(place, seed).await;
+        true
     }
 
     // ------------------------------------------------------------ people
