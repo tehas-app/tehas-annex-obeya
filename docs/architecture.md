@@ -260,6 +260,36 @@ only that way.
   meets a crash or a panic, and by an older Obeya or one from before this
   lock. A clearing takes them with the folder, if it can; an older Obeya
   can write more after that.
+- A chat made after a clearing has listed the chats, and before its
+  commit, goes with the others, and its page is not told. From then on,
+  each of the page's calls on it answers 404 and writes nothing
+  (`tests/it/after_clear.rs`). The time between the two has no limit: it
+  has memory's clearing, the wait for the files lock (at most 5 s), each
+  wait for the database (SQLite's is at most 5 s) and the deletes, which
+  have no limit. The wait for a place comes before the list.
+- While another process has the database's write lock, the removal of a
+  missing chat, or of another factory's, answers Busy. Tried again once
+  the lock is free, it says that the chat is not there.
+- After a panic that follows a removal's or a clearing's commit, the
+  answer is the store's failure, though the rows are gone. No test makes
+  one. By reading the code, a removal tried again answers that the chat
+  is not here, and writes nothing. A clearing tried again does every
+  step again. The pages may not be told, removed words may stay in the
+  write-ahead log until a checkpoint, and a removed chat's watch rows may
+  stay until a clearing, all as after a crash there. A watch row holds
+  the person's file key, the factory, the ticket's number and the chat's
+  id, and no words of the chat. Only that person's own needs and notes
+  read it: a note to a chat that is gone is not kept, and the ticket can
+  still count as one the person follows. No one else is shown it. The
+  removal had the same order before the files lock (the watch rows after
+  the commit). A way to clean them up is on the 1.0.1 list.
+- A choice in another chat that points at a chat that has been removed,
+  by a removal of that chat or by a clearing, stays open there. Pressing
+  it answers 409 ("That choice is no longer open."), sends nothing, and
+  marks it as chosen in that other chat. On the 1.0.1 list.
+- "Add to logbook, then remove" shows "Adding to the logbook…" until the
+  whole request ends. The design of the files lock said "Removing…" there
+  (its section 6). The page keeps its words.
 - Those three calls run off the runtime's own threads
   (`crates/obeya/src/web/file_calls.rs`), with at most 64 at once for all
   of Obeya. A call waits for its place for at most 5 s, before anything

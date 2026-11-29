@@ -256,8 +256,9 @@ fn cleared(app: &App, who: &Who) -> R {
     if app.memory.clear(&who.login).is_err() {
         return store_failed();
     }
-    // A failure is a clearing that did not happen; a step after its commit
-    // that fails is said in the log, and the history is gone all the same.
+    // A failure keeps every row, but some or all of the files' bytes may
+    // already be gone, and a retry finishes; a step after its commit that
+    // fails is said in the log, and the history is gone all the same.
     let out = match app.stores.clear(&who.login) {
         Ok(r) => {
             if let Some(e) = r.after {
