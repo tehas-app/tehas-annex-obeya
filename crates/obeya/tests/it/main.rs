@@ -18,6 +18,7 @@ mod gateway_samples;
 mod golden;
 mod industry_samples;
 mod left_out;
+mod limits;
 mod memory;
 mod other_stage;
 mod plain;

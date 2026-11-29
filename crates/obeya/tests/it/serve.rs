@@ -533,10 +533,13 @@ async fn a_request_still_open_at_the_grace_is_cut_and_the_serve_returns() {
     let grace = Duration::from_millis(200);
     let (stop, serving, at) = w.serving(grace).await;
     let mut conn = tokio::net::TcpStream::connect(at).await.unwrap();
-    // The body is asked for and never sent: the request stays open.
+    // The body is asked for and never sent: the request stays open. It is
+    // the sign-in's ask, the route that reads a body with no person yet,
+    // the one a stalled client can still hold open.
     conn.write_all(
-        b"POST /health HTTP/1.1\r\nhost: obeya\r\ncontent-length: 2\r\n\
-          expect: 100-continue\r\n\r\n",
+        b"POST /api/session HTTP/1.1\r\nhost: obeya.example.org\r\n\
+          origin: http://obeya.example.org\r\ncontent-type: application/json\r\n\
+          content-length: 2\r\nexpect: 100-continue\r\n\r\n",
     )
     .await
     .unwrap();
