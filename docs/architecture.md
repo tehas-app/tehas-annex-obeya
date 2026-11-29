@@ -234,8 +234,10 @@ only that way.
   goes out only once the store has removed. The store says a removal it
   committed apart from a step after the commit (the watch rows, the
   checkpoint, the vacuum): it answers `Removal { done, after }`, and a
-  failure only for a removal that did not happen. Where more than one
-  step fails, `after` is the watch rows' failure. An `after` failure is
+  failure only for a removal that was not committed, so its rows stand.
+  Some or all of its files' bytes may already be gone by then, and a
+  retry finishes. Where more than one step fails, `after` is the watch
+  rows' failure. An `after` failure is
   logged, and the chat or the history counts as removed, so the pages
   hear it is gone. After a failed checkpoint or vacuum, the removed
   words may stay on disk, in the write-ahead log or in freed pages,
@@ -244,6 +246,36 @@ only that way.
   first, so the pages can be told, and chats that cannot be read stop it
   before anything is removed. Decided by work-69 as chief, 2026-11-25,
   for the owner's review.
+- An upload, a chat's removal and a clearing take the person's files lock
+  for all of their run (`Person::change_files`, `crates/store/src/lib.rs`).
+  It is an OS file lock on `people/<key>.files-lock`, so it also holds
+  between processes that run this code, but not against an older Obeya.
+  They change bytes only while the person's connection and SQLite's write
+  lock are free: first a check in a transaction that is always rolled
+  back, then the bytes, then one transaction that checks again and
+  commits. The check does not find every failure of the SQL. A removal
+  that fails after its bytes began to go keeps its rows, says it failed,
+  and a retry finishes. Bytes with no row can be left by an upload that
+  fails twice in a row (its write or its row, then its cleanup), or that
+  meets a crash or a panic, and by an older Obeya or one from before this
+  lock. A clearing takes them with the folder, if it can; an older Obeya
+  can write more after that.
+- Those three calls run off the runtime's own threads
+  (`crates/obeya/src/web/file_calls.rs`), with at most 64 at once for all
+  of Obeya. A call waits for its place for at most 5 s, before anything
+  is forgotten or changed, and then for the files lock for at most 5 s
+  more. So the two can add up to about 10 s. 64 and both limits are
+  judgements, not measurements. The fixture's reset takes a place too.
+  Its seed at the start runs on the main thread, before anything is
+  served, with none. A removal or a clearing that has started
+  goes on when its caller goes away, and the stop counts it. A call that
+  still waits for its place when the stop's grace ends never starts. One
+  that has its place may go on past the grace while the process still
+  runs, even to its first change of bytes, if it was waiting for the
+  files lock. The end of the process can cut it off, as a crash would:
+  rows or bytes may stay as said above. One person can take every place,
+  and then other people's file calls wait and may fail: a known limit of
+  1.0.0.
 
 ### 8. The look
 
@@ -539,7 +571,7 @@ move, the frozen list, is written out under "Contract" below.
 | `config.json` keys | industry writes it | `src/config.rs`, the one owner since O6.14b, tested on industry's sample: `Config` and its tables, and `Limits::MESSAGES` and `Limits::TOKENS`, the two limit keys' names, held equal to serde's by a test | none since O6.14b: `App` holds the parsed `config::Config` (`App::config`), `main.rs` hands the loaded one over, the fixture builds its own in `fixture::site` (`src/fixture/model.rs`), and main.rs's `fixture_config` sets only the `--gateway` model on it (O7.2h), and `web/api.rs` `limit_word` reads `Limits::MESSAGES` and `TOKENS`. Before O6.14b `web::Site` restated the fields (`src/web.rs:57-69`), copied field by field at `src/main.rs:274-286`, and `limit_word` wrote two key names again; the check counted 6 then | `config-keys` | done (O6.14b) |
 | The `serve` command line and exit codes | industry's unit | `src/main.rs` | none | `cli-flags`, `exit-codes` | none |
 | Environment and secrets: `INDUSTRY_OBEYA_KEY`, the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT`, the `INDUSTRY_*KEY*` scrub | industry's install | `src/secrets.rs` since O7.2f: the three names, `KEY_MIN`, `scrubbed`, `group_secret` and the key's rule `obeya_key`, named by `obeya::secrets` since OB-62a (re-exported from lib.rs before it); before it split, names in `src/lib.rs:42-61`, rules in `src/main.rs:179-192` | none since O7.2f: `VipuneMemory::new` takes the scrub, handed in by main.rs; before it `src/memory.rs` called `lib::scrubbed` | none | done (O7.2f) |
-| State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/lib.rs` | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself); `src/web/api.rs:1000` leans on the key's form for a draft id (checked at 532f53f1) | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
+| State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>.files-lock`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/lib.rs` | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself); `src/web/api.rs:1000` leans on the key's form for a draft id (checked at 532f53f1) | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
 | The SQLite stores' tables | SQLite | `crates/store/src/lib.rs` | none since O6.12: memory asks the store by method (`Person::remember`, `recall`, `remembered`, `forget`, `forget_all`), and since OB-15 through memory's port, `Index` (`keep`, `find`, `kept`, `forget`, `forget_all`, `home`), which `SqliteStore` answers with those methods; at the fork 7 in `src/memory.rs` (rusqlite, the memory index, a read of `chats`) through `Person::with`, private to the store since O6.13; the tests' SQL lives in the store's contract test alone (`tests/it/store.rs`), which other tests ask by name for a failure play or an old file | `store-sql`, `tests-store-sql` | done (O6.12, O6.13; obeya-store since O7.6) |
 | The memory store: the FTS5 index; vipune's command line and environment | vipune | `crates/adapters/src/memory.rs`, behind the port in `crates/port/src/memory.rs`; since OB-15 the FTS5 expression is the store's (`fts_of`, `crates/store/src/index.rs` since OB-16b), built from the port's `Find`, words alone | the index is created in obeya-store (`crates/store/src/lib.rs`) and its rows removed twice: `Memory::remove` and `clear`, then `SqliteStore`'s `Store::remove_chat` and `clear` (memory first since OB-69); the program name is chosen at `src/main.rs:264` | `store-sql` | done (O7.5, O7.6, O7.7: port, store and adapter in their crates) |
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `crates/core/src/bridge.rs` (fields), `src/web.rs:638,697-729` (route, key) | the note sentences written once since O6.3, in `decide::state::Wait::text` (`crates/core/src/decide/state.rs:312-313`), at the fork again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and the fixture (`src/fixture/state.rs`, `src/fixture/world.rs`) | `bridge-fragment` | O6 |
@@ -2143,7 +2175,9 @@ prototype and the built Obeya.
 
 Under `--state`: `obeya.db`, shared, and `people/<key>.db` per person,
 `<key>` the first 32 hex of the SHA-256 of the lower-cased login;
-attached files at `people/<key>/files/<id>`. Folders 0700, files 0600.
+attached files at `people/<key>/files/<id>`, and the lock for changing
+them, `people/<key>.files-lock`, which is empty and is never deleted.
+Folders 0700, files 0600.
 The version is SQLite's `user_version`; a file at a higher version is
 refused with exit 78 (the versions at `crates/store/src/lib.rs:135-136`,
 the steps at `lib.rs:141-161` for a person's file and

@@ -1887,9 +1887,9 @@ impl Lines for FakeStore {
         self.reach_files();
         self.ask(login, false)?;
         let mut rows = self.rows(login);
-        // The real store adds the row beside its chat first, then writes
-        // the bytes, under one lock: an id kept twice, or no chat to hold
-        // it, is a write that failed either way.
+        // The real store tries the row beside its chat before it writes
+        // the bytes: an id kept twice, or no chat to hold it, is a write
+        // that failed either way.
         if rows.files.contains_key(id) || !rows.chats.iter().any(|c| c.chat.cid == cid) {
             return Err(StoreFail::Unwritable);
         }
