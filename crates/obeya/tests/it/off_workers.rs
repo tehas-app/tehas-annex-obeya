@@ -19,6 +19,15 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::common::{Ask, Got, World};
 
+#[path = "../../../store/tests/support/repeat.rs"]
+mod repeat;
+
+/// Repeats this module's tests, when asked to.
+#[test]
+fn repeated() {
+    repeat::repeat(&["off_workers::"]);
+}
+
 const F: &str = "/api/f/acme";
 
 /// The longest a test waits for a call.

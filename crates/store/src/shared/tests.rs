@@ -12,6 +12,15 @@ use obeya_port::store::{ChatKind, LineData, Lines as _, Shared as _, Speaker, St
 
 use super::*;
 
+#[path = "../../tests/support/repeat.rs"]
+mod repeat;
+
+/// Repeats this module's tests, when asked to.
+#[test]
+fn repeated() {
+    repeat::repeat(&["shared::tests::"]);
+}
+
 /// The chat the files are in, of the factory `acme`.
 const CID: &str = "aaaaaaaab";
 
