@@ -791,3 +791,141 @@ fn pin_a_removal_that_cannot_read_its_files() {
     assert_eq!(w.chat(), (None, None), "the chat is still there");
     assert!(w.bytes("f1").is_file(), "no bytes are deleted");
 }
+
+// What another caller finds while a call changes the person's bytes.
+
+/// Each call that changes a file's bytes, as whether it was done.
+#[derive(Clone, Copy, Debug)]
+enum Call {
+    Upload,
+    Removal(Remove),
+}
+
+const CALLS: [Call; 3] = [
+    Call::Upload,
+    Call::Removal(Remove::Chat),
+    Call::Removal(Remove::All),
+];
+
+impl Call {
+    fn run(self, s: &SqliteStore) -> Result<bool, StoreFail> {
+        match self {
+            Call::Upload => add(s, CID, "f2").map(|()| true),
+            Call::Removal(how) => how.run(s),
+        }
+    }
+
+    /// The point where its bytes have changed, and its rows have not.
+    fn bytes_changed(self, p: &Person) -> &Pause {
+        match self {
+            Call::Upload => &p.points.bytes_written,
+            Call::Removal(_) => &p.points.bytes_gone,
+        }
+    }
+}
+
+/// Holds the next call to reach `point` there: what says it is there, and
+/// what lets it go on.
+fn hold(point: &Pause) -> (Receiver<()>, std::sync::mpsc::Sender<()>) {
+    let (here, is_here) = channel();
+    let (go, may_go) = channel();
+    point.set(move || {
+        here.send(()).expect("the test is waiting");
+        may_go.recv_timeout(LIMIT).expect("the call is let go on");
+    });
+    (is_here, go)
+}
+
+impl World {
+    /// Neither the person's connection nor SQLite's write lock is held.
+    /// Neither is waited for, so a held one fails here and not by a limit.
+    fn nothing_is_held(&self, what: &str) {
+        assert!(
+            !matches!(
+                self.p.conn.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ),
+            "{what}: the person's connection is held while bytes change"
+        );
+        let said = self.other().execute_batch("BEGIN IMMEDIATE; ROLLBACK;");
+        assert!(
+            said.is_ok(),
+            "{what}: SQLite's write lock is held while bytes change: {said:?}"
+        );
+    }
+}
+
+#[test]
+fn nothing_is_held_while_bytes_change_and_other_calls_are_answered() {
+    for call in CALLS {
+        let w = World::new();
+        let (is_here, go) = hold(call.bytes_changed(&w.p));
+        let s = Arc::clone(&w.s);
+        let said = spawn(move || call.run(&s));
+        is_here
+            .recv_timeout(LIMIT)
+            .unwrap_or_else(|e| panic!("{call:?}: its bytes change: {e}"));
+        w.nothing_is_held(&format!("{call:?}"));
+        let p = Arc::clone(&w.p);
+        let others = spawn(move || {
+            let read = p.chat("acme", CID).map(|c| c.is_some());
+            (read, p.set_title(CID, "meanwhile").is_ok())
+        });
+        let others = others.recv_timeout(LIMIT);
+        assert_eq!(others, Ok((Ok(true), true)), "{call:?}: a read and a write");
+        go.send(()).expect("the call is waiting");
+        let said = said.recv_timeout(LIMIT).expect("the call answers");
+        assert_eq!(said, Ok(true), "{call:?}");
+    }
+}
+
+/// A message, a title and a new chat that come while a removal's bytes go:
+/// each is kept, and goes only if the removal is of it.
+#[test]
+fn what_comes_while_a_removals_bytes_go_is_kept_unless_it_is_removed() {
+    const NEXT: &str = "aaaaaaaac";
+    for how in [Remove::Chat, Remove::All] {
+        let w = World::new();
+        let (is_here, go) = hold(&w.p.points.bytes_gone);
+        let s = Arc::clone(&w.s);
+        let removed = spawn(move || match how {
+            Remove::Chat => s
+                .remove_chat("alice", "acme", CID)
+                .map(|r| u64::from(r.done)),
+            Remove::All => s.clear("alice").map(|r| r.done.chats),
+        });
+        is_here.recv_timeout(LIMIT).expect("the bytes are gone");
+        w.nothing_is_held(&format!("{how:?}"));
+        for cid in [CID, NEXT] {
+            if cid == NEXT {
+                w.p.make_chat("acme", NEXT, ChatKind::Wizard, None, None, 100)
+                    .expect("a chat can be made")
+                    .expect("the chat is made");
+            }
+            w.p.append(cid, 100, Speaker::Person, "hello", LineData::default())
+                .expect("a line is kept");
+            w.p.set_title(cid, "meanwhile").expect("a title is kept");
+        }
+        go.send(()).expect("the removal is waiting");
+        let removed = removed.recv_timeout(LIMIT).expect("the removal answers");
+        let title = |cid: &str| {
+            let chat = w.p.chat("acme", cid).expect("the chat reads");
+            chat.map(|c| c.title)
+        };
+        let lines = |cid: &str| w.p.lines(cid).map(|l| l.len());
+        assert_eq!((title(CID), lines(CID)), (None, Ok(0)), "{how:?}");
+        let next = (title(NEXT), lines(NEXT));
+        match how {
+            Remove::Chat => {
+                assert_eq!(removed, Ok(1));
+                let kept = Some(Some("meanwhile".to_owned()));
+                assert_eq!(next, (kept, Ok(1)), "another chat stays");
+            }
+            Remove::All => {
+                assert_eq!(removed, Ok(2), "the new chat is counted");
+                assert_eq!(next, (None, Ok(0)), "and goes with the history");
+            }
+        }
+        assert!(!w.bytes("f1").exists(), "{how:?}: its bytes are gone");
+    }
+}
