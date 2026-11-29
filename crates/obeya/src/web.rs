@@ -243,6 +243,8 @@ pub struct App {
     upstreams: Mutex<HashSet<(String, String)>>,
     /// Whether industry's stream is out of reach, by factory and person,
     /// once it has been: what a page opened since is told after its hello.
+    /// Taken first: then hub, sessions or upstreams, and never this while
+    /// holding any of them.
     reach: Mutex<HashMap<(String, String), bool>>,
     tasks: Arc<AtomicUsize>,
     key: Option<Secret>,
@@ -1669,8 +1671,12 @@ impl App {
                 // not told. One that listened before it is, and must
                 // connect again; its own session was not live at the look,
                 // unless the clock has been set back over the idle limit
-                // since. Nobody has seen a sign-in race this end in
-                // unmodified code, and no run shows how often one would.
+                // since, or a request of that session's read the clock
+                // just before the limit and comes to the sessions after the
+                // look: its older time keeps the session, and that page has
+                // been told all the same. Nobody has seen a sign-in race
+                // this end in unmodified code, and no run shows how often
+                // one would.
                 // No longer a reader, the pages are woken once, so each
                 // ends now, not at its next keep-alive.
                 let news = match ended {

@@ -6,8 +6,9 @@
 //! takes and never answers is out of reach once the hang has passed; an
 //! open counts as back only once it has stayed for the steady time, and a
 //! run of opens that each drop before that is out of reach once it has
-//! gone on for the hang, as `decide::reach` says. The shell consumes what the stream says, reads
-//! each open's hints itself, and speaks of each open as it reads it.
+//! gone on for the hang, as `decide::reach` says. The shell consumes what
+//! the stream says, reads each open's hints itself, and speaks of each open
+//! as it reads it.
 //!
 //! No session is kept here: each ask is made as the `Asker` says at that
 //! moment. An ask is refused when industry says its session is over.
