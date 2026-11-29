@@ -76,6 +76,30 @@ pub(crate) fn newer_store(state: &std::path::Path, shared: bool) {
         .unwrap();
 }
 
+/// A failure play: the write lock on `login`'s file under `state`, held
+/// until it is dropped, so each write to the file waits out its busy time.
+pub(crate) fn write_locked(state: &std::path::Path, login: &str) -> impl Sized + use<> {
+    let c = rusqlite::Connection::open(person_file(state, login)).unwrap();
+    c.execute_batch("BEGIN IMMEDIATE").unwrap();
+    c
+}
+
+/// When the tour was offered to `login`, every row of it, from a file that
+/// SQLite finds whole.
+pub(crate) fn toured_rows(state: &std::path::Path, login: &str) -> Vec<i64> {
+    let c = rusqlite::Connection::open(person_file(state, login)).unwrap();
+    let whole: String = c
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(whole, "ok");
+    c.prepare("SELECT at FROM toured")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
 /// A failure play: chat `cid` in `login`'s file has a row that cannot be
 /// read, while new chats can still be kept beside it.
 pub(crate) fn garble_chat(stores: &SqliteStore, login: &str, cid: &str) {
