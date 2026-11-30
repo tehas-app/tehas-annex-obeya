@@ -153,9 +153,9 @@ only that way.
     note links, so the workshop links each note to
     `/host/obeya/ticket/<n>` on the factory's site, which answers 303 to
     the person's chat about the ticket, `<[obeya] url>/f/<factory>/t/<n>`
-    (A19); opening it for the first time per person and ticket makes
-    that chat and spends one turn of the model, open as tehas-obeya
-    #347;
+    (A19); the first time a person opens it for a ticket, Obeya makes
+    that chat and runs one helper turn, which asks the model within the
+    day's token limit (tehas-obeya #347, open);
   - optionally the **ticket link**, so a ticket's card opens its chat in
     Obeya, when the owner prefers that to the ticket page.
 - **Taken strictly.** The workshop polls the fragment in the background
@@ -666,7 +666,7 @@ move, the frozen list, is written out under "Contract" below.
 
 | Piece | Owner, or proposed owner | Known elsewhere | Check | Step |
 | --- | --- | --- | --- | --- |
-| A chat line's data (choices, press, pressed, edit, status, queued, shaped, internal, failed, adds) | the store, as one `Line` type: `Line.data: LineData` since O3, the types owned by the port since OB-77a (`Line`, `LineData` and `LineData::of` in `crates/port/src/store.rs`), at the fork `Value` | at the fork `data["..."]`: turn.rs 15, web/chat.rs 11, web/api.rs 6, store.rs 4, debug.rs 4, tools.rs 2, decide.rs 1, web.rs 1; choice items built at turn.rs:54,517,537,548 and web/chat.rs:29 at the fork; now by `store::Choice::new` (`crates/store/src/lines.rs:153`), called at turn.rs:81,591,614,618 and web/chat.rs:63; JS models and renders | none | O3 |
+| A chat line's data (choices, press, pressed, edit, status, queued, shaped, internal, failed, adds) | the store, as one `Line` type: `Line.data: LineData` since O3, the types owned by the port since OB-77a (`Line`, `LineData` and `LineData::of` in `crates/port/src/store.rs`), at the fork `Value` | at the fork `data["..."]`: turn.rs 15, web/chat.rs 11, web/api.rs 6, store.rs 4, debug.rs 4, tools.rs 2, decide.rs 1, web.rs 1; choice items built at turn.rs:54,517,537,548 and web/chat.rs:29 at the fork; now by `Choice::new` in `crates/port/src/store.rs` (since OB-77a; in `lines.rs` from OB-16b), called in `turn.rs` (the try-again choice and the turn's choices) and `web/chat.rs`, and in the fixture's model; JS models and renders | none | O3 |
 | A chat's kind words (wizard, ticket, epic) | the store (`Chat.kind: String`); on the page `assets/obeya-text.js` since O8.11: `isWizard`, `isEpic` and `aboutTicket`, which `chatKind`, `chatTitle` and `chatState` read too | At the fork, Rust 18: compared web/chat.rs 5, web/api.rs 5, turn.rs 3, tools.rs 2; written web/api.rs 2 (`web/api.rs:612,672`), tools.rs 1 (`tools.rs:241`). JS 36 in 11 modules: obeya-chat.model.js 11, obeya-side.model.js 5, obeya-chat.render.js 4, obeya-page.js 4, obeya-acts.render.js 3, obeya-composer.model.js 3, obeya-ticket.model.js 2, one each in obeya-account.model.js, obeya-log.model.js, obeya-mega.model.js, obeya-ticket.render.js. In JS none since O8.11 | `chat-kinds`, `chat-kinds-pages` | O3; done on the page (O8.11) |
 | A line's speaker words (person, helper, note, status; any other kept as `Speaker::Other`, D31) | the store | compared at web/chat.rs 3, tools.rs 2, decide.rs 1, web.rs 1; mapped to roles at debug.rs:50-54, turn.rs:268-292, web/api.rs:1205,1491; since OB-10d + OB-13c every one matches `Speaker`, and a word read from memory's index is read with `Speaker::of` | `speaker-words` | O3; done (OB-10d + OB-13c) |
 | The draft card, and its `joined` rule | the port: `Chat.draft: Option<StoredDraft>` in `crates/port/src/store.rs` since OB-73 (#356), a `Draft` as kept or `Unreadable` with the stored text whole, read by `Chat::draft` (`Option<Draft>` before; the answer types left the store for the port in OB-77a) | `joined`: `Draft::joined` and `Chat::joined` in `crates/port/src/store.rs` (OB-16b wrote them into `chats.rs`, OB-77a moved them with the types), and `Filing::joined` in `crates/core/src/decide/filing.rs` | none | O3 |
@@ -803,10 +803,10 @@ texts or of objects) and keeps the object's JSON text for the gateway
 to write again, so `untyped-fields` no longer counts it
 (`crates/port/src/model.rs:77` until OB-10b). `industry-port-untyped` reads only
 `crates/port/src/industry.rs` and `crates/core/src/outcomes.rs`, and
-counts `Value` there alone. `Verbatim` and `AsCame` are not in its files:
-`untyped-signatures` and `untyped-fields` count them, in the
-`answers` modules and `asks.rs`. Widening its files to them would raise its count, so it
-stays as it is.
+counts `Value` there alone. `AsCame` is not in its files:
+`untyped-signatures` and `untyped-fields` count it, in `asks.rs`;
+`Verbatim` holds `Fields` since OB-10e, counted by neither. Widening its
+files to `asks.rs` would raise its count, so it stays as it is.
 
 The page's models' written floor (`page-models-pure`, O8.1): 0. The
 models and their pure helpers read no DOM, network, clock, storage,
@@ -926,7 +926,8 @@ another crate, `tests/it` or tehas-e2e names.
   answer in OB-16a (44cba6c6, #326), each with its
   readers. The moves of O6 changed their callers in the same pull request
 instead of a literal "expand then contract", with no glob re-exports, so
-no pass-through stands.
+no pass-through stands. Until 2026-11-28 this said: "End: beta.3, with
+OB-16b."; both splits landed in beta.4.
 
 The store's half ended with OB-16b, a move (R10): `crates/store/src/lib.rs`
 (2375 lines, 103 public items) is split by what it keeps. The crate root
@@ -1137,8 +1138,8 @@ was not part of v1.0.0-alpha.1.
 
 R4 says outside data is parsed with "unknown fields ignored". The
 config refuses them. Every table of `config.json` is
-`#[serde(deny_unknown_fields)]` (`crates/obeya/src/config.rs:16`, `27`,
-`47`, `77`, `86`), so a key Obeya does not know stops it before it
+`#[serde(deny_unknown_fields)]` (`Config`, `Obeya`, `Limits`,
+`WorkshopReach` and `Factory` in `crates/obeya/src/config.rs`), so a key Obeya does not know stops it before it
 serves a page, with exit 78.
 
 - Cause: `config.json` is a frozen contract, and it has refused unknown
@@ -1149,13 +1150,16 @@ serves a page, with exit 78.
 - Cost: a key that industry adds before Obeya knows it stops Obeya. In
   practice industry writes the config for the Obeya release it
   installs, and `industry_version` names the industry that wrote it.
-- End: done. Closed 2026-11-28 as a departure that stays: hard rule 4
-  says what cannot be read is shown as unreadable, never guessed; the
-  refusal has stood since v0.1.0 and shipped unchanged through
-  v1.0.0-beta.4, with `deny_unknown_fields` on every table above. The
-  second answer, ignoring unknown keys, changes a frozen contract and
-  was not taken; if the owner rules it, it is made in parallel steps
-  with industry (R9).
+- End: done. Closed 2026-11-28 as a departure that stays, by the
+  owner's answer on OB-20 of 2026-11-25: unknown keys stay refused
+  (`docs/stability.md`, `config.json`). Hard rule 4 agrees: a malformed
+  setting stops Obeya before it serves a page. The refusal has stood
+  since v0.1.0 and shipped unchanged through v1.0.0-beta.4, with
+  `deny_unknown_fields` on every table above. Ignoring unknown keys
+  would change a frozen contract; should the owner rule it later, it is
+  made in parallel steps with industry (R9). Until 2026-11-28 this said:
+  "End: beta.3. The owner either confirms it as a written departure
+  that stays, or rules that unknown keys are ignored."
 
 #### Ended: press words in the shell (R1)
 
@@ -1259,11 +1263,18 @@ and ends by beta.3.
   their owners (industry's words in Rust, the stage, slot and press
   words on the page). No check counts these, so they can grow without
   the test failing.
-- End: done. Closed 2026-11-28: every set above sits with its owner and
-  its check at 0, each named in its own row: the press kinds by OB-14,
-  the speaker, use and record words by OB-10d + OB-13c (dc302992,
-  #271), the board stage by OB-13d (d17c919f, #321), and the pages'
-  industry fields by OB-13a (365ad41a, #237).
+- End: done. Closed 2026-11-28 for the sets then in the table, each at
+  its owner with its check at 0, named in its own row: the logbook entry
+  kinds by OB-13a, OB-13b and OB-13d (`log-kinds`, `log-kinds-pages`),
+  industry's statuses by OB-13b (`industry-statuses`; the table in the
+  adapter's reader since OB-77g, #351), the press kinds by OB-14
+  (`press-words`), the speaker, use and record words by OB-10d + OB-13c
+  (dc302992, #271), the board stage by OB-13d (d17c919f, #321), and the
+  pages' industry fields by OB-13a (365ad41a, #237). Industry's flow
+  kinds and their fields' names, added to the table after, ended by
+  OB-77g on 2026-11-29 (#358, #366), with `answers::FlowKind` their one
+  owner; no check counts them. Until 2026-11-28 this said: "End: beta.3,
+  each moved to its owner with a check at 0."
 
 #### Ended: the store port lived with its adapter (R2, R8)
 
@@ -1656,7 +1667,7 @@ Every end names the beta that ends it.
   (`crates/store/src/lib.rs:54` at alpha.1). `untyped-fields` counted the alias, in the
   alpha.1 floor, but a field, alias or signature that carries a
   `Record` (`crates/obeya/src/debug.rs:21`, `crates/obeya/src/web/api.rs:1355`,
-  `Person::records`, now at `crates/store/src/records.rs:85`) names no `Value`,
+  `Person::records` in `crates/store/src/records.rs`) names no `Value`,
   so neither check counts it. Cause: the alias was named
   for the debug records (D17) before the check existed. Ended by
   OB-10d + OB-13c: `Record` is a struct, its time, its kind a
@@ -1905,7 +1916,7 @@ before a step takes it.
 | `src/web/api.rs:743` | Done in 0.6.4 (#62): a failed write of the message use stops the message, so the message limit fails closed, as the token count does. At the fork `let _ = p.used("message", 1, now)` dropped the failure (`src/web/api.rs:777`). |
 | `crates/adapters/src/industry/read.rs` `hint_of` | Done in #316 (A6, OB-46): a `refill` whose data does not read is no hint, and Obeya never refreshes for a release it guessed; a factory event without its envelope is no hint either. A `ticket` event whose data does not read still re-reads the list, as `Hint::Tickets`: the event said something changed, and a list left to stand is the older lie, while Obeya claims no ticket number it could not read (the beta boss's F7 of 2026-11-26). |
 | `src/web/api.rs:1653,1672` | Events the page's stream lags behind on are skipped, and the page is not told. |
-| the `draft` column read in `crates/store/src/chats.rs` (`chat_of`), and `LineData::of` in `crates/port/src/store.rs` (the answer types moved from `lines.rs` to the port in OB-77a; both were in `lib.rs` before OB-16b); at the fork `src/store.rs:416-549,572,594-596` | At the fork database errors became empty answers; since O6.13 and O6.13d the store's reads answer `StoreFail` instead (the `Store` port's row). Still: an unparsable draft becomes none (the `draft` read in `chats.rs`): unreadable is guessed. Done in OB-73 (#356): `chat_of` keeps a draft that does not parse as stored, as the port's `StoredDraft::Unreadable`, and the chat's view says it is unreadable; `Chat::draft` answers none for it to the code that uses a draft. Line data that is not a JSON object read as empty data (`LineData::of`, then in `lines.rs`) until OB-11, which keeps it as damaged and flags it unread. O3 kept this as it was. Since O3 a line's data that is JSON but does not read as `LineData` is kept whole and unread (sent to the page and written back as stored, its fields read as absent, a field set on it wins over the stored key, and a frozen request is not kept on such a line), and a draft that does not read as `Draft` is none (until OB-73, which keeps it and reads it unreadable). |
+| the `draft` column read in `crates/store/src/chats.rs` (`chat_of`), and `LineData::of` in `crates/port/src/store.rs` (`LineData::of` moved from `lines.rs`, and the types from the crate root, to the port in OB-77a; both were in `lib.rs` before OB-16b); at the fork `src/store.rs:416-549,572,594-596` | At the fork database errors became empty answers; since O6.13 and O6.13d the store's reads answer `StoreFail` instead (the `Store` port's row). Still, until OB-73: an unparsable draft becomes none (the `draft` read in `chats.rs`): unreadable is guessed. Done in OB-73 (#356): `chat_of` keeps a draft that does not parse as stored, as the port's `StoredDraft::Unreadable`, and the chat's view says it is unreadable; `Chat::draft` answers none for it to the code that uses a draft. Line data that is not a JSON object read as empty data (`LineData::of`, then in `lines.rs`) until OB-11, which keeps it as damaged and flags it unread. O3 kept this as it was. Since O3 a line's data that is JSON but does not read as `LineData` is kept whole and unread (sent to the page and written back as stored, its fields read as absent, a field set on it wins over the stored key, and a frozen request is not kept on such a line), and a draft that does not read as `Draft` is none (until OB-73, which keeps it and reads it unreadable). |
 | `src/web/api.rs` `search` | Since O6.13b `search_messages` answers None when the store or the search by words fails, and the helper is told the chats cannot be searched. A search by meaning that fails leaves out only the related hits, and the server logs it. Since O6.13c the page API answers a failed search with a named failure (503, "Search cannot be read just now."), and the page shows that one line in place of the hits, in the search box and in the list of a search, never nothing found. Tests hold a failure and a truly empty search apart at the tool answer, the page API and the page's model. |
 | `src/web/api.rs:1600-1694` (`live`) | Done in 0.6.4 (#62): a page's live stream ends once Obeya is told the person may no longer read the factory. At the fork (`src/web/api.rs:1592-1650`) it kept the factory's broadcast for up to ten minutes after the person lost read access, checking only that the session lived. |
 | at the fork `src/web/chat.rs:346-352`, `src/store.rs:505-539` | Done in 0.6.4 (#62, D21): a shared command keeps no chat, so it no longer carries its author's chat id to other people, and clearing history leaves nothing of it. |
