@@ -616,7 +616,7 @@ paths: `cargo test --locked`, 23 passed, 0 failed, 0 ignored.
 Step O1 of `docs/plans/2026-11-21-coding-standard-v2.md`, read at the fork
 (v0.6.3, a38547a3). Each piece of knowledge, its owner, and where else it
 is known. Counts are lines from a grep at the fork; a count held by a
-check names the check in `architecture.toml`. "Step" is the plan step
+check names the check in `.tehas/architecture.toml`. "Step" is the plan step
 that moves the break. Paths are under `crates/obeya/` unless they name
 another crate's directory: since O7 (see "Crates") the core is
 `crates/core/src/`, the ports `crates/port/src/`, the store
@@ -2466,7 +2466,7 @@ does not read in this shape is read today, kept as stored.
 
 Each check's count at the fork, a38547a3 (v0.6.3, where the v2 branch
 left main), measured with `scripts/architecture.py` and
-`architecture.toml` at O7.8. A file allowed or checked today that came
+`.tehas/architecture.toml` at O7.8. A file allowed or checked today that came
 later is read at its fork-era path, so each check counts the same code:
 `crates/adapters/src/industry/http.rs` (O4.9, obeya-adapters since O7.7)
 and `crates/adapters/src/industry/read.rs` (O4.1) are
@@ -2513,7 +2513,7 @@ its allowed list. Measured with 532f53f1's checks, this table had
 `page-statuses` 35, which DRY-R1 narrowed since, and
 `untyped-signatures`, `untyped-fields` and `core-inward` as the
 ARCH-TIGHTEN table below gives them. The Tip and Max columns are the
-branch at O7.8. Every check in `architecture.toml` has a row. The final
+branch at O7.8. Every check in `.tehas/architecture.toml` has a row. The final
 review compares each count with this.
 Re-measured on main at v1.0.0-alpha.1 (8c2e918), by the steps under
 "To measure again" below: each of the 68 checks' Fork, Tip and Max is
@@ -2679,7 +2679,7 @@ in place of their own pattern. They now see what the old patterns did
 not, so their fork values and maxes move. These are fork-value
 corrections, not rises: the code did not change, the reading did.
 Measured at the fork a38547a3 by the method above, with this change's
-script and `architecture.toml`; the old fork values are the table's, which the old script still gives. The
+script and `.tehas/architecture.toml`; the old fork values are the table's, which the old script still gives. The
 table above has the new numbers since O7.8, with `core-inward`,
 `adapters-inward` and `port-to-adapter` as O7.4 to O7.7 redefined them;
 the old ones are here.
@@ -2819,7 +2819,7 @@ git -C /mnt/bulk/work/tehas-obeya fetch origin
 git -C /mnt/bulk/work/tehas-obeya worktree add --detach /mnt/bulk/work/wt/obeya-v2-fork-a385 a38547a3
 cd /mnt/bulk/work/wt/obeya-v2-fork-a385
 git show origin/refactor/coding-standard-v2:scripts/architecture.py > scripts/architecture.py
-git show origin/refactor/coding-standard-v2:architecture.toml > architecture.toml
+git show origin/refactor/coding-standard-v2:.tehas/architecture.toml > .tehas/architecture.toml
 sed -i -e 's#"crates/obeya/src/\*\*/\*\.rs"#"crates/obeya/src/assets.rs", "crates/obeya/src/config.rs", "crates/obeya/src/debug.rs", "crates/obeya/src/fixture.rs", "crates/obeya/src/lib.rs", "crates/obeya/src/live.rs", "crates/obeya/src/main.rs", "crates/obeya/src/mask.rs", "crates/obeya/src/session.rs", "crates/obeya/src/tools.rs", "crates/obeya/src/turn.rs", "crates/obeya/src/web.rs", "crates/obeya/src/web/**/*.rs"#g' \
   -e 's#"crates/adapters/src/industry/http.rs"#"crates/obeya/src/industry.rs"#g' \
   -e 's#"crates/adapters/src/industry/read.rs"#"crates/obeya/src/industry.rs"#g' \
@@ -2832,7 +2832,7 @@ sed -i -e 's#"crates/obeya/src/\*\*/\*\.rs"#"crates/obeya/src/assets.rs", "crate
   -e 's#"crates/obeya/assets/obeya-routes.js"#"crates/obeya/assets/obeya-data.render.js"#g' \
   -e 's#^files = \["crates/core/src/\*\*"\]#files = ["crates/obeya/src/answers.rs", "crates/obeya/src/bridge.rs", "crates/obeya/src/decide.rs", "crates/obeya/src/plain.rs", "crates/obeya/src/related.rs"]#' \
   -e 's#"crates/core/src/#"crates/obeya/src/#g' \
-  architecture.toml
+  .tehas/architecture.toml
 python3 -I scripts/architecture.py --force
 cd /mnt/bulk/work/tehas-obeya
 git worktree remove --force /mnt/bulk/work/wt/obeya-v2-fork-a385
@@ -2884,7 +2884,7 @@ to 86 and O6.8 to 54. `decide-root` falls with each move of O6, to 0 at O6.9.
 
 Counts raised on the way and since lowered, such
 as `untyped-signatures` (O5.2, O4.1) and `core-inward` (O4.4), are in
-each check's `why` in `architecture.toml`.
+each check's `why` in `.tehas/architecture.toml`.
 
 ## Grades
 

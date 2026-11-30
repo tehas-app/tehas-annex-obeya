@@ -86,10 +86,10 @@ jobs:
         run: npm run test:built
 
   architecture:
-    # The architecture method's mechanical checks (architecture.toml); on a
+    # The architecture method's mechanical checks (.tehas/architecture.toml); on a
     # pull request also against its base, so a limit is not raised without
     # its reason. docs/architecture-review.md has what a reviewer answers.
-    # Enforced only when tehas.toml names standard v2; skipped at v1,
+    # Enforced only when .tehas/tehas.toml names standard v2; skipped at v1,
     # except on pull requests into refactor/coding-standard-v2, the branch
     # that moves the code to v2, where it runs with --force.
     # Pushes to that branch get no run of their own: everything reaches it
