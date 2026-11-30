@@ -126,8 +126,9 @@ where
     // unauthorised request. The body is read before the route is matched,
     // so a path that answers 404 below has had its body read, to
     // [`BODY_MAX`]: only the upload and the report routes take more
-    // (`body_max`), and a GET's is not read. The sign-in asks first because it is the route with no
-    // person yet; its body is the small code and verifier.
+    // (`body_max`), and a GET's is not read. The sign-in asks first
+    // because it is the route with no person yet; its body is the small
+    // code and verifier.
     if let (&Method::POST, ["session"]) = (method, s.as_slice()) {
         let raw = match app.body(body, BODY_MAX, Within::Body).await {
             Ok(raw) => raw,
