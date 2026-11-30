@@ -950,11 +950,10 @@ impl App {
         let headers = req.headers().clone();
         let segs: Vec<String> = segments(&path).into_iter().map(str::to_owned).collect();
         let s: Vec<&str> = segs.iter().map(String::as_str).collect();
-        // The cap is the route's, named by its last word, but the body is
-        // read only where a route asks for it and after that route's own
-        // checks have answered (R6, audit F3): a request that is refused by
-        // routing, by the person or by standing is never buffered.
-        let max = api::body_max(s.last().copied());
+        // A body is read only by the arms below that take one, each to its
+        // own cap: the fixture's reset here, and the page API in
+        // `api::route` after the person and standing have answered (audit
+        // F3), to the cap of its route (`api::body_max`).
         let r = match (&method, s.as_slice()) {
             (&Method::GET, ["health"]) => reply(StatusCode::OK, "text/plain; charset=utf-8", "ok"),
             (&Method::GET, ["f", f]) if self.config.factories.contains_key(*f) => {
@@ -979,7 +978,10 @@ impl App {
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
-                let raw = match self.body(req.into_body(), max, Within::Body).await {
+                let raw = match self
+                    .body(req.into_body(), api::BODY_MAX, Within::Body)
+                    .await
+                {
                     Ok(raw) => raw,
                     Err(r) => return kit(r),
                 };
@@ -997,7 +999,6 @@ impl App {
                     q.as_deref(),
                     &headers,
                     req.into_body(),
-                    max,
                 )
                 .await
             }

@@ -74,20 +74,25 @@ fn version_of(body: &Body) -> Result<u32, R> {
     asked::<Versioned>(body, "The request names no version of the chat.").map(|v| v.version)
 }
 
-/// The most a request's body may be, by the last word of its path: a
-/// file's upload (`chats/<cid>/files`) and a debug output filed as an issue
-/// (`t/<n>/report`) carry more than the other routes, which take
-/// [`BODY_MAX`].
-pub(super) fn body_max(last: Option<&str>) -> usize {
-    match last {
-        Some("files") => UPLOAD_MAX,
-        Some("report") => REPORT_MAX,
+/// The most a request's body may be, by its route's method and shape: a
+/// file's upload (`POST f/<f>/chats/<cid>/files`) with attachments on, and a
+/// debug output filed as an issue (`POST f/<f>/t/<n>/report`) with the
+/// setting on, carry more than any other request, which takes
+/// [`BODY_MAX`], whatever its path ends with (the blind review's
+/// finding B). Matched on the path, the method in the guard, so the page's
+/// test of the router (assets/test/routes.test.mjs) does not read these as
+/// arms.
+fn body_max(app: &App, method: &Method, s: &[&str]) -> usize {
+    let posted = *method == Method::POST;
+    match s {
+        ["f", _, "chats", _, "files"] if posted && app.config.obeya.attachments => UPLOAD_MAX,
+        ["f", _, "t", _, "report"] if posted && app.experimental() => REPORT_MAX,
         _ => BODY_MAX,
     }
 }
 
-/// What any route but the two below takes.
-const BODY_MAX: usize = 64 << 10;
+/// What any request but the two above takes.
+pub(super) const BODY_MAX: usize = 64 << 10;
 /// An attachment of [`decide::limits::FILE_BYTES`], as base64 (a third
 /// more), with room for the JSON around it: 14 MiB.
 const UPLOAD_MAX: usize = decide::limits::FILE_BYTES + (4 << 20);
@@ -102,7 +107,6 @@ pub(super) async fn route<B>(
     q: Option<&str>,
     headers: &HeaderMap,
     body: B,
-    max: usize,
 ) -> R
 where
     B: hyper::body::Body + Send + 'static,
@@ -117,12 +121,15 @@ where
     if writes && !app.is_from_page(headers) {
         return error(StatusCode::FORBIDDEN, super::NOT_FROM_PAGE);
     }
-    // Routing, the person and standing answer before one byte of the body
-    // is buffered (audit F3): an anonymous or unauthorised request cannot
-    // make Obeya hold 14 MiB. The sign-in asks first because it is the
-    // route with no person yet; its body is the small code and verifier.
+    // The person and standing answer before one byte of the body is
+    // buffered (audit F3): Obeya holds no body of an anonymous or
+    // unauthorised request. The body is read before the route is matched,
+    // so a path that answers 404 below has had its body read, to
+    // [`BODY_MAX`]: only the upload and the report routes take more
+    // (`body_max`), and a GET's is not read. The sign-in asks first because it is the route with no
+    // person yet; its body is the small code and verifier.
     if let (&Method::POST, ["session"]) = (method, s.as_slice()) {
-        let raw = match app.body(body, max, Within::Body).await {
+        let raw = match app.body(body, BODY_MAX, Within::Body).await {
             Ok(raw) => raw,
             Err(r) => return r,
         };
@@ -152,9 +159,14 @@ where
         _ => Within::Body,
     };
     let reading = tokio::time::Instant::now();
-    let raw = match app.body(body, max, within).await {
-        Ok(raw) => raw,
-        Err(r) => return r,
+    // No route reads a GET's body, so it is not read at all.
+    let raw = if *method == Method::GET {
+        Bytes::new()
+    } else {
+        match app.body(body, body_max(app, method, &s), within).await {
+            Ok(raw) => raw,
+            Err(r) => return r,
+        }
     };
     // A read that took longer than any other body may has checks that are
     // as old as it: the person may have signed out, or lost the factory,
