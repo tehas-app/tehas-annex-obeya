@@ -2101,5 +2101,9 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/event-stream"),
     );
+    // The connection closes when its stream ends, so its live place is
+    // given back and never serves other requests outside `MAX_CONNS`.
+    r.headers_mut()
+        .insert(header::CONNECTION, HeaderValue::from_static("close"));
     r
 }

@@ -1508,7 +1508,9 @@ are in `crates/obeya/src/web.rs`, read by `App::serve`.
   one of these places and gives its place under `MAX_CONNS` back, so open
   tabs do not use up the places a page load, a press, `GET /health` or
   industry's `GET /bridge/<f>.json` needs. It keeps the live place for as
-  long as the connection is open. With all 512 taken, a new stream keeps
+  long as the connection is open; the stream is answered with
+  `connection: close`, so the connection closes when its stream ends, and
+  its live place is given back. With all 512 taken, a new stream keeps
   its place under `MAX_CONNS`. A browser's six connections to one origin
   bound none of this: behind Caddy, which speaks HTTP/2 to the browser,
   each tab's stream reaches Obeya as a connection of its own.
