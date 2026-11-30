@@ -10,8 +10,8 @@ of tehas (the factory, `tehas-app/tehas-factory`) and tehas-industry (which runs
 several factories, `tehas-app/tehas-industry`). Start a session with
 `docs/handover.md`.
 
-This repository follows tehas-standard v2 (`tehas.toml`):
-https://github.com/tehas-app/tehas-standard/tree/v2/v2
+This repository follows tehas-standard v2.1 (`.tehas/tehas.toml`):
+https://github.com/tehas-app/tehas-standard/tree/v2.1/v2.1
 
 ## Hard rules
 
@@ -93,7 +93,7 @@ The owner's method for changing the interface, in three steps:
 
 ## Coding standard
 
-`tehas.toml`, its `[standard]` table's `version`, says which
+`.tehas/tehas.toml`, its `[standard]` table's `version`, says which
 standard this repository follows. It said `v1` until the refactoring on
 `refactor/coding-standard-v2` was done
 (`docs/plans/2026-11-21-coding-standard-v2.md`); it says `v2`, the
@@ -121,7 +121,7 @@ v2 is about where knowledge lives, not the code style, which stays as
 - R10 small steps that keep behaviour, the oracle unchanged.
 
 The architecture test, `python3 -I scripts/architecture.py`, holds the
-counts in `architecture.toml`, with its own tests in
+counts in `.tehas/architecture.toml`, with its own tests in
 `scripts/architecture_test.py`. The script is the same file in every
 tehas repository: a change to it is made in all of them together, never in
 this copy alone. So is its test file. Obeya's own tests of its patterns

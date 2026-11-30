@@ -7,7 +7,7 @@ not the plan, not the session that wrote the code.
 Copied verbatim from tehas-docs, `wiki/decisions/architecture-method.md`
 at commit 56e469f: §3 (the rules) and §9.2 (grading). Links in the copy point
 into tehas-docs. The checks that hold what a grep can hold are in
-`architecture.toml`; run them with `python3 -I scripts/architecture.py --force`.
+`.tehas/architecture.toml`; run them with `python3 -I scripts/architecture.py --force`.
 
 How this repository applies R10: the grader gets, beside the code, the
 diffs of every pull request merged into the branch since the last grade
