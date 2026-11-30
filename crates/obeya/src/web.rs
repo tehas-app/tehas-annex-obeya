@@ -219,7 +219,7 @@ struct Place {
 impl Place {
     /// Moves to a place for live streams, if one is free, and gives the
     /// general place back. A connection keeps it for as long as it is open.
-    fn to_live(&mut self, live: &Arc<tokio::sync::Semaphore>) {
+    fn go_live(&mut self, live: &Arc<tokio::sync::Semaphore>) {
         if self.live {
             return;
         }
@@ -1007,7 +1007,7 @@ impl App {
                             place
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner())
-                                .to_live(&live);
+                                .go_live(&live);
                         }
                         Ok::<_, Infallible>(Cut::live(r, stopped))
                     }
