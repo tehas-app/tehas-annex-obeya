@@ -4,12 +4,13 @@ use std::time::{Duration, Instant};
 use obeya_port::memory::{Doc, Find, Index as _};
 use obeya_port::store::Shared;
 use obeya_port::store::{
-    Action, Chat, ChatKind, Choices, Command, Draft, Fail as StoreFail, Given, Line, LineData,
-    Queued, RecordData, RecordKind, Removal, Rest, Sent, Speaker, Stale, Use,
+    Action, Chat, ChatKind, Chats, Choices, Command, Draft, Fail as StoreFail, Given, Line,
+    LineData, Queued, RecordData, RecordKind, Records, Refused, Removal, Rest, Sent, Speaker,
+    Stale, StoredDraft, Use,
 };
 use obeya_store::{PERSON_VERSION, Person, SHARED_VERSION, SqliteStore, StoreFailOf};
 
-use crate::common::TestDir;
+use crate::common::{FakeStore, TestDir};
 
 // The adapter's contract test is the one place a test reads or writes the
 // stores' files as SQL. It opens them beside the store's own connection;
@@ -73,6 +74,30 @@ pub(crate) fn newer_store(state: &std::path::Path, shared: bool) {
         .unwrap()
         .pragma_update(None, "user_version", 99)
         .unwrap();
+}
+
+/// A failure play: the write lock on `login`'s file under `state`, held
+/// until it is dropped, so each write to the file waits out its busy time.
+pub(crate) fn write_locked(state: &std::path::Path, login: &str) -> impl Sized + use<> {
+    let c = rusqlite::Connection::open(person_file(state, login)).unwrap();
+    c.execute_batch("BEGIN IMMEDIATE").unwrap();
+    c
+}
+
+/// When the tour was offered to `login`, every row of it, from a file that
+/// SQLite finds whole.
+pub(crate) fn toured_rows(state: &std::path::Path, login: &str) -> Vec<i64> {
+    let c = rusqlite::Connection::open(person_file(state, login)).unwrap();
+    let whole: String = c
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(whole, "ok");
+    c.prepare("SELECT at FROM toured")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
 }
 
 /// A failure play: chat `cid` in `login`'s file has a row that cannot be
@@ -270,6 +295,51 @@ pub(crate) fn shared_cid(root: &std::path::Path) -> Option<String> {
         .unwrap()
 }
 
+/// Every row of every table in each database under `root`, as its table and
+/// its cells, and every file and folder beside them with its size.
+pub(crate) fn everything(root: &std::path::Path) -> Vec<(String, Vec<String>)> {
+    use rusqlite::types::Value;
+    let mut out = Vec::new();
+    let mut folders = vec![root.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            if path.is_dir() {
+                out.push((name, vec!["folder".to_owned()]));
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "db") {
+                let db = rusqlite::Connection::open(&path).unwrap();
+                let tables: Vec<String> = db
+                    .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+                    .unwrap()
+                    .query_map([], |r| r.get(0))
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+                for table in tables {
+                    let sql = format!("SELECT * FROM \"{table}\"");
+                    let mut all = db.prepare(&sql).unwrap();
+                    let columns = all.column_count();
+                    let mut rows = all.query([]).unwrap();
+                    while let Some(row) = rows.next().unwrap() {
+                        let cells = (0..columns).map(|c| match row.get(c).unwrap() {
+                            Value::Text(t) => t,
+                            other => format!("{other:?}"),
+                        });
+                        out.push((format!("{name} {table}"), cells.collect()));
+                    }
+                }
+            } else if !name.ends_with("-wal") && !name.ends_with("-shm") {
+                let size = path.metadata().unwrap().len();
+                out.push((name, vec![format!("{size} bytes")]));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 /// The store answers memory's port in each person's own file (re-homed
 /// from tests/it/memory.rs in OB-77f: these are the adapter's own words
 /// about its index, that a word with FTS syntax in it is only a word,
@@ -424,6 +494,70 @@ fn removing_a_chat_takes_everything_of_it() {
     assert!(p.files("k7m2q9x4a", &["f1".to_owned()]).unwrap().is_empty());
 }
 
+/// The audit's proof, flipped (OB-77g, hard rule 4): with the person's
+/// files folder 0500 the removal cannot take the bytes it is responsible
+/// for, so it says failure and nothing is deleted; a retry after the
+/// folder opens again takes the chat, its rows and its bytes together.
+#[test]
+fn a_removal_that_cannot_take_its_files_fails_and_a_retry_takes_everything() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.add_file("k7m2q9x4a", "f1", "a.txt", "text/plain", b"abc", 5)
+        .unwrap();
+    let files = dir
+        .path()
+        .join("people")
+        .join(obeya_store::key_of("alice"))
+        .join("files");
+    assert!(files.join("f1").is_file());
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(
+        s.remove_chat("alice", "acme", "k7m2q9x4a"),
+        Err(StoreFail::Unwritable)
+    );
+    // The chat, its file's row and its bytes all stand: a removal whose
+    // bytes stay behind says nothing was removed.
+    assert!(p.chat("acme", "k7m2q9x4a").unwrap().is_some());
+    assert_eq!(p.files("k7m2q9x4a", &["f1".to_owned()]).unwrap().len(), 1);
+    assert!(files.join("f1").is_file());
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(s.remove_chat("alice", "acme", "k7m2q9x4a").unwrap().done);
+    assert!(p.chat("acme", "k7m2q9x4a").unwrap().is_none());
+    assert!(!files.join("f1").exists());
+}
+
+/// The same for a clearing (OB-77g): with the person's files folder 0500
+/// the clearing cannot take the bytes, so it says failure and the history
+/// stands; a retry after the folder opens again clears everything, bytes
+/// included.
+#[test]
+fn a_clearing_that_cannot_take_its_files_fails_and_a_retry_clears_it() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.add_chat(&chat("k7m2q9x4b", "beta")).unwrap();
+    p.add_file("k7m2q9x4a", "f1", "a.txt", "text/plain", b"abc", 5)
+        .unwrap();
+    let files = dir
+        .path()
+        .join("people")
+        .join(obeya_store::key_of("alice"))
+        .join("files");
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(s.clear("alice"), Err(StoreFail::Unwritable));
+    // Nothing went: both chats and the bytes stand for a retry.
+    assert_eq!(p.chats("acme").unwrap().len(), 1);
+    assert_eq!(p.chats("beta").unwrap().len(), 1);
+    assert!(files.join("f1").is_file());
+    std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(s.clear("alice").unwrap().done.chats, 2);
+    assert!(p.chats("acme").unwrap().is_empty() && p.chats("beta").unwrap().is_empty());
+    assert!(!files.join("f1").exists());
+}
+
 #[test]
 fn clearing_keeps_anchors_commands_and_the_tour() {
     let dir = TestDir::new();
@@ -431,7 +565,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
     let p = s.person("alice").unwrap();
     let mut c = chat("k7m2q9x4a", "acme");
     c.pinned_at = Some(1);
-    c.draft = Some(Draft {
+    c.draft = Some(StoredDraft::Draft(Draft {
         kind: "idea".into(),
         title: "x".into(),
         body: String::new(),
@@ -440,7 +574,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
         subs: vec![],
         filed: None,
         shaped: None,
-    });
+    }));
     p.add_chat(&c).unwrap();
     p.add_chat(&chat("k7m2q9x4b", "beta")).unwrap();
     p.opened("acme", 431, 1).unwrap();
@@ -707,6 +841,58 @@ fn what_does_not_read_is_kept_as_it_was() {
     let l = p.line("k7m2q9x4a", 1).unwrap().unwrap();
     assert_eq!(l.data.queued, Some(Queued::Waiting));
     assert!(!l.data.unread());
+}
+
+/// Rule 4, the charter's O1: a kept draft whose text does not parse is
+/// kept as it was stored and reads unreadable, never no draft. The chat
+/// still reads, forgets and takes a new draft across it.
+#[test]
+fn a_damaged_draft_is_kept_and_reads_unreadable() {
+    let dir = TestDir::new();
+    let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = s.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    let broken = "{ not json";
+    p.with(|db| {
+        db.execute(
+            "UPDATE chats SET draft = ?1 WHERE cid = 'k7m2q9x4a'",
+            [broken],
+        )
+    })
+    .unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert!(c.draft_unreadable(), "a damaged draft is never no draft");
+    assert_eq!(c.draft(), None, "and its users read it as none");
+    assert_eq!(c.summary(false, false).draft, "unreadable");
+    let kept: Option<String> = p
+        .with(|db| {
+            db.query_row("SELECT draft FROM chats WHERE cid = 'k7m2q9x4a'", [], |r| {
+                r.get(0)
+            })
+        })
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some(broken), "kept as it was stored");
+    // The chat's other reads and writes still work across it.
+    assert_eq!(p.chats("acme").unwrap().len(), 1);
+    s.forget("alice", "acme", "k7m2q9x4a").unwrap();
+    let d = Draft {
+        kind: "idea".into(),
+        title: "x".into(),
+        body: String::new(),
+        epic: None,
+        split: false,
+        subs: vec![],
+        filed: None,
+        shaped: None,
+    };
+    p.set_draft("k7m2q9x4a", Some(&d)).unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert_eq!(c.draft, Some(StoredDraft::Draft(d)));
+    assert_eq!(c.summary(false, false).draft, "open");
+    p.set_draft("k7m2q9x4a", None).unwrap();
+    let c = p.chat("acme", "k7m2q9x4a").unwrap().unwrap();
+    assert_eq!(c.draft, None);
+    assert_eq!(c.summary(false, false).draft, "none");
 }
 
 /// The page is sent a line's data beside its own fields, as stored, without
@@ -1123,7 +1309,7 @@ fn records_are_stored_as_they_always_were() {
     p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
     let given = RecordData::Given(Given::new(431, None, Some(r#"{"says":"Waits on you"}"#)));
     let unread = RecordData::Given(Given::new(431, None, Some("not JSON")));
-    let sent_as = |press: &str, answer: &str, refused: Option<Option<serde_json::Value>>| {
+    let sent_as = |press: &str, answer: &str, refused: Option<Refused>| {
         RecordData::Sent(Sent {
             n: 431,
             press: obeya_core::asks::AsCame::of(serde_json::json!({"kind": press})),
@@ -1131,11 +1317,16 @@ fn records_are_stored_as_they_always_were() {
             refused,
         })
     };
+    // The three states a refusal has: not carried, carried null, and the
+    // JSON text the refusal said.
     let sent = |press: &str, answer: &str, refused: Option<Option<&str>>| {
         sent_as(
             press,
             answer,
-            refused.map(|r| r.map(str::to_owned).map(serde_json::Value::String)),
+            refused.map(|r| match r {
+                Some(text) => Refused::of_sentence(text),
+                None => Refused::carried_null(),
+            }),
         )
     };
     let accepted = sent("retry", "accepted", None);
@@ -1149,9 +1340,7 @@ fn records_are_stored_as_they_always_were() {
     let odd = sent_as(
         "close",
         "refused (409)",
-        Some(Some(
-            serde_json::json!({"why": "busy", "codes": [409, 503]}),
-        )),
+        Refused::of_json(serde_json::json!({"why": "busy", "codes": [409, 503]}).to_string()),
     );
     for (at, data) in [
         (1, &given),
@@ -1244,6 +1433,94 @@ fn records_are_stored_as_they_always_were() {
         ]
     );
     assert_eq!(back[9].kind, RecordKind::Other("later".to_owned()));
+}
+
+/// One sent record for each state a refusal has: no field at all, the
+/// carried null that said no sentence, and a sentence as it was said.
+fn sent_each_state() -> Vec<RecordData> {
+    [
+        None,
+        Some(Refused::carried_null()),
+        Some(Refused::of_sentence("That press does not fit now.")),
+    ]
+    .into_iter()
+    .map(|refused| {
+        RecordData::Sent(Sent {
+            n: 431,
+            press: obeya_core::asks::AsCame::of(serde_json::json!({"kind": "retry"})),
+            answer: if refused.is_none() {
+                "accepted"
+            } else {
+                "refused (409)"
+            }
+            .to_owned(),
+            refused,
+        })
+    })
+    .collect()
+}
+
+/// The three states read back through the typed field: not carried; a
+/// carried null that is no sentence and never the word "null"; and the
+/// sentence, as it was said.
+fn assert_refused_states(sents: &[Sent]) {
+    assert_eq!(sents.len(), 3, "{sents:?}");
+    assert!(
+        sents[0].refused.is_none(),
+        "a field never written is not carried"
+    );
+    let null = sents[1].refused.as_ref().unwrap();
+    assert!(null.is_null(), "the refusal said no sentence, kept as null");
+    assert_eq!(null.sentence(), None, "a carried null is no sentence");
+    let said = sents[2].refused.as_ref().unwrap();
+    assert!(!said.is_null());
+    assert_eq!(said.sentence(), Some("That press does not fit now."));
+}
+
+/// Each state of a refusal round-trips through the real store: the bytes
+/// as they have always been stored, the typed field read back whole, the
+/// carried null answering no sentence rather than quoting "null".
+#[test]
+fn a_refusal_round_trips_through_the_store_as_text() {
+    let dir = TestDir::new();
+    let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = stores.person("alice").unwrap();
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    for (at, data) in (1_i64..).zip(&sent_each_state()) {
+        p.record("k7m2q9x4a", at, data).unwrap();
+    }
+    let sents: Vec<Sent> = p
+        .records("k7m2q9x4a")
+        .unwrap()
+        .into_iter()
+        .map(|r| match r.data {
+            Some(RecordData::Sent(s)) => s,
+            other => panic!("a sent record, not {other:?}"),
+        })
+        .collect();
+    assert_refused_states(&sents);
+}
+
+/// The fake keeps its rows through the same written JSON, so it round-trips
+/// the three states as the real store does.
+#[test]
+fn a_refusal_round_trips_through_the_fake_as_the_store_does() {
+    let dir = TestDir::new();
+    let fake = FakeStore::new(dir.path());
+    fake.add_chat("alice", &chat("k7m2q9x4a", "acme")).unwrap();
+    for (at, data) in (1_i64..).zip(&sent_each_state()) {
+        fake.record("alice", "k7m2q9x4a", at, data).unwrap();
+    }
+    let sents: Vec<Sent> = fake
+        .records("alice", "k7m2q9x4a")
+        .unwrap()
+        .into_iter()
+        .map(|r| match r.data {
+            Some(RecordData::Sent(s)) => s,
+            other => panic!("a sent record, not {other:?}"),
+        })
+        .collect();
+    assert_refused_states(&sents);
 }
 
 /// A use is kept under its word, as it always was, so the uses counted

@@ -13,11 +13,10 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   beside them; the owner took it out on 2026-11-20. The page title is
   "Tehas obeya". Obeya vendors the tehas files itself,
   by a pull step with a manifest, never by hand. Since OB-22 the pin is
-  tehas's signed tag, at the signed beta kit v2.0.0-beta.1 since OB-35
-  (the owner ruling of 2026-11-27: 1.0.0 ships on the latest signed beta
-  kit; 1.0.1 re-pins to the signed v2.0.0), and each beta takes tehas's
-  newest signed tag (A20, D23; before OB-22, one unsigned commit of
-  tehas's v2 branch).
+  tehas's signed tag, at the signed beta kit v2.0.0-beta.1 since OB-35,
+  and each beta takes tehas's newest signed tag (A20, D23; before OB-22,
+  one unsigned commit of tehas's v2 branch). Obeya 1.0.0's kit: D23 (the
+  owner, 2026-11-29).
   Obeya is the Toyota "big room" where people see how the
   work stands, talk it through and decide where it goes. It sits beside
   yokoten, from the same vocabulary.
@@ -925,7 +924,12 @@ found, the dialog says the ticket is not open here.
     state other than off while the setting is off, a wait with no why, a
     mode or state Obeya does not know), is left out of its offer by Obeya's
     server, and the page checks it again. It is never read as on. The
-    presses themselves still read.
+    presses themselves still read. (Corrected 2026-11-30: since #316
+    (beta.3, A6, OB-46) that holds only for a roll that reads but does not
+    hang together. A roll that is there and does not read leaves the
+    offers unread (D33): Obeya's server sends the release presses as null,
+    and the page shows both presses off and says they cannot be read,
+    never on (`Verbatim::plain_presses`, D24).)
   - Industry's roll does not say who prepared a bump: while a factory
     rolls, a bump a person prepared is "prepared" too. Obeya reads
     "prepared" as prepared on its own. Recommended for tehas-industry: send
@@ -1137,8 +1141,13 @@ found, the dialog says the ticket is not open here.
     own store, and only while the setting is on. They go with the chat, and
     with the person's history when they clear it.
   - Only the viewer's own chats are read, never another person's (rule 3).
-    Every string is masked again, with industry's rules: tokens and keys
-    never show, and a field named as a secret is hidden whole. A file is
+    Every string is masked again, with industry's rules: a value that
+    looks secret by the rules (a known token shape, the value of a name
+    that names a secret, an `Authorization` or `Bearer` value, a password
+    in an address) is hidden, and a field named as a secret is hidden
+    whole. The masking does not catch every secret: one the rules do not
+    recognise shows as it came. (Corrected 2026-11-29: this said tokens
+    and keys never show.) A file is
     named with its size, never its body. A chat or record that cannot be
     read stops the output, or says so, never left out in silence.
   - "File as a GitHub ticket" shows in the same dialog only when industry
@@ -1460,7 +1469,17 @@ found, the dialog says the ticket is not open here.
   tehas's signed v2.0.0-alpha.1, pulled with `scripts/tehas.py pull`, from
   OB-22 on, so Obeya's v1.0.0-beta.1 carries it; each later Obeya beta pulls tehas's newest
   signed tag, and the final takes v2.0.0 (OB-35). The pin on one unsigned
-  commit above is the history.
+  commit above is the history. Amended again 2026-11-29 (the owner): the
+  final, Obeya 1.0.0, takes the kit of the tehas release candidate that
+  is current when the final trio is tagged, in place of v2.0.0. This
+  replaces OB-35's ruling of 2026-11-27, that 1.0.0 ships on the latest
+  signed beta kit and 1.0.1 re-pins to the signed v2.0.0, and tehas-8d's
+  reading of 2026-11-29T09:35Z that 1.0.0 takes the signed v2.0.0 kit.
+  From that release candidate to the final, only the pin's tag, commit
+  and hash may change (the `tag`, `commit` and `release` lines of
+  `vendor/tehas/MANIFEST`); the vendored files stay byte for byte the
+  same. A kit file that changed between tehas's release candidate and its
+  final stops the release. No check does this yet: it is done by hand before the final is tagged.
 
 - D24. Industry always offers the release presses on the board's answer,
   so an answer without `release` is one that does not read: both presses
@@ -1641,7 +1660,12 @@ found, the dialog says the ticket is not open here.
   are each always there, null where there is none, and one left out makes
   the list, the board's presses, the view or the piece unreadable. One
   that is there and does not read is read as before: a preview, a roll or
-  a pending as none, a size as the piece's `next`. A close's answer
+  a pending as none, a size as the piece's `next`. (Corrected 2026-11-30:
+  that sentence, kept as it was written, no longer holds since #316
+  (beta.3, A6, OB-46). One that is there and does not read, as one of the
+  wrong type, makes what holds it unreadable: the list, the board's
+  presses, the view or the piece, as one left out does. Null is still
+  none, and a null size still says the piece's `next`.) A close's answer
   carries industry's sentence as `said`, which is text: the view alone is
   unreadable, and Obeya's own "#n is closed as ..." no longer stands in
   for it. A plan applied and a move say industry's `said`, which their

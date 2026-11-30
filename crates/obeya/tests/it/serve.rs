@@ -2,15 +2,15 @@
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStderr, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::common::{KEY, TestDir, good_config};
-use crate::store::newer_store;
+use crate::store::{newer_store, toured_rows, write_locked};
 
 const BIN: &str = env!("CARGO_BIN_EXE_tehas-obeya");
 
@@ -79,7 +79,7 @@ const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secret
           --state    where it keeps the people's chats, mode 0700
           --secrets  the secrets as files: INDUSTRY_GATEWAY_KEY_MILLWRIGHT
           --fixture  the sample world instead of industry, for the oracle
-          --listen   where the fixture listens (default 0.0.0.0:8766)
+          --listen   where the fixture listens (default 127.0.0.1:8766)
           --gateway  with --fixture: the chats and helpers ask this model
                      gateway, in --pool, for --model, with the key in
                      --secrets, instead of the canned answers
@@ -240,15 +240,18 @@ fn serve_real(dir: &Path, state: &Path, listen: Option<&str>) -> Child {
 
 /// `serve --fixture` on `state`, listening at `listen`.
 fn serve_fixture(state: &Path, listen: &str) -> Child {
-    Command::new(BIN)
-        .args(["serve", "--fixture", "--state"])
+    fixture_command(state, listen).spawn().unwrap()
+}
+
+fn fixture_command(state: &Path, listen: &str) -> Command {
+    let mut cmd = Command::new(BIN);
+    cmd.args(["serve", "--fixture", "--state"])
         .arg(state)
         .args(["--listen", listen])
         .env_remove("INDUSTRY_OBEYA_KEY")
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap()
+        .stderr(Stdio::piped());
+    cmd
 }
 
 /// Exit 78 for a store a newer Obeya wrote, shared or a person's, from
@@ -328,32 +331,40 @@ impl Drop for Killed {
 /// `serve --fixture` started on a port of the system's, once it says
 /// where it serves: the child and its address.
 fn serving(state: &Path) -> (Killed, String) {
-    let mut child = Killed(serve_fixture(state, "127.0.0.1:0"));
+    address_of(serve_fixture(state, "127.0.0.1:0"))
+}
+
+/// Once the fixture says where it serves: the child and its address. What
+/// else it says is read and dropped, so its stderr never fills or closes.
+fn address_of(child: Child) -> (Killed, String) {
+    let (child, at, mut err) = said_where(child);
+    std::thread::spawn(move || std::io::copy(&mut err, &mut std::io::sink()));
+    (child, at)
+}
+
+/// Once the fixture says where it serves: the child, its address, and its
+/// stderr, read no further.
+fn said_where(child: Child) -> (Killed, String, BufReader<ChildStderr>) {
+    let mut child = Killed(child);
     // A read blocks, so stderr is read on a thread and the deadline is
     // kept here, where a start that stalls still fails.
-    let err = BufReader::new(child.0.stderr.take().unwrap());
-    let (lines, said) = mpsc::channel();
+    let mut err = BufReader::new(child.0.stderr.take().unwrap());
+    let (found, said) = mpsc::channel();
     std::thread::spawn(move || {
-        for line in err.lines() {
-            let Ok(line) = line else { break };
-            if lines.send(line).is_err() {
-                break;
+        let mut line = String::new();
+        while matches!(err.read_line(&mut line), Ok(n) if n > 0) {
+            if let Some(at) = line.split("the fixture serves http://").nth(1) {
+                let at = at.split('/').next().unwrap().to_owned();
+                let _ = found.send((at, err));
+                return;
             }
+            line.clear();
         }
     });
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match said.recv_timeout(left) {
-            Ok(line) => {
-                if let Some(at) = line.split("the fixture serves http://").nth(1) {
-                    let at = at.split('/').next().unwrap().to_owned();
-                    return (child, at);
-                }
-            }
-            Err(RecvTimeoutError::Timeout) => panic!("the fixture did not start in 20 s"),
-            Err(RecvTimeoutError::Disconnected) => panic!("the fixture ended before it served"),
-        }
+    match said.recv_timeout(Duration::from_secs(20)) {
+        Ok((at, err)) => (child, at, err),
+        Err(RecvTimeoutError::Timeout) => panic!("the fixture did not start in 20 s"),
+        Err(RecvTimeoutError::Disconnected) => panic!("the fixture ended before it served"),
     }
 }
 
@@ -364,6 +375,30 @@ fn terminate(child: &Killed) {
         .status()
         .unwrap();
     assert!(killed.success());
+}
+
+/// The fixture keeps to itself: with no `--listen` it binds the loopback
+/// and answers there, never on every address of the host.
+#[test]
+fn the_fixture_listens_on_the_loopback_by_default() {
+    let dir = TestDir::new();
+    let state = dir.path().join("state");
+    let child = Command::new(BIN)
+        .args(["serve", "--fixture", "--state"])
+        .arg(&state)
+        .env_remove("INDUSTRY_OBEYA_KEY")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (child, at) = address_of(child);
+    assert_eq!(at, "127.0.0.1:8766");
+    let mut conn = TcpStream::connect(&at).expect("the fixture answers on the loopback");
+    conn.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1:8766\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let got = read_until(&mut conn, "HTTP/");
+    assert!(got.starts_with("HTTP/1.1"), "{got}");
+    terminate(&child);
 }
 
 /// Reads from `conn` until what it has read holds `want`, or panics after
@@ -438,7 +473,7 @@ fn a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0() {
 
 /// A page's live stream never ends by itself, so the stop ends it at once:
 /// an open stream does not hold the exit to the grace the other requests
-/// have (10 s).
+/// have (9 s).
 #[test]
 fn an_open_live_stream_does_not_delay_the_stop() {
     let dir = TestDir::new();
@@ -495,7 +530,7 @@ fn a_request_open_at_the_stop_is_answered_before_the_exit() {
 
 /// A request still open when the grace ends is cut, and the serve returns
 /// all the same: however a client holds on, the stop ends well inside
-/// systemd's 90 s. In process, since the program's grace is fixed at 10 s
+/// systemd's 90 s. In process, since the program's grace is fixed at 9 s
 /// and its command line is a frozen contract.
 #[tokio::test]
 async fn a_request_still_open_at_the_grace_is_cut_and_the_serve_returns() {
@@ -504,10 +539,13 @@ async fn a_request_still_open_at_the_grace_is_cut_and_the_serve_returns() {
     let grace = Duration::from_millis(200);
     let (stop, serving, at) = w.serving(grace).await;
     let mut conn = tokio::net::TcpStream::connect(at).await.unwrap();
-    // The body is asked for and never sent: the request stays open.
+    // The body is asked for and never sent: the request stays open. It is
+    // the sign-in's ask, the route that reads a body with no person yet,
+    // the one a stalled client can still hold open.
     conn.write_all(
-        b"POST /health HTTP/1.1\r\nhost: obeya\r\ncontent-length: 2\r\n\
-          expect: 100-continue\r\n\r\n",
+        b"POST /api/session HTTP/1.1\r\nhost: obeya.example.org\r\n\
+          origin: http://obeya.example.org\r\ncontent-type: application/json\r\n\
+          content-length: 2\r\nexpect: 100-continue\r\n\r\n",
     )
     .await
     .unwrap();
@@ -536,4 +574,201 @@ async fn a_request_still_open_at_the_grace_is_cut_and_the_serve_returns() {
         .expect("the connection ended within 20 s")
         .unwrap();
     assert!(rest.is_empty(), "{}", String::from_utf8_lossy(&rest));
+}
+
+/// The kernel function each of the child's threads named `name` waits in.
+fn waits_in(child: &Killed, name: &str) -> Vec<String> {
+    let of = |task: &Path, what: &str| {
+        std::fs::read_to_string(task.join(what))
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    std::fs::read_dir(format!("/proc/{}/task", child.0.id()))
+        .unwrap()
+        .map(|task| task.unwrap().path())
+        .filter(|task| of(task, "comm") == name)
+        .map(|task| of(&task, "wchan"))
+        .collect()
+}
+
+/// Waits until a thread of the child named `name` sleeps on a timer, as
+/// SQLite's busy wait does: all the threads of that name then.
+fn asleep(child: &Killed, name: &str) -> Vec<String> {
+    let deadline = Instant::now() + Duration::from_secs(4);
+    loop {
+        let waits = waits_in(child, name);
+        if waits.iter().any(|w| w == "hrtimer_nanosleep") {
+            return waits;
+        }
+        assert!(Instant::now() < deadline, "no {name} sleeps: {waits:?}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// A fixture whose store work is stuck, and what is held to keep it so.
+struct Stuck {
+    child: Killed,
+    err: BufReader<ChildStderr>,
+    at: String,
+    /// When the tour was offered, before the writes.
+    toured: Vec<i64>,
+    lock: Box<dyn std::any::Any>,
+    state: PathBuf,
+    _conns: Vec<TcpStream>,
+    _dir: TestDir,
+}
+
+/// Four writes to one person's file, whose write lock the test holds. Each
+/// waits 5 s for it, and they take turns on the file's one connection: 20 s
+/// in all. Each request is in its handler before any may write, and a
+/// worker sleeps in its write, none answered, when this returns. With
+/// `one` worker, it is the only worker that sleeps.
+fn stuck(one: bool) -> Stuck {
+    let dir = TestDir::new();
+    let state = dir.path().join("state");
+    let mut cmd = fixture_command(&state, "127.0.0.1:0");
+    cmd.env_remove("TOKIO_WORKER_THREADS");
+    if one {
+        cmd.env("TOKIO_WORKER_THREADS", "1");
+    }
+    let (child, at, err) = said_where(cmd.spawn().unwrap());
+    let toured = toured_rows(&state, obeya::fixture::LOGIN);
+    let lock = Box::new(write_locked(&state, obeya::fixture::LOGIN));
+    let mut conns: Vec<TcpStream> = (0..4)
+        .map(|_| {
+            let mut conn = TcpStream::connect(&at).unwrap();
+            write!(
+                conn,
+                "POST /api/f/{}/toured HTTP/1.1\r\nhost: {at}\r\norigin: http://{at}\r\n\
+                 content-type: application/json\r\ncontent-length: 2\r\n\
+                 expect: 100-continue\r\n\r\n",
+                obeya::fixture::FACTORY
+            )
+            .unwrap();
+            read_until(&mut conn, "100 Continue\r\n\r\n");
+            conn
+        })
+        .collect();
+    for conn in &mut conns {
+        conn.write_all(b"{}").unwrap();
+    }
+    let workers = asleep(&child, "tokio-rt-worker");
+    if one {
+        assert_eq!(workers, ["hrtimer_nanosleep"], "the only worker sleeps");
+    }
+    for conn in &mut conns {
+        conn.set_nonblocking(true).unwrap();
+        let answer = conn.read(&mut [0; 64]);
+        let none = answer.expect_err("a write was answered").kind();
+        assert_eq!(none, std::io::ErrorKind::WouldBlock);
+    }
+    Stuck {
+        child,
+        err,
+        at,
+        toured,
+        lock,
+        state,
+        _conns: conns,
+        _dir: dir,
+    }
+}
+
+/// A stop of stuck work exits 0 within 10.0 s of just before its SIGTERM,
+/// and not before the grace is over. It is waited for far longer than that,
+/// so one that takes too long fails by its time.
+fn stopped_in_time(child: &mut Killed, and_then: impl FnOnce(&Killed)) {
+    let asked = Instant::now();
+    terminate(child);
+    and_then(child);
+    let status = loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            break status;
+        }
+        let waited = asked.elapsed();
+        assert!(waited < Duration::from_secs(90), "no exit in 90 s");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let took = asked.elapsed();
+    println!("the stop took {took:?}: {status}");
+    assert_eq!(status.code(), Some(0), "{status}");
+    assert!(took <= Duration::from_secs(10), "the stop took {took:?}");
+    assert!(took >= Duration::from_secs(9), "the stop took {took:?}");
+}
+
+/// A stop whose work never yields ends within 10 s, and a second SIGTERM
+/// does not move its end. It says nothing.
+#[test]
+fn a_stop_with_its_work_stuck_is_0_within_10_s() {
+    let mut s = stuck(false);
+    let at = s.at.clone();
+    stopped_in_time(&mut s.child, |child| {
+        refused(&at);
+        terminate(child);
+    });
+    let mut said = String::new();
+    s.err.read_to_string(&mut said).unwrap();
+    assert_eq!(said, "");
+}
+
+/// The same with one worker, stuck before the SIGTERM: then nothing of the
+/// app's own runtime hears it or keeps its time. The stores are left as a
+/// crash leaves them, and open again: the file is whole, and a write that
+/// waited has changed nothing.
+#[test]
+fn a_stop_with_its_only_worker_stuck_is_0_within_10_s() {
+    let mut s = stuck(true);
+    stopped_in_time(&mut s.child, |_| {});
+    let wal = s.state.join("obeya.db-wal");
+    assert!(wal.exists(), "the shared file was closed");
+    drop(s.lock);
+    assert_eq!(toured_rows(&s.state, obeya::fixture::LOGIN), s.toured);
+    let (mut child, _) = serving(&s.state);
+    terminate(&child);
+    assert_eq!(exited(&mut child).code(), Some(0));
+    assert!(!wal.exists(), "the next stop closed the shared file");
+}
+
+/// The same with the program's own stderr a full pipe that nobody reads:
+/// the stop does not wait for it.
+#[test]
+fn a_full_stderr_does_not_hold_up_a_stuck_stop() {
+    let mut s = stuck(true);
+    // The same pipe, opened again so that this end alone never blocks
+    // (O_NONBLOCK): when it takes not one more byte, it is full.
+    let mut end = std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(0o4000)
+        .open(format!("/proc/{}/fd/2", s.child.0.id()))
+        .unwrap();
+    let full = |end: &mut std::fs::File| {
+        end.write(b"x").map_err(|e| e.kind()) == Err(std::io::ErrorKind::WouldBlock)
+    };
+    while !full(&mut end) {}
+    stopped_in_time(&mut s.child, |_| {});
+    assert!(full(&mut end), "the pipe was read");
+    drop(s.err);
+}
+
+/// A stop while Obeya starts, its stores not yet open, is a stop too: once
+/// they open, the serve ends at once, with 0. The main thread waits for a
+/// lock on a person's file, after its SIGTERM handler is set.
+#[test]
+fn a_stop_while_it_starts_is_0() {
+    let dir = TestDir::new();
+    let state = dir.path().join("state");
+    let (mut child, _) = serving(&state);
+    terminate(&child);
+    assert_eq!(exited(&mut child).code(), Some(0));
+    let lock = write_locked(&state, obeya::fixture::LOGIN);
+    let mut child = Killed(serve_fixture(&state, "127.0.0.1:0"));
+    asleep(&child, "tehas-obeya");
+    terminate(&child);
+    drop(lock);
+    let asked = Instant::now();
+    let status = exited(&mut child);
+    assert_eq!(status.code(), Some(0), "{status}");
+    let took = asked.elapsed();
+    assert!(took < Duration::from_secs(5), "the stop took {took:?}");
 }

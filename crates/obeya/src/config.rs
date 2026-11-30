@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use obeya_adapters::origin::{authority, host};
+use obeya_adapters::origin::{authority, host, host_port, names_default_port, url_authority};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -76,7 +76,9 @@ pub enum MemoryKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkshopReach {
-    /// Where the workshop is reached from Obeya's host.
+    /// Where the workshop is reached from Obeya's host. http only: the
+    /// industry client speaks no TLS, so an https address is refused by
+    /// the check below rather than fail every call.
     pub url: String,
     /// The landing site's origin, `[workshop] url`, sent as `Host`.
     pub landing: String,
@@ -120,15 +122,13 @@ fn is_model(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b".:_/-".contains(&b))
 }
 
-/// An http(s) URL with a host, and no user, query or fragment.
+/// An http(s) URL with a host, and no user, query or fragment. The
+/// origin's parts come from the adapter's one reading; only the rules
+/// that make an origin acceptable sit here (R1, OB-77g).
 pub fn is_server_url(s: &str) -> bool {
-    let Some(rest) = s
-        .strip_prefix("https://")
-        .or_else(|| s.strip_prefix("http://"))
-    else {
+    let Some(authority) = url_authority(s) else {
         return false;
     };
-    let authority = rest.split('/').next().unwrap_or("");
     !authority.is_empty()
         && !authority.contains('@')
         && !s.contains('?')
@@ -136,35 +136,24 @@ pub fn is_server_url(s: &str) -> bool {
         && !s.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// The host of origin `s`, when it is an http(s) origin whose port, if
+/// any, is a plain whole port. The reading of the parts is the adapter's;
+/// the rules are these.
 fn origin_host(s: &str) -> Option<&str> {
-    let rest = s
-        .strip_prefix("https://")
-        .or_else(|| s.strip_prefix("http://"))?;
-    match rest.split_once(':') {
-        Some((host, port)) => {
-            let whole = !port.starts_with('0') && port.bytes().all(|b| b.is_ascii_digit());
-            (whole && port.parse::<u16>().is_ok_and(|p| p != 0)).then_some(host)
-        }
-        None => Some(rest),
-    }
+    let (host, port) = host_port(s)?;
+    let named = port.is_none_or(|p| {
+        !p.is_empty()
+            && !p.starts_with('0')
+            && p.bytes().all(|b| b.is_ascii_digit())
+            && p.parse::<u16>().is_ok_and(|p| p != 0)
+    });
+    named.then_some(host)
 }
 
 /// An origin as a browser writes it: http or https, a host of lowercase
 /// labels, and a port if any. Nothing else.
 pub fn is_origin(s: &str) -> bool {
     origin_host(s).is_some_and(|h| !h.is_empty() && h.len() <= 253 && h.split('.').all(is_name))
-}
-
-/// Whether origin `s` names its scheme's own port, which a browser leaves
-/// out of `location.origin`.
-fn has_default_port(s: &str) -> bool {
-    let Some((scheme, rest)) = s.split_once("://") else {
-        return false;
-    };
-    matches!(
-        (scheme, rest.rsplit_once(':').map(|(_, p)| p)),
-        ("http", Some("80")) | ("https", Some("443"))
-    )
 }
 
 /// The stage words of a pre-release, as industry names its alphas, betas
@@ -206,7 +195,7 @@ pub fn problems(c: &Config) -> Vec<String> {
     check(o.listen.port() != 0, "obeya listen has no port");
     check(is_origin(&o.url), "obeya url is not an origin");
     check(
-        !has_default_port(&o.url),
+        !names_default_port(&o.url),
         "obeya url names its scheme's default port, which a browser leaves out",
     );
     check(is_model(&o.model), "obeya model is not a model id");
@@ -222,6 +211,10 @@ pub fn problems(c: &Config) -> Vec<String> {
     check(
         is_server_url(&c.workshop.url),
         "workshop url is not an http(s) URL without a user or a query",
+    );
+    check(
+        !c.workshop.url.starts_with("https://"),
+        "workshop url is https, which is not supported yet: the workshop address must be http",
     );
     check(
         is_origin(&c.workshop.landing) && authority(&c.workshop.landing).is_some(),

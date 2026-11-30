@@ -945,6 +945,103 @@ async fn a_draft_is_filed_with_the_ticked_sub_tickets() {
     assert_eq!(again.status, 409);
 }
 
+/// Rule 4, the charter's O1: a kept draft whose row does not parse is kept
+/// and says it is unreadable, never a silent empty draft. Its presses and
+/// its change answer as they do with no draft; the broken text is never
+/// sent; and a draft asked for again replaces the row (OB-73).
+#[tokio::test]
+async fn a_damaged_draft_is_unreadable_and_answers_as_none() {
+    let (w, c) = signed_in().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.push(calls(
+        "Here is the draft.",
+        &[(
+            "draft_ticket",
+            json!({"kind": "idea", "title": "Search box", "body": "Find tickets.", "subs": []}),
+        )],
+    ));
+    w.model.says("Here is the draft.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "A search box", "files": [], "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["chat"]["draft"], "open");
+    let broken = "{ not json";
+    w.store.corrupt_draft("alice", &cid, broken);
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(
+        got["chat"]["draft"], "unreadable",
+        "a damaged draft is never a silent none"
+    );
+    assert!(
+        !got.to_string().contains(broken),
+        "the broken text is never sent to the page"
+    );
+    let v = version(&got);
+    let r = w
+        .call(
+            Method::PATCH,
+            &format!("{F}/chats/{cid}/draft"),
+            Some(json!({"split": false, "version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(r.body["error"], "There is no draft to change in this chat.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(r.body["error"], "There is nothing to file in this chat.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/keep"),
+            Some(json!({"version": v})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(r.body["error"], "There is no draft to keep in this chat.");
+    // The person asks again: the turn runs without the draft it cannot
+    // read, and a draft kept again replaces the unreadable row.
+    w.model.push(calls(
+        "Here is a new draft.",
+        &[(
+            "draft_ticket",
+            json!({"kind": "idea", "title": "Print button", "body": "Print.", "subs": []}),
+        )],
+    ));
+    w.model.says("Here is a new draft.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Draft it again", "files": [], "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let again = chat(&w, &c, &cid).await;
+    assert_eq!(again["chat"]["draft"], "open", "the new draft replaced it");
+    let cards: Vec<&Value> = again["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["draft"].is_object())
+        .collect();
+    assert_eq!(cards.last().unwrap()["draft"]["title"], "Print button");
+}
+
 /// Industry filed it, so the person is answered as filed even when Obeya
 /// cannot keep the filed mark, the draft line or the note. Each write not
 /// kept is said in the log. The draft then shows as unfiled, and a second
@@ -2087,7 +2184,13 @@ pub(crate) struct Live {
 
 /// A live stream of `w`'s factory acme for cookie `c`, past its hello.
 pub(crate) async fn stream(w: &World, c: &str) -> Live {
-    use http_body_util::BodyExt as _;
+    let mut live = connect(w, c).await;
+    hello(&mut live).await;
+    live
+}
+
+/// A live stream of `w`'s factory acme for cookie `c`, its hello not read.
+pub(crate) async fn connect(w: &World, c: &str) -> Live {
     let req = hyper::Request::builder()
         .uri(format!("{F}/live"))
         .header("cookie", c)
@@ -2095,10 +2198,15 @@ pub(crate) async fn stream(w: &World, c: &str) -> Live {
         .unwrap();
     let r = std::sync::Arc::clone(&w.app).handle(req).await;
     assert_eq!(r.status(), 200);
-    let mut live = Live {
+    Live {
         body: r.into_body(),
         frames: crate::common::Frames::default(),
-    };
+    }
+}
+
+/// Reads the hello, which a live stream says first.
+pub(crate) async fn hello(live: &mut Live) {
+    use http_body_util::BodyExt as _;
     let first = live
         .body
         .frame()
@@ -2110,7 +2218,6 @@ pub(crate) async fn stream(w: &World, c: &str) -> Live {
     let hello = live.frames.read(&first);
     assert_eq!(hello.len(), 1, "{hello:?}");
     assert_eq!(hello[0].event, "hello");
-    live
 }
 
 /// The events the stream says until it ends or is quiet for a second; and
@@ -3731,7 +3838,7 @@ async fn read_to(
 
 /// The events the stream says up to and with the first that `until` holds
 /// for. Not told within thirty seconds is a failure.
-async fn told(
+pub(crate) async fn told(
     live: &mut Live,
     until: impl Fn(&crate::common::Heard) -> bool,
 ) -> Vec<crate::common::Heard> {
@@ -3742,14 +3849,17 @@ async fn told(
 }
 
 /// What the stream says in `span`, as it comes.
-async fn said_in(live: &mut Live, span: std::time::Duration) -> Vec<crate::common::Heard> {
+pub(crate) async fn said_in(
+    live: &mut Live,
+    span: std::time::Duration,
+) -> Vec<crate::common::Heard> {
     read_to(live, tokio::time::Instant::now() + span, |_| false)
         .await
         .0
 }
 
 /// What the stream said of industry's reach, in order.
-fn reaches(said: &[crate::common::Heard]) -> Vec<String> {
+pub(crate) fn reaches(said: &[crate::common::Heard]) -> Vec<String> {
     said.iter()
         .filter(|e| e.event == "reach")
         .map(|e| e.data["error"].as_str().unwrap_or("?").to_owned())

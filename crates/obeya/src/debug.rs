@@ -5,17 +5,27 @@
 //! a file is named with its size, never its body. Only the chats handed in
 //! are read, and the route hands in the viewer's own (AGENTS rule 3). Pure.
 
-use obeya_core::answers::{Fields, Flow, FlowEvent};
+use obeya_core::answers::{Fields, Flow, FlowEvent, FlowKind, FlowParts};
 use obeya_core::bridge::rfc3339;
 use obeya_port::store::{Line, Record, RecordKind, Speaker};
 
 use crate::mask::{HIDDEN, mask_secrets, names_secret};
+
+/// What an event is: industry's, by the kind its answer read (the answer
+/// names industry's kind words, not this file), or Obeya's own, by the
+/// word it wrote for its record.
+#[derive(Clone, Debug, PartialEq)]
+enum What {
+    Flow(FlowKind),
+    Own(String),
+}
 
 /// What a debug event holds, in the order it is written: industry's fields
 /// as they came, or the ones Obeya kept. A kind Obeya does not know keeps
 /// its fields whole, and the line says them as JSON.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
+    what: What,
     f: Fields,
 }
 
@@ -33,10 +43,13 @@ impl Event {
         let mut f = Fields::default();
         f.set("at", &e.at);
         f.set("who", &e.who);
-        f.set("kind", &e.kind);
+        f.set("kind", &e.kind.word());
         f.extend(e.rest());
         f.set("source", &"industry");
-        Event { f }
+        Event {
+            what: What::Flow(e.kind.clone()),
+            f,
+        }
     }
 
     /// Obeya's own event: what it holds first, then its time, who, kind
@@ -46,7 +59,10 @@ impl Event {
         f.set("who", &who);
         f.set("kind", &kind);
         f.set("source", &"obeya");
-        Event { f }
+        Event {
+            what: What::Own(kind.to_owned()),
+            f,
+        }
     }
 
     /// The time, to the second in UTC, as the output sorts on it.
@@ -207,121 +223,127 @@ fn line(e: &Event) -> String {
             .unwrap_or_default();
     let mut head = format!("{at} {who} ");
     let mut more: Vec<String> = Vec::new();
-    match kind {
-        "label" => head.push_str(&format!(
-            "label {} {}",
-            e.f.plain("action"),
-            e.f.plain("label")
-        )),
-        "state" => {
-            head.push_str(&format!(
-                "state from {} to {}, read from {}",
-                e.f.plain("from"),
-                e.f.plain("to"),
-                e.f.plain("read_from")
-            ));
-            if let Some(s) = e.f.text("says") {
-                more.push(s.to_owned());
-            }
+    // Industry's fields come as the parts of their kind, read here from
+    // the masked event and never kept, so they are masked too. Obeya's own
+    // events and a flow kind it does not know have none, and fall to the
+    // words the output has always matched on its own records.
+    let parts = match &e.what {
+        What::Flow(kind) => kind.parts(&e.f),
+        What::Own(_) => None,
+    };
+    match parts {
+        Some(FlowParts::Label { action, label }) => {
+            head.push_str(&format!("label {action} {label}"));
         }
-        "state_now" => head.push_str(&format!("state now {}", e.f.plain("state"))),
-        "comment" => {
-            head.push_str(&format!(
-                "comment {}{} {}",
-                e.f.plain("id"),
-                if e.f.truthy("by_bot") { " (bot)" } else { "" },
-                e.f.plain("url")
-            ));
-            more.push(e.f.plain("body"));
+        Some(FlowParts::State {
+            from,
+            to,
+            read_from,
+            says,
+        }) => {
+            head.push_str(&format!("state from {from} to {to}, read from {read_from}"));
+            more.extend(says);
         }
-        "press" => {
+        Some(FlowParts::StateNow { state }) => head.push_str(&format!("state now {state}")),
+        Some(FlowParts::Comment {
+            id,
+            by_bot,
+            url,
+            body,
+        }) => {
+            let bot = if by_bot { " (bot)" } else { "" };
+            head.push_str(&format!("comment {id}{bot} {url}"));
+            more.push(body);
+        }
+        Some(FlowParts::Press {
+            press_kind,
+            choice,
+            words,
+            wrote,
+            refused,
+        }) => {
             head.push_str("press");
-            for k in ["press_kind", "choice"] {
-                if e.f.present(k) {
-                    head.push_str(&format!(" {k} {}", e.f.plain(k)));
+            for p in [press_kind, choice].into_iter().flatten() {
+                head.push_str(&format!(" {} {}", p.name, p.says));
+            }
+            more.push(words);
+            more.extend(wrote.map(|w| format!("wrote {} {}", w.what, w.url)));
+            more.extend(refused.map(|r| format!("refused: {r}")));
+        }
+        Some(FlowParts::Factory {
+            turn,
+            from,
+            started,
+            ended,
+            input,
+            plan_line,
+        }) => {
+            head.push_str(&format!(
+                "factory turn {turn} ({from}), started {started}, ended {ended}"
+            ));
+            more.extend(input.map(|i| format!("input: {i}")));
+            more.push(format!("plan line: {plan_line}"));
+        }
+        None => match kind {
+            "message" => {
+                head.push_str(&format!("message{chat}"));
+                more.push(e.f.plain("text"));
+                if let Some(files) = e.f.array("files") {
+                    for f in files {
+                        more.push(format!(
+                            "file {} ({} bytes)",
+                            f.plain("name"),
+                            f.plain("size")
+                        ));
+                    }
                 }
             }
-            more.push(e.f.plain("words"));
-            if e.f.is_object("wrote")
-                && let Some(w) = e.f.get("wrote")
-            {
-                more.push(format!("wrote {} {}", w.plain("what"), w.plain("url")));
-            }
-            if e.f.present("refused") {
-                more.push(format!("refused: {}", e.f.plain("refused")));
-            }
-        }
-        "factory" => {
-            head.push_str(&format!(
-                "factory turn {} ({}), started {}, ended {}",
-                e.f.plain("turn"),
-                e.f.plain("from"),
-                e.f.plain("started"),
-                e.f.plain("ended")
-            ));
-            if e.f.present("input") {
-                more.push(format!("input: {}", e.f.plain("input")));
-            }
-            more.push(format!("plan line: {}", e.f.json_of("plan_line")));
-        }
-        "message" => {
-            head.push_str(&format!("message{chat}"));
-            more.push(e.f.plain("text"));
-            if let Some(files) = e.f.array("files") {
-                for f in files {
+            "reply" => {
+                head.push_str(&format!("reply{chat}"));
+                more.push(e.f.plain("text"));
+                if let Some(o) = e.f.array("offered") {
                     more.push(format!(
-                        "file {} ({} bytes)",
-                        f.plain("name"),
-                        f.plain("size")
+                        "offered: {}",
+                        o.iter()
+                            .map(Fields::plain_it)
+                            .collect::<Vec<_>>()
+                            .join(" / ")
                     ));
+                    more.push(format!("chosen: {}", e.f.plain("chosen")));
                 }
             }
-        }
-        "reply" => {
-            head.push_str(&format!("reply{chat}"));
-            more.push(e.f.plain("text"));
-            if let Some(o) = e.f.array("offered") {
-                more.push(format!(
-                    "offered: {}",
-                    o.iter()
-                        .map(Fields::plain_it)
-                        .collect::<Vec<_>>()
-                        .join(" / ")
+            "note" | "status" => {
+                head.push_str(&format!("{kind}{chat}"));
+                more.push(e.f.plain("text"));
+                if e.f.is_object("status") {
+                    more.push(format!("status: {}", e.f.json_of("status")));
+                }
+            }
+            RecordKind::GIVEN => {
+                head.push_str(&format!(
+                    "given to the helper{chat}, about #{}",
+                    e.f.plain("n")
                 ));
-                more.push(format!("chosen: {}", e.f.plain("chosen")));
+                more.push(e.f.json_of("state"));
+                if e.f.present("row") {
+                    more.push(format!("row: {}", e.f.json_of("row")));
+                }
             }
-        }
-        "note" | "status" => {
-            head.push_str(&format!("{kind}{chat}"));
-            more.push(e.f.plain("text"));
-            if e.f.is_object("status") {
-                more.push(format!("status: {}", e.f.json_of("status")));
+            RecordKind::SENT => {
+                head.push_str(&format!("press sent{chat}, on #{}", e.f.plain("n")));
+                more.push(e.f.json_of("press"));
+                more.push(format!("answer: {}", e.f.plain("answer")));
+                if e.f.present("refused") {
+                    more.push(format!("refused: {}", e.f.plain("refused")));
+                }
             }
-        }
-        RecordKind::GIVEN => {
-            head.push_str(&format!(
-                "given to the helper{chat}, about #{}",
-                e.f.plain("n")
-            ));
-            more.push(e.f.json_of("state"));
-            if e.f.present("row") {
-                more.push(format!("row: {}", e.f.json_of("row")));
+            _ => {
+                let mut rest = e.f.clone();
+                rest.drop_keys(&["at", "who", "kind", "source", "chat"]);
+                head.push_str(&format!("{kind}{chat}"));
+                more.push(rest.json());
             }
-        }
-        RecordKind::SENT => {
-            head.push_str(&format!("press sent{chat}, on #{}", e.f.plain("n")));
-            more.push(e.f.json_of("press"));
-            more.push(format!("answer: {}", e.f.plain("answer")));
-            if e.f.present("refused") {
-                more.push(format!("refused: {}", e.f.plain("refused")));
-            }
-        }
-        _ => {
-            let mut rest = e.f.clone();
-            rest.drop_keys(&["at", "who", "kind", "source", "chat"]);
-            head.push_str(&format!("{kind}{chat}"));
-            more.push(rest.json());
-        }
+        },
     }
     // A record Obeya kept but cannot read now says so, never guessed at.
     if e.f.truthy("unread") {

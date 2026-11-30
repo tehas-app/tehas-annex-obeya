@@ -189,6 +189,9 @@ export type LineView = {
 export type ChatModel = {
   mode: "missing" | "loading" | "hello" | "chat"; busy: boolean; found: number | null; cid: string; helper: string;
   hello?: Hello; topic?: Topic; progress: Progress | null; progressOf: number | null; lines: LineView[];
+  // The plain words the chat says when its kept draft does not read
+  // (OB-73). The text of the draft is never among them.
+  draftUnread?: string | null;
 };
 // The presses of what the chat is about, drawn under the box
 // (obeya-chat.model.js, presses): a ticket's, or an epic's (`epic: true`).

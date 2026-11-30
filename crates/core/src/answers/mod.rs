@@ -7,22 +7,27 @@
 //! The samples in `tests/industry-samples/` are industry's own answers, made
 //! by its tests; Obeya's tests parse every one of them through these types.
 
-pub mod console;
-pub mod fields;
-pub mod flow;
-pub mod hints;
-pub mod list;
-pub mod moves;
-pub mod offers;
-pub mod plan;
-pub mod presses;
-pub mod releases;
-pub mod report;
-pub mod skills;
-pub mod small;
-pub mod ticket;
-pub mod view;
-pub mod wire;
+// Each answer item is reachable by one public path only: the flat
+// `answers::X` face the whole codebase already uses (OB-77g, R1 and R5).
+// The modules are private and their items are re-exported here; the files
+// are how this module is kept readable, not paths of their own. Serde
+// does not read paths, so the wire shape is untouched by this.
+mod console;
+mod fields;
+mod flow;
+mod hints;
+mod list;
+mod moves;
+mod offers;
+mod plan;
+mod presses;
+mod releases;
+mod report;
+mod skills;
+mod small;
+mod ticket;
+mod view;
+mod wire;
 
 pub use console::*;
 pub use fields::*;
@@ -202,5 +207,39 @@ mod tests {
         assert_eq!(f.plain("list"), "[1]", "anything else as its JSON");
         assert_eq!(f.plain("nul"), "none");
         assert_eq!(f.plain("missing"), "none");
+    }
+
+    #[test]
+    fn a_flow_kinds_parts_are_read_from_the_fields_handed_in() {
+        let mut f = Fields::parse(
+            r#"{"press_kind":"answer","choice":null,"words":["raw"],"wrote":{"what":"comment"},"refused":7}"#,
+        );
+        let press = |words: &str| {
+            Some(FlowParts::Press {
+                press_kind: Some(NamedPart {
+                    name: "press_kind",
+                    says: "answer".to_owned(),
+                }),
+                choice: None,
+                words: words.to_owned(),
+                wrote: Some(WrotePart {
+                    what: "comment".to_owned(),
+                    url: "none".to_owned(),
+                }),
+                refused: Some("7".to_owned()),
+            })
+        };
+        assert_eq!(FlowKind::Press.parts(&f), press(r#"["raw"]"#));
+        // Read again each time, so masked fields give masked parts.
+        f.mask(&|_| false, "", &|s| s.replace("raw", "x"));
+        assert_eq!(FlowKind::Press.parts(&f), press(r#"["x"]"#));
+        // Fields of another kind are not read, and none of an unknown one.
+        assert_eq!(
+            FlowKind::StateNow.parts(&f),
+            Some(FlowParts::StateNow {
+                state: "none".to_owned()
+            })
+        );
+        assert_eq!(FlowKind::of("moved").parts(&f), None);
     }
 }

@@ -12,6 +12,8 @@ use http_body_util::BodyExt as _;
 use hyper::{Response, StatusCode};
 use serde::Serialize;
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio::time::{Instant, MissedTickBehavior};
 
 use super::requests::{CloseAsk, PressAsk};
 use super::{App, Out, Who, error, store_failed};
@@ -27,10 +29,10 @@ use obeya_core::decide::news;
 use obeya_core::decide::releases::Slot;
 use obeya_core::decide::state::Stage;
 use obeya_core::outcomes::{Down, Fail, Why};
-use obeya_port::industry::On;
+use obeya_port::industry::{Asker, Feed, Link, On, Said};
 use obeya_port::store::{
     Act, Action, Chat, ChatKind, Choice, Choices, Command, EditState, Internal, Line, LineData,
-    Pressed, Queued, RecordData, Sent, Speaker, Status,
+    Pressed, Queued, RecordData, Refused, Sent, Speaker, Status,
 };
 
 /// What the helper says when the person's own store cannot be read: never
@@ -709,7 +711,8 @@ pub(super) async fn press(
             let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
             (
                 format!("refused ({})", parts.status.as_u16()),
-                said.get("error").cloned().map(Some),
+                said.get("error")
+                    .and_then(|e| Refused::of_json(e.to_string())),
                 Err(Response::from_parts(parts, super::body(bytes))),
             )
         }
@@ -751,7 +754,10 @@ async fn press_sent(
             let Some(text) = act.text.as_deref().and_then(decide::blueprint::reply_of) else {
                 return Err(error(
                     StatusCode::BAD_REQUEST,
-                    "A reply to the planner is 1 to 4000 characters.",
+                    &format!(
+                        "A reply to the planner is 1 to {} characters.",
+                        decide::blueprint::REPLY_MAX
+                    ),
                 ));
             };
             Some(Press::Reply { text })
@@ -857,7 +863,7 @@ async fn answer_press(
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
-                "There is no such open ticket here.",
+                decide::text::NO_SUCH_OPEN_TICKET,
             ));
         }
         Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
@@ -950,7 +956,7 @@ fn press_refused(app: &App, who: &Who, f: Fail) -> Response<Out> {
                 StatusCode::CONFLICT,
                 &r.sentence_or("That press is not allowed now."),
             ),
-            Why::Missing => error(StatusCode::NOT_FOUND, "There is no such open ticket here."),
+            Why::Missing => error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
             _ => error(StatusCode::BAD_GATEWAY, super::DOWN),
         },
         Fail::Unreadable => error(StatusCode::BAD_GATEWAY, super::DOWN),
@@ -1056,7 +1062,7 @@ async fn add_text(
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
-                "There is no such open ticket here.",
+                decide::text::NO_SUCH_OPEN_TICKET,
             ));
         }
         Err(Fail::Refused(_) | Fail::Unreadable) => {
@@ -1129,7 +1135,7 @@ async fn change_text(
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
-                "There is no such open ticket here.",
+                decide::text::NO_SUCH_OPEN_TICKET,
             ));
         }
         Err(Fail::Refused(_) | Fail::Unreadable) => {
@@ -1176,7 +1182,7 @@ async fn change_text(
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
             return Err(error(
                 StatusCode::NOT_FOUND,
-                "There is no such open ticket here.",
+                decide::text::NO_SUCH_OPEN_TICKET,
             ));
         }
         Err(Fail::Refused(_) | Fail::Unreadable) => {
@@ -1771,16 +1777,6 @@ fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
     }
 }
 
-fn signed_out(app: &App, login: &str, factory: &str) {
-    app.hub.to_person(
-        login,
-        factory,
-        News::SessionEnded {
-            error: super::SIGN_IN,
-        },
-    );
-}
-
 /// One hint from industry, acted on. False when the session is over.
 async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint) -> bool {
     match h {
@@ -1813,149 +1809,199 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
     true
 }
 
-/// The first wait before industry's stream is asked again.
-const FIRST_WAIT: Duration = Duration::from_secs(1);
-
-/// How long an ask of industry's stream may go unanswered before the pages
-/// are told it is out of reach. Longer than the first wait, so industry
-/// slow but well does not flicker the note.
-const HANG: Duration = Duration::from_secs(4);
-
-/// How long industry's stream must stay open before it counts as back: the
-/// pages are told so and the waits begin again. One that opens and drops
-/// before that is asked again after the waits, and a run of such ones is
-/// told as out of reach once it has gone on for `HANG` (`decide::reach`).
-const STEADY: Duration = Duration::from_secs(10);
+/// How long the upstream waits between its checks that the person still
+/// has a page open: on its own time while a stream is open, and after each
+/// thing the adapter says while none is.
+const KEEPALIVE: Duration = Duration::from_secs(15);
 
 /// Why `upstream` ended.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Ended {
     /// No page of the person listens.
     Idle,
-    /// For good: the session is over, and the pages were told to sign in.
+    /// No session was left to ask as. `App::upstream` looks again, and
+    /// tells the pages only if there is still none.
     SignedOut,
     /// For good: the person may no longer read the factory.
     NotReader,
 }
 
 /// Industry's stream for one factory and person, while the person has a
-/// page open: each hint read again and passed on. While it cannot be
-/// reached it is asked again, each wait twice the last, and the person's
-/// pages are told so before the first wait, or once an ask has gone
-/// unanswered for `HANG`, or once connections that each dropped before
-/// `STEADY` have gone on for `HANG`, and again once one has stayed open for
-/// `STEADY`: back is told only then, never as this ends. It says why it
-/// ended.
+/// page open: each hint read again and passed on. The stream itself is
+/// kept up by the industry adapter (`obeya_port::industry::Stream`, R6):
+/// it is asked again after the adapter's waits while industry cannot be
+/// reached, and the person's pages are told of the stream going out of
+/// reach before the first wait, once an ask has gone unanswered for the
+/// adapter's hang, or once connections that each dropped before the
+/// steady time have gone on for it, and of its coming back once one has
+/// stayed open for the steady time: back is told only then, never as
+/// this ends. It says only why it ended, to `App::upstream`, and tells no
+/// page to sign in.
 pub(super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ended {
-    let mut backoff = FIRST_WAIT;
-    let start = tokio::time::Instant::now();
-    let mut drops = decide::reach::Drops::default();
+    let asker = Arc::new(Asking {
+        app: Arc::clone(app),
+        login: login.to_owned(),
+    });
+    let mut feed = app.stream.keep(asker, factory).await;
     loop {
-        if app.hub.listening(login) == 0 {
-            return Ended::Idle;
-        }
-        let Some(session) = app.session_of(login) else {
-            signed_out(app, login, factory);
-            return Ended::SignedOut;
-        };
-        let on = On {
-            session: &session,
-            factory,
-        };
-        // An ask that hangs, as when industry takes the connection and never
-        // answers, is told as out of reach once `HANG` has passed.
-        let ask = app.industry.hints(on);
-        tokio::pin!(ask);
-        let answered = tokio::select! {
-            a = &mut ask => a,
-            () = tokio::time::sleep(HANG) => {
-                app.reach(factory, login, false);
-                ask.await
-            }
-        };
-        match answered {
-            Err(Down::SignIn) => {
-                app.sessions.end_industry(&session);
-                signed_out(app, login, factory);
-                return Ended::SignedOut;
-            }
-            // The person may no longer read the factory: nothing more of it
-            // is passed on, and their pages find out on their next read.
-            // Each page of theirs asks industry again on its next connect,
-            // and is refused there, rather than let in from a kept standing
-            // to start the next upstream and be refused again.
-            Err(Down::NotReader) => {
-                app.sessions.forget_standing_of(login, factory);
-                return Ended::NotReader;
-            }
-            Err(Down::Unreachable | Down::Unheard) => {
-                app.reach(factory, login, false);
-                tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(Duration::from_secs(30));
-            }
-            Ok(mut rx) => {
-                let _ = app.refresh(factory, &session).await;
-                // One moment for both the steady time and the run of short
-                // ones, so a slow read cannot make a short one steady to
-                // one and not the other.
-                let opened = start.elapsed();
-                let steady = tokio::time::sleep(STEADY);
-                tokio::pin!(steady);
-                let mut settled = false;
-                loop {
-                    tokio::select! {
-                        // The steady time first: once it has passed, as
-                        // while a hint was read, it is told before a drop.
-                        biased;
-                        () = &mut steady, if !settled => {
-                            settled = true;
-                            backoff = FIRST_WAIT;
-                            app.reach(factory, login, true);
-                        }
-                        h = rx.recv() => match h {
-                            None => break,
-                            Some(h) => {
-                                if !hint(app, factory, login, &session, h).await {
-                                    app.sessions.end_industry(&session);
-                                    signed_out(app, login, factory);
-                                    return Ended::SignedOut;
-                                }
-                            }
-                        },
-                        () = tokio::time::sleep(Duration::from_secs(15)) => {
-                            if app.hub.listening(login) == 0 {
-                                return Ended::Idle;
-                            }
-                        }
+        let event = loop {
+            tokio::select! {
+                e = feed.link.recv() => break e,
+                () = tokio::time::sleep(KEEPALIVE) => {
+                    if app.hub.listening(login) == 0 {
+                        return Ended::Idle;
                     }
                 }
-                drops = drops.after(opened, start.elapsed(), STEADY);
-                if !settled {
-                    let due = drops.due(HANG).map(|d| start + d);
-                    rest(app, factory, login, backoff, due).await;
-                    backoff = (backoff * 2).min(Duration::from_secs(30));
-                }
             }
+        };
+        // `Nobody`, `Refused` and an open each get one word that ends
+        // them, sent below and nowhere else, or the upstream ends.
+        let word = match event {
+            // The adapter asks no more without one of the reasons below,
+            // which cannot happen while this is held.
+            None => return Ended::Idle,
+            Some(Link::Out) => {
+                app.reach(factory, login, false);
+                continue;
+            }
+            Some(Link::Back) => {
+                app.reach(factory, login, true);
+                continue;
+            }
+            Some(Link::NotReader) => return not_reader(app, login, factory),
+            Some(Link::Nobody) => nobody(app, login),
+            Some(Link::Refused { asked }) => refused(app, login, &asked),
+            Some(Link::Opened { hints, asked }) => {
+                read_open(app, factory, login, &mut feed, hints, &asked).await
+            }
+        };
+        match word {
+            Ok(word) => {
+                let _ = feed.said.send(word).await;
+            }
+            Err(ended) => return ended,
         }
     }
 }
 
-/// The wait of `wait` before industry's stream is asked again. A run of
-/// short connections that falls `due` before it ends is told as out of
-/// reach then, as one already due is at once.
-async fn rest(
+/// Who the person's stream is asked as: this login's session and no one
+/// else's, while a page of theirs listens.
+struct Asking {
+    app: Arc<App>,
+    login: String,
+}
+
+impl Asker for Asking {
+    fn session(&self) -> Option<String> {
+        wanted(&self.app, &self.login).ok()
+    }
+}
+
+/// The session to ask as while the person has a page open, else why the
+/// upstream ends. The asker, the answer when it gave nobody and the check
+/// before each hint all look here. So the first two differ only when a
+/// page or a session came or went between them.
+fn wanted(app: &App, login: &str) -> Result<String, Ended> {
+    if app.hub.listening(login) == 0 {
+        return Err(Ended::Idle);
+    }
+    app.session_of(login).ok_or(Ended::SignedOut)
+}
+
+/// The asker gave nobody to ask as: why the upstream ends, or the word to
+/// ask again when someone has signed in since.
+fn nobody(app: &App, login: &str) -> Result<Said, Ended> {
+    wanted(app, login).map(|_| Said::Again)
+}
+
+/// Industry said the session `asked` is over, whichever way it did: it
+/// ends alone. The upstream ends only when there is no other session to
+/// ask as; else the word is to ask again. If industry has ended the whole
+/// person, that ask is refused too, and comes here.
+///
+/// This cannot go on for ever: each word to ask again has ended a session,
+/// and only a sign-in makes another. The fixture's session is always the
+/// same and never ends, so one that is still `asked` is no other.
+fn refused(app: &App, login: &str, asked: &str) -> Result<Said, Ended> {
+    app.sessions.end_industry(asked);
+    match app.session_of(login) {
+        Some(now) if now != asked => Ok(Said::Again),
+        _ => Err(Ended::SignedOut),
+    }
+}
+
+/// One open of the stream, asked as `asked`, read until it ends: the one
+/// word that ends it, or why the upstream does.
+///
+/// With nobody signed in any more, nothing of it is read. Each hint is
+/// acted on only while the person has a page open and a live session.
+/// Another session being the person's now does not show that `asked` is
+/// over: with two browsers, `session_of` follows the one used last. So the
+/// open stays as `asked`, even with another session live, until industry
+/// refuses `asked` or the open ends.
+async fn read_open(
     app: &Arc<App>,
     factory: &str,
     login: &str,
-    wait: Duration,
-    due: Option<tokio::time::Instant>,
-) {
-    let end = tokio::time::Instant::now() + wait;
-    if let Some(due) = due.filter(|d| *d < end) {
-        tokio::time::sleep_until(due).await;
-        app.reach(factory, login, false);
+    feed: &mut Feed,
+    mut hints: mpsc::Receiver<Hint>,
+    asked: &str,
+) -> Result<Said, Ended> {
+    if app.session_of(login).is_none() {
+        return Err(Ended::SignedOut);
     }
-    tokio::time::sleep_until(end).await;
+    if let Err(Down::SignIn) = app.refresh(factory, asked).await {
+        return refused(app, login, asked);
+    }
+    // The adapter counts this open from here: from when the read after it
+    // is done, not from before it (OB-98).
+    let _ = feed.said.send(Said::Read).await;
+    // Its own time: nothing said in the open puts it off.
+    let mut pages = tokio::time::interval_at(Instant::now() + KEEPALIVE, KEEPALIVE);
+    pages.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            biased;
+            // A word of the stream first, as the steady time was polled
+            // first: it is told before a hint.
+            e = feed.link.recv() => match e {
+                Some(Link::Out) => app.reach(factory, login, false),
+                Some(Link::Back) => app.reach(factory, login, true),
+                Some(Link::NotReader) => return Err(not_reader(app, login, factory)),
+                // Nothing is asked until the word that ends this open.
+                Some(Link::Opened { .. } | Link::Refused { .. } | Link::Nobody) | None => {
+                    return Err(Ended::Idle);
+                }
+            },
+            // Then the pages, before a hint that is ready.
+            _ = pages.tick() => {
+                if app.hub.listening(login) == 0 {
+                    return Err(Ended::Idle);
+                }
+            }
+            h = hints.recv() => match h {
+                // The open died as its reader saw it, its last hint read:
+                // the adapter's policy counts the run of short ones here.
+                None => return Ok(Said::Gone),
+                Some(h) => {
+                    wanted(app, login)?;
+                    if !hint(app, factory, login, asked, h).await {
+                        return refused(app, login, asked);
+                    }
+                }
+            },
+        }
+    }
+}
+
+/// The person may no longer read the factory: nothing more of it is
+/// passed on, and their pages find out on their next read. Each page of
+/// theirs asks industry again on its next connect, and is refused there,
+/// rather than let in from a kept standing to start the next upstream and
+/// be refused again.
+fn not_reader(app: &App, login: &str, factory: &str) -> Ended {
+    app.sessions.forget_standing_of(login, factory);
+    Ended::NotReader
 }
 
 /// What the helper says once a draft is filed: where the tickets are, and

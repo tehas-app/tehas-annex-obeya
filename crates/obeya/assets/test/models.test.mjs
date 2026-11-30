@@ -429,6 +429,21 @@ test("chat: the draft card is the latest draft's, while it is open", () => {
   assert.equal(b.html, "");
 });
 
+// Rule 4, the charter's O1: a kept draft that does not parse says so in
+// plain words where its card stands; the box is empty, nothing of the
+// broken row is drawn, and a chat with a draft or none says nothing (OB-73).
+test("chat: an unreadable draft is said plainly, with no draft card", () => {
+  const d = { kind: "idea", title: "Search", body: "What: a box.", epic: null, split: false, subs: [], filed: null };
+  const lines = [{ seq: 4, at: NOW, who: "helper", text: "", draft: d }];
+  const m = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "unreadable" }), lines, missing: false, loading: false, found: null } }), {}, NOW, Z);
+  assert.equal(m.draftUnread, "Your saved draft could not be read.");
+  assert.equal(m.lines[0].draft, undefined, "no card, no presses, no broken words");
+  const open = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search", "wizard", null, { draft: "open" }), lines, missing: false, loading: false, found: null } }), {}, NOW, Z);
+  assert.equal(open.draftUnread, undefined, "an open draft says nothing of this");
+  const none = chat(state({ cur: { cid: "c2", n: null, chat: C("c2", "Search"), lines, missing: false, loading: false, found: null } }), {}, NOW, Z);
+  assert.equal(none.draftUnread, undefined);
+});
+
 test("chat: sub-tickets filed into an epic make the chat about the epic", () => {
   const joined = C("c3", "Search", "wizard", null, { draft: "filed", filed: 430, joined: true });
   const m = chat(state({ cur: { cid: "c3", n: null, chat: joined, lines: [], missing: false, loading: false, found: null } }), {}, NOW, Z);

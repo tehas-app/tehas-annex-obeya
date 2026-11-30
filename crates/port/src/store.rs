@@ -213,10 +213,12 @@ pub trait Shared: Send + Sync {
         at: i64,
     ) -> Result<(), Fail>;
     /// Removes one chat of `login` and everything of it. False when it is
-    /// not theirs. A failure is a removal that did not happen.
+    /// not theirs. After a failure the chat is still listed, but some or
+    /// all of its files' bytes may already be gone.
     fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<Removal<bool>, Fail>;
-    /// Clears `login`'s history in every factory. A failure is a clearing
-    /// that did not happen.
+    /// Clears `login`'s history in every factory. After a failure the
+    /// history is still listed, but some or all of its files' bytes may
+    /// already be gone.
     fn clear(&self, login: &str) -> Result<Removal<Cleared>, Fail>;
     /// Who has been here, as (key, login).
     fn people(&self) -> Result<Vec<(String, String)>, Fail>;
@@ -376,7 +378,8 @@ impl Given {
 /// what came of it, "accepted" or "refused (409)" with the refusal's
 /// sentence. A refused press always keeps `refused`, verbatim: the
 /// refusal's `error` as it came, a sentence or any other value, and null
-/// where the refusal said no sentence, as it has always been stored.
+/// where the refusal said no sentence, as it has always been stored. The
+/// text is the store's own; the port hands no `Value` across the seam.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sent {
     pub n: u64,
@@ -385,19 +388,121 @@ pub struct Sent {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "kept_as_null"
+        deserialize_with = "kept_present"
     )]
-    pub refused: Option<Option<Value>>,
+    pub refused: Option<Refused>,
 }
 
-/// A field that is there, if null, as `Some(None)`; one left out is none.
-/// Generic over the field's type, as `answers`' `present` is.
-fn kept_as_null<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+/// What a refusal said, kept as the JSON text it has always been stored
+/// as, the way [`crate::model::Args`] keeps a call's arguments: the text
+/// as the JSON writer gives it, written again whole, and read as a
+/// sentence once at the read. The
+/// three states have names, so no caller guesses between them: `Sent`'s
+/// `refused` is none when the field was not carried (an accepted press,
+/// or none was ever written); [`Refused::carried_null`] is the refusal
+/// that said no sentence, stored as `null` and never read as the text
+/// "null"; and a refusal that said something keeps its JSON whole, a
+/// sentence or any other value, as #271's fix asked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Refused {
+    /// The JSON text as it is stored, as the JSON writer gives it.
+    json: String,
+    /// The text read once, as `Args` reads its fields: the sentence when
+    /// the text is one; none for `null`, for any other value, and for
+    /// text that does not read, so a broken refusal answers no sentence,
+    /// never a guess.
+    sentence: Option<String>,
+}
+
+impl Refused {
+    /// The refusal said no sentence: kept as the text `null`, so it reads
+    /// as no sentence and is never shown as the word "null".
+    pub fn carried_null() -> Refused {
+        Refused::of_kept("null".to_owned())
+    }
+
+    /// A refusal's sentence, kept as its JSON text.
+    pub fn of_sentence(text: &str) -> Refused {
+        // A text always writes; the writer's own form is the stored one.
+        Refused::of_kept(serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_owned()))
+    }
+
+    /// What the refusal's `error` was, as its JSON text: a sentence, any
+    /// other value, or `null`. Text that does not read as JSON is none,
+    /// so nothing malformed is ever kept, the way `Args` reads only what
+    /// reads.
+    pub fn of_json(json: String) -> Option<Refused> {
+        serde_json::from_str::<Value>(&json)
+            .ok()
+            .map(|_| Refused::of_kept(json))
+    }
+
+    /// `text` read once, as `Args::parse` reads its arguments: kept as
+    /// the JSON writer gives it, its sentence read out when it is one.
+    /// Text that does not read is no refusal at all, so nothing broken
+    /// can be written.
+    fn of_kept(json: String) -> Refused {
+        let Ok(value) = serde_json::from_str::<Value>(&json) else {
+            return Refused {
+                json,
+                sentence: None,
+            };
+        };
+        let sentence = match &value {
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        };
+        Refused {
+            json: value.to_string(),
+            sentence,
+        }
+    }
+
+    /// Whether this is the refusal that said no sentence. The kept null
+    /// is one; a sentence, another value, or unreadable text is not.
+    pub fn is_null(&self) -> bool {
+        self.json == "null"
+    }
+
+    /// The sentence, when the kept text is one. `null` reads as no
+    /// sentence, never as the text "null"; nor does any other value or
+    /// text that does not read.
+    pub fn sentence(&self) -> Option<&str> {
+        self.sentence.as_deref()
+    }
+
+    /// The JSON text as it is stored, for a reader that shows it whole.
+    pub fn json(&self) -> &str {
+        &self.json
+    }
+}
+
+impl Serialize for Refused {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        // The text is JSON by construction; one that is not fails the
+        // write, so a malformed refusal is never stored, never guessed.
+        serde_json::from_str::<Value>(&self.json)
+            .map_err(serde::ser::Error::custom)?
+            .serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Refused {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Refused, D::Error> {
+        // What is stored, read as the JSON writer gives it; text that is
+        // no JSON does not read, and the record reads as unreadable.
+        Ok(Refused::of_kept(Value::deserialize(d)?.to_string()))
+    }
+}
+
+/// A field that is there, read as itself even when it is `null`; one left
+/// out is none. Generic over the field's type, as `answers`' `present` is.
+fn kept_present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::Deserialize<'de>,
 {
-    Option::<T>::deserialize(d).map(Some)
+    T::deserialize(d).map(Some)
 }
 
 /// A use the limits count: a message sent, or the model's tokens. Stored
@@ -427,7 +532,9 @@ pub struct Chat {
     pub title: Option<String>,
     pub kind: ChatKind,
     pub ticket: Option<u64>,
-    pub draft: Option<Draft>,
+    /// The kept draft, or the text of one that does not parse: a damaged
+    /// one is never dropped (rule 4). Use [`Chat::draft`] to read it.
+    pub draft: Option<StoredDraft>,
     pub kept: bool,
     pub filed: Option<u64>,
     pub pinned_at: Option<i64>,
@@ -457,13 +564,30 @@ impl Chat {
         }
     }
 
-    /// `none`, `open`, `kept` or `filed`.
+    /// The draft for those who use one: an unreadable one reads as none,
+    /// as no draft does. Only the chat's view says it is unreadable, by
+    /// [`Summary`]'s draft word.
+    pub fn draft(&self) -> Option<&Draft> {
+        match &self.draft {
+            Some(StoredDraft::Draft(d)) => Some(d),
+            _ => None,
+        }
+    }
+
+    /// Whether a kept draft does not read. Its text stays in the row, is
+    /// never rendered, and the chat's view says it is unreadable.
+    pub fn draft_unreadable(&self) -> bool {
+        matches!(self.draft, Some(StoredDraft::Unreadable(_)))
+    }
+
+    /// `none`, `open`, `kept`, `filed` or `unreadable`.
     fn draft_state(&self) -> &'static str {
         match &self.draft {
             None => "none",
-            Some(d) if d.filed.is_some() => "filed",
-            Some(_) if self.kept => "kept",
-            Some(_) => "open",
+            Some(StoredDraft::Unreadable(_)) => "unreadable",
+            Some(StoredDraft::Draft(d)) if d.filed.is_some() => "filed",
+            Some(StoredDraft::Draft(_)) if self.kept => "kept",
+            Some(StoredDraft::Draft(_)) => "open",
         }
     }
 
@@ -471,8 +595,21 @@ impl Chat {
     /// parent of their own: `filed` is then the epic, and the chat is about
     /// it.
     fn joined(&self) -> bool {
-        self.draft.as_ref().is_some_and(Draft::joined)
+        self.draft().is_some_and(Draft::joined)
     }
+}
+
+/// A chat's kept draft, as its row holds it: a draft, or the text of one
+/// that does not parse. The text of an unreadable draft is kept as it was
+/// stored, for the record: it is never rendered, guessed at, or sent to
+/// the pages (rule 4). Its users read it as no draft; the chat's view
+/// alone says it is unreadable, and a draft kept again replaces it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StoredDraft {
+    /// The draft, as kept.
+    Draft(Draft),
+    /// Stored text that does not parse, kept whole.
+    Unreadable(String),
 }
 
 /// What a chat is about: a new ticket to shape (the wizard's), or one
@@ -1076,6 +1213,7 @@ pub struct Anchors {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use obeya_core::asks::PressKind;
 
     #[test]
     fn a_summary_writes_the_fields_in_the_order_the_page_has_read_them() {
@@ -1101,6 +1239,37 @@ mod tests {
                 r#""ticket":431,"draft":"none","filed":null,"joined":false,"pinned":true,"#,
                 r#""unread":"a reply","busy":true,"waiting":false,"at":1700000000000,"version":3}"#
             )
+        );
+    }
+
+    /// Rule 4, the charter's O1: a kept draft that does not parse is kept
+    /// and says it is unreadable. Its users read it as none; the kept and
+    /// filed words do not leak from a draft that did not read.
+    #[test]
+    fn a_damaged_draft_says_unreadable_and_reads_as_none() {
+        let mut c = Chat {
+            cid: "k7m2q9x4a".to_owned(),
+            factory: "acme".to_owned(),
+            helper: "millwright".to_owned(),
+            title: Some("Fix the login".to_owned()),
+            kind: ChatKind::Ticket,
+            ticket: Some(431),
+            draft: Some(StoredDraft::Unreadable("{".to_owned())),
+            kept: false,
+            filed: None,
+            pinned_at: None,
+            unread: None,
+            at: 1_700_000_000_000,
+            version: 3,
+        };
+        assert_eq!(c.summary(false, false).draft, "unreadable");
+        assert_eq!(c.draft(), None, "its users read it as none");
+        assert!(c.draft_unreadable());
+        c.kept = true;
+        assert_eq!(
+            c.summary(false, false).draft,
+            "unreadable",
+            "kept is a word of a draft that read"
         );
     }
 
@@ -1149,5 +1318,115 @@ mod tests {
             assert_eq!(w, Speaker::Other(word.to_owned()));
             assert_eq!(json!(w), json!(word));
         }
+    }
+
+    /// The act as the page sent it: a retry press, its word from
+    /// `PressKind` (the R1 check holds the words in `asks.rs` alone).
+    fn press() -> AsCame {
+        AsCame::of(json!({"kind": PressKind::Retry.word()}))
+    }
+
+    /// The press as the sent record writes it.
+    fn press_json() -> String {
+        format!(r#"{{"kind":"{}"}}"#, PressKind::Retry.word())
+    }
+
+    fn sent(answer: &str, refused: Option<Refused>) -> Sent {
+        Sent {
+            n: 431,
+            press: press(),
+            answer: answer.to_owned(),
+            refused,
+        }
+    }
+
+    /// The stored row for the unreadable test: the press from its type,
+    /// and a refusal that is no JSON.
+    fn broken_row() -> String {
+        format!(
+            r#"{{"n":431,"press":{},"answer":"refused (409)","refused":oops}}"#,
+            press_json()
+        )
+    }
+
+    /// A refusal crosses the seam as the JSON text it has always been
+    /// stored as, the way `Args` keeps its arguments: the bytes do not
+    /// move, the three states read apart, and the carried null answers
+    /// no sentence rather than quoting "null".
+    #[test]
+    fn a_refusal_is_stored_as_its_json_text_and_read_as_a_sentence() {
+        // Not carried: no field, read as none.
+        let s = sent("accepted", None);
+        assert_eq!(
+            serde_json::to_string(&s).unwrap(),
+            format!(
+                r#"{{"n":431,"press":{},"answer":"accepted"}}"#,
+                press_json()
+            )
+        );
+        assert_eq!(
+            serde_json::from_str::<Sent>(&serde_json::to_string(&s).unwrap()).unwrap(),
+            s
+        );
+        // A sentence, kept as its JSON text and read back as one.
+        let s = sent(
+            "refused (409)",
+            Some(Refused::of_sentence("No fitting press.")),
+        );
+        assert_eq!(
+            serde_json::to_string(&s).unwrap(),
+            format!(
+                r#"{{"n":431,"press":{},"answer":"refused (409)","refused":"No fitting press."}}"#,
+                press_json()
+            )
+        );
+        let back = serde_json::from_str::<Sent>(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(
+            back.refused.as_ref().unwrap().sentence(),
+            Some("No fitting press.")
+        );
+        // The carried null: stored as `null`, read as no sentence, never
+        // as the word "null", and written again as the null it came as.
+        let s = sent("refused (502)", Some(Refused::carried_null()));
+        let written = serde_json::to_string(&s).unwrap();
+        assert_eq!(
+            written,
+            format!(
+                r#"{{"n":431,"press":{},"answer":"refused (502)","refused":null}}"#,
+                press_json()
+            )
+        );
+        let back = serde_json::from_str::<Sent>(&written).unwrap();
+        assert_eq!(back, s);
+        let null = back.refused.as_ref().unwrap();
+        assert!(null.is_null());
+        assert_eq!(null.sentence(), None);
+        // Any other value the error was, kept whole (#271).
+        let r = Refused::of_json(r#"{"why":"busy","codes":[409,503]}"#.to_owned()).unwrap();
+        assert_eq!(r.json(), r#"{"why":"busy","codes":[409,503]}"#);
+        assert_eq!(r.sentence(), None);
+        assert!(!r.is_null());
+        assert_eq!(
+            serde_json::to_string(&sent("refused (409)", Some(r.clone()))).unwrap(),
+            format!(
+                concat!(
+                    r#"{{"n":431,"press":{},"answer":"refused (409)","#,
+                    r#""refused":{{"why":"busy","codes":[409,503]}}}}"#,
+                ),
+                press_json()
+            )
+        );
+        assert_eq!(Refused::of_json(r.clone().json().to_owned()).unwrap(), r);
+    }
+
+    /// What does not read as JSON is not kept, and a stored row whose
+    /// refusal is no JSON reads as unreadable, never guessed, the way
+    /// `Args` reads only what reads.
+    #[test]
+    fn a_refusal_that_does_not_read_is_none_or_unreadable() {
+        assert_eq!(Refused::of_json("not json".to_owned()), None);
+        assert_eq!(Refused::of_json(String::new()), None);
+        assert_eq!(RecordData::of(&RecordKind::Sent, &broken_row()), None);
     }
 }

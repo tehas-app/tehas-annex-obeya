@@ -5,6 +5,7 @@
 
 mod api;
 mod chat;
+mod file_calls;
 mod requests;
 
 pub(crate) use chat::newest_press;
@@ -42,7 +43,7 @@ use obeya_core::bridge;
 use obeya_core::decide::standing::{Heard, Shut};
 use obeya_core::decide::{self, tickets::Ticket};
 use obeya_core::outcomes::{Down, Fail};
-use obeya_port::industry::{Industry, On};
+use obeya_port::industry::{Industry, On, Stream};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
 use obeya_port::random::Random;
@@ -129,6 +130,58 @@ pub trait Fixture: Send + Sync {
 const COOKIE: &str = "obeya_session";
 const SECURE_COOKIE: &str = "__Host-obeya_session";
 
+/// How long a body may take as a whole, from the first byte read to the
+/// last. The family it belongs to: industry answers in 60 s, the gateway in
+/// 120 s, headers in 30 s. A body that trickles is not waited on: one of
+/// these is a press of some thousands of bytes, a report or an upload the
+/// page holds whole already, so a trickle is a stalled client and a stalled
+/// client is let go rather than held (R6: the limit sits in the serving
+/// code, and one named outcome comes out of it). The answer is a plain 408.
+/// One body may take longer: a file's upload that keeps coming at a steady
+/// rate, in one of [`SLOW_UPLOADS`] places, within the limits of
+/// [`decide::limits::upload_end`] (F3), so a whole file is not refused on a
+/// slow line. It too ends 30 s after its last data, and never before 30 s.
+const BODY_LIMIT: Duration = Duration::from_millis(decide::limits::BODY_MS);
+
+/// How many uploads may be read past [`BODY_LIMIT`] at once, for the whole
+/// Obeya: a judgement, not a measurement. Each holds a connection and up to
+/// a body's 14 MiB for at most the upload's cap (254 s), so eight hold at
+/// most eight of [`MAX_CONNS`] and 112 MiB. Past them an upload is read
+/// within [`BODY_LIMIT`], as every body was before: never refused, never
+/// queued.
+const SLOW_UPLOADS: usize = 8;
+
+/// Which time limit a body is read within.
+enum Within {
+    /// [`BODY_LIMIT`]: every body but a steady upload's.
+    Body,
+    /// An upload's longer limit ([`decide::limits::upload_end`]), in one of
+    /// the [`SLOW_UPLOADS`] places. The place is held as long as this is,
+    /// so it is given back when the read ends, however it ends: a panic and
+    /// a request that goes away drop it too.
+    Upload(tokio::sync::OwnedSemaphorePermit),
+}
+
+/// Why a body was not read.
+enum Unread {
+    /// More than its route takes, or a read that failed: one answer for
+    /// both, as before F3.
+    TooLarge,
+    /// Past its time limit: for an upload's longer one, how long it was
+    /// read and the rule that ended it.
+    Late(Option<(Duration, decide::limits::UploadCut)>),
+}
+
+/// How many connections Obeya serves at once. A page opens its feeds, its
+/// live stream and its assets together, and a browser gives one origin six
+/// connections at most, so a person at one page costs a handful and even
+/// twelve people with a page open each are nowhere near this. Past the cap a
+/// new connection is refused plainly and never queued: fail closed.
+const MAX_CONNS: usize = 128;
+
+/// What a connection past [`MAX_CONNS`] is answered with.
+const TOO_MANY: &str = "Too many are asking at once. Try again soon.";
+
 /// What a page shows while industry's stream cannot be reached.
 const UNREACHABLE: &str = "Live updates cannot be reached; trying again.";
 
@@ -200,6 +253,9 @@ pub struct App {
     /// this Obeya.
     pub config: Config,
     pub industry: Arc<dyn Industry>,
+    /// Industry's stream of hints, kept up by the industry adapter with
+    /// its own retries and waits (R6, OB-77g).
+    pub stream: Arc<dyn Stream>,
     pub model: Arc<dyn Model>,
     pub memory: Arc<dyn Memory>,
     pub stores: Arc<dyn Store>,
@@ -221,8 +277,14 @@ pub struct App {
     upstreams: Mutex<HashSet<(String, String)>>,
     /// Whether industry's stream is out of reach, by factory and person,
     /// once it has been: what a page opened since is told after its hello.
+    /// Taken first: then hub, sessions or upstreams, and never this while
+    /// holding any of them.
     reach: Mutex<HashMap<(String, String), bool>>,
     tasks: Arc<AtomicUsize>,
+    /// The places for calls that change a person's files (`file_calls`).
+    file_calls: Arc<tokio::sync::Semaphore>,
+    /// The [`SLOW_UPLOADS`] places for uploads read past [`BODY_LIMIT`].
+    slow_uploads: Arc<tokio::sync::Semaphore>,
     key: Option<Secret>,
     /// The header industry's calls to the bridge carry the key in. Without
     /// it the bridge admits no one.
@@ -500,6 +562,84 @@ fn not_found() -> Response<Out> {
     )
 }
 
+/// An upload's body, read frame by frame within `max` and within its
+/// longer time limit, which [`decide::limits::upload_end`] works out again
+/// after each frame with data in it: a frame with none is not progress.
+/// It keeps only the bytes that came, so a length the request claims sets
+/// nothing aside. A size failure or a read error is [`Unread::TooLarge`],
+/// as a body read whole says it.
+async fn upload_body<B>(body: B, max: usize) -> Result<Bytes, Unread>
+where
+    B: Body,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    use bytes::Buf as _;
+    let limit = u64::try_from(max).unwrap_or(u64::MAX);
+    let mut body = std::pin::pin!(Limited::new(body, max));
+    let start = tokio::time::Instant::now();
+    let mut got: u64 = 0;
+    let mut parts: Vec<Bytes> = Vec::new();
+    let mut end = decide::limits::upload_end(0, got, limit);
+    loop {
+        // A deadline past what the clock can hold is no deadline.
+        let deadline = start.checked_add(Duration::from_millis(end.0));
+        let late = async {
+            match deadline {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        let frame = tokio::select! {
+            biased;
+            () = late => return Err(Unread::Late(Some((start.elapsed(), end.1)))),
+            frame = body.frame() => frame,
+        };
+        let data = match frame {
+            None => break,
+            Some(Err(_)) => return Err(Unread::TooLarge),
+            Some(Ok(frame)) => match frame.into_data() {
+                Ok(data) => data,
+                Err(_) => continue,
+            },
+        };
+        let n = data.remaining();
+        if n == 0 {
+            continue;
+        }
+        let mut data = data;
+        parts.push(data.copy_to_bytes(n));
+        got = got.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+        end = decide::limits::upload_end(ms_up(start.elapsed()), got, limit);
+    }
+    Ok(match parts.len() {
+        1 => parts.swap_remove(0),
+        _ => {
+            let mut all = bytes::BytesMut::with_capacity(usize::try_from(got).unwrap_or(max));
+            for part in parts {
+                all.extend_from_slice(&part);
+            }
+            all.freeze()
+        }
+    })
+}
+
+/// A time in whole milliseconds, rounded up, so the 30 s with no data are
+/// never counted from before the data came.
+fn ms_up(d: Duration) -> u64 {
+    let ms = d.as_millis() + u128::from(!d.subsec_nanos().is_multiple_of(1_000_000));
+    u64::try_from(ms).unwrap_or(u64::MAX)
+}
+
+/// Which limit ended an upload's read, as the log says it.
+fn cut_words(cut: decide::limits::UploadCut) -> String {
+    use decide::limits::{UPLOAD_RATE, UploadCut};
+    match cut {
+        UploadCut::Quiet => format!("no data for {}s", BODY_LIMIT.as_secs()),
+        UploadCut::Slow => format!("slower than {} kbit/s", UPLOAD_RATE * 8 / 1024),
+        UploadCut::Cap => "at the most an upload may take".to_owned(),
+    }
+}
+
 fn segments(path: &str) -> Vec<&str> {
     path.strip_prefix('/').unwrap_or(path).split('/').collect()
 }
@@ -552,18 +692,27 @@ impl App {
     pub fn new(
         config: Config,
         industry: Arc<dyn Industry>,
+        // Who keeps the stream of hints up, made over the watched industry:
+        // the industry adapter's `Keeper`, named by the one that composes
+        // the app (R8), as `HttpIndustry` is.
+        keep_stream: fn(Arc<dyn Industry>) -> Arc<dyn Stream>,
         model: Arc<dyn Model>,
         memory: Arc<dyn Memory>,
         stores: Arc<dyn Store>,
         key: Option<Secret>,
     ) -> App {
         let sessions = Arc::new(Sessions::default());
+        let ending: Arc<dyn Industry> = Arc::new(Ending {
+            inner: industry,
+            sessions: Arc::clone(&sessions),
+        });
+        // The stream's asks go through the same watched industry as every
+        // other ask, and are re-made by the adapter's policy (R6).
+        let stream = keep_stream(Arc::clone(&ending));
         App {
             config,
-            industry: Arc::new(Ending {
-                inner: industry,
-                sessions: Arc::clone(&sessions),
-            }),
+            industry: ending,
+            stream,
             model,
             memory,
             stores,
@@ -581,6 +730,8 @@ impl App {
             upstreams: Mutex::new(HashSet::new()),
             reach: Mutex::new(HashMap::new()),
             tasks: Arc::new(AtomicUsize::new(0)),
+            file_calls: Arc::new(tokio::sync::Semaphore::new(file_calls::PLACES)),
+            slow_uploads: Arc::new(tokio::sync::Semaphore::new(SLOW_UPLOADS)),
             key,
             bridge_header: None,
             fixture: None,
@@ -702,6 +853,23 @@ impl App {
         // The open connections; those left at the end of the grace are cut
         // when the set is dropped.
         let mut conns = tokio::task::JoinSet::new();
+        // The whole refusal for a connection past the cap, ready to write
+        // without reading what was asked first: the request is never waited
+        // for, so a stalled client cannot hold this answer either.
+        let refusal: Bytes = {
+            let said = json!({"error": TOO_MANY}).to_string();
+            format!(
+                "HTTP/1.1 503 Service Unavailable\r\n\
+                 content-type: application/json\r\n\
+                 content-length: {}\r\n\
+                 cache-control: no-store\r\n\
+                 x-content-type-options: nosniff\r\n\
+                 connection: close\r\n\r\n{said}",
+                said.len()
+            )
+            .into_bytes()
+            .into()
+        };
         tokio::pin!(stop);
         loop {
             // The stop first: nothing is accepted once it has come.
@@ -715,6 +883,18 @@ impl App {
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             };
+            if conns.len() >= MAX_CONNS {
+                // Past the cap nothing is queued: a plain no, then the
+                // connection is let go.
+                let refusal = Bytes::clone(&refusal);
+                conns.spawn(async move {
+                    use tokio::io::AsyncWriteExt;
+                    let mut stream = stream;
+                    let _ = stream.write_all(&refusal).await;
+                    let _ = stream.shutdown().await;
+                });
+                continue;
+            }
             let app = Arc::clone(&self);
             let mut ending = stopped.clone();
             let stopped = stopped.clone();
@@ -764,18 +944,11 @@ impl App {
         let headers = req.headers().clone();
         let segs: Vec<String> = segments(&path).into_iter().map(str::to_owned).collect();
         let s: Vec<&str> = segs.iter().map(String::as_str).collect();
-        let raw = match Limited::new(req.into_body(), api::body_max(s.last().copied()))
-            .collect()
-            .await
-        {
-            Ok(b) => b.to_bytes(),
-            Err(_) => {
-                return kit(error(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    "That is more than one press may send.",
-                ));
-            }
-        };
+        // The cap is the route's, named by its last word, but the body is
+        // read only where a route asks for it and after that route's own
+        // checks have answered (R6, audit F3): a request that is refused by
+        // routing, by the person or by standing is never buffered.
+        let max = api::body_max(s.last().copied());
         let r = match (&method, s.as_slice()) {
             (&Method::GET, ["health"]) => reply(StatusCode::OK, "text/plain; charset=utf-8", "ok"),
             (&Method::GET, ["f", f]) if self.config.factories.contains_key(*f) => {
@@ -800,16 +973,96 @@ impl App {
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
-                self.reset(&raw);
+                let raw = match self.body(req.into_body(), max, Within::Body).await {
+                    Ok(raw) => raw,
+                    Err(r) => return kit(r),
+                };
+                if !self.reset(&raw).await {
+                    return kit(store_failed());
+                }
                 ok(&json!({"reset": true}))
             }
             (_, ["api", rest @ ..]) => {
                 let rest: Vec<String> = rest.iter().map(|x| (*x).to_owned()).collect();
-                api::route(&self, &method, &rest, q.as_deref(), &headers, &raw).await
+                api::route(
+                    &self,
+                    &method,
+                    &rest,
+                    q.as_deref(),
+                    &headers,
+                    req.into_body(),
+                    max,
+                )
+                .await
             }
             _ => not_found(),
         };
         kit(r)
+    }
+
+    /// The time limit for an upload that may be slow: the longer one while
+    /// one of the [`SLOW_UPLOADS`] places is free, taken without waiting,
+    /// and [`BODY_LIMIT`] when none is.
+    fn upload_limit(&self) -> Within {
+        Arc::clone(&self.slow_uploads)
+            .try_acquire_owned()
+            .map_or(Within::Body, Within::Upload)
+    }
+
+    /// One request's body, read whole within `max` and within the time
+    /// limit `within`, or the answer to give instead: too large, or too
+    /// slow. Effects at the edge (R3): everything that decides on a body
+    /// reads the bytes handed here, so no route can buffer past the cap of
+    /// its own last word, and none can wait on a stalled client.
+    async fn body<B>(&self, body: B, max: usize, within: Within) -> Result<Bytes, Response<Out>>
+    where
+        B: Body + Send + 'static,
+        B::Data: Send,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        let read = match within {
+            Within::Body => {
+                let read = async {
+                    Limited::new(body, max)
+                        .collect()
+                        .await
+                        .map(|b| b.to_bytes())
+                        .map_err(|_| Unread::TooLarge)
+                };
+                tokio::time::timeout(BODY_LIMIT, read)
+                    .await
+                    .unwrap_or(Err(Unread::Late(None)))
+            }
+            Within::Upload(place) => {
+                let read = upload_body(body, max).await;
+                drop(place);
+                read
+            }
+        };
+        match read {
+            Ok(raw) => Ok(raw),
+            Err(Unread::TooLarge) => Err(error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "That is more than one press may send.",
+            )),
+            Err(Unread::Late(how)) => {
+                match how {
+                    None => self.warn(format_args!(
+                        "a read stopped within {}s",
+                        BODY_LIMIT.as_secs()
+                    )),
+                    Some((after, cut)) => self.warn(format_args!(
+                        "an upload's read stopped after {}s: {}",
+                        after.as_secs(),
+                        cut_words(cut)
+                    )),
+                }
+                Err(error(
+                    StatusCode::REQUEST_TIMEOUT,
+                    "That took too long to send.",
+                ))
+            }
+        }
     }
 
     /// A factory's page. It holds no data until the person signs in; once
@@ -892,13 +1145,21 @@ impl App {
     }
 
     /// The fixture's world reset as `asked`, what it changed forgotten,
-    /// and the person's store seeded again.
-    fn reset(&self, asked: &[u8]) {
-        if let Some(world) = &self.fixture {
-            let first = world.reset_from(asked, self.now());
-            self.forget();
-            let _ = world.seed(&*self.stores, &*self.memory, first, self.now());
-        }
+    /// and the person's store seeded again. False when the seed, which
+    /// clears the store, has no place to run: nothing has changed.
+    async fn reset(self: &Arc<Self>, asked: &[u8]) -> bool {
+        let Some(world) = self.fixture.clone() else {
+            return true;
+        };
+        let Some(place) = self.file_place().await else {
+            return false;
+        };
+        let first = world.reset_from(asked, self.now());
+        self.forget();
+        let app = Arc::clone(self);
+        let seed = move || world.seed(&*app.stores, &*app.memory, first, app.now());
+        let _ = file_calls::blocking(place, seed).await;
+        true
     }
 
     // ------------------------------------------------------------ people
@@ -912,9 +1173,16 @@ impl App {
                 industry: "fixture".to_owned(),
             });
         }
-        let id = cookie(headers, SECURE_COOKIE)
-            .or_else(|| cookie(headers, COOKIE))
-            .ok_or_else(sign_in)?;
+        // Over https the plain name is never read: a sibling host or a
+        // plain-http answer could toss it, and the `__Host-` prefix exists
+        // to stop exactly that. Over http nothing changes: the plain name
+        // is what the cookie is set under, and is read as today.
+        let id = if self.config.obeya.url.starts_with("https://") {
+            cookie(headers, SECURE_COOKIE)
+        } else {
+            cookie(headers, SECURE_COOKIE).or_else(|| cookie(headers, COOKIE))
+        }
+        .ok_or_else(sign_in)?;
         let s = self.sessions.get(&id, self.now()).ok_or_else(sign_in)?;
         Ok(Who {
             login: s.login,
@@ -1525,16 +1793,30 @@ impl App {
         tokio::spawn(async move {
             loop {
                 let ended = chat::upstream(&app, &k.0, &k.1).await;
-                // Its key goes first, under the reach lock, and no page is
-                // told "back": nothing has reached industry. A page opened
-                // meanwhile keeps it running. One that ends for good drops
-                // the state, so a page opened later is told nothing of it;
-                // one that ends with no page open keeps it, as it stands.
+                // All that follows is done in one hold of the reach lock,
+                // the one that `listen` takes to subscribe a page and to
+                // start its upstream. So a page either listens by now, and
+                // is counted below, or comes after it and starts the next.
                 let mut map = app.reach.lock().unwrap_or_else(|e| e.into_inner());
+                // Somebody may have signed in since the end was decided,
+                // and their page found this one still running. The
+                // fixture's session is always live, so it shows nothing.
+                let signed_out = ended == chat::Ended::SignedOut;
+                let live = signed_out && app.fixture.is_none() && app.session_of(&k.1).is_some();
+                // Starting again keeps the key and the reach state, which a
+                // page may have been told, and tells nobody. After an end
+                // with nobody signed in, each start needs a session that
+                // did not exist or was not live when the old ones were
+                // found to be over: a sign-in, which asks industry first,
+                // or a clock set back over the idle limit.
                 let idle = ended == chat::Ended::Idle;
-                if idle && app.hub.listening(&k.1) > 0 {
+                if (idle || live) && app.hub.listening(&k.1) > 0 {
                     continue;
                 }
+                // The key goes before any page is told, and no page is told
+                // "back": nothing has reached industry. An idle end keeps
+                // the reach state, as it stands. Any other drops it, so a
+                // page opened later is told nothing of it.
                 app.upstreams
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -1542,11 +1824,27 @@ impl App {
                 if !idle {
                     map.remove(&k);
                 }
-                // Signed out, the pages were told so and their streams
-                // ended. No longer a reader, they are woken once by the end
-                // itself, so each ends now, not at its next keep-alive.
-                if ended == chat::Ended::NotReader {
-                    app.hub.to_person(&k.1, &k.0, News::Refused);
+                // With nobody signed in, the pages are told so, once, and
+                // their streams end. Somebody can still sign in after the
+                // look above. Their new page comes after this hold and is
+                // not told. One that listened before it is, and must
+                // connect again; its own session was not live at the look,
+                // unless the clock has been set back over the idle limit
+                // since, or a request of that session's read the clock
+                // just before the limit and comes to the sessions after the
+                // look: its older time keeps the session, and that page has
+                // been told all the same. Nobody has seen a sign-in race
+                // this end in unmodified code, and no run shows how often
+                // one would.
+                // No longer a reader, the pages are woken once, so each
+                // ends now, not at its next keep-alive.
+                let news = match ended {
+                    chat::Ended::SignedOut if !live => Some(News::SessionEnded { error: SIGN_IN }),
+                    chat::Ended::NotReader => Some(News::Refused),
+                    chat::Ended::SignedOut | chat::Ended::Idle => None,
+                };
+                if let Some(news) = news {
+                    app.hub.to_person(&k.1, &k.0, news);
                 }
                 break;
             }
