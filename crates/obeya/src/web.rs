@@ -190,8 +190,10 @@ const MAX_CONNS: usize = 128;
 /// The places for connections that serve a live stream, which only a
 /// signed-in person with standing on the factory is given. With all of
 /// them taken, a connection keeps its place under [`MAX_CONNS`]. Together
-/// with the others, Obeya's connections stay well within a default limit
-/// of 1024 open files.
+/// with the others, Obeya's inbound connections stay well within a default
+/// limit of 1024 open files. That bound, 128 + 512 + 32, counts inbound
+/// connections only: the outbound streams to industry, the stores' files
+/// and the other calls come on top.
 const LIVE_CONNS: usize = 512;
 
 /// How many connections past [`MAX_CONNS`] are answered at once; one past
@@ -1120,8 +1122,9 @@ impl App {
     /// One request's body, read whole within `max` and within the time
     /// limit `within`, or the answer to give instead: too large, or too
     /// slow. Effects at the edge (R3): everything that decides on a body
-    /// reads the bytes handed here, so no route can buffer past the cap of
-    /// its own last word, and none can wait on a stalled client.
+    /// reads the bytes handed here, so no route can buffer past its cap,
+    /// which goes by the route's method and shape (`api::body_max`), and
+    /// none can wait on a stalled client.
     async fn body<B>(&self, body: B, max: usize, within: Within) -> Result<Bytes, Response<Out>>
     where
         B: Body + Send + 'static,

@@ -1524,7 +1524,9 @@ are in `crates/obeya/src/web.rs`, read by `App::serve`.
   are answered at once (`REFUSALS`); one past those is closed unanswered.
 
 So at most 128 + 512 + 32 connections are open at once, well within a
-default limit of 1024 open files. With every place under `MAX_CONNS`
+default limit of 1024 open files. That bound counts inbound connections
+only: the outbound streams to industry, the stores' files and the other
+calls come on top. With every place under `MAX_CONNS`
 held, by connections that never sign in too, a new connection is
 answered the 503, one to `GET /health` as well.
 
