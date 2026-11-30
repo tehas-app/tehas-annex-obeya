@@ -36,7 +36,7 @@ use obeya_port::store::{
 use obeya_store::SqliteStore;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 pub const KEY: &str = "k3y-of-industry-for-obeya-0123456789abcdef";
 pub const URL: &str = "http://obeya.example.org";
@@ -226,6 +226,45 @@ fn posted(v: &Value) -> Result<Comment, Fail> {
     doc::<Commented>(v).map(Comment::Posted)
 }
 
+/// What industry answers an ask for its stream made as one session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HintsAs {
+    Open,
+    Held,
+    Down(Down),
+}
+
+/// One ask for industry's stream: who it was made as, and when.
+#[derive(Clone, Debug)]
+pub struct HintsAsk {
+    pub session: String,
+    pub at: tokio::time::Instant,
+}
+
+/// Another industry, and how many times its asks have been polled.
+type Counted = (Arc<dyn Industry>, watch::Sender<usize>);
+
+/// One ask for the stream under way, counted until it is answered or let
+/// go.
+struct Running(Arc<AtomicUsize>);
+
+impl Running {
+    fn new(of: &Arc<AtomicUsize>) -> Running {
+        of.fetch_add(1, Ordering::SeqCst);
+        Running(Arc::clone(of))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Past this many asks, one with an answer set for its session is never
+/// answered, so a loop that never rests ends as a count that is wrong.
+const HINTS_MOST: usize = 50;
+
 /// Industry as the tests set it: an answer per ask, set by outcome on
 /// factory "acme" unless a test names another, and every ask kept. An ask
 /// not set answers as industry's 404.
@@ -244,6 +283,19 @@ pub struct FakeIndustry {
     /// Set, each ask for the stream opens it, sends the queue, as industry
     /// does on each open, and drops it at once.
     hints_flap: std::sync::atomic::AtomicBool,
+    /// Every ask for the stream, in order.
+    hints_asks: Mutex<Vec<HintsAsk>>,
+    /// The stream's answer to the asks made as a session, in place of the
+    /// switches above.
+    hints_as: Mutex<HashMap<String, HintsAs>>,
+    /// How many asks for the stream are under way.
+    hints_running: Arc<AtomicUsize>,
+    /// Set, each ask for the stream is made of this industry instead, and
+    /// each poll of it is counted.
+    hints_of: Mutex<Option<Counted>>,
+    /// The sessions whose every ask but the stream's is refused as one
+    /// that is over.
+    reads_over: Mutex<BTreeSet<String>>,
     /// How long each read of the tickets takes, as industry slow to answer.
     tickets_wait: Mutex<std::time::Duration>,
 }
@@ -328,6 +380,50 @@ impl FakeIndustry {
         self.hints_flap.store(flapping, Ordering::SeqCst);
     }
 
+    /// An ask for the stream made as `session` answers `how` from now on,
+    /// whatever the switches above say. One already `Held` hears it too.
+    pub fn hints_answer_as(&self, session: &str, how: HintsAs) {
+        self.hints_as
+            .lock()
+            .unwrap()
+            .insert(session.to_owned(), how);
+    }
+
+    fn hints_for(&self, session: &str) -> Option<HintsAs> {
+        self.hints_as.lock().unwrap().get(session).copied()
+    }
+
+    /// Every ask for the stream so far, in order.
+    pub fn hints_asks(&self) -> Vec<HintsAsk> {
+        self.hints_asks.lock().unwrap().clone()
+    }
+
+    /// How many asks for the stream are under way: neither answered nor
+    /// let go.
+    pub fn hints_running(&self) -> usize {
+        self.hints_running.load(Ordering::SeqCst)
+    }
+
+    /// Each ask for the stream is made of `other` from now on; how many
+    /// times such an ask has been polled, so a test can see one go on.
+    pub fn hints_ask(&self, other: Arc<dyn Industry>) -> watch::Receiver<usize> {
+        let (polled, polls) = watch::channel(0);
+        *self.hints_of.lock().unwrap() = Some((other, polled));
+        polls
+    }
+
+    /// How many streams are open that Obeya still holds.
+    pub fn hints_open(&self) -> usize {
+        let all = self.hints.lock().unwrap();
+        all.iter().filter(|tx| !tx.is_closed()).count()
+    }
+
+    /// Every ask made as `session`, but for the stream, is refused from
+    /// now on as a session that is over.
+    pub fn reads_end(&self, session: &str) {
+        self.reads_over.lock().unwrap().insert(session.to_owned());
+    }
+
     /// Each read of the tickets takes `wait` from now on, as industry slow
     /// to answer; zero answers at once.
     pub fn tickets_take(&self, wait: std::time::Duration) {
@@ -360,6 +456,9 @@ impl FakeIndustry {
             factory: factory.map(str::to_owned),
             sent,
         });
+        if session.is_some_and(|s| self.reads_over.lock().unwrap().contains(s)) {
+            return Some(Given::Fail(Down::SignIn.into()));
+        }
         self.given
             .lock()
             .unwrap()
@@ -576,9 +675,42 @@ impl Industry for FakeIndustry {
         })
     }
 
-    fn hints<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
+    fn hints<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<mpsc::Receiver<Hint>, Down>> {
         Box::pin(async move {
             self.streams.fetch_add(1, Ordering::SeqCst);
+            let _running = Running::new(&self.hints_running);
+            let asks = {
+                let mut asks = self.hints_asks.lock().unwrap();
+                asks.push(HintsAsk {
+                    session: on.session.to_owned(),
+                    at: tokio::time::Instant::now(),
+                });
+                asks.len()
+            };
+            let other = self.hints_of.lock().unwrap().clone();
+            if let Some((other, polled)) = other {
+                let mut ask = other.hints(on);
+                return std::future::poll_fn(|cx| {
+                    polled.send_modify(|n| *n += 1);
+                    ask.as_mut().poll(cx)
+                })
+                .await;
+            }
+            if self.hints_for(on.session).is_some() && asks > HINTS_MOST {
+                return std::future::pending().await;
+            }
+            while self.hints_for(on.session) == Some(HintsAs::Held) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            match self.hints_for(on.session) {
+                Some(HintsAs::Down(d)) => return Err(d),
+                Some(_) => {
+                    let (tx, rx) = mpsc::channel(16);
+                    self.hints.lock().unwrap().push(tx);
+                    return Ok(rx);
+                }
+                None => {}
+            }
             while self.hints_held.load(Ordering::SeqCst) {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
@@ -732,6 +864,8 @@ pub struct FakeMemory {
     play: Mutex<Option<MemoryPlay>>,
     /// How many calls memory heard.
     pub heard: AtomicUsize,
+    /// What forgetting a chat, or everything, does first.
+    pub at_forget: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl FakeMemory {
@@ -740,6 +874,14 @@ impl FakeMemory {
             local: LocalMemory::new(index),
             play: Mutex::new(None),
             heard: AtomicUsize::new(0),
+            at_forget: Mutex::new(None),
+        }
+    }
+
+    fn reach_forget(&self) {
+        let at = self.at_forget.lock().unwrap().clone();
+        if let Some(f) = at {
+            f();
         }
     }
 
@@ -798,11 +940,13 @@ impl Memory for FakeMemory {
     }
 
     fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+        self.reach_forget();
         self.hear()?;
         self.local.remove(login, factory, cid)
     }
 
     fn clear(&self, login: &str) -> Result<(), memory::Fail> {
+        self.reach_forget();
         self.hear()?;
         self.local.clear(login)
     }
@@ -941,6 +1085,8 @@ pub struct FakeStore {
     /// Whether the world asks this fake: a world that serves the real
     /// adapter holds a fake no play may be set on.
     plugged: bool,
+    /// What an upload, a removal or a clearing does first.
+    pub at_files: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl FakeStore {
@@ -953,6 +1099,14 @@ impl FakeStore {
             records: Mutex::new(HashMap::new()),
             home: home.to_owned(),
             plugged: true,
+            at_files: Mutex::new(None),
+        }
+    }
+
+    fn reach_files(&self) {
+        let at = self.at_files.lock().unwrap().clone();
+        if let Some(f) = at {
+            f();
         }
     }
 
@@ -1035,6 +1189,7 @@ impl FakeStore {
     /// A removal or a clearing: the removal play first, then a person's
     /// store that cannot be opened, as the real removal opens it.
     fn removal(&self, login: &str) -> Result<(), StoreFail> {
+        self.reach_files();
         if let Some(StorePlay::Removal(f)) = self.played() {
             return Err(f);
         }
@@ -1861,11 +2016,12 @@ impl Lines for FakeStore {
         bytes: &[u8],
         _at: i64,
     ) -> Result<(), StoreFail> {
+        self.reach_files();
         self.ask(login, false)?;
         let mut rows = self.rows(login);
-        // The real store writes the bytes first, then the row beside its
-        // chat: an id kept twice, or no chat to hold it, is a write that
-        // failed either way.
+        // The real store tries the row beside its chat before it writes
+        // the bytes: an id kept twice, or no chat to hold it, is a write
+        // that failed either way.
         if rows.files.contains_key(id) || !rows.chats.iter().any(|c| c.chat.cid == cid) {
             return Err(StoreFail::Unwritable);
         }
@@ -2440,8 +2596,12 @@ impl World {
 
     /// Signs `login` in through the fake industry; their cookie.
     pub async fn sign_in(&self, login: &str) -> String {
-        self.industry
-            .set(Ask::Take, json!({"session": format!("frame-{login}")}));
+        self.sign_in_with(login, &format!("frame-{login}")).await
+    }
+
+    /// As `sign_in`, with industry's session `frame`.
+    pub async fn sign_in_with(&self, login: &str, frame: &str) -> String {
+        self.industry.set(Ask::Take, json!({"session": frame}));
         self.industry.set(Ask::Me, json!({"login": login}));
         let r = self
             .call(

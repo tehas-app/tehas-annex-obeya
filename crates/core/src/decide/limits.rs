@@ -89,3 +89,52 @@ pub fn may_call(limit: u64, used: u64) -> Result<(), Refusal> {
         Ok(())
     }
 }
+
+/// How long a body may take to arrive, in milliseconds: every body but a
+/// steady upload's, which has [`upload_end`]. It is also how long an
+/// upload may go with no data, and how long any upload is given before
+/// its rate counts.
+pub const BODY_MS: u64 = 30_000;
+
+/// The slowest upload that is still read whole, in bytes a second:
+/// 512 kbit/s. A judgement, not a measurement: about the upload speed of
+/// a slow home line or a weak mobile one. Nothing is known of how Obeya's
+/// people connect.
+pub const UPLOAD_RATE: u64 = 65_536;
+
+/// Which rule ends an upload's read once its time is up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UploadCut {
+    /// No data came for [`BODY_MS`].
+    Quiet,
+    /// Slower overall than [`UPLOAD_RATE`]: each byte adds its own time
+    /// at that rate to the first [`BODY_MS`], and nothing more.
+    Slow,
+    /// The most an upload may take: [`BODY_MS`] and the whole size limit
+    /// at [`UPLOAD_RATE`].
+    Cap,
+}
+
+/// When an upload's read ends, in milliseconds from its start, and by
+/// which rule: its last data came `data_at` ms after the start (0 when
+/// none has), it has sent `bytes` so far, and its body may be at most
+/// `max` bytes. The first rule to end it wins, in the order of
+/// [`UploadCut`] when two end it at once.
+///
+/// Whole numbers that saturate, so nothing wraps; a byte's time is
+/// rounded down. None of the rules ends a read before [`BODY_MS`], so
+/// every body that was read in time before is still read in time.
+pub fn upload_end(data_at: u64, bytes: u64, max: u64) -> (u64, UploadCut) {
+    let at_rate = |n: u64| n.saturating_mul(1000) / UPLOAD_RATE;
+    let quiet = (data_at.saturating_add(BODY_MS), UploadCut::Quiet);
+    let mut end = quiet;
+    for rule in [
+        (BODY_MS.saturating_add(at_rate(bytes)), UploadCut::Slow),
+        (BODY_MS.saturating_add(at_rate(max)), UploadCut::Cap),
+    ] {
+        if rule.0 < end.0 {
+            end = rule;
+        }
+    }
+    end
+}

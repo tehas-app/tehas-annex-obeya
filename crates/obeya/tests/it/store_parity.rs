@@ -819,3 +819,59 @@ fn case_removal_of_another_factory_touches_nothing(store: &dyn StorePort, who: &
 fn a_removal_of_another_factory_touches_nothing() {
     ask_both(case_removal_of_another_factory_touches_nothing);
 }
+
+fn upload(store: &dyn StorePort, cid: &str, id: &str) -> Result<(), StoreFail> {
+    store.add_file("alice", cid, id, "note.txt", "text/plain", b"bytes", 180)
+}
+
+/// A chat's removal is the end of its attachments: one sent to it after
+/// that is refused (OB-77g, hard rule 3).
+fn case_an_upload_to_a_removed_chat_is_refused(store: &dyn StorePort, who: &str) {
+    made(store, "acme", &cid(1), None, 100);
+    assert_eq!(upload(store, &cid(1), "f1"), Ok(()), "{who}: the first");
+    let out = store
+        .remove_chat("alice", "acme", &cid(1))
+        .unwrap_or_else(|e| panic!("{who}: the removal answers: {e}"));
+    assert!(out.done, "{who}: the chat is removed");
+    assert_eq!(
+        upload(store, &cid(1), "f2"),
+        Err(StoreFail::Unwritable),
+        "{who}: the chat is gone"
+    );
+    let ids = ["f1".to_owned(), "f2".to_owned()];
+    assert_eq!(
+        store.files("alice", &cid(1), &ids),
+        Ok(vec![]),
+        "{who}: no attachment is listed"
+    );
+}
+
+#[test]
+fn an_upload_to_a_removed_chat_is_refused() {
+    ask_both(case_an_upload_to_a_removed_chat_is_refused);
+}
+
+/// After a clearing, an attachment in a new chat is kept as before it.
+fn case_an_upload_after_a_clearing_is_kept(store: &dyn StorePort, who: &str) {
+    made(store, "acme", &cid(1), None, 100);
+    assert_eq!(upload(store, &cid(1), "f1"), Ok(()), "{who}: the first");
+    let out = store
+        .clear("alice")
+        .unwrap_or_else(|e| panic!("{who}: the clearing answers: {e}"));
+    assert_eq!(out.done.chats, 1, "{who}: the history is cleared");
+    made(store, "acme", &cid(2), None, 200);
+    assert_eq!(upload(store, &cid(2), "f2"), Ok(()), "{who}: the next");
+    let listed = store
+        .files("alice", &cid(2), &["f2".to_owned()])
+        .unwrap_or_else(|e| panic!("{who}: the files read: {e}"));
+    assert_eq!(
+        listed.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(),
+        ["f2"],
+        "{who}: the attachment is listed"
+    );
+}
+
+#[test]
+fn an_upload_after_a_clearing_is_kept() {
+    ask_both(case_an_upload_after_a_clearing_is_kept);
+}

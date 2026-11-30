@@ -1,7 +1,7 @@
 # How Obeya plugs into tehas and industry
 
 Date: 2026-11-18, kept current since. Status: the architecture of Obeya
-as built for v1.0.0-beta.4 (the Contract add-only since beta.3, the API freeze), at the tip of `refactor/coding-standard-v2`
+as built for v1.0.0-beta.5 (the Contract section unchanged since beta.4; one narrowing it does not yet name, an https `workshop.url` refused with 78, #362; the API freeze), at the tip of `refactor/coding-standard-v2`
 (graded "adopting" at 03641eb, the final grade before alpha.1). It began as a proposal for the owner;
 the decisions are in `decisions.md` and the details in
 `specs/2026-11-18-obeya.md`. What is not yet as the rubric asks is
@@ -234,8 +234,10 @@ only that way.
   goes out only once the store has removed. The store says a removal it
   committed apart from a step after the commit (the watch rows, the
   checkpoint, the vacuum): it answers `Removal { done, after }`, and a
-  failure only for a removal that did not happen. Where more than one
-  step fails, `after` is the watch rows' failure. An `after` failure is
+  failure only for a removal that was not committed, so its rows stand.
+  Some or all of its files' bytes may already be gone by then, and a
+  retry finishes. Where more than one step fails, `after` is the watch
+  rows' failure. An `after` failure is
   logged, and the chat or the history counts as removed, so the pages
   hear it is gone. After a failed checkpoint or vacuum, the removed
   words may stay on disk, in the write-ahead log or in freed pages,
@@ -244,6 +246,109 @@ only that way.
   first, so the pages can be told, and chats that cannot be read stop it
   before anything is removed. Decided by work-69 as chief, 2026-11-25,
   for the owner's review.
+- With `vipune` memory, which the config refuses until its adapter is
+  finished (`crates/obeya/src/config.rs`), a removal and a clearing have a
+  window: memory has forgotten (`removed` and `cleared`,
+  `crates/obeya/src/web/api.rs`) and the store has not yet committed. A
+  line kept in that window, in the chat being removed or, for a
+  clearing, in any of the person's chats, is still remembered (`kept`,
+  `crates/obeya/src/web.rs`), and `VipuneMemory::add`
+  (`crates/adapters/src/memory.rs`) adds it to vipune after memory was
+  forgotten. The store's commit takes its row from the local index, but
+  its words stay in the person's vipune store on disk
+  (`people/<key>/vipune/`) until the next refill, which comes with
+  memory's next removal or clearing for that person. Search does not
+  show them, because its hits are filtered by the chats still there
+  (`App::search_messages`, `crates/obeya/src/web.rs`). A known limit of
+  1.0.0. A follow-up before rc.1 forgets again after the store commits.
+- An upload, a chat's removal and a clearing take the person's files lock
+  for all of their run (`Person::change_files`, `crates/store/src/lib.rs`).
+  It is an OS file lock on `people/<key>.files-lock`, so it also holds
+  between processes that run this code, but not against an older Obeya.
+  They change bytes only while the person's connection and SQLite's write
+  lock are free: first a check in a transaction that is always rolled
+  back, then the bytes, then one transaction that checks again and
+  commits. An upload's bytes are synced to the disk in its bytes step,
+  under the files lock and with the connection free, before its row
+  commits, and then the folder that names the file. When the upload made
+  that folder, as the first one ever does and the first after a clearing,
+  the two folders above it are synced too. A sync that fails is not tried
+  again: the file is deleted and the upload fails, with no row. The check does not find every failure of
+  the SQL. For a removal and a clearing it runs only reads
+  (`owned_files` and `every_file`, `crates/store/src/shared.rs`), not the
+  DELETEs and the UPDATE that follow: a departure from design-f2b section
+  2, which named all the call's SQL, then ROLLBACK, accepted by the PM on
+  2026-11-29. A DELETE that fails after the bytes are gone leaves the
+  rows without their bytes, and a retry finishes. A removal that fails after its bytes began to go keeps its
+  rows, says it failed, and a retry finishes. Bytes with no row can be
+  left by an upload that fails twice in a row (its write, its sync or its
+  row, then its cleanup), or that meets a crash or a panic, and by an
+  older Obeya or one from before this lock. A clearing takes them with
+  the folder, if it can; an older Obeya can write more after that.
+- A chat made after a clearing has listed the chats, and before its
+  commit, goes with the others, and its page is not told. From then on,
+  each of the page's calls on it answers 404 and writes nothing
+  (`tests/it/after_clear.rs`). The time between the two has no limit: it
+  has memory's clearing, the wait for the files lock (at most 5 s), each
+  wait for the database (SQLite's is at most 5 s) and the deletes, which
+  have no limit. The wait for a place comes before the list.
+- While another process has the database's write lock, the removal of a
+  missing chat, or of another factory's, answers Busy. Tried again once
+  the lock is free, it says that the chat is not there.
+- After a panic that follows a removal's or a clearing's commit, the
+  answer is the store's failure, though the rows are gone. No test makes
+  one. By reading the code, a removal tried again answers that the chat
+  is not here, and writes nothing. A clearing tried again does every
+  step again. The pages may not be told, removed words may stay in the
+  write-ahead log until a checkpoint, and a removed chat's watch rows may
+  stay until a clearing, all as after a crash there. A watch row holds
+  the person's file key, the factory, the ticket's number and the chat's
+  id, and no words of the chat. Only that person's own needs and notes
+  read it: a note to a chat that is gone is not kept, and the ticket can
+  still count as one the person follows. No one else is shown it. The
+  removal had the same order before the files lock (the watch rows after
+  the commit). A way to clean them up is on the 1.0.1 list.
+- A choice in another chat that points at a chat that has been removed,
+  by a removal of that chat or by a clearing, stays open there. Pressing
+  it answers 409 ("That choice is no longer open."), sends nothing, and
+  marks it as chosen in that other chat. On the 1.0.1 list.
+- "Add to logbook, then remove" shows "Adding to the logbook…" until the
+  whole request ends. The design of the files lock said "Removing…" there
+  (its section 6). The page keeps its words.
+- Those three calls run off the runtime's own threads
+  (`crates/obeya/src/web/file_calls.rs`), with at most 64 at once for all
+  of Obeya. A call waits for its place for at most 5 s, before anything
+  is forgotten or changed, and then for the files lock for at most 5 s
+  more. So the two can add up to about 10 s. 64 and both limits are
+  judgements, not measurements. The fixture's reset takes a place too.
+  Its seed at the start runs on the main thread, before anything is
+  served, with none. A removal or a clearing that has started
+  goes on when its caller goes away, and the stop counts it. A call that
+  still waits for its place when the stop's grace ends never starts. One
+  that has its place may go on past the grace while the process still
+  runs, even to its first change of bytes, if it was waiting for the
+  files lock. By reading tokio 1.54.1 (`src/runtime/runtime.rs:466`), and
+  not tested, the end of the process waits for a blocking task that is
+  running, so such a call goes on to its end, its COMMIT included. Only a
+  kill cuts it off, as a crash would: rows or bytes may stay as said
+  above. An upload whose sync outlasts the grace is told that the factory
+  cannot be read, as its connection is cut, and its row may still be
+  kept, with a file that no line names until a clearing or the chat's
+  removal. A bounded stop is OB-21's, not this change's. One person can
+  take every place, and then other people's file calls wait and may fail:
+  a known limit of 1.0.0.
+- The person's connection is held for each COMMIT, and SQLite syncs its
+  log inside it. The 2 s limit on that hold was measured only under one
+  load: one person's back-to-back 10 MiB uploads straight into the store,
+  on one host. A backlog of many GB from elsewhere on the same file
+  system, or a disk that leaves a write unanswered, can stall any COMMIT
+  (an upload's row, a chat's lines, any other write) far longer, and every
+  read of that person waits for it. Stalls of tens of seconds were seen
+  on the test host, which logged write timeouts on its disk; they are not
+  numbers for other hosts. A known limit of 1.0.0. An upload's own sync
+  can stall the same way, under the files lock and not the connection:
+  then that person's other file calls answer Busy after 5 s, with the
+  store's general sentence, and slow ones can hold every place.
 
 ### 8. The look
 
@@ -537,7 +642,7 @@ move, the frozen list, is written out under "Contract" below.
 | `config.json` keys | industry writes it | `src/config.rs`, the one owner since O6.14b, tested on industry's sample: `Config` and its tables, and `Limits::MESSAGES` and `Limits::TOKENS`, the two limit keys' names, held equal to serde's by a test | none since O6.14b: `App` holds the parsed `config::Config` (`App::config`), `main.rs` hands the loaded one over, the fixture builds its own in `fixture::site` (`src/fixture/model.rs`), and main.rs's `fixture_config` sets only the `--gateway` model on it (O7.2h), and `web/api.rs` `limit_word` reads `Limits::MESSAGES` and `TOKENS`. Before O6.14b `web::Site` restated the fields (`src/web.rs:57-69`), copied field by field at `src/main.rs:274-286`, and `limit_word` wrote two key names again; the check counted 6 then | `config-keys` | done (O6.14b) |
 | The `serve` command line and exit codes | industry's unit | `src/main.rs` | none | `cli-flags`, `exit-codes` | none |
 | Environment and secrets: `INDUSTRY_OBEYA_KEY`, the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT`, the `INDUSTRY_*KEY*` scrub | industry's install | `src/secrets.rs` since O7.2f: the three names, `KEY_MIN`, `scrubbed`, `group_secret` and the key's rule `obeya_key`, named by `obeya::secrets` since OB-62a (re-exported from lib.rs before it); before it split, names in `src/lib.rs:42-61`, rules in `src/main.rs:179-192` | none since O7.2f: `VipuneMemory::new` takes the scrub, handed in by main.rs; before it `src/memory.rs` called `lib::scrubbed` | none | done (O7.2f) |
-| State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/lib.rs` | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself); `src/web/api.rs:1000` leans on the key's form for a draft id (checked at 532f53f1) | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
+| State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>.files-lock`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/lib.rs` | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself); `src/web/api.rs:1000` leans on the key's form for a draft id (checked at 532f53f1) | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
 | The SQLite stores' tables | SQLite | `crates/store/src/lib.rs` | none since O6.12: memory asks the store by method (`Person::remember`, `recall`, `remembered`, `forget`, `forget_all`), and since OB-15 through memory's port, `Index` (`keep`, `find`, `kept`, `forget`, `forget_all`, `home`), which `SqliteStore` answers with those methods; at the fork 7 in `src/memory.rs` (rusqlite, the memory index, a read of `chats`) through `Person::with`, private to the store since O6.13; the tests' SQL lives in the store's contract test alone (`tests/it/store.rs`), which other tests ask by name for a failure play or an old file | `store-sql`, `tests-store-sql` | done (O6.12, O6.13; obeya-store since O7.6) |
 | The memory store: the FTS5 index; vipune's command line and environment | vipune | `crates/adapters/src/memory.rs`, behind the port in `crates/port/src/memory.rs`; since OB-15 the FTS5 expression is the store's (`fts_of`, `crates/store/src/index.rs` since OB-16b), built from the port's `Find`, words alone | the index is created in obeya-store (`crates/store/src/lib.rs`) and its rows removed twice: `Memory::remove` and `clear`, then `SqliteStore`'s `Store::remove_chat` and `clear` (memory first since OB-69); the program name is chosen at `src/main.rs:264` | `store-sql` | done (O7.5, O7.6, O7.7: port, store and adapter in their crates) |
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `crates/core/src/bridge.rs` (fields), `src/web.rs:638,697-729` (route, key) | the note sentences written once since O6.3, in `decide::state::Wait::text` (`crates/core/src/decide/state.rs:312-313`), at the fork again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and the fixture (`src/fixture/state.rs`, `src/fixture/world.rs`) | `bridge-fragment` | O6 |
@@ -577,7 +682,7 @@ move, the frozen list, is written out under "Contract" below.
 | Port | Methods | Adapters | Fake | Obeya's terms | Untyped `Value` across it | Step |
 | --- | --- | --- | --- | --- | --- | --- |
 | `Industry` (`crates/port/src/industry.rs`, obeya-port since O7.5) | one method per ask, 24 since O4.9: `take`, `me`, `sign_out`, `access`; `tickets`, `releases`, `ticket`, `console`, `flow`, `may_report`, `skills`, `hints`; `plan`, `apply`, `move_unit`, `prepare`, `release`; `press`, `close`, `add_point`, `change`, `comment`, `file`, `report`. Each takes `On` and the requests of `crates/core/src/asks.rs`, and answers the types of `crates/core/src/answers.rs` or `Fail` (`Down`, `Refused(Refusal)`, `Unreadable`; in `crates/core/src/outcomes.rs` beside the answers since O7.2a); `hints` answers a stream of `Hint` or `Down` | `HttpIndustry` (`crates/adapters/src/industry/http.rs`, reading through `crates/adapters/src/industry/read.rs`); the `Ending` decorator (`src/web.rs`), which forwards each method and watches `On` | `FixtureIndustry` (`src/fixture/world.rs`, its `World` methods read by `industry::read`, O2.1); `FakeIndustry` (`tests/it/common.rs`, keyed by a test-only `Ask`, O2.2, O2.3; its stream answers a `Down` since OB-63); a stand-in server on the samples (`tests/it/industry_samples.rs`) for `HttpIndustry` | yes; does not retry (Departures (R6)) | none in the port's file (`industry-port-untyped` 0); the written floor below | done (O4, O2) |
-| `Stream` (`crates/port/src/industry.rs`, since OB-77g), the stream of hints kept up | `keep(On) -> Feed`, one ask per feed: while the shell holds the feed the adapter asks industry's stream and re-establishes it per the adapter's named policy, and the two sides speak only `Link` (opened, out of reach, back, ended for good) and `Said` (read, gone, again), with no time and no attempt count across the seam (R2, R4); the stream's retries, waits and time limits are the adapter's own (R6, OB-77g) | `industry::link::Keeper` (`crates/adapters/src/industry/link.rs`), composed over the watched `Industry` by whoever builds the app (`main.rs`, the test worlds), as the `Ending` decorator is | the same `Keeper` over `FakeIndustry` (the test worlds compose it, as `main.rs` does) and over `FixtureIndustry`; the stream's tests (`tests/it/web.rs`) drive the policy through the app | yes, the stream's own only: refused asks wait, doubling from one second to a longest wait of thirty, an unanswered ask is out of reach after the hang, and an open counts as back after the steady time; the no-retry rule of reads and writes below is untouched | none | OB-77g |
+| `Stream` (`crates/port/src/industry.rs`, since OB-77g), the stream of hints kept up | `keep(asker, factory) -> Feed`: while the shell holds the feed the adapter asks industry's stream and re-establishes it per the adapter's named policy, each ask made as the session its `Asker` (`session() -> Option<String>`) gives at that moment, and the two sides speak only `Link` (opened and refused, each with the session asked as; nobody to ask as; out of reach, back, no longer a reader, which alone ends it for good) and `Said` (read, gone, again), with no time and no attempt count across the seam (R2, R4). Opened, refused and nobody each wait for the shell's word, and a word left over acts on no later ask or open; the stream's retries, waits and time limits are the adapter's own (R6, OB-77g) | `industry::link::Keeper` (`crates/adapters/src/industry/link.rs`), composed over the watched `Industry` by whoever builds the app (`main.rs`, the test worlds), as the `Ending` decorator is | the same `Keeper` over `FakeIndustry` (the test worlds compose it, as `main.rs` does) and over `FixtureIndustry`; the stream's tests (`tests/it/web.rs`, and `tests/it/stream_asker.rs` for who it is asked as) drive the policy through the app, `tests/it/stream_words.rs` drives the `Keeper` at the port with an `Asker` of its own, `tests/it/stream_end.rs` plays the stream to the app to drive how its upstream ends, and `tests/it/stream_http.rs` plays industry's bytes to `HttpIndustry` | yes, the stream's own only: after an ask that finds industry out of reach or unheard it waits, doubling from one second to a longest wait of thirty, while an ask refused because its session is over is no such failure and changes no wait; an unanswered ask is out of reach after the hang, and an open counts as back after the steady time; the no-retry rule of reads and writes below is untouched | none | OB-77g |
 | Industry's answers (`answers::read<T>(&Value)`) | `read`, `release_presses`, `closed`, `Offers::sound`, `Roll::sound` | serde types | contract tests on the samples | the types are industry's, not Obeya's | `read` takes `&Value`; 1 signature (`read`) and no field since OB-10e, which gave the flow's rest and the document their `Fields` | O4 |
 | `Model` (`crates/port/src/model.rs`, obeya-port since O7.5) | `ask(&[Message], &[ToolSpec]) -> Result<Answer{text, calls: Vec<ToolCall>, tokens, cut}, Failure>`; `Failure` is `Busy`, `Unreadable { tokens }` (since F3: a 200 that cannot be read, counted against the day's tokens: its usage, or with none the request's max_tokens) or `Other`; a call's arguments are `Args`, a result `Shown`. Outside the adapter only `main.rs` names `obeya_adapters::gateway` (to build it), and the contract tests (`gateway-imports`) | `Gateway` (`crates/adapters/src/gateway.rs`) | `FixtureModel` (`src/fixture/model.rs`, reads the port's `Message` and the prompt's consts); `Script` (`tests/it/common.rs`, keeps each round's `Message`s and `ToolSpec`s, and since F3 plays a failure per ask, `ModelPlay`: `Busy`, `TimedOut`, `Unreadable`); a stand-in gateway on Obeya's own recorded requests (`tests/it/gateway_samples.rs`, `tests/gateway-samples/`), the same samples read back as the port's types (`tests/it/gateway_port.rs`), the gateway's answers recorded by industry (`tests/gateway-answers/`) read through `Gateway` (`each_recorded_answer_reads_through_the_gateway_as_the_port_says`), and `gateway::read` on hand-written answers for the edges no recording holds (bytes that do not read; a count of zero, text or below zero; a `content_filter` or unknown finish; the limits on calls, ids, names and arguments) | yes; does not retry (Departures (R6)) | gateway.rs 1 signature, `call` (the floor below); none across the port | done (O5) |
 | Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Outcome`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | no signature since OB-10b: a result is `tools::Outcome`, the answers each tool gives as types that write the JSON the model read before (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields; 17 signatures at O7.8). Three private fields hold industry's parts as they came, as `Fields` (a `Value` until #316): `Viewed.actions`, `Viewed.millwright` and `Viewed.waits`, on the R4 pass-through list below, which the PM's one yes covers (below); `ProgressRead.says` and `Blueprint.drafted` are read as types since #316 (`Option<String>`: what does not read is null, never a default) | signatures done (OB-10b); the three fields are on the pass-through list, which the yes covers |
@@ -751,7 +856,10 @@ has 10. OB-85 adds 4, each a limit or a check given its one owner:
 added), so the report reads 4 more than before it. OB-60a adds 3, each
 a limit given its one owner: `limits::FILE_NAME_CHARS`,
 `limits::SEARCH_CHARS` and `text::point_chars!`, the exported literal
-that `POINT_CHARS` and the point tool's text are built from.
+that `POINT_CHARS` and the point tool's text are built from. F3 (branch
+ob-77g-upload-time) adds 4, the time a body and an upload may take, each
+given its one owner: `limits::BODY_MS`, `limits::UPLOAD_RATE`,
+`limits::UploadCut` and `limits::upload_end`.
 
 | Module | What it knows | Decisions | Public items at 532f53f1 |
 | --- | --- | --- | --- |
@@ -765,7 +873,7 @@ that `POINT_CHARS` and the point tool's text are built from.
 | `decide/commands.rs` | A person's commands: the built-in ones, names and definitions | | 5: `BUILTIN`, `TEXT_CHARS`, `is_command_name`, `command_of`, `definition` |
 | `decide/needs.rs` | What needs the person, the rows under "Needs you" | | 3: `Need`, `ChatFacts`, `needs` |
 | `decide/choices.rs` | Where a helper's choice stands, and a press on it | | 5: `LineFacts`, `ChoiceNow`, `choice_now`, `ChoicePress`, `choice_press` |
-| `decide/limits.rs` | What a person may send, and how much is listed | | 9: `WINDOW_MS`, `DAY_MS`, `PINS_MAX`, `FILE_BYTES`, `CHATS_LISTED`, `Refusal` (`text`), `may_send`, `may_call` |
+| `decide/limits.rs` | What a person may send, and how much is listed; since F3, how long a body may take, and when an upload's read ends | | 9: `WINDOW_MS`, `DAY_MS`, `PINS_MAX`, `FILE_BYTES`, `CHATS_LISTED`, `Refusal` (`text`), `may_send`, `may_call` |
 | `decide/logbook.rs` | A chat as one comment on the ticket, within industry's limit | | 3: `COMMENT_BYTES`, `comment_fits`, `logbook` |
 | `decide/presses.rs` | Presses on a ticket: their words and labels, a press that waits, the helper's names for them | D5, D16, D26 | 13: `speaks_of_press`, `press_words`, `press_label`, `REPLY`, `SENT_ALREADY`, `Waiting`, `same_press`, `waits_already`, `pending_said`, `stale_said`, `PENDING_STALE_MS`, `own_names`, `frozen_refuses` |
 | `decide/closing.rs` | Closing a ticket: what the page sent, held to industry's shape | D15 | 6: `CLOSE_NOTE_CHARS`, `Field`, `Asked`, `close_request`, `close_words`, `close_said` |
@@ -1624,10 +1732,14 @@ second.
   "Back" is told only then, never as `upstream` ends, as nothing has
   reached industry: its end takes its key under the reach lock that
   `App::listen` takes to start one, so a page opened meanwhile keeps it
-  running, and tells no page anything. One that ends for good, signed out
-  or no longer a reader, drops the state, so a page opened later is told
-  nothing of it; one that ends with no page open keeps it as it stands.
-  Signed out, the pages were told so and their streams ended; no longer a
+  running. One that found nobody signed in looks again under that lock:
+  with a live session, never the fixture's, and a page that listens, it
+  starts again, keeps its key and the state, and tells no page anything.
+  One that ends for good, signed out or no longer a reader, drops the
+  state, so a page opened later is told nothing of it; one that ends with
+  no page open keeps it as it stands.
+  Signed out, the pages are told so once, and only when that look found no
+  live session (the fixture's are told as before); no longer a
   reader, the end wakes the person's streams on the factory once with
   `News::Refused`, an internal kind that is never written, and each ends
   at once; the standing is forgotten for every session of the login
@@ -2167,7 +2279,9 @@ prototype and the built Obeya.
 
 Under `--state`: `obeya.db`, shared, and `people/<key>.db` per person,
 `<key>` the first 32 hex of the SHA-256 of the lower-cased login;
-attached files at `people/<key>/files/<id>`. Folders 0700, files 0600.
+attached files at `people/<key>/files/<id>`, and the lock for changing
+them, `people/<key>.files-lock`, which is empty and is never deleted.
+Folders 0700, files 0600.
 The version is SQLite's `user_version`; a file at a higher version is
 refused with exit 78 (the versions at `crates/store/src/lib.rs:135-136`,
 the steps at `lib.rs:141-161` for a person's file and

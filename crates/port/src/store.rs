@@ -213,10 +213,12 @@ pub trait Shared: Send + Sync {
         at: i64,
     ) -> Result<(), Fail>;
     /// Removes one chat of `login` and everything of it. False when it is
-    /// not theirs. A failure is a removal that did not happen.
+    /// not theirs. After a failure the chat is still listed, but some or
+    /// all of its files' bytes may already be gone.
     fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<Removal<bool>, Fail>;
-    /// Clears `login`'s history in every factory. A failure is a clearing
-    /// that did not happen.
+    /// Clears `login`'s history in every factory. After a failure the
+    /// history is still listed, but some or all of its files' bytes may
+    /// already be gone.
     fn clear(&self, login: &str) -> Result<Removal<Cleared>, Fail>;
     /// Who has been here, as (key, login).
     fn people(&self) -> Result<Vec<(String, String)>, Fail>;
