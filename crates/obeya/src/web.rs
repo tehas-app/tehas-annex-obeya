@@ -59,12 +59,17 @@ struct Cut {
     stop: Option<Fut<'static, ()>>,
 }
 
+/// Whether `r` is a live stream: only the page API's `live` route answers
+/// one, to a signed-in person with standing on the factory.
+fn streams(r: &Response<Out>) -> bool {
+    r.headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes() == b"text/event-stream")
+}
+
 impl Cut {
     fn live(r: Response<Out>, mut stopped: tokio::sync::watch::Receiver<bool>) -> Response<Self> {
-        let streams = r
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .is_some_and(|v| v.as_bytes() == b"text/event-stream");
+        let streams = streams(&r);
         r.map(|body| Self {
             body,
             stop: streams.then(|| -> Fut<'static, ()> {
@@ -172,15 +177,97 @@ enum Unread {
     Late(Option<(Duration, decide::limits::UploadCut)>),
 }
 
-/// How many connections Obeya serves at once. A page opens its feeds, its
-/// live stream and its assets together, and a browser gives one origin six
-/// connections at most, so a person at one page costs a handful and even
-/// twelve people with a page open each are nowhere near this. Past the cap a
-/// new connection is refused plainly and never queued: fail closed.
+/// How many connections Obeya serves at once besides live streams. Each
+/// takes one of these places as it is accepted, before anything is known of
+/// it, so connections that never sign in are bounded here. A browser's six
+/// connections to one origin do not bound what reaches Obeya: behind an
+/// HTTP/2 proxy (Caddy) each tab's live stream is a connection of its own.
+/// So a connection that serves a live stream moves to [`LIVE_CONNS`] and
+/// gives its place back (the blind review's finding C). Past the cap a new
+/// connection is refused plainly and never queued: fail closed.
 const MAX_CONNS: usize = 128;
+
+/// The places for connections that serve a live stream, which only a
+/// signed-in person with standing on the factory is given. With all of
+/// them taken, a connection keeps its place under [`MAX_CONNS`]. Together
+/// with the others, Obeya's connections stay well within a default limit
+/// of 1024 open files.
+const LIVE_CONNS: usize = 512;
+
+/// How many connections past [`MAX_CONNS`] are answered at once; one past
+/// these too is closed unanswered.
+const REFUSALS: usize = 32;
+
+/// How long a refused connection's request is read before the 503 is
+/// written, and how long what it sends after is read and dropped. A socket
+/// closed with bytes unread answers with a reset, which can lose the 503
+/// before the client reads it.
+const REFUSAL_READ: Duration = Duration::from_millis(500);
+const REFUSAL_LINGER: Duration = Duration::from_secs(1);
 
 /// What a connection past [`MAX_CONNS`] is answered with.
 const TOO_MANY: &str = "Too many are asking at once. Try again soon.";
+
+/// The place a connection holds: one of [`MAX_CONNS`], or one of
+/// [`LIVE_CONNS`] once it has served a live stream. It is given back when
+/// the connection ends, however it ends.
+struct Place {
+    permit: tokio::sync::OwnedSemaphorePermit,
+    live: bool,
+}
+
+impl Place {
+    /// Moves to a place for live streams, if one is free, and gives the
+    /// general place back. A connection keeps it for as long as it is open.
+    fn to_live(&mut self, live: &Arc<tokio::sync::Semaphore>) {
+        if self.live {
+            return;
+        }
+        if let Ok(permit) = Arc::clone(live).try_acquire_owned() {
+            self.permit = permit;
+            self.live = true;
+        }
+    }
+}
+
+/// A connection past [`MAX_CONNS`], answered plainly: its request is read
+/// until its headers end, within [`REFUSAL_READ`], then the 503 is written,
+/// and what comes after is read and dropped within [`REFUSAL_LINGER`]
+/// before the connection is let go. `_turn` is its place among
+/// [`REFUSALS`], given back as this ends.
+async fn refuse(
+    mut stream: tokio::net::TcpStream,
+    refusal: Bytes,
+    _turn: tokio::sync::OwnedSemaphorePermit,
+) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let mut buf = [0u8; 4096];
+    let asked = async {
+        // The last bytes read, so headers that end across two reads are seen.
+        let mut tail: Vec<u8> = Vec::new();
+        while let Ok(n) = stream.read(&mut buf).await {
+            if n == 0 {
+                break;
+            }
+            tail.extend_from_slice(&buf[..n]);
+            if tail.windows(4).any(|w| w == b"\r\n\r\n") {
+                break;
+            }
+            let keep = tail.len().saturating_sub(3);
+            tail.drain(..keep);
+        }
+    };
+    let _ = tokio::time::timeout(REFUSAL_READ, asked).await;
+    if tokio::time::timeout(REFUSAL_READ, stream.write_all(&refusal))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let _ = stream.shutdown().await;
+    let rest = async { while matches!(stream.read(&mut buf).await, Ok(n) if n > 0) {} };
+    let _ = tokio::time::timeout(REFUSAL_LINGER, rest).await;
+}
 
 /// What a page shows while industry's stream cannot be reached.
 const UNREACHABLE: &str = "Live updates cannot be reached; trying again.";
@@ -859,9 +946,11 @@ impl App {
         // The open connections; those left at the end of the grace are cut
         // when the set is dropped.
         let mut conns = tokio::task::JoinSet::new();
+        let places = Arc::new(tokio::sync::Semaphore::new(MAX_CONNS));
+        let live = Arc::new(tokio::sync::Semaphore::new(LIVE_CONNS));
+        let refusing = Arc::new(tokio::sync::Semaphore::new(REFUSALS));
         // The whole refusal for a connection past the cap, ready to write
-        // without reading what was asked first: the request is never waited
-        // for, so a stalled client cannot hold this answer either.
+        // once what was asked is read, within its short time (`refuse`).
         let refusal: Bytes = {
             let said = json!({"error": TOO_MANY}).to_string();
             format!(
@@ -889,18 +978,20 @@ impl App {
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             };
-            if conns.len() >= MAX_CONNS {
+            let Ok(permit) = Arc::clone(&places).try_acquire_owned() else {
                 // Past the cap nothing is queued: a plain no, then the
-                // connection is let go.
-                let refusal = Bytes::clone(&refusal);
-                conns.spawn(async move {
-                    use tokio::io::AsyncWriteExt;
-                    let mut stream = stream;
-                    let _ = stream.write_all(&refusal).await;
-                    let _ = stream.shutdown().await;
-                });
+                // connection is let go. Past the refusals too, it is let go
+                // at once.
+                if let Ok(turn) = Arc::clone(&refusing).try_acquire_owned() {
+                    conns.spawn(refuse(stream, Bytes::clone(&refusal), turn));
+                }
                 continue;
-            }
+            };
+            let place = Arc::new(Mutex::new(Place {
+                permit,
+                live: false,
+            }));
+            let live = Arc::clone(&live);
             let app = Arc::clone(&self);
             let mut ending = stopped.clone();
             let stopped = stopped.clone();
@@ -909,7 +1000,17 @@ impl App {
                 let service = hyper::service::service_fn(move |req| {
                     let app = Arc::clone(&app);
                     let stopped = stopped.clone();
-                    async move { Ok::<_, Infallible>(Cut::live(app.handle(req).await, stopped)) }
+                    let (place, live) = (Arc::clone(&place), Arc::clone(&live));
+                    async move {
+                        let r = app.handle(req).await;
+                        if streams(&r) {
+                            place
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .to_live(&live);
+                        }
+                        Ok::<_, Infallible>(Cut::live(r, stopped))
+                    }
                 });
                 // A client that never finishes its headers is let go.
                 let conn = hyper::server::conn::http1::Builder::new()

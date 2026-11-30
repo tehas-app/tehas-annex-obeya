@@ -1491,6 +1491,41 @@ never before 30 s. With all 8 places taken, an upload is read within the
 same 30 s as every body, so 14 MiB then needs about 3.9 Mbit/s. The
 report's limit stays as it is in 1.0.0, for 1.0.1.
 
+#### The caps on connections, and their 503
+
+Not a departure: the limits on how many connections Obeya serves at
+once, written here since #360 added the first of them and the blind
+review (finding C, 2026-11-30) found that the docs did not say so. All
+are in `crates/obeya/src/web.rs`, read by `App::serve`.
+
+- `MAX_CONNS`, 128. Every connection takes one of these places as it is
+  accepted, before anything is known of it, so connections that never
+  sign in, or never send a request, are bounded here. Hyper lets a
+  connection that has not finished its headers go after 30 s.
+- `LIVE_CONNS`, 512. A connection whose request is answered with a live
+  stream (`/api/f/<f>/live`, which only a signed-in person with standing
+  on the factory is given, and in the fixture its one person) moves into
+  one of these places and gives its place under `MAX_CONNS` back, so open
+  tabs do not use up the places a page load, a press, `GET /health` or
+  industry's `GET /bridge/<f>.json` needs. It keeps the live place for as
+  long as the connection is open. With all 512 taken, a new stream keeps
+  its place under `MAX_CONNS`. A browser's six connections to one origin
+  bound none of this: behind Caddy, which speaks HTTP/2 to the browser,
+  each tab's stream reaches Obeya as a connection of its own.
+- Past `MAX_CONNS`, a new connection is refused and never queued:
+  `503 Service Unavailable`, `application/json`,
+  `{"error": "Too many are asking at once. Try again soon."}`, with
+  `connection: close`. Before it is written, the request is read until
+  its headers end, for at most 0.5 s (`REFUSAL_READ`), and after it what
+  the client still sends is read and dropped for at most 1 s
+  (`REFUSAL_LINGER`), so the answer is not lost to a reset. At most 32
+  are answered at once (`REFUSALS`); one past those is closed unanswered.
+
+So at most 128 + 512 + 32 connections are open at once, well within a
+default limit of 1024 open files. With every place under `MAX_CONNS`
+held, by connections that never sign in too, a new connection is
+answered the 503, one to `GET /health` as well.
+
 #### Ended: the store's writes, and three reads, answered `String`
 
 Ended by OB-11 (#233). Every write of the store, the opening
@@ -2284,6 +2319,8 @@ First in v0.1.0. `GET /health` answers 200, `text/plain;
 charset=utf-8`, body `ok`. It needs no key and no session, in the
 fixture as in the real Obeya. Industry's unit and the oracle wait on it
 before they call Obeya. The route is in `App::handle`, `src/web.rs`.
+Past the cap on connections it is answered 503 like any other request
+("The caps on connections, and their 503", above).
 
 ### Industry's sign-in hand-off
 
