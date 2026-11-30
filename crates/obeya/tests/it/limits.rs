@@ -395,3 +395,172 @@ async fn a_gets_body_is_not_read() {
     assert_eq!(status, 200, "{said}");
     assert!(said.contains("alice"), "{said}");
 }
+
+/// A live stream of factory acme opened over a socket as cookie `c`: the
+/// socket, once the stream's 200 has come, or what came instead.
+async fn live_stream(at: std::net::SocketAddr, c: &str) -> Result<TcpStream, String> {
+    let mut sock = TcpStream::connect(at).await.unwrap();
+    sock.write_all(
+        format!(
+            "GET /api/f/acme/live HTTP/1.1\r\n\
+             host: obeya.example.org\r\n\
+             cookie: {c}\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    let mut got = String::new();
+    let mut buf = [0u8; 4096];
+    while !got.contains("\r\n\r\n") {
+        match tokio::time::timeout(Duration::from_secs(10), sock.read(&mut buf)).await {
+            Ok(Ok(n)) if n > 0 => got.push_str(&String::from_utf8_lossy(&buf[..n])),
+            other => return Err(format!("{other:?}: {got}")),
+        }
+    }
+    if got.starts_with("HTTP/1.1 200") && got.contains("text/event-stream") {
+        Ok(sock)
+    } else {
+        Err(got)
+    }
+}
+
+/// `n` sockets opened and left quiet: never a request, never a sign-in.
+/// Opened in waves, so the listen backlog is never what refuses one.
+async fn quiet(at: std::net::SocketAddr, n: usize) -> Vec<TcpStream> {
+    let mut socks = Vec::new();
+    for i in 0..n {
+        if i % 16 == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        socks.push(TcpStream::connect(at).await.unwrap());
+    }
+    socks
+}
+
+/// Whether each of `socks` was answered 503 within a short window, read
+/// all at once (the 30 s header timer closes quiet ones otherwise).
+async fn refused_of(socks: Vec<TcpStream>) -> (usize, usize) {
+    let checks: Vec<_> = socks
+        .into_iter()
+        .map(|mut sock| {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 512];
+                match tokio::time::timeout(Duration::from_millis(1500), sock.read(&mut buf)).await {
+                    Ok(Ok(n)) if n > 0 => {
+                        let said = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        assert!(said.starts_with("HTTP/1.1 503"), "{said}");
+                        assert!(said.contains("Too many"), "{said}");
+                        true
+                    }
+                    Ok(_) => true,
+                    Err(_) => false,
+                }
+            })
+        })
+        .collect();
+    let (mut refused, mut waiting) = (0, 0);
+    for check in checks {
+        if check.await.unwrap() {
+            refused += 1;
+        } else {
+            waiting += 1;
+        }
+    }
+    (refused, waiting)
+}
+
+/// Live streams, one per open tab, do not use up the places new requests
+/// need: past the cap's worth of them, a page still loads and /health
+/// still answers (the blind review's finding C: behind HTTP/2, a browser's
+/// six connections to one origin do not bound what reaches Obeya).
+#[tokio::test]
+async fn live_streams_leave_the_places_new_requests_need() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (stop, serving, at) = w.serving(Duration::from_secs(2)).await;
+    let mut streams = Vec::new();
+    for i in 0..(MAX_CONNS + 8) {
+        match live_stream(at, &c).await {
+            Ok(s) => streams.push(s),
+            Err(said) => panic!("live stream {i} was not served: {said}"),
+        }
+    }
+    let (got, _) = ask(
+        at,
+        "GET /health HTTP/1.1\r\nhost: obeya.example.org\r\n\r\n",
+    )
+    .await;
+    assert!(got.starts_with("HTTP/1.1 200"), "{got}");
+    let (got, _) = ask(
+        at,
+        &format!("GET /f/acme/ HTTP/1.1\r\nhost: obeya.example.org\r\ncookie: {c}\r\n\r\n"),
+    )
+    .await;
+    assert!(got.starts_with("HTTP/1.1 200"), "{got}");
+    drop(streams);
+    drop(stop);
+    let _ = tokio::time::timeout(Duration::from_secs(5), serving).await;
+}
+
+/// Connections that never sign in stay under the cap while live streams
+/// are open beside them: the cap's worth of quiet ones are held, and the
+/// next are answered 503, plainly.
+#[tokio::test]
+async fn connections_that_never_sign_in_stay_under_the_cap_beside_live_streams() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (stop, serving, at) = w.serving(Duration::from_secs(2)).await;
+    let mut streams = Vec::new();
+    for _ in 0..8 {
+        streams.push(live_stream(at, &c).await.unwrap());
+    }
+    let socks = quiet(at, MAX_CONNS + 4).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (refused, waiting) = refused_of(socks).await;
+    assert_eq!(
+        (refused, waiting),
+        (4, MAX_CONNS),
+        "the cap's worth held, the rest refused"
+    );
+    drop(streams);
+    drop(stop);
+    let _ = tokio::time::timeout(Duration::from_secs(5), serving).await;
+}
+
+/// Past the cap, a request that was sent whole, body and all, still gets
+/// the 503's sentence: what it sent is read before the connection is let
+/// go, so the answer is not lost to a reset.
+#[tokio::test]
+async fn past_the_cap_the_refusal_is_read_whole_after_a_request_with_a_body() {
+    let w = World::new();
+    let (stop, serving, at) = w.serving(Duration::from_secs(2)).await;
+    let held = quiet(at, MAX_CONNS).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut sock = TcpStream::connect(at).await.unwrap();
+    let body = "x".repeat(200_000);
+    let request = format!(
+        "POST /api/nothing HTTP/1.1\r\n\
+         host: obeya.example.org\r\n\
+         content-length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    // The server may answer before all of it is sent; what counts is
+    // what the client then reads.
+    let _ = sock.write_all(request.as_bytes()).await;
+    let mut got = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(10), sock.read_to_end(&mut got)).await;
+    let said = String::from_utf8_lossy(&got).into_owned();
+    assert!(
+        matches!(read, Ok(Ok(_))),
+        "the refusal was cut: {read:?}: {said}"
+    );
+    assert!(said.starts_with("HTTP/1.1 503"), "{said}");
+    assert!(
+        said.ends_with("Too many are asking at once. Try again soon.\"}"),
+        "{said}"
+    );
+    drop(held);
+    drop(stop);
+    let _ = tokio::time::timeout(Duration::from_secs(5), serving).await;
+}
