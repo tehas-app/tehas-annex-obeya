@@ -750,6 +750,24 @@ async fn filing_shows_only_to_who_may_and_sends_the_output_masked() {
     assert_eq!(sent[0].expected, "It goes on");
 }
 
+/// The report's route takes a body past the common cap, so an output that
+/// is too long is answered by its own sentence, not as a body too large.
+#[tokio::test]
+async fn the_report_route_reads_a_body_past_the_common_cap() {
+    let fx = Fx::new();
+    fx.world.set_debug(true, true);
+    let ask = json!({"title": "T", "expected": "E", "instead": "",
+                     "body": "x".repeat(3 << 20)});
+    let (status, said) = fx
+        .call(Method::POST, &format!("{F}/t/431/report"), Some(ask))
+        .await;
+    assert_eq!(
+        (status, said["error"].as_str()),
+        (400, Some("The debug output is longer than 2 MiB.")),
+        "{said}"
+    );
+}
+
 #[test]
 fn clearing_ones_history_clears_the_records() {
     let dir = TestDir::new();

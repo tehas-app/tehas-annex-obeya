@@ -314,3 +314,81 @@ async fn past_the_cap_a_connection_is_refused_plainly() {
     drop(stop);
     let _ = tokio::time::timeout(Duration::from_secs(5), serving).await;
 }
+
+/// One request with `body` as it is, as the page's origin and cookie `c`
+/// send it: its status and what it said.
+async fn sent(w: &World, method: Method, path: &str, c: &str, body: Vec<u8>) -> (u16, String) {
+    use http_body_util::BodyExt as _;
+    let req = hyper::Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "obeya.example.org")
+        .header("origin", super::common::URL)
+        .header("cookie", c)
+        .body(http_body_util::Full::new(bytes::Bytes::from(body)))
+        .unwrap();
+    let r = std::sync::Arc::clone(&w.app).handle(req).await;
+    let status = r.status().as_u16();
+    let said = r.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8_lossy(&said).into_owned())
+}
+
+/// A JSON object of about `n` bytes.
+fn object_of(n: usize) -> Vec<u8> {
+    format!("{{\"x\": \"{}\"}}", "a".repeat(n)).into_bytes()
+}
+
+/// The upload's cap is the upload route's alone, and only with attachments
+/// on; the report's is its own route's. Any other body takes the common cap
+/// (the blind review's finding B: before, any path whose last word was
+/// "files" or "report" was read to that route's cap, and only then
+/// answered 404).
+#[tokio::test]
+async fn only_the_upload_and_the_report_routes_take_more_than_the_common_cap() {
+    let mut s = site();
+    s.obeya.attachments = false;
+    let w = World::with_site(s);
+    let c = w.sign_in("alice").await;
+    let r = w
+        .call(Method::POST, "/api/f/acme/chats", Some(json!({})), Some(&c))
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let mib = object_of(1 << 20);
+    for path in [
+        format!("/api/f/acme/chats/{cid}/files"),
+        "/api/f/acme/nothing/files".to_owned(),
+        "/api/nothing/files".to_owned(),
+        "/api/f/acme/t/431/report".to_owned(),
+        "/api/nothing/report".to_owned(),
+        "/api/nothing".to_owned(),
+    ] {
+        let (status, said) = sent(&w, Method::POST, &path, &c, mib.clone()).await;
+        assert_eq!(status, 413, "{path}: {said}");
+        assert!(said.contains("more than one press may send"), "{path}: {said}");
+    }
+    // With attachments on, the person's own chat takes an upload's body.
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let r = w
+        .call(Method::POST, "/api/f/acme/chats", Some(json!({})), Some(&c))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let path = format!("/api/f/acme/chats/{cid}/files");
+    let (status, said) = sent(&w, Method::POST, &path, &c, mib).await;
+    assert_eq!(status, 400, "{said}");
+}
+
+/// A GET's body is not read: no route of the page's reads one, so a large
+/// one neither costs Obeya its memory nor changes the answer.
+#[tokio::test]
+async fn a_gets_body_is_not_read() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let big = object_of(15 << 20);
+    let (status, said) = sent(&w, Method::GET, "/api/f/acme/state", &c, big.clone()).await;
+    assert_eq!(status, 200, "{said}");
+    let (status, said) = sent(&w, Method::GET, "/api/me", &c, big).await;
+    assert_eq!(status, 200, "{said}");
+    assert!(said.contains("alice"), "{said}");
+}
