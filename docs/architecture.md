@@ -328,13 +328,14 @@ only that way.
   that has its place may go on past the grace while the process still
   runs, even to its first change of bytes, if it was waiting for the
   files lock. By reading tokio 1.54.1 (`src/runtime/runtime.rs:466`), and
-  not tested, the end of the process waits for a blocking task that is
-  running, so such a call goes on to its end, its COMMIT included. Only a
-  kill cuts it off, as a crash would: rows or bytes may stay as said
+  not tested, the runtime's drop waits for a blocking task that is
+  running, so such a call goes on until the watch ends the process, 9.5 s
+  after it sees SIGTERM (under the exit codes, below), or until a kill.
+  Either cuts it off as a crash would: rows or bytes may stay as said
   above. An upload whose sync outlasts the grace is told that the factory
   cannot be read, as its connection is cut, and its row may still be
   kept, with a file that no line names until a clearing or the chat's
-  removal. A bounded stop is OB-21's, not this change's. One person can
+  removal. One person can
   take every place, and then other people's file calls wait and may fail:
   a known limit of 1.0.0.
 - The person's connection is held for each COMMIT, and SQLite syncs its
@@ -2125,8 +2126,19 @@ The 10 s are an aim, with these limits:
   stuck in libc's exit, another can't end the process, in either order.
 - A disk wait that can't be interrupted can outlive the exit. A library
   load that is stuck can hold up the exit of a glibc (development) build.
-- Nobody ran this on aarch64. The reading there was weaker, and doesn't
-  cover the locks before the watch sees SIGTERM.
+- The search found references only as written in the code or data. An
+  address worked out while the program runs, and the vtable slots of
+  libunwind's cursor, were not traced.
+- While `posix_spawn`'s child has not yet run its program, the thread that
+  started it waits in the kernel. Whether the exit can end that wait was
+  not checked.
+- No panic, fork, vipune launch, full C stderr or two exits at once was
+  run on musl; those parts rest on reading.
+- Nobody ran this on aarch64. The reading there was weaker: libunwind's
+  other messages, whose unwind tables were never seen, asserts if they are
+  compiled in, and what is linked and every stored or computed address are
+  neither ruled out nor found reachable. It doesn't cover the locks before
+  the watch sees SIGTERM, or the rest of the new analysis.
 
 ### The bridge fragment
 
