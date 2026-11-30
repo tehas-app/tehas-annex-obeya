@@ -2126,6 +2126,10 @@ The 10 s are an aim, with these limits:
   stuck in libc's exit, another can't end the process, in either order.
 - A disk wait that can't be interrupted can outlive the exit. A library
   load that is stuck can hold up the exit of a glibc (development) build.
+- On glibc (the development build), `exit()` runs the watch thread's own
+  thread-local destructors, whose drop may free memory and so take an
+  allocator lock after SIGTERM. The musl build calls no such destructor.
+  By reading; not run.
 - The search found references only as written in the code or data. An
   address worked out while the program runs, and the vtable slots of
   libunwind's cursor, were not traced.
