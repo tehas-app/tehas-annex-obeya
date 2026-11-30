@@ -864,6 +864,8 @@ pub struct FakeMemory {
     play: Mutex<Option<MemoryPlay>>,
     /// How many calls memory heard.
     pub heard: AtomicUsize,
+    /// What forgetting a chat, or everything, does first.
+    pub at_forget: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl FakeMemory {
@@ -872,6 +874,14 @@ impl FakeMemory {
             local: LocalMemory::new(index),
             play: Mutex::new(None),
             heard: AtomicUsize::new(0),
+            at_forget: Mutex::new(None),
+        }
+    }
+
+    fn reach_forget(&self) {
+        let at = self.at_forget.lock().unwrap().clone();
+        if let Some(f) = at {
+            f();
         }
     }
 
@@ -930,11 +940,13 @@ impl Memory for FakeMemory {
     }
 
     fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+        self.reach_forget();
         self.hear()?;
         self.local.remove(login, factory, cid)
     }
 
     fn clear(&self, login: &str) -> Result<(), memory::Fail> {
+        self.reach_forget();
         self.hear()?;
         self.local.clear(login)
     }
@@ -1073,6 +1085,8 @@ pub struct FakeStore {
     /// Whether the world asks this fake: a world that serves the real
     /// adapter holds a fake no play may be set on.
     plugged: bool,
+    /// What an upload, a removal or a clearing does first.
+    pub at_files: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl FakeStore {
@@ -1085,6 +1099,14 @@ impl FakeStore {
             records: Mutex::new(HashMap::new()),
             home: home.to_owned(),
             plugged: true,
+            at_files: Mutex::new(None),
+        }
+    }
+
+    fn reach_files(&self) {
+        let at = self.at_files.lock().unwrap().clone();
+        if let Some(f) = at {
+            f();
         }
     }
 
@@ -1167,6 +1189,7 @@ impl FakeStore {
     /// A removal or a clearing: the removal play first, then a person's
     /// store that cannot be opened, as the real removal opens it.
     fn removal(&self, login: &str) -> Result<(), StoreFail> {
+        self.reach_files();
         if let Some(StorePlay::Removal(f)) = self.played() {
             return Err(f);
         }
@@ -1993,11 +2016,12 @@ impl Lines for FakeStore {
         bytes: &[u8],
         _at: i64,
     ) -> Result<(), StoreFail> {
+        self.reach_files();
         self.ask(login, false)?;
         let mut rows = self.rows(login);
-        // The real store writes the bytes first, then the row beside its
-        // chat: an id kept twice, or no chat to hold it, is a write that
-        // failed either way.
+        // The real store tries the row beside its chat before it writes
+        // the bytes: an id kept twice, or no chat to hold it, is a write
+        // that failed either way.
         if rows.files.contains_key(id) || !rows.chats.iter().any(|c| c.chat.cid == cid) {
             return Err(StoreFail::Unwritable);
         }
