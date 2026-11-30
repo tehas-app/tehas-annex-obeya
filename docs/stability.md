@@ -58,14 +58,16 @@ The brief's list also names the `tehas:event` names through the kit's
 Stable.
 
 - The names. N1 is settled in 2.0. Obeya pins the kit at tehas's signed
-  v2.0.0-beta.1 (`vendor/tehas/MANIFEST:5-7`: the tag, commit 5f2600fc
+  v2.0.0-beta.2 (`vendor/tehas/MANIFEST:5-7`: the tag, commit acc86614
   and the release's hash; pinned at OB-22, #273, landed at 9fb82369, no
-  longer an unsigned pull, and re-pinned to the signed beta kit by OB-35;
-  Obeya 1.0.0's kit: D23 (the owner, 2026-11-29)). The kit's own files
+  longer an unsigned pull, re-pinned to the signed beta kit v2.0.0-beta.1
+  (5f2600fc) by OB-35, and to v2.0.0-beta.2 on 2026-11-30 for the release
+  candidate, the same files; Obeya 1.0.0's kit: D23 (the owner,
+  2026-11-29)). The kit's own files
   there are byte
   for byte what they were at the old pin 422328ba (the OB-22 Log row in
   the plan; the OB-35 re-pin moved only the theme and pages.css, not one
-  kit byte), so the
+  kit byte, and the beta.2 re-pin moved no file), so the
   nine names
   (`vendor/tehas/host/fun/kit/events.js:23-33`) equal
   `FACTORY_EVENTS` (`crates/core/src/answers.rs:719-729`), and
