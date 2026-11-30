@@ -1479,7 +1479,7 @@ found, the dialog says the ticket is not open here.
   and hash may change (the `tag`, `commit` and `release` lines of
   `vendor/tehas/MANIFEST`); the vendored files stay byte for byte the
   same. A kit file that changed between tehas's release candidate and its
-  final stops the release.
+  final stops the release. No check does this yet: it is done by hand before the final is tagged.
 
 - D24. Industry always offers the release presses on the board's answer,
   so an answer without `release` is one that does not read: both presses
