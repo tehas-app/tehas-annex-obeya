@@ -4,7 +4,7 @@
 //! chat, the status lines when a ticket moves, and the stream of hints from
 //! industry that tells Obeya to read again.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -529,6 +529,10 @@ fn tell_millwright_in(
     n: Option<u64>,
     acts: &[answers::Act],
 ) {
+    // Every person's upstream that hears a ticket's hint tells its acts,
+    // each on its own thread: the check of what was told and the write
+    // are one step under this hold, or two could both find an act untold.
+    let _held = app.told.lock().unwrap_or_else(|e| e.into_inner());
     // Lines that cannot be read are logged: read as none, every act would
     // be told again.
     let lines = match app.stores.lines(login, cid) {
@@ -1747,11 +1751,51 @@ pub(super) fn preview_up(app: &Arc<App>, factory: &str, n: u64, link: &decide::t
     }
 }
 
+/// What the hints that every person's stream carries have had told, so
+/// each is told once (the blind review's finding A). Its hold also makes a
+/// millwright note's check and its write one step.
+#[derive(Default)]
+pub(super) struct Told {
+    /// The refills told, by factory, the newest last.
+    refills: HashMap<String, VecDeque<RefillHint>>,
+}
+
+/// How many of a factory's refills are kept in [`Told`]. Each comes once a
+/// completed release (B4), and each person's stream carries it within
+/// moments of the others, so a few are plenty.
+const REFILLS_KEPT: usize = 16;
+
+impl Told {
+    /// Whether refill `r` of `factory` is not yet told; it counts as told
+    /// from now on.
+    fn first(&mut self, factory: &str, r: &RefillHint) -> bool {
+        let kept = self.refills.entry(factory.to_owned()).or_default();
+        if kept.contains(r) {
+            return false;
+        }
+        if kept.len() == REFILLS_KEPT {
+            kept.pop_front();
+        }
+        kept.push_back(r.clone());
+        true
+    }
+}
+
 /// The next release was filled from the backlog: a note in the chats about
 /// the tickets that moved. The pages hear it as those chats' lines (D27).
+/// Industry sends it on every person's stream, and the first to hear it
+/// tells every chat, whoever's it is (A10).
 fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
     let RefillHint { release, tickets } = r;
     if tickets.is_empty() {
+        return;
+    }
+    if !app
+        .told
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .first(factory, r)
+    {
         return;
     }
     let named: Vec<String> = tickets.iter().map(|n| format!("#{n}")).collect();

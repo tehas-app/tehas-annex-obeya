@@ -280,6 +280,11 @@ pub struct App {
     /// Taken first: then hub, sessions or upstreams, and never this while
     /// holding any of them.
     reach: Mutex<HashMap<(String, String), bool>>,
+    /// What the hints every person's stream carries have had told
+    /// (`chat::Told`). Taken first: a note written while it is held takes
+    /// `pending`, the hub's and the store's own, and nothing takes this
+    /// while holding any of them.
+    told: Mutex<chat::Told>,
     tasks: Arc<AtomicUsize>,
     /// The places for calls that change a person's files (`file_calls`).
     file_calls: Arc<tokio::sync::Semaphore>,
@@ -729,6 +734,7 @@ impl App {
             filing: Mutex::new(HashSet::new()),
             upstreams: Mutex::new(HashSet::new()),
             reach: Mutex::new(HashMap::new()),
+            told: Mutex::new(chat::Told::default()),
             tasks: Arc::new(AtomicUsize::new(0)),
             file_calls: Arc::new(tokio::sync::Semaphore::new(file_calls::PLACES)),
             slow_uploads: Arc::new(tokio::sync::Semaphore::new(SLOW_UPLOADS)),
