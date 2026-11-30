@@ -20,7 +20,7 @@ use super::requests::{
     MoveBody, PinBody, PressAsk, PressLineBody, ReleaseBody, RemoveBody, ReportBody, SayBody,
     SessionAsk, ShareBody, TicketAct, UploadBody, Versioned,
 };
-use super::{App, Out, Who, error, json_reply, ok, sign_in, store_failed};
+use super::{App, Out, Who, Within, error, json_reply, ok, sign_in, store_failed};
 use crate::config::Limits;
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use crate::turn::{self, Mode};
@@ -122,7 +122,7 @@ where
     // make Obeya hold 14 MiB. The sign-in asks first because it is the
     // route with no person yet; its body is the small code and verifier.
     if let (&Method::POST, ["session"]) = (method, s.as_slice()) {
-        let raw = match app.body(body, max).await {
+        let raw = match app.body(body, max, Within::Body).await {
             Ok(raw) => raw,
             Err(r) => return r,
         };
@@ -131,24 +131,42 @@ where
         };
         return session(app, &body).await;
     }
-    let who = match app.who(headers) {
-        Ok(w) => w,
+    let (who, st) = match person(app, headers, &s).await {
+        Ok(p) => p,
         Err(r) => return r,
     };
-    // The person's standing on the factory, asked by its name from the
-    // path before the body is read, as the f route below has always asked
-    // it for its own person.
-    let st = if matches!(s.first().copied(), Some("f")) && s.len() >= 2 {
-        match app.standing(&who, s[1]).await {
-            Ok(st) => Some(st),
-            Err(sh) => return super::shut(sh),
+    // A file's upload to the person's own chat, with attachments on, may
+    // take longer than any other body (F3), in one of the places for slow
+    // uploads. Whatever does not match is read as every body is, and
+    // `upload` still makes its own checks after the read.
+    // Matched on the path, the method in the guard, so the page's test of
+    // the router (assets/test/routes.test.mjs) does not read it as an arm.
+    let within = match s.as_slice() {
+        ["f", f, "chats", cid, "files"]
+            if *method == Method::POST
+                && app.config.obeya.attachments
+                && own(app, &who, f, cid).is_ok() =>
+        {
+            app.upload_limit()
         }
-    } else {
-        None
+        _ => Within::Body,
     };
-    let raw = match app.body(body, max).await {
+    let reading = tokio::time::Instant::now();
+    let raw = match app.body(body, max, within).await {
         Ok(raw) => raw,
         Err(r) => return r,
+    };
+    // A read that took longer than any other body may has checks that are
+    // as old as it: the person may have signed out, or lost the factory,
+    // while it came. So they are asked again before anything of it is
+    // kept. A quicker read goes on as it always has.
+    let (who, st) = if reading.elapsed() > super::BODY_LIMIT {
+        match person(app, headers, &s).await {
+            Ok(p) => p,
+            Err(r) => return r,
+        }
+    } else {
+        (who, st)
     };
     let Some(body) = Body::of(&raw) else {
         return bad("The request must be a JSON object.");
@@ -156,7 +174,7 @@ where
     match (method, s.as_slice()) {
         (&Method::GET, ["me"]) => ok(&json!({"login": who.login})),
         (&Method::POST, ["signout"]) => signout(app, &who).await,
-        (&Method::POST, ["history", "clear"]) => clear(app, &who, &body),
+        (&Method::POST, ["history", "clear"]) => clear(app, &who, &body).await,
         (_, ["f", f, rest @ ..]) => {
             let f = (*f).to_owned();
             match st {
@@ -168,6 +186,28 @@ where
         }
         _ => super::not_found(),
     }
+}
+
+/// Who a request is from, and their standing on the factory its path
+/// names, or the answer to give instead: asked before the body is read,
+/// and again after a read that took longer than any other body may.
+async fn person(
+    app: &Arc<App>,
+    headers: &HeaderMap,
+    s: &[&str],
+) -> Result<(Who, Option<crate::session::Standing>), R> {
+    let who = app.who(headers)?;
+    // The person's standing on the factory, asked by its name from the
+    // path, as the f route below has always asked it for its own person.
+    let st = if matches!(s.first().copied(), Some("f")) && s.len() >= 2 {
+        match app.standing(&who, s[1]).await {
+            Ok(st) => Some(st),
+            Err(sh) => return Err(super::shut(sh)),
+        }
+    } else {
+        None
+    };
+    Ok((who, st))
 }
 
 fn with_cookie(mut r: R, cookie: &str) -> R {
@@ -225,13 +265,22 @@ async fn signout(app: &Arc<App>, who: &Who) -> R {
     with_cookie(ok(&json!({"signed_out": true})), &app.cookie("", Some(0)))
 }
 
-fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
+async fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
     let confirmed = body
         .read::<ClearAsk>()
         .is_some_and(|a| a.confirm == "clear");
     if !confirmed {
         return bad("Clearing needs its confirmation.");
     }
+    let Some(place) = app.file_place().await else {
+        return store_failed();
+    };
+    let who = who.clone();
+    app.file_task(place, move |app| cleared(app, &who)).await
+}
+
+/// A confirmed clearing, whole: it does not stop when its caller goes away.
+fn cleared(app: &App, who: &Who) -> R {
     // The chats the pages are told are gone; chats that cannot be read
     // stop the clearing before anything is removed.
     let mut gone: Vec<(String, String)> = Vec::new();
@@ -247,8 +296,9 @@ fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
     if app.memory.clear(&who.login).is_err() {
         return store_failed();
     }
-    // A failure is a clearing that did not happen; a step after its commit
-    // that fails is said in the log, and the history is gone all the same.
+    // A failure keeps every row, but some or all of the files' bytes may
+    // already be gone, and a retry finishes; a step after its commit that
+    // fails is said in the log, and the history is gone all the same.
     let out = match app.stores.clear(&who.login) {
         Ok(r) => {
             if let Some(e) = r.after {
@@ -367,7 +417,7 @@ async fn factory(
         (&Method::POST, ["chats", cid, "draft", "keep"]) => keep(app, who, f, cid, body),
         (&Method::POST, ["chats", cid, "pin"]) => pin(app, who, f, cid, body),
         (&Method::POST, ["chats", cid, "read"]) => read(app, who, f, cid),
-        (&Method::POST, ["chats", cid, "files"]) => upload(app, who, f, cid, body),
+        (&Method::POST, ["chats", cid, "files"]) => upload(app, who, f, cid, body).await,
         (&Method::GET, ["t", n]) => match decide::refs::ticket_number(n) {
             Some(n) => ticket_chat(app, who, f, n).await,
             None => super::not_found(),
@@ -1330,7 +1380,7 @@ fn kind_of(name: &str) -> &'static str {
     }
 }
 
-fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
+async fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     if !app.config.obeya.attachments {
         return error(StatusCode::NOT_FOUND, "Attachments are off here.");
     }
@@ -1369,23 +1419,24 @@ fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     else {
         return store_failed();
     };
-    let kind = kind_of(name);
-    if app
-        .stores
-        .add_file(&who.login, cid, &id, name, kind, &bytes, app.now())
-        .is_err()
-    {
+    let file = File {
+        id,
+        name: name.to_owned(),
+        kind: kind_of(name).to_owned(),
+        size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+    };
+    let Some(place) = app.file_place().await else {
         return store_failed();
+    };
+    let (stores, login, cid) = (Arc::clone(&app.stores), who.login.clone(), cid.to_owned());
+    let (row, now) = (file.clone(), app.now());
+    let kept = super::file_calls::blocking(place, move || {
+        stores.add_file(&login, &cid, &row.id, &row.name, &row.kind, &bytes, now)
+    });
+    match kept.await {
+        Some(Ok(())) => json_reply(StatusCode::CREATED, &json!({"file": file})),
+        _ => store_failed(),
     }
-    json_reply(
-        StatusCode::CREATED,
-        &json!({"file": File {
-            id,
-            name: name.to_owned(),
-            kind: kind.to_owned(),
-            size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-        }}),
-    )
 }
 
 /// The chat as one comment, as the person posts it to the ticket.
@@ -1451,6 +1502,17 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
             Err(Fail::Down(d)) => return app.down(who, d),
         }
     }
+    let Some(place) = app.file_place().await else {
+        return store_failed();
+    };
+    let (who, f, cid) = (who.clone(), f.to_owned(), cid.to_owned());
+    app.file_task(place, move |app| removed(app, &who, &f, &cid, logged))
+        .await
+}
+
+/// A chat's removal, whole, once its logbook entry is posted: it does not
+/// stop when its caller goes away.
+fn removed(app: &App, who: &Who, f: &str, cid: &str, logged: Option<String>) -> R {
     // Memory first, as in `clear`; the pages hear the chat is gone only
     // once the store has removed it.
     if app.memory.remove(&who.login, f, cid).is_err() {

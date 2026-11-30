@@ -53,7 +53,7 @@ jobs:
           . scripts/release-version.sh
           version=$(crate_version)
           release_version "$version" ||
-            { echo "crates/obeya's version is not X.Y.Z, X.Y.Z-alpha.N or X.Y.Z-beta.N: $version" >&2; exit 1; }
+            { echo "crates/obeya's version is not X.Y.Z, X.Y.Z-alpha.N, X.Y.Z-beta.N or X.Y.Z-rc.N: $version" >&2; exit 1; }
 
   pages:
     runs-on: [self-hosted, tehas]
@@ -102,6 +102,8 @@ jobs:
           fetch-depth: 0
       - name: Tests of the architecture test
         run: python3 -I scripts/architecture_test.py
+      - name: Tests of Obeya's own architecture patterns
+        run: python3 -I scripts/page_models_pure_test.py
       - name: The architecture test
         env:
           BASE_REF: ${{ github.base_ref }}

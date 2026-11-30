@@ -295,6 +295,51 @@ pub(crate) fn shared_cid(root: &std::path::Path) -> Option<String> {
         .unwrap()
 }
 
+/// Every row of every table in each database under `root`, as its table and
+/// its cells, and every file and folder beside them with its size.
+pub(crate) fn everything(root: &std::path::Path) -> Vec<(String, Vec<String>)> {
+    use rusqlite::types::Value;
+    let mut out = Vec::new();
+    let mut folders = vec![root.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            if path.is_dir() {
+                out.push((name, vec!["folder".to_owned()]));
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "db") {
+                let db = rusqlite::Connection::open(&path).unwrap();
+                let tables: Vec<String> = db
+                    .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+                    .unwrap()
+                    .query_map([], |r| r.get(0))
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+                for table in tables {
+                    let sql = format!("SELECT * FROM \"{table}\"");
+                    let mut all = db.prepare(&sql).unwrap();
+                    let columns = all.column_count();
+                    let mut rows = all.query([]).unwrap();
+                    while let Some(row) = rows.next().unwrap() {
+                        let cells = (0..columns).map(|c| match row.get(c).unwrap() {
+                            Value::Text(t) => t,
+                            other => format!("{other:?}"),
+                        });
+                        out.push((format!("{name} {table}"), cells.collect()));
+                    }
+                }
+            } else if !name.ends_with("-wal") && !name.ends_with("-shm") {
+                let size = path.metadata().unwrap().len();
+                out.push((name, vec![format!("{size} bytes")]));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 /// The store answers memory's port in each person's own file (re-homed
 /// from tests/it/memory.rs in OB-77f: these are the adapter's own words
 /// about its index, that a word with FTS syntax in it is only a word,
