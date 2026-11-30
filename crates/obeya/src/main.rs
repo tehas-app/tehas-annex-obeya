@@ -455,13 +455,15 @@ async fn main() -> ExitCode {
             return ExitCode::from(64);
         }
     };
+    // The watch listens first: a SIGTERM that comes before the app's own
+    // listener is set up is then still bounded by the watch.
+    if let Err(code) = watch_stop() {
+        return code;
+    }
     let mut term = match terminated() {
         Ok(t) => t,
         Err(code) => return code,
     };
-    if let Err(code) = watch_stop() {
-        return code;
-    }
     let stop = async move {
         term.recv().await;
     };

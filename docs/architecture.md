@@ -2071,10 +2071,11 @@ listened for (`terminated`, `:246`, or `watch_stop`, `:258`). 64: a bad
 argument. 0 is "done", and a serve is done when SIGTERM stops it
 (decided by the owner, 2026-11-25; until v1.0.0 no signal was handled
 and a stop was the signal's, with no exit code). `main.rs` sets up the
-app's listener and then the watch's (below), before the stores open and a
+watch's listener (below) and then the app's, before the stores open and a
 restart's recovery runs, so a SIGTERM while Obeya starts is a stop too:
 the serve then ends at once, with 0 (`a_stop_while_it_starts_is_0`). One
-that comes between the two listeners stops the app without the watch. On
+that comes between the two listeners is heard by the watch alone, and the
+process ends at the limit, with 0. On
 SIGTERM,
 `App::serve` (`src/web.rs`) takes no more connections, ends the live
 streams at once (a page's stream never ends by itself, so a stop that
