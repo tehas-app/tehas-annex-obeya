@@ -6,7 +6,7 @@ owner's (AGENTS.md, rule 7).
 
 ## What a release is
 
-A tag `vX.Y.Z`, an alpha `vX.Y.Z-alpha.N`, a beta `vX.Y.Z-beta.N` or a release candidate `vX.Y.Z-rc.N` runs `.github/workflows/release.yml`. An alpha, a beta or a release candidate is published as a pre-release, so it is never the latest release. Only the PM cuts the trio's alpha tags, and only the beta owner its beta tags, under the owner's grant. Release candidates were refused at first (the owner, 2026-11-25: no rc stage). The owner's two answers of 2026-11-29 on release candidates replace that one (tehas-8d's ruling, 2026-11-29). The stages are in `scripts/release-version.sh`, and `scripts/pack-release_test.sh` fails when `release.yml`'s tag filter lists others. An alpha may carry the vendored tehas files unsigned, from one exact commit on tehas's v2 branch, checked against that commit fetched again (`scripts/tehas.py check --branch --again`); a beta or a final needs a signed tehas release (the owner, 2026-11-24), and so does a release candidate (tehas-8d's ruling, 2026-11-29). It runs the gate
+A tag `vX.Y.Z`, an alpha `vX.Y.Z-alpha.N`, a beta `vX.Y.Z-beta.N` or a release candidate `vX.Y.Z-rc.N` runs `.github/workflows/release.yml`. An alpha, a beta or a release candidate is published as a pre-release, so it is never the latest release. Only the PM cuts the trio's alpha tags, and only the beta owner its beta tags, under the owner's grant. Release candidate tags are the owner's alone (AGENTS.md, rule 7), each approved by the owner on its exact commit once its gates are met. Release candidates were refused at first (the owner, 2026-11-25: no rc stage). The owner's two answers of 2026-11-29 on release candidates replace that one (tehas-8d's ruling, 2026-11-29). The stages are in `scripts/release-version.sh`, and `scripts/pack-release_test.sh` fails when `release.yml`'s tag filter lists others. An alpha may carry the vendored tehas files unsigned, from one exact commit on tehas's v2 branch, checked against that commit fetched again (`scripts/tehas.py check --branch --again`); a beta or a final needs a signed tehas release (the owner, 2026-11-24), and so does a release candidate (tehas-8d's ruling, 2026-11-29). It runs the gate
 (`check.yml`), checks that the tag is the version in `crates/obeya/Cargo.toml`,
 pulls the vendored tehas release again and compares, builds `tehas-obeya`
 static (musl) for x86_64 and aarch64, packs and signs each, and publishes
@@ -29,7 +29,14 @@ The scripts the workflow runs, which also run by hand:
 - `scripts/pack-release.sh TAG DIST ARCH PROGRAM` packs one architecture.
 - `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
   each tarball of TAG in DIST and checks each signature.
-- `scripts/pack-release_test.sh` checks both. With `minisign` on PATH it
+- `scripts/pack-release_test.sh` checks both, and also the version and tag
+  forms, which tehas check a version's kit gets, and the stage comparison:
+  that `release.yml`'s tag filter lists the final and the stages of
+  `scripts/release-version.sh`, and nothing else. The comparison reads
+  every `    tags: [...]` line of the workflow, not only the push filter,
+  reads no `tags-ignore`, and reads `release_stage`, not what the
+  functions accept, so a decoy line, a `tags-ignore` or a function widened
+  past `release_stage` can pass it. With `minisign` on PATH it
   signs with a throwaway key made in a temporary directory and removed
   after. The gate runs it.
 
@@ -141,10 +148,9 @@ writes it:
   request into main fails until the folder is pulled from a signed tag.
   Since OB-22 the folder is pulled from tehas's signed releases, so the
   branch pull is not in use. It is now re-pinned to the signed beta kit
-  v2.0.0-beta.1 (`scripts/tehas.py pull v2.0.0-beta.1`, OB-35, owner
-  ruling 2026-11-27: 1.0.0 ships on the latest signed beta kit; 1.0.1
-  re-pins to the signed v2.0.0). Pull again at tehas's beta if the kit
-  moved, and at its final.
+  v2.0.0-beta.1 (`scripts/tehas.py pull v2.0.0-beta.1`, OB-35). Pull
+  again at tehas's beta if the kit moved. Obeya 1.0.0's kit: D23 (the
+  owner, 2026-11-29).
   `scripts/tehas_test.py` checks all four, with no network.
 
 A pull takes the theme, the business rules (`host/fun/pages.css`, of which
