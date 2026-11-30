@@ -328,13 +328,14 @@ only that way.
   that has its place may go on past the grace while the process still
   runs, even to its first change of bytes, if it was waiting for the
   files lock. By reading tokio 1.54.1 (`src/runtime/runtime.rs:466`), and
-  not tested, the end of the process waits for a blocking task that is
-  running, so such a call goes on to its end, its COMMIT included. Only a
-  kill cuts it off, as a crash would: rows or bytes may stay as said
+  not tested, the runtime's drop waits for a blocking task that is
+  running, so such a call goes on until the watch ends the process, 9.5 s
+  after it sees SIGTERM (under the exit codes, below), or until a kill.
+  Either cuts it off as a crash would: rows or bytes may stay as said
   above. An upload whose sync outlasts the grace is told that the factory
   cannot be read, as its connection is cut, and its row may still be
   kept, with a file that no line names until a clearing or the chat's
-  removal. A bounded stop is OB-21's, not this change's. One person can
+  removal. One person can
   take every place, and then other people's file calls wait and may fail:
   a known limit of 1.0.0.
 - The person's connection is held for each COMMIT, and SQLite syncs its
@@ -1915,7 +1916,7 @@ all:
 | Industry's `/obeya/*` routes: what Obeya sends and what it expects | Industry's `/obeya/*` routes, as Obeya calls them | `crates/adapters/src/industry/http.rs`, `crates/core/src/asks.rs`, `crates/core/src/answers.rs`; the samples in `tests/industry-samples/`, read by `tests/it/industry_samples.rs` |
 | The gateway's wire | The gateway's wire | `crates/adapters/src/gateway.rs`, the tools in `src/tools.rs`; the samples in `tests/gateway-samples/`, read by `tests/it/gateway_samples.rs` and `tests/it/gateway_port.rs`; the gateway's answers, recorded by industry, in `tests/gateway-answers/`, read by `tests/it/gateway_port.rs` |
 | `config.json` | `config.json` | `src/config.rs`; `tests/it/config.rs` on industry's sample |
-| The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs`: 64 (`bad_arguments_are_64`), 78 for a setting or secret (`every_missing_setting_is_named_and_is_78`, `a_secret_readable_by_others_is_refused_without_its_value`) and for a newer store (`a_store_a_newer_obeya_wrote_is_78`), 1 (`a_failure_that_is_not_a_setting_is_1`), and how a serve ends (`a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0`, `an_open_live_stream_does_not_delay_the_stop`, `a_request_open_at_the_stop_is_answered_before_the_exit`, and in process `a_request_still_open_at_the_grace_is_cut_and_the_serve_returns` and `the_stop_lets_a_turn_finish_within_the_grace_and_no_longer` (`tests/it/robust.rs`)) |
+| The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs`: 64 (`bad_arguments_are_64`), 78 for a setting or secret (`every_missing_setting_is_named_and_is_78`, `a_secret_readable_by_others_is_refused_without_its_value`) and for a newer store (`a_store_a_newer_obeya_wrote_is_78`), 1 (`a_failure_that_is_not_a_setting_is_1`), and how a serve ends (`a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0`, `an_open_live_stream_does_not_delay_the_stop`, `a_request_open_at_the_stop_is_answered_before_the_exit`, `a_stop_while_it_starts_is_0`, with stuck work `a_stop_with_its_work_stuck_is_0_within_10_s`, `a_stop_with_its_only_worker_stuck_is_0_within_10_s` and `a_full_stderr_does_not_hold_up_a_stuck_stop`, and in process `a_request_still_open_at_the_grace_is_cut_and_the_serve_returns` and `the_stop_lets_a_turn_finish_within_the_grace_and_no_longer` (`tests/it/robust.rs`)) |
 | The bridge fragment | The bridge fragment | `crates/core/src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
 | The stores' schema | The stores' schema | `crates/store/src/lib.rs`; `tests/it/store.rs` |
 | The library paths tehas-e2e reads Obeya through | The library paths tehas-e2e reads | `obeya-core` (`answers.rs`, `decide/`, `outcomes.rs`), `obeya-port` (`secrets.rs`, `industry.rs`), `obeya-adapters` (`industry/`), the owning crates; `tests/it/e2e_seam.rs` pins them |
@@ -2060,32 +2061,89 @@ industry's beta. It widens a frozen contract additively: every
 
 The exit codes as `src/main.rs` gives them (its usage at `:28`), each
 pinned in `tests/it/serve.rs`. 78: `ready` refuses a setting or secret
-before anything is made, and `open_stores` (`:207-221`) refuses a store
+before anything is made, and `open_stores` (`:213-227`) refuses a store
 a newer Obeya wrote (`OpenError::newer`, from the store's `migrate`),
 from `serve` and the fixture alike, the shared file or a person's. 1: a
 store that cannot be opened though no newer Obeya wrote it, a restart's
 recovery that fails, a listen address that cannot be bound (`bind`,
-`:223-228`), a fixture that cannot be seeded, or a SIGTERM handler that
-cannot be set (`terminated`, `:234`). 64: a bad argument. 0 is "done",
-and a serve is done when SIGTERM stops it (decided by the owner,
-2026-11-25; until v1.0.0 no signal was handled and a stop was the
-signal's, with no exit code). `main.rs` sets the handler first, before
-the stores open and a restart's recovery runs, so a SIGTERM while Obeya
-starts is a stop too: the serve then ends at once, with 0. That path
-has no test: a test would need a hook only to know the handler is set
-before the serve starts, and that seam is not worth it (the beta boss,
-2026-11-25). On SIGTERM,
+`:229-234`), a fixture that cannot be seeded, or a stop that cannot be
+listened for (`terminated`, `:246`, or `watch_stop`, `:258`). 64: a bad
+argument. 0 is "done", and a serve is done when SIGTERM stops it
+(decided by the owner, 2026-11-25; until v1.0.0 no signal was handled
+and a stop was the signal's, with no exit code). `main.rs` sets up the
+watch's listener (below) and then the app's, before the stores open and a
+restart's recovery runs, so a SIGTERM while Obeya starts is a stop too:
+the serve then ends at once, with 0 (`a_stop_while_it_starts_is_0`). One
+that comes between the two listeners is heard by the watch alone, and the
+process ends at the limit, with 0. On
+SIGTERM,
 `App::serve` (`src/web.rs`) takes no more connections, ends the live
 streams at once (a page's stream never ends by itself, so a stop that
 waited on it would run into systemd's 90 s stop timeout and its
 SIGKILL), lets the other open requests and the background work (a reply
 being written) finish within the one grace it is given, and returns, and
-`main.rs` exits 0 (`served`). `main.rs` gives it `STOP_GRACE`, 10 s.
+`main.rs` exits 0 (`served`). `main.rs` gives it `STOP_GRACE`, 9 s.
 Requests and work still open at the grace are cut, and the exit is still
 0: the Contract names no other code for it. A second SIGTERM is ignored,
-and the stop still ends at the grace. SIGINT is not handled, as before.
-Industry's unit sees the stop as a clean exit; nothing in industry
-depends on how Obeya stops (tehas-industry-12).
+and moves neither the grace nor the watch's limit. SIGINT is not handled,
+as before. Industry's unit sees the stop as a clean exit; nothing in
+industry depends on how Obeya stops (tehas-industry-12). What the unit
+sets for its stop time was not checked.
+
+Work that never yields, such as a wait for SQLite's lock, can hold every
+worker of the app's runtime, so its grace never starts, and can hold the
+runtime's drop afterwards. So a thread with a runtime of its own
+(`watch_stop`) hears SIGTERM too, sleeps for `STOP_LIMIT`, 9.5 s, and
+calls `process::exit(0)`. The aim is an exit, with 0, within 10 s of the
+signal. A forced stop says nothing. From the moment it sees SIGTERM, the
+watch only sleeps and exits, in one poll. It awaits `recv()` on a `Signal`
+it keeps, and drops nothing afterwards, since a drop, a lock, an
+allocation or another thread could delay the exit with no limit.
+
+A forced stop is like a crash. A removal that is cut off gets no answer.
+Some or all of its bytes may be gone while its rows stay, and memory may
+already have forgotten it; a retry after the restart finishes it. An
+upload may leave bytes with no row. SQLite rolls back an open transaction,
+and so a migration that was cut off. The WAL stays, and may hold removed
+words until the next checkpoint.
+
+The 10 s are an aim, with these limits:
+
+- The 9.5 s count from when the watch sees the signal. Before that, tokio
+  can wait with no limit for another thread that holds one of its locks,
+  or that has read the signal and has not yet passed it on. No Obeya code
+  was found under those locks; for the orphan queue's lock, that is so
+  only while the queue is empty. This rests on reading and isn't proven.
+  A descheduled thread or a page wait could also delay it.
+- If `std::thread::sleep` fails with anything but `EINTR`, it panics and
+  the watch is lost. No reachable cause was found.
+- On musl, the exit takes the lock of C's stderr. The search of the
+  x86_64 release build found no reachable user; for two libunwind
+  messages, that rests on reading and isn't proven. Both come just before
+  an `abort()`. If C's stderr is full then, the exit can wait for that
+  thread. As far as was found, that takes memory corruption or a toolchain
+  fault.
+- `process::exit` can wait for `main` in std's cleanup. If one thread is
+  stuck in libc's exit, another can't end the process, in either order.
+- A disk wait that can't be interrupted can outlive the exit. A library
+  load that is stuck can hold up the exit of a glibc (development) build.
+- On glibc (the development build), `exit()` runs the watch thread's own
+  thread-local destructors, whose drop may free memory and so take an
+  allocator lock after SIGTERM. The musl build calls no such destructor.
+  By reading; not run.
+- The search found references only as written in the code or data. An
+  address worked out while the program runs, and the vtable slots of
+  libunwind's cursor, were not traced.
+- While `posix_spawn`'s child has not yet run its program, the thread that
+  started it waits in the kernel. Whether the exit can end that wait was
+  not checked.
+- No panic, fork, vipune launch, full C stderr or two exits at once was
+  run on musl; those parts rest on reading.
+- Nobody ran this on aarch64. The reading there was weaker: libunwind's
+  other messages, whose unwind tables were never seen, asserts if they are
+  compiled in, and what is linked and every stored or computed address are
+  neither ruled out nor found reachable. It doesn't cover the locks before
+  the watch sees SIGTERM, or the rest of the new analysis.
 
 ### The bridge fragment
 
