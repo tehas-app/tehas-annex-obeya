@@ -334,7 +334,23 @@ impl Person {
         })
     }
 
-    /// Keeps an attachment: its bytes in the person's folder, its row here.
+    /// Keeps an attachment: its bytes in the person's folder, then its row
+    /// (`change_files`). The row is tried first, so one that is refused
+    /// then, as for a chat that is gone, writes no bytes. The row is kept
+    /// only once the bytes are whole and synced to the disk, with the
+    /// folder that names them, so no reader finds it without them. A file
+    /// this call made is deleted again when its write or a sync fails, or
+    /// its row does after it. Its bytes can still be left with no row:
+    ///
+    /// - after two failures in a row: the write, a sync or the row fails,
+    ///   and then that delete fails, or the rollback that must come before
+    ///   it;
+    /// - after a crash or a panic before the COMMIT;
+    /// - by an older Obeya that shares the store, which takes no files lock
+    ///   and does not delete them.
+    ///
+    /// No row names such bytes to their chat's removal. A clearing takes
+    /// them with the folder, if it can.
     pub fn add_file(
         &self,
         cid: &str,
@@ -344,31 +360,87 @@ impl Person {
         bytes: &[u8],
         at: i64,
     ) -> Result<(), StoreFail> {
-        // The bytes are the person's: a folder or file that cannot be made
-        // is a write that failed, whatever the system's reason.
-        dir(&self.files).map_err(|_| StoreFail::Unwritable)?;
         let path = self.files.join(id);
-        std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&path)
-            .and_then(|mut f| std::io::Write::write_all(&mut f, bytes))
-            .map_err(|_| StoreFail::Unwritable)?;
-        self.write(|db| {
-            db.execute(
-                "INSERT INTO files (id, cid, name, kind, size, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    id,
-                    cid,
-                    name,
-                    kind,
-                    i64::try_from(bytes.len()).unwrap_or(i64::MAX),
-                    at
-                ],
-            )
-            .map(drop)
-        })
+        // Only ever for a file this call made. A delete that fails leaves
+        // the bytes, as said above; the call has failed either way.
+        let take_back = || {
+            #[cfg(test)]
+            self.points.taking_back.reach();
+            let _ = std::fs::remove_file(&path);
+        };
+        #[cfg(test)]
+        self.points.locking.reach();
+        self.change_files(
+            |db| {
+                db.execute(
+                    "INSERT INTO files (id, cid, name, kind, size, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        id,
+                        cid,
+                        name,
+                        kind,
+                        i64::try_from(bytes.len()).unwrap_or(i64::MAX),
+                        at
+                    ],
+                )
+                .map(drop)
+                .map_err(|e| StoreFail::of_write(&e))
+            },
+            // The bytes are the person's: a folder or file that cannot be
+            // made is a write that failed, whatever the system's reason.
+            |()| {
+                let new = !self.files.is_dir();
+                dir(&self.files).map_err(|_| StoreFail::Unwritable)?;
+                let mut f = std::fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(&path)
+                    .map_err(|_| StoreFail::Unwritable)?;
+                let mut write = || {
+                    #[cfg(test)]
+                    self.points.writing(&mut f, bytes)?;
+                    std::io::Write::write_all(&mut f, bytes)
+                };
+                if write().is_err() {
+                    take_back();
+                    return Err(StoreFail::Unwritable);
+                }
+                // On the disk before the row is kept, and with the
+                // connection free. A sync that failed is not tried again,
+                // since a second one can say it worked with the bytes lost.
+                let sync = || {
+                    #[cfg(test)]
+                    self.points.syncing_file()?;
+                    f.sync_all()
+                };
+                if sync().is_err() || self.sync_folders(new).is_err() {
+                    take_back();
+                    return Err(StoreFail::Unwritable);
+                }
+                #[cfg(test)]
+                self.points.bytes_written.reach();
+                Ok(())
+            },
+            // The check is the INSERT itself: there is no more to apply.
+            |_, ()| Ok(()),
+            take_back,
+        )
+        .map(drop)
+    }
+
+    /// Syncs the folder of the files, so that a new file's name in it is
+    /// on the disk as well as its bytes. When `new`, this call made that
+    /// folder, and maybe the person's folder above it, so the two folders
+    /// that name them are synced too.
+    fn sync_folders(&self, new: bool) -> std::io::Result<()> {
+        let above = self.files.ancestors().skip(1).take(2);
+        for folder in std::iter::once(self.files.as_path()).chain(above.filter(|_| new)) {
+            #[cfg(test)]
+            self.points.syncing_folder(folder)?;
+            std::fs::File::open(folder)?.sync_all()?;
+        }
+        Ok(())
     }
 
     /// Files of one chat by id, as a line lists them.

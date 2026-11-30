@@ -1,0 +1,67 @@
+//! The calls that change a person's files (an upload, a chat's removal and
+//! a clearing), run off the runtime's own threads. They can be slow, and
+//! they wait for the person's files lock.
+//!
+//! tokio's blocking threads are shared: the connectors to industry and the
+//! gateway look names up on them. So only so many file calls use one at
+//! once, and the rest wait without a thread.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{OwnedSemaphorePermit, oneshot};
+
+use super::{App, Out, Response, store_failed};
+
+/// How many file calls use a blocking thread at once, across all of Obeya.
+/// tokio allows 512 such threads by default, so the rest are never theirs.
+/// A judgement, not a measurement.
+pub(super) const PLACES: usize = 64;
+
+/// How long a file call waits for its place. Its wait for the files lock,
+/// in the store, comes after this one. A judgement, not a measurement.
+const PLACE_WAIT: Duration = Duration::from_secs(5);
+
+impl App {
+    /// A place for one file call, waited for without a thread and before
+    /// anything is forgotten or changed. None when there is none in time,
+    /// or no more are given: the call fails (hard rule 4).
+    pub(super) async fn file_place(&self) -> Option<OwnedSemaphorePermit> {
+        let place = Arc::clone(&self.file_calls).acquire_owned();
+        tokio::time::timeout(PLACE_WAIT, place).await.ok()?.ok()
+    }
+
+    /// Runs `work` whole, as one background task ([`App::spawn`]): once
+    /// this has been polled, it goes on when its caller goes away. Its
+    /// answer, or the store's failure when it panics.
+    pub(super) async fn file_task(
+        self: &Arc<Self>,
+        place: OwnedSemaphorePermit,
+        work: impl FnOnce(&Arc<App>) -> Response<Out> + Send + 'static,
+    ) -> Response<Out> {
+        let (say, said) = oneshot::channel();
+        let app = Arc::clone(self);
+        self.spawn(async move {
+            let _ = say.send(blocking(place, move || work(&app)).await);
+        });
+        said.await.ok().flatten().unwrap_or_else(store_failed)
+    }
+}
+
+/// Runs `f` on a blocking thread, which keeps `place` until `f` ends,
+/// whether or not its caller stays. None when `f` panics, or when the
+/// runtime ends before it starts.
+pub(super) async fn blocking<T: Send + 'static>(
+    place: OwnedSemaphorePermit,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    tokio::task::spawn_blocking(move || {
+        let _place = place;
+        f()
+    })
+    .await
+    .ok()
+}
+
+#[cfg(test)]
+mod tests;

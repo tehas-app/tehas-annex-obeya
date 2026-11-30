@@ -283,11 +283,14 @@ impl Industry for HttpIndustry {
                 .map_err(|_| Down::Unreachable)?;
             let status = res.status().as_u16();
             if !read::stream_opened(status) {
-                // The body is read only when it says why.
+                // The body is read only when it says why. One that stalls
+                // says nothing: industry is out of reach, as when its head
+                // stalls, and no session or standing ends for it.
                 let why = if read::stream_says_why(status) {
-                    Limited::new(res.into_body(), ANSWER_MAX)
-                        .collect()
+                    let body = Limited::new(res.into_body(), ANSWER_MAX).collect();
+                    tokio::time::timeout(TIMEOUT, body)
                         .await
+                        .map_err(|_| Down::Unreachable)?
                         .map(|b| b.to_bytes())
                         .unwrap_or_default()
                 } else {
@@ -299,8 +302,14 @@ impl Industry for HttpIndustry {
             let mut body = res.into_body();
             tokio::spawn(async move {
                 let mut buf: Vec<u8> = Vec::new();
-                while let Some(frame) = body.frame().await {
-                    let Ok(frame) = frame else { break };
+                loop {
+                    // A receiver let go ends the connection there and
+                    // then, whatever industry sends, or if it sends nothing.
+                    let frame = tokio::select! {
+                        frame = body.frame() => frame,
+                        () = tx.closed() => return,
+                    };
+                    let Some(Ok(frame)) = frame else { break };
                     let Some(data) = frame.data_ref() else {
                         continue;
                     };

@@ -3,6 +3,7 @@
 
 mod common;
 
+mod after_clear;
 mod blueprint;
 mod bridge;
 mod config;
@@ -14,6 +15,7 @@ mod e2e_seam;
 mod ending;
 mod fixture;
 mod frozen;
+mod gate;
 mod gateway_port;
 mod gateway_samples;
 mod golden;
@@ -21,6 +23,7 @@ mod industry_samples;
 mod left_out;
 mod limits;
 mod memory;
+mod off_workers;
 mod other_stage;
 mod plain;
 mod plugin_answer;
@@ -34,6 +37,10 @@ mod serve;
 mod shaped;
 mod store;
 mod store_parity;
+mod stream_asker;
+mod stream_end;
+mod stream_http;
+mod stream_words;
 mod turn;
 mod upload_time;
 mod web;
