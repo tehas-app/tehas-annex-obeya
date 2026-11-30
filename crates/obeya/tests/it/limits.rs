@@ -365,7 +365,10 @@ async fn only_the_upload_and_the_report_routes_take_more_than_the_common_cap() {
     ] {
         let (status, said) = sent(&w, Method::POST, &path, &c, mib.clone()).await;
         assert_eq!(status, 413, "{path}: {said}");
-        assert!(said.contains("more than one press may send"), "{path}: {said}");
+        assert!(
+            said.contains("more than one press may send"),
+            "{path}: {said}"
+        );
     }
     // With attachments on, the person's own chat takes an upload's body.
     let w = World::new();

@@ -387,20 +387,23 @@ async fn every_other_body_is_still_answered_408_at_30_s() {
     let (w, c, cid) = alice(false).await;
     // Another route, under its 64 KiB.
     answered_at_30_s(&w, Method::POST, "/api/f/acme/chats", &c, 1_000, 60_000).await;
-    // Paths that end in `files` but are not the upload, another method,
-    // and the upload's chat named under another factory. Each is read
-    // within the upload's 14 MiB, at 2 Mbit/s.
-    let long = 20_000_000;
+    // Paths that end in `files` but are not the upload's shape, and
+    // another method: each takes the common 64 KiB since the blind
+    // review's finding B, so each is read within it, slowly.
     let others = [
         (Method::POST, format!("/api/f/acme/chats/{cid}/x/files")),
         (Method::POST, "/api/f/acme/files".to_owned()),
         (Method::PUT, files(&cid)),
         (Method::PATCH, files(&cid)),
-        (Method::POST, format!("/api/f/beta/chats/{cid}/files")),
     ];
     for (method, path) in others {
-        answered_at_30_s(&w, method, &path, &c, TWO_MBIT, long).await;
+        answered_at_30_s(&w, method, &path, &c, 1_000, 60_000).await;
     }
+    // The upload's chat named under another factory: the upload's shape,
+    // read within the upload's 14 MiB, at 2 Mbit/s.
+    let long = 20_000_000;
+    let beta = format!("/api/f/beta/chats/{cid}/files");
+    answered_at_30_s(&w, Method::POST, &beta, &c, TWO_MBIT, long).await;
     // The upload's path with a slash after it: its last word is not
     // `files`, so it is read within 64 KiB, slowly.
     let slash = format!("/api/f/acme/chats/{cid}/files/");
@@ -411,14 +414,15 @@ async fn every_other_body_is_still_answered_408_at_30_s() {
     let bobs = new_chat(&w, &bob).await;
     let c = w.sign_in("alice").await;
     answered_at_30_s(&w, Method::POST, &files(&bobs), &c, TWO_MBIT, long).await;
-    // A debug output filed as an issue: 30 s, as before.
+    // A debug output filed as an issue: 30 s, as before. The setting is
+    // off here, so the route takes the common 64 KiB (finding B).
     answered_at_30_s(
         &w,
         Method::POST,
         "/api/f/acme/t/431/report",
         &c,
-        100_000,
-        4_000_000,
+        1_000,
+        60_000,
     )
     .await;
 
@@ -428,7 +432,9 @@ async fn every_other_body_is_still_answered_408_at_30_s() {
     let w = world(false, off);
     let c = w.sign_in("alice").await;
     let cid = new_chat(&w, &c).await;
-    answered_at_30_s(&w, Method::POST, &files(&cid), &c, TWO_MBIT, long).await;
+    // With attachments off the upload's path takes the common 64 KiB
+    // (finding B).
+    answered_at_30_s(&w, Method::POST, &files(&cid), &c, 1_000, 60_000).await;
 }
 
 // ------------------- test 6: refused before the body is read (pins)
