@@ -2394,6 +2394,113 @@ async fn industrys_hints_reach_the_page_each_by_its_kind() {
     assert_eq!(last, Some("signed_out"), "{said:?}");
 }
 
+/// Alice with a chat about #431, and bob, each signed in: their cookies
+/// and alice's chat.
+async fn alice_with_431_and_bob() -> (World, String, String, String) {
+    let (w, c) = signed_in().await;
+    w.model.says("It waits for a person.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let bob = w.sign_in("bob").await;
+    (w, c, bob, cid)
+}
+
+/// Waits until industry's stream has been opened `n` times.
+async fn streams_open(w: &World, n: usize) {
+    while w.industry.streams.load(std::sync::atomic::Ordering::SeqCst) < n {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// The notes in chat `cid` of cookie `c` that start with `text`.
+async fn notes_saying(w: &World, c: &str, cid: &str, text: &str) -> usize {
+    let got = chat(w, c, cid).await;
+    got["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["who"] == "note" && l["text"].as_str().is_some_and(|t| t.starts_with(text)))
+        .count()
+}
+
+const REFILLED: &str = "The next release, 0.11 Next, was filled from the backlog with #431";
+
+/// Industry sends a factory's refill on every person's stream: with two
+/// people's pages open, a chat about a moved ticket is told it once, not
+/// once a person (the blind review's finding A), also when the upstreams
+/// run on threads of their own, as they do when served.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refill_is_told_once_in_a_chat_however_many_pages_are_open() {
+    use obeya_core::answers::{Hint, RefillHint};
+    let (w, c, bob, cid) = alice_with_431_and_bob().await;
+    let mut alices = stream(&w, &c).await;
+    let _bobs = stream(&w, &bob).await;
+    streams_open(&w, 2).await;
+    w.industry
+        .hint(Hint::Refill(RefillHint {
+            release: "0.11 Next".to_owned(),
+            tickets: vec![431],
+        }))
+        .await;
+    let (said, _) = heard(&mut alices).await;
+    w.app.settled().await;
+    let lines = said
+        .iter()
+        .filter(|e| {
+            e.event == "line"
+                && e.data["line"]["text"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with(REFILLED))
+        })
+        .count();
+    assert_eq!(lines, 1, "{said:?}");
+    assert_eq!(notes_saying(&w, &c, &cid, REFILLED).await, 1);
+}
+
+/// A chat whose person has no page open is still told a refill another
+/// person's stream carries: who is told is the chats about the tickets
+/// it moved (A10), not the people who happen to be looking.
+#[tokio::test]
+async fn a_refill_reaches_the_chat_of_a_person_with_no_page_open() {
+    use obeya_core::answers::{Hint, RefillHint};
+    let (w, c, bob, cid) = alice_with_431_and_bob().await;
+    let mut bobs = stream(&w, &bob).await;
+    streams_open(&w, 1).await;
+    w.industry
+        .hint(Hint::Refill(RefillHint {
+            release: "0.11 Next".to_owned(),
+            tickets: vec![431],
+        }))
+        .await;
+    let _ = heard(&mut bobs).await;
+    w.app.settled().await;
+    assert_eq!(notes_saying(&w, &c, &cid, REFILLED).await, 1);
+}
+
+/// The millwright's act on a ticket is read and told by every person's
+/// upstream that hears the ticket's hint: in a chat it is told once, also
+/// when the upstreams run on threads of their own, as they do when served.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_millwrights_act_is_told_once_however_many_pages_are_open() {
+    use obeya_core::answers::Hint;
+    let (w, c, bob, cid) = alice_with_431_and_bob().await;
+    let said = "The millwright asked the factory to try again.";
+    let mut v = crate::common::view(431, "running", "Being built", json!([]));
+    v["millwright"]["acts"] = json!([{"what": said, "at": 1_799_999_000}]);
+    w.industry.set(Ask::Ticket(431), v);
+    let mut alices = stream(&w, &c).await;
+    let _bobs = stream(&w, &bob).await;
+    streams_open(&w, 2).await;
+    w.industry.hint(Hint::Ticket(431)).await;
+    let _ = heard(&mut alices).await;
+    w.app.settled().await;
+    assert_eq!(notes_saying(&w, &c, &cid, said).await, 1);
+}
+
 #[tokio::test]
 async fn the_millwrights_action_reaches_the_chat_without_opening_the_ticket() {
     let (w, c) = signed_in().await;

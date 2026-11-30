@@ -1492,6 +1492,45 @@ never before 30 s. With all 8 places taken, an upload is read within the
 same 30 s as every body, so 14 MiB then needs about 3.9 Mbit/s. The
 report's limit stays as it is in 1.0.0, for 1.0.1.
 
+#### The caps on connections, and their 503
+
+Not a departure: the limits on how many connections Obeya serves at
+once, written here since #360 added the first of them and the blind
+review (finding C, 2026-11-30) found that the docs did not say so. All
+are in `crates/obeya/src/web.rs`, read by `App::serve`.
+
+- `MAX_CONNS`, 128. Every connection takes one of these places as it is
+  accepted, before anything is known of it, so connections that never
+  sign in, or never send a request, are bounded here. Hyper lets a
+  connection that has not finished its headers go after 30 s.
+- `LIVE_CONNS`, 512. A connection whose request is answered with a live
+  stream (`/api/f/<f>/live`, which only a signed-in person with standing
+  on the factory is given, and in the fixture its one person) moves into
+  one of these places and gives its place under `MAX_CONNS` back, so open
+  tabs do not use up the places a page load, a press, `GET /health` or
+  industry's `GET /bridge/<f>.json` needs. It keeps the live place for as
+  long as the connection is open; the stream is answered with
+  `connection: close`, so the connection closes when its stream ends, and
+  its live place is given back. With all 512 taken, a new stream keeps
+  its place under `MAX_CONNS`. A browser's six connections to one origin
+  bound none of this: behind Caddy, which speaks HTTP/2 to the browser,
+  each tab's stream reaches Obeya as a connection of its own.
+- Past `MAX_CONNS`, a new connection is refused and never queued:
+  `503 Service Unavailable`, `application/json`,
+  `{"error": "Too many are asking at once. Try again soon."}`, with
+  `connection: close`. Before it is written, the request is read until
+  its headers end, for at most 0.5 s (`REFUSAL_READ`), and after it what
+  the client still sends is read and dropped for at most 1 s
+  (`REFUSAL_LINGER`), so the answer is not lost to a reset. At most 32
+  are answered at once (`REFUSALS`); one past those is closed unanswered.
+
+So at most 128 + 512 + 32 connections are open at once, well within a
+default limit of 1024 open files. That bound counts inbound connections
+only: the outbound streams to industry, the stores' files and the other
+calls come on top. With every place under `MAX_CONNS`
+held, by connections that never sign in too, a new connection is
+answered the 503, one to `GET /health` as well.
+
 #### Ended: the store's writes, and three reads, answered `String`
 
 Ended by OB-11 (#233). Every write of the store, the opening
@@ -1656,7 +1695,7 @@ Every end names the beta that ends it.
 | `crates/obeya/src/tools.rs:1429-1445`, `crates/core/src/decide/text.rs:89`, `crates/obeya/src/fixture.rs:2530` (the dry-run grade at dbdb3d3) | a ticket's title limit, 256, and a draft's text limit, 20,000, as bare numbers in three checks and in the refusal sentences; `CHANGE_CHARS` named the text limit for a change alone | each was written where it is checked | ended by OB-85: `decide::text::TITLE_CHARS` and `TEXT_CHARS` (`CHANGE_CHARS` renamed), one check `is_title`, the sentences built from them in the same bytes (`a_draft_is_refused_past_a_tickets_limits` in `tests/it/frozen.rs`) |
 | `crates/obeya/src/web/api.rs:1635`, `:1655` (the dry-run grade) | a command's text limit, 2000, in the check and the sentence, with no owner | written where it is used | ended by OB-85: `decide::commands::TEXT_CHARS`, the sentence built from it (`a_command_that_does_not_read_is_refused`) |
 | `crates/obeya/src/web/api.rs:1237-1241`, `:1507`; `crates/obeya/assets/obeya-page.js:345` (the dry-run grade) | "10 MB" against `decide::limits::FILE_BYTES` and "2 MiB" against `ReportAsk::OUTPUT_MAX` in the refusals, and "10 MB" in the page's toast | the sentences were written as text | ended by OB-85: both built from the constants (`a_file_or_an_output_over_its_limit_is_refused_in_its_sentence` in `tests/it/requests.rs`), and `words.test.mjs` holds the toast's "10 MB" equal to `FILE_BYTES` |
-| `crates/obeya/src/web.rs:731-735` (the dry-run grade) | the body limit chosen by route words (`files`, `report`) away from the routes, with the upload's and the report's limits written apart from `FILE_BYTES` and `OUTPUT_MAX` | the limit is read before the routes match | ended by OB-85: `body_max` in `src/web/api.rs`, beside the routes, with `UPLOAD_MAX` as `FILE_BYTES` and 4 MiB (14 MiB, as before) and `REPORT_MAX` as twice `OUTPUT_MAX` and `BODY_MAX` (4 MiB and 64 KiB, as before) |
+| `crates/obeya/src/web.rs:731-735` (the dry-run grade) | the body limit chosen by route words (`files`, `report`) away from the routes, with the upload's and the report's limits written apart from `FILE_BYTES` and `OUTPUT_MAX` | the limit is read before the routes match | ended by OB-85: `body_max` in `src/web/api.rs`, beside the routes, with `UPLOAD_MAX` as `FILE_BYTES` and 4 MiB (14 MiB, as before) and `REPORT_MAX` as twice `OUTPUT_MAX` and `BODY_MAX` (4 MiB and 64 KiB, as before). Since the blind review's finding B (2026-11-30), `body_max` reads the route's method and whole shape, not the path's last word: the upload's limit is only `POST f/<f>/chats/<cid>/files`'s with attachments on, the report's only `POST f/<f>/t/<n>/report`'s with the debug output on, and every other body, an unknown path's too, takes `BODY_MAX`. A GET's body is not read. The body is still read after the person and standing, but before the route is matched, so a path that answers 404 has had up to 64 KiB of it read |
 | `crates/obeya/src/tools.rs:230`, `:902` | the point limit, "at most 500 characters", against `decide::text::POINT_CHARS` (`crates/core/src/decide/text.rs:18`) | the tool's text and refusal were written as text | ended by OB-60a: the refusal (`decide::offers::point_on`) and the fixture's are built from `POINT_CHARS`, and the tool's text, a `&'static str`, with `concat!` from `point_chars!`, the one literal, of which `POINT_CHARS` is made; the bytes are as before (`point_on`'s test in `tests/it/decide/offers.rs`) |
 | `crates/obeya/src/web/api.rs:1193` (a file's name), `:1516` (a search); `crates/obeya/assets/obeya-route.js:46` (the search in an address), `:55` (a list's filter) | the limit 200 on a file name and on a search, with no owner; the page copies the search limit | each was written where it is used | ended by OB-60a: `decide::limits::FILE_NAME_CHARS` and `SEARCH_CHARS`, read by `upload` and `search`, and `words.test.mjs` holds the address's two copies equal to `SEARCH_CHARS` |
 | `crates/obeya/src/main.rs:32`, `:34`, `:40` | the usage text restates `GATEWAY_KEY_FILE` and `OBEYA_KEY` (`crates/obeya/src/secrets.rs:9`, `:6`) and the fixture's address `FIXTURE_LISTEN` (`main.rs:45`) | the usage is one `&str` constant, and a constant cannot be formatted into it | ended by OB-60b: `usage()` builds the text from the three constants, and `--help` writes the same bytes as before, held by `help_is_64_with_the_same_usage` in `tests/it/serve.rs` |
@@ -2285,6 +2324,8 @@ First in v0.1.0. `GET /health` answers 200, `text/plain;
 charset=utf-8`, body `ok`. It needs no key and no session, in the
 fixture as in the real Obeya. Industry's unit and the oracle wait on it
 before they call Obeya. The route is in `App::handle`, `src/web.rs`.
+Past the cap on connections it is answered 503 like any other request
+("The caps on connections, and their 503", above).
 
 ### Industry's sign-in hand-off
 

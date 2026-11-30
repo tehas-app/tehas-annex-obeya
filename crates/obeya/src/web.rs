@@ -59,12 +59,17 @@ struct Cut {
     stop: Option<Fut<'static, ()>>,
 }
 
+/// Whether `r` is a live stream: only the page API's `live` route answers
+/// one, to a signed-in person with standing on the factory.
+fn streams(r: &Response<Out>) -> bool {
+    r.headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes() == b"text/event-stream")
+}
+
 impl Cut {
     fn live(r: Response<Out>, mut stopped: tokio::sync::watch::Receiver<bool>) -> Response<Self> {
-        let streams = r
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .is_some_and(|v| v.as_bytes() == b"text/event-stream");
+        let streams = streams(&r);
         r.map(|body| Self {
             body,
             stop: streams.then(|| -> Fut<'static, ()> {
@@ -172,15 +177,99 @@ enum Unread {
     Late(Option<(Duration, decide::limits::UploadCut)>),
 }
 
-/// How many connections Obeya serves at once. A page opens its feeds, its
-/// live stream and its assets together, and a browser gives one origin six
-/// connections at most, so a person at one page costs a handful and even
-/// twelve people with a page open each are nowhere near this. Past the cap a
-/// new connection is refused plainly and never queued: fail closed.
+/// How many connections Obeya serves at once besides live streams. Each
+/// takes one of these places as it is accepted, before anything is known of
+/// it, so connections that never sign in are bounded here. A browser's six
+/// connections to one origin do not bound what reaches Obeya: behind an
+/// HTTP/2 proxy (Caddy) each tab's live stream is a connection of its own.
+/// So a connection that serves a live stream moves to [`LIVE_CONNS`] and
+/// gives its place back (the blind review's finding C). Past the cap a new
+/// connection is refused plainly and never queued: fail closed.
 const MAX_CONNS: usize = 128;
+
+/// The places for connections that serve a live stream, which only a
+/// signed-in person with standing on the factory is given. With all of
+/// them taken, a connection keeps its place under [`MAX_CONNS`]. Together
+/// with the others, Obeya's inbound connections stay well within a default
+/// limit of 1024 open files. That bound, 128 + 512 + 32, counts inbound
+/// connections only: the outbound streams to industry, the stores' files
+/// and the other calls come on top.
+const LIVE_CONNS: usize = 512;
+
+/// How many connections past [`MAX_CONNS`] are answered at once; one past
+/// these too is closed unanswered.
+const REFUSALS: usize = 32;
+
+/// How long a refused connection's request is read before the 503 is
+/// written, and how long what it sends after is read and dropped. A socket
+/// closed with bytes unread answers with a reset, which can lose the 503
+/// before the client reads it.
+const REFUSAL_READ: Duration = Duration::from_millis(500);
+const REFUSAL_LINGER: Duration = Duration::from_secs(1);
 
 /// What a connection past [`MAX_CONNS`] is answered with.
 const TOO_MANY: &str = "Too many are asking at once. Try again soon.";
+
+/// The place a connection holds: one of [`MAX_CONNS`], or one of
+/// [`LIVE_CONNS`] once it has served a live stream. It is given back when
+/// the connection ends, however it ends.
+struct Place {
+    permit: tokio::sync::OwnedSemaphorePermit,
+    live: bool,
+}
+
+impl Place {
+    /// Moves to a place for live streams, if one is free, and gives the
+    /// general place back. A connection keeps it for as long as it is open.
+    fn go_live(&mut self, live: &Arc<tokio::sync::Semaphore>) {
+        if self.live {
+            return;
+        }
+        if let Ok(permit) = Arc::clone(live).try_acquire_owned() {
+            self.permit = permit;
+            self.live = true;
+        }
+    }
+}
+
+/// A connection past [`MAX_CONNS`], answered plainly: its request is read
+/// until its headers end, within [`REFUSAL_READ`], then the 503 is written,
+/// and what comes after is read and dropped within [`REFUSAL_LINGER`]
+/// before the connection is let go. `_turn` is its place among
+/// [`REFUSALS`], given back as this ends.
+async fn refuse(
+    mut stream: tokio::net::TcpStream,
+    refusal: Bytes,
+    _turn: tokio::sync::OwnedSemaphorePermit,
+) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let mut buf = [0u8; 4096];
+    let asked = async {
+        // The last bytes read, so headers that end across two reads are seen.
+        let mut tail: Vec<u8> = Vec::new();
+        while let Ok(n) = stream.read(&mut buf).await {
+            if n == 0 {
+                break;
+            }
+            tail.extend_from_slice(&buf[..n]);
+            if tail.windows(4).any(|w| w == b"\r\n\r\n") {
+                break;
+            }
+            let keep = tail.len().saturating_sub(3);
+            tail.drain(..keep);
+        }
+    };
+    let _ = tokio::time::timeout(REFUSAL_READ, asked).await;
+    if tokio::time::timeout(REFUSAL_READ, stream.write_all(&refusal))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let _ = stream.shutdown().await;
+    let rest = async { while matches!(stream.read(&mut buf).await, Ok(n) if n > 0) {} };
+    let _ = tokio::time::timeout(REFUSAL_LINGER, rest).await;
+}
 
 /// What a page shows while industry's stream cannot be reached.
 const UNREACHABLE: &str = "Live updates cannot be reached; trying again.";
@@ -280,6 +369,11 @@ pub struct App {
     /// Taken first: then hub, sessions or upstreams, and never this while
     /// holding any of them.
     reach: Mutex<HashMap<(String, String), bool>>,
+    /// What the hints every person's stream carries have had told
+    /// (`chat::Told`). Taken first: a note written while it is held takes
+    /// `pending`, the hub's and the store's own, and nothing takes this
+    /// while holding any of them.
+    told: Mutex<chat::Told>,
     tasks: Arc<AtomicUsize>,
     /// The places for calls that change a person's files (`file_calls`).
     file_calls: Arc<tokio::sync::Semaphore>,
@@ -729,6 +823,7 @@ impl App {
             filing: Mutex::new(HashSet::new()),
             upstreams: Mutex::new(HashSet::new()),
             reach: Mutex::new(HashMap::new()),
+            told: Mutex::new(chat::Told::default()),
             tasks: Arc::new(AtomicUsize::new(0)),
             file_calls: Arc::new(tokio::sync::Semaphore::new(file_calls::PLACES)),
             slow_uploads: Arc::new(tokio::sync::Semaphore::new(SLOW_UPLOADS)),
@@ -853,9 +948,11 @@ impl App {
         // The open connections; those left at the end of the grace are cut
         // when the set is dropped.
         let mut conns = tokio::task::JoinSet::new();
+        let places = Arc::new(tokio::sync::Semaphore::new(MAX_CONNS));
+        let live = Arc::new(tokio::sync::Semaphore::new(LIVE_CONNS));
+        let refusing = Arc::new(tokio::sync::Semaphore::new(REFUSALS));
         // The whole refusal for a connection past the cap, ready to write
-        // without reading what was asked first: the request is never waited
-        // for, so a stalled client cannot hold this answer either.
+        // once what was asked is read, within its short time (`refuse`).
         let refusal: Bytes = {
             let said = json!({"error": TOO_MANY}).to_string();
             format!(
@@ -883,18 +980,20 @@ impl App {
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             };
-            if conns.len() >= MAX_CONNS {
+            let Ok(permit) = Arc::clone(&places).try_acquire_owned() else {
                 // Past the cap nothing is queued: a plain no, then the
-                // connection is let go.
-                let refusal = Bytes::clone(&refusal);
-                conns.spawn(async move {
-                    use tokio::io::AsyncWriteExt;
-                    let mut stream = stream;
-                    let _ = stream.write_all(&refusal).await;
-                    let _ = stream.shutdown().await;
-                });
+                // connection is let go. Past the refusals too, it is let go
+                // at once.
+                if let Ok(turn) = Arc::clone(&refusing).try_acquire_owned() {
+                    conns.spawn(refuse(stream, Bytes::clone(&refusal), turn));
+                }
                 continue;
-            }
+            };
+            let place = Arc::new(Mutex::new(Place {
+                permit,
+                live: false,
+            }));
+            let live = Arc::clone(&live);
             let app = Arc::clone(&self);
             let mut ending = stopped.clone();
             let stopped = stopped.clone();
@@ -903,7 +1002,17 @@ impl App {
                 let service = hyper::service::service_fn(move |req| {
                     let app = Arc::clone(&app);
                     let stopped = stopped.clone();
-                    async move { Ok::<_, Infallible>(Cut::live(app.handle(req).await, stopped)) }
+                    let (place, live) = (Arc::clone(&place), Arc::clone(&live));
+                    async move {
+                        let r = app.handle(req).await;
+                        if streams(&r) {
+                            place
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .go_live(&live);
+                        }
+                        Ok::<_, Infallible>(Cut::live(r, stopped))
+                    }
                 });
                 // A client that never finishes its headers is let go.
                 let conn = hyper::server::conn::http1::Builder::new()
@@ -944,11 +1053,10 @@ impl App {
         let headers = req.headers().clone();
         let segs: Vec<String> = segments(&path).into_iter().map(str::to_owned).collect();
         let s: Vec<&str> = segs.iter().map(String::as_str).collect();
-        // The cap is the route's, named by its last word, but the body is
-        // read only where a route asks for it and after that route's own
-        // checks have answered (R6, audit F3): a request that is refused by
-        // routing, by the person or by standing is never buffered.
-        let max = api::body_max(s.last().copied());
+        // A body is read only by the arms below that take one, each to its
+        // own cap: the fixture's reset here, and the page API in
+        // `api::route` after the person and standing have answered (audit
+        // F3), to the cap of its route (`api::body_max`).
         let r = match (&method, s.as_slice()) {
             (&Method::GET, ["health"]) => reply(StatusCode::OK, "text/plain; charset=utf-8", "ok"),
             (&Method::GET, ["f", f]) if self.config.factories.contains_key(*f) => {
@@ -973,7 +1081,10 @@ impl App {
             (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
-                let raw = match self.body(req.into_body(), max, Within::Body).await {
+                let raw = match self
+                    .body(req.into_body(), api::BODY_MAX, Within::Body)
+                    .await
+                {
                     Ok(raw) => raw,
                     Err(r) => return kit(r),
                 };
@@ -991,7 +1102,6 @@ impl App {
                     q.as_deref(),
                     &headers,
                     req.into_body(),
-                    max,
                 )
                 .await
             }
@@ -1012,8 +1122,9 @@ impl App {
     /// One request's body, read whole within `max` and within the time
     /// limit `within`, or the answer to give instead: too large, or too
     /// slow. Effects at the edge (R3): everything that decides on a body
-    /// reads the bytes handed here, so no route can buffer past the cap of
-    /// its own last word, and none can wait on a stalled client.
+    /// reads the bytes handed here, so no route can buffer past its cap,
+    /// which goes by the route's method and shape (`api::body_max`), and
+    /// none can wait on a stalled client.
     async fn body<B>(&self, body: B, max: usize, within: Within) -> Result<Bytes, Response<Out>>
     where
         B: Body + Send + 'static,
