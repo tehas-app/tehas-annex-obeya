@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use obeya::config::{self, Config, MemoryKind};
@@ -24,7 +24,7 @@ use obeya_port::memory::Memory;
 use obeya_port::model::Model;
 use obeya_port::store::Store;
 use obeya_store::SqliteStore;
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 
 /// The usage, built from the names it states, so it cannot drift from them.
 fn usage() -> String {
@@ -52,9 +52,13 @@ exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong
 
 const FIXTURE_LISTEN: &str = "127.0.0.1:8766";
 const FIXTURE_DELAY: Duration = Duration::from_millis(800);
-/// How long a stop lets the open requests finish: well under systemd's
-/// 90 s stop timeout, so the stop ends with Obeya's exit, never a SIGKILL.
-const STOP_GRACE: Duration = Duration::from_secs(10);
+/// How long a stop lets the open requests and the background work finish.
+const STOP_GRACE: Duration = Duration::from_secs(9);
+/// How long after the watch sees SIGTERM it ends the process, whatever
+/// still runs (`watch_stop`). Past the grace, so a stop whose work yields
+/// ends by itself. The rest of the 10 s is for the watch to see SIGTERM and
+/// for the process to end.
+const STOP_LIMIT: Duration = Duration::from_millis(9500);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Serve {
@@ -229,22 +233,59 @@ async fn bind(listen: &str) -> Result<tokio::net::TcpListener, ExitCode> {
     })
 }
 
+/// A failure that is not a setting, said: exit 1.
+fn failed(e: impl std::fmt::Display) -> ExitCode {
+    eprintln!("tehas-obeya: {e}");
+    ExitCode::from(1)
+}
+
 /// The stop industry's unit sends, SIGTERM, set to be heard before the
 /// stores open, so a stop while Obeya starts is a stop, not a kill. One
 /// that cannot be set is a failure that is not a setting. Once set it stays
 /// set, so a second SIGTERM is heard and ignored.
-fn terminated() -> Result<impl Future<Output = ()>, ExitCode> {
-    let mut term = signal(SignalKind::terminate()).map_err(|e| {
-        eprintln!("tehas-obeya: {e}");
-        ExitCode::from(1)
-    })?;
-    Ok(async move {
-        term.recv().await;
-    })
+fn terminated() -> Result<Signal, ExitCode> {
+    signal(SignalKind::terminate()).map_err(failed)
 }
 
-/// Serves until `stop`, then stops within `STOP_GRACE`: done, 0. A stop
-/// that came while Obeya started ends the serve at once.
+/// For a stop that the app's runtime can't end. Work that never yields can
+/// hold every worker, and then nothing there hears SIGTERM or keeps time.
+/// It also holds the runtime's drop, after the serve. So a thread with a
+/// runtime of its own, which runs no other work, hears SIGTERM too, sleeps,
+/// and ends the process with 0. Work still running is cut off as by a
+/// crash. `docs/architecture.md` says what can delay the exit. A stop that
+/// ends by itself returns from `main` first. Returns once the watch is
+/// listening; a watch that can't be set up is a failure, not a setting.
+fn watch_stop() -> Result<(), ExitCode> {
+    let (ready, set) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("stop-watch".into())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_io() // the signal driver needs it
+                .build();
+            let failure = runtime.map_err(failed).and_then(|runtime| {
+                runtime.block_on(async {
+                    let mut term = terminated()?;
+                    let _ = ready.send(Ok(()));
+                    term.recv().await;
+                    // Only the sleep and the exit from here, in this poll:
+                    // dropping `term` or the runtime, a lock, an allocation
+                    // or another thread could hold the exit up with no
+                    // limit.
+                    std::thread::sleep(STOP_LIMIT);
+                    std::process::exit(0)
+                })
+            });
+            let _ = ready.send(failure);
+        })
+        .map_err(failed)?;
+    set.recv().unwrap_or_else(|e| Err(failed(e)))
+}
+
+/// Serves until `stop`, then lets what is open finish within `STOP_GRACE`:
+/// done, 0. A stop that came while Obeya started ends the serve at once.
+/// `watch_stop` ends the process when this, or the runtime's drop after it,
+/// takes too long.
 async fn served(
     app: Arc<App>,
     listener: tokio::net::TcpListener,
@@ -414,9 +455,17 @@ async fn main() -> ExitCode {
             return ExitCode::from(64);
         }
     };
-    let stop = match terminated() {
-        Ok(s) => s,
+    // The watch listens first: a SIGTERM that comes before the app's own
+    // listener is set up is then still bounded by the watch.
+    if let Err(code) = watch_stop() {
+        return code;
+    }
+    let mut term = match terminated() {
+        Ok(t) => t,
         Err(code) => return code,
+    };
+    let stop = async move {
+        term.recv().await;
     };
     match serve {
         Serve::Real {
