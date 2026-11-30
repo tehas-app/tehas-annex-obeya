@@ -924,7 +924,12 @@ found, the dialog says the ticket is not open here.
     state other than off while the setting is off, a wait with no why, a
     mode or state Obeya does not know), is left out of its offer by Obeya's
     server, and the page checks it again. It is never read as on. The
-    presses themselves still read.
+    presses themselves still read. (Corrected 2026-11-30: since #316
+    (beta.3, A6, OB-46) that holds only for a roll that reads but does not
+    hang together. A roll that is there and does not read leaves the
+    offers unread (D33): Obeya's server sends the release presses as null,
+    and the page shows both presses off and says they cannot be read,
+    never on (`Verbatim::plain_presses`, D24).)
   - Industry's roll does not say who prepared a bump: while a factory
     rolls, a bump a person prepared is "prepared" too. Obeya reads
     "prepared" as prepared on its own. Recommended for tehas-industry: send
@@ -1655,7 +1660,12 @@ found, the dialog says the ticket is not open here.
   are each always there, null where there is none, and one left out makes
   the list, the board's presses, the view or the piece unreadable. One
   that is there and does not read is read as before: a preview, a roll or
-  a pending as none, a size as the piece's `next`. A close's answer
+  a pending as none, a size as the piece's `next`. (Corrected 2026-11-30:
+  that sentence, kept as it was written, no longer holds since #316
+  (beta.3, A6, OB-46). One that is there and does not read, as one of the
+  wrong type, makes what holds it unreadable: the list, the board's
+  presses, the view or the piece, as one left out does. Null is still
+  none, and a null size still says the piece's `next`.) A close's answer
   carries industry's sentence as `said`, which is text: the view alone is
   unreadable, and Obeya's own "#n is closed as ..." no longer stands in
   for it. A plan applied and a move say industry's `said`, which their

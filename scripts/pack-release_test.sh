@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # The release's own checks, run by the gate and by the release workflow
-# before it signs: a pack holds the program alone, at the top, executable
-# and owned by root, with a hash that holds, and bad arguments are refused.
+# before it signs: the version and tag forms, which tehas check a version's
+# kit gets, that release.yml's tag filter lists the stages that
+# release-version.sh does (within the limits written at same_stages), and
+# that a pack holds the program alone, at the top, executable and owned by
+# root, with a hash that holds, and bad arguments are refused.
 # With minisign on PATH it also signs a pack with a throwaway key made in a
 # temporary directory, removed after, and checks the trusted comment.
 set -euo pipefail
@@ -51,7 +54,14 @@ trap 'rm -rf "$tmp"' EXIT
 
 # same_stages WORKFLOW SCRIPT: "same" when WORKFLOW's tag filter is a final
 # and each stage of SCRIPT, and nothing else; if not, what differs: "<" is
-# only in the filter, ">" only in SCRIPT. A list it can't read is never "same".
+# only in the filter, ">" only in SCRIPT. With no `    tags: [...]` line,
+# or no release_stage of the shape below, it says which and never "same".
+# It reads every line of that form in WORKFLOW, wherever it sits, not only
+# on.push.tags, and reads no tags-ignore; and it reads release_stage, not
+# what the functions accept. So a line of that form elsewhere while the real
+# filter is written another way (a decoy), a tags-ignore, or a function
+# that accepts a stage release_stage lacks can pass it while the two
+# lists differ.
 same_stages() (
   final='v[0-9]+.[0-9]+.[0-9]+'
   shape='^-\(([a-z]+(\|[a-z]+)*)\)\\\.\[0-9\]\+$'
