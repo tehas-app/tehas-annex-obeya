@@ -564,3 +564,68 @@ async fn past_the_cap_the_refusal_is_read_whole_after_a_request_with_a_body() {
     drop(stop);
     let _ = tokio::time::timeout(Duration::from_secs(5), serving).await;
 }
+
+/// What comes on a live stream's socket until the stream has ended: its
+/// last chunk read, or the connection closed. `None` if neither came.
+async fn stream_end(sock: &mut TcpStream) -> Option<String> {
+    let mut got = String::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        match tokio::time::timeout(Duration::from_secs(25), sock.read(&mut buf)).await {
+            Ok(Ok(0)) | Ok(Err(_)) => return Some(got),
+            Ok(Ok(n)) => {
+                got.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if got.ends_with("0\r\n\r\n") {
+                    return Some(got);
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+/// A live place does not outlive its stream: once a stream ends (here the
+/// person signs out), its connection is closed, so it can serve nothing
+/// more beside the cap. With the cap's worth of quiet connections held, a
+/// request on an old stream's connection is not served (the security
+/// review of the blind fixes: under keep-alive the connection kept its
+/// live place and served ordinary requests outside `MAX_CONNS`).
+#[tokio::test]
+async fn a_live_place_does_not_outlive_its_stream() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let (stop, serving, at) = w.serving(Duration::from_secs(2)).await;
+    let mut streams = Vec::new();
+    for _ in 0..8 {
+        streams.push(live_stream(at, &c).await.unwrap());
+    }
+    let out = w.call(Method::POST, "/api/signout", None, Some(&c)).await;
+    assert_eq!(out.status, 200, "{}", out.text);
+    for (i, sock) in streams.iter_mut().enumerate() {
+        assert!(
+            stream_end(sock).await.is_some(),
+            "live stream {i} did not end after the sign-out"
+        );
+    }
+    let held = quiet(at, MAX_CONNS).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut served = 0;
+    for mut sock in streams {
+        let _ = sock
+            .write_all(b"GET /health HTTP/1.1\r\nhost: obeya.example.org\r\n\r\n")
+            .await;
+        let mut buf = [0u8; 512];
+        if let Ok(Ok(n)) = tokio::time::timeout(Duration::from_secs(2), sock.read(&mut buf)).await
+            && String::from_utf8_lossy(&buf[..n]).starts_with("HTTP/1.1 200")
+        {
+            served += 1;
+        }
+    }
+    assert_eq!(
+        served, 0,
+        "requests served on the connections of ended streams beside the cap"
+    );
+    drop(held);
+    drop(stop);
+    let _ = tokio::time::timeout(Duration::from_secs(5), serving).await;
+}

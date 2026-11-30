@@ -901,3 +901,24 @@ async fn a_place_is_free_again_after_a_dropped_request() {
 async fn a_place_is_free_again_after_a_panic_in_the_read() {
     a_place_is_free_again_after(Way::Panicked).await;
 }
+
+/// With the experimental parts on, a debug output filed as an issue keeps
+/// its 30 s and its own cap: 4 MB fed at 100 kB/s is answered 408 at
+/// 30 s, not refused as too large (a known limit of 1.0.0). The pin with
+/// the setting off is in `every_other_body_is_still_answered_408_at_30_s`.
+#[tokio::test(start_paused = true)]
+async fn the_report_is_answered_408_at_30_s_with_the_experimental_parts_on() {
+    let mut on = site();
+    on.obeya.experimental = true;
+    let w = world(false, on);
+    let c = w.sign_in("alice").await;
+    answered_at_30_s(
+        &w,
+        Method::POST,
+        "/api/f/acme/t/431/report",
+        &c,
+        100_000,
+        4_000_000,
+    )
+    .await;
+}
