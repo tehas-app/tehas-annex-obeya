@@ -138,6 +138,11 @@ pub trait Lines: Send + Sync {
     ) -> Result<(), Fail>;
     /// Files of one chat by id, as a line lists them.
     fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, Fail>;
+    /// What the person's chats hold in files: how many, and the bytes
+    /// they take, as the rows count them. Removing a chat frees its
+    /// files. Bytes a failed write left with no row are not counted; a
+    /// clearing takes them with the folder.
+    fn holding(&self, login: &str) -> Result<Holding, Fail>;
 }
 
 /// The debug records of a chat (D17): what a turn gave the helper, and
@@ -906,6 +911,13 @@ pub struct File {
     pub name: String,
     pub kind: String,
     pub size: u64,
+}
+
+/// What a person's own chats hold in files: how many, and their bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Holding {
+    pub files: u64,
+    pub bytes: u64,
 }
 
 /// The helper's choices in a line: a question (`offer` false) or buttons

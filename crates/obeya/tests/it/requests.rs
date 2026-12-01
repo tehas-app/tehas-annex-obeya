@@ -3,6 +3,7 @@
 //! nothing is asked of industry, kept or moved for it. One test a route.
 
 use hyper::Method;
+use obeya_port::store::Lines as _;
 use serde_json::{Value, json};
 
 use crate::common::{Ask, World};
@@ -381,6 +382,186 @@ async fn a_file_or_an_output_over_its_limit_is_refused_in_its_sentence() {
         "{}",
         r.text
     );
+}
+
+/// Upload data: `n` zero bytes, base64 as the page sends them.
+fn upload_data(n: usize) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(vec![0u8; n])
+}
+
+/// `n` kept files of `size` bytes each in the chat, as the cap counts
+/// them, without an upload apiece.
+fn seed_files(w: &World, cid: &str, n: usize, size: u64, tag: &str) {
+    for i in 0..n {
+        w.store
+            .seed_file("alice", cid, &format!("{tag}{i:04}"), "a.txt", size);
+    }
+}
+
+#[tokio::test]
+async fn a_person_at_the_file_cap_is_refused_in_their_sentence() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    seed_files(&w, &cid, obeya_core::decide::limits::FILES_KEPT, 3, "f");
+    let path = format!("{F}/chats/{cid}/files");
+    let file = json!({"name": "a.txt", "data": upload_data(3)});
+    let r = w.call(Method::POST, &path, Some(file), Some(&c)).await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (
+            413,
+            Some("You keep 200 files already. Delete a chat to free room.")
+        ),
+        "{}",
+        r.text
+    );
+    // The refusal comes before any row or byte: the cap alone is kept.
+    assert_eq!(
+        w.store.holding("alice").unwrap().files,
+        obeya_core::decide::limits::FILES_KEPT as u64
+    );
+}
+
+#[tokio::test]
+async fn the_last_file_under_the_file_cap_is_kept() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    seed_files(&w, &cid, obeya_core::decide::limits::FILES_KEPT - 1, 3, "f");
+    let path = format!("{F}/chats/{cid}/files");
+    let file = json!({"name": "a.txt", "data": upload_data(3)});
+    let r = w.call(Method::POST, &path, Some(file), Some(&c)).await;
+    assert_eq!(
+        (r.status, r.body["file"]["name"].as_str()),
+        (201, Some("a.txt")),
+        "{}",
+        r.text
+    );
+    assert_eq!(
+        w.store.holding("alice").unwrap().files,
+        obeya_core::decide::limits::FILES_KEPT as u64
+    );
+}
+
+#[tokio::test]
+async fn a_person_at_the_bytes_cap_is_refused_in_their_sentence() {
+    let (w, c) = signed_in().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    let mib = 1 << 20;
+    // The cap full: 200 MiB in twenty rows of ten.
+    seed_files(&w, &cid, 20, 10 * mib, "b");
+    let path = format!("{F}/chats/{cid}/files");
+    let file = json!({"name": "one.txt", "data": upload_data(1)});
+    let r = w.call(Method::POST, &path, Some(file), Some(&c)).await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (
+            413,
+            Some("You keep 200 MB of files already. Delete a chat to free room.")
+        ),
+        "{}",
+        r.text
+    );
+    // One row short of the cap: the last byte lands on it, and the byte
+    // after it is over.
+    let (cid2, _) = new_chat(&w, &c).await;
+    let d = w
+        .call(
+            Method::DELETE,
+            &format!("{F}/chats/{cid}"),
+            Some(json!({"log": false, "answers_ask": false})),
+            Some(&c),
+        )
+        .await;
+    assert!(d.status.is_success(), "{}", d.text);
+    seed_files(&w, &cid2, 19, 10 * mib, "b");
+    w.store
+        .seed_file("alice", &cid2, "br", "b.bin", 10 * mib - 1);
+    let file = json!({"name": "one.txt", "data": upload_data(1)});
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid2}/files"),
+            Some(file),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text);
+    let file = json!({"name": "two.txt", "data": upload_data(2)});
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid2}/files"),
+            Some(file),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (
+            413,
+            Some("You keep 200 MB of files already. Delete a chat to free room.")
+        ),
+        "{}",
+        r.text
+    );
+}
+
+#[tokio::test]
+async fn removing_a_chat_frees_the_room() {
+    let (w, c) = signed_in().await;
+    let (cid1, _) = new_chat(&w, &c).await;
+    let (cid2, _) = new_chat(&w, &c).await;
+    seed_files(&w, &cid1, 100, 1, "a");
+    seed_files(&w, &cid2, 100, 1, "b");
+    let path = format!("{F}/chats/{cid1}/files");
+    let file = json!({"name": "n.txt", "data": upload_data(1)});
+    let r = w.call(Method::POST, &path, Some(file), Some(&c)).await;
+    assert_eq!(r.status, 413, "{}", r.text);
+    let d = w
+        .call(
+            Method::DELETE,
+            &format!("{F}/chats/{cid2}"),
+            Some(json!({"log": false, "answers_ask": false})),
+            Some(&c),
+        )
+        .await;
+    assert!(d.status.is_success(), "{}", d.text);
+    let file = json!({"name": "n.txt", "data": upload_data(1)});
+    let r = w.call(Method::POST, &path, Some(file), Some(&c)).await;
+    assert_eq!(r.status, 201, "{}", r.text);
+}
+
+#[tokio::test]
+async fn an_upload_that_cannot_be_counted_is_refused_as_full() {
+    let w = World::over_real_store();
+    let c = w.sign_in("alice").await;
+    let (cid, _) = new_chat(&w, &c).await;
+    let path = format!("{F}/chats/{cid}/files");
+    let file = json!({"name": "a.txt", "data": upload_data(3)});
+    let r = w
+        .call(Method::POST, &path, Some(file.clone()), Some(&c))
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text);
+    crate::store::break_files(w.real(), "alice");
+    let r = w.call(Method::POST, &path, Some(file), Some(&c)).await;
+    // A total that cannot be read is more than any cap: the cap fails
+    // closed, and nothing new is kept for it.
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (
+            413,
+            Some("You keep 200 files already. Delete a chat to free room.")
+        ),
+        "{}",
+        r.text
+    );
+    let p = w.real().person("alice").unwrap();
+    let kept = std::fs::read_dir(p.root().join("files"))
+        .map(|d| d.count())
+        .unwrap_or(0);
+    assert_eq!(kept, 1, "only the kept file's bytes are on the disk");
+    assert_eq!(crate::store::files_rows_kept(w.real(), "alice"), 1);
 }
 
 #[tokio::test]

@@ -6,6 +6,10 @@ pub const DAY_MS: i64 = 86_400_000;
 pub const PINS_MAX: usize = 5;
 pub const FILE_BYTES: usize = 10 << 20;
 const FILES_PER_MESSAGE: usize = 5;
+/// The most files one person may keep across their chats.
+pub const FILES_KEPT: usize = 200;
+/// The most bytes of files one person may keep across their chats.
+pub const BYTES_KEPT: u64 = 200 << 20;
 pub const CHATS_LISTED: usize = 200;
 /// A file's name: one plain line of 1 to this many characters.
 pub const FILE_NAME_CHARS: usize = 200;
@@ -22,6 +26,8 @@ pub enum Refusal {
     Rate,
     Tokens,
     Files,
+    FilesKept,
+    BytesKept,
 }
 
 impl Refusal {
@@ -46,6 +52,14 @@ impl Refusal {
                     count_word(FILES_PER_MESSAGE)
                 )
             }
+            Refusal::FilesKept => format!(
+                "You keep {} files already. Delete a chat to free room.",
+                count_word(FILES_KEPT)
+            ),
+            Refusal::BytesKept => format!(
+                "You keep {} MB of files already. Delete a chat to free room.",
+                BYTES_KEPT >> 20
+            ),
         }
     }
 }
@@ -88,6 +102,19 @@ pub fn may_call(limit: u64, used: u64) -> Result<(), Refusal> {
     } else {
         Ok(())
     }
+}
+
+/// Whether a person who keeps `files` files of `bytes` bytes may keep
+/// one more file of `adding` bytes. The caps are the ones in this file:
+/// they hold what the person holds, so removing a chat frees room.
+pub fn may_keep(files: u64, bytes: u64, adding: u64) -> Result<(), Refusal> {
+    if files >= u64::try_from(FILES_KEPT).unwrap_or(u64::MAX) {
+        return Err(Refusal::FilesKept);
+    }
+    if bytes.saturating_add(adding) > BYTES_KEPT {
+        return Err(Refusal::BytesKept);
+    }
+    Ok(())
 }
 
 /// How long a body may take to arrive, in milliseconds: every body but a

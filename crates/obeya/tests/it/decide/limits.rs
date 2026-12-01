@@ -1,7 +1,9 @@
-//! The tests of decide's limits: what a person may send, and how long an
-//! upload may take (design F3).
+//! The tests of decide's limits: what a person may send and keep, and
+//! how long an upload may take (design F3).
 
-use obeya_core::decide::limits::{self, BODY_MS, Refusal, UPLOAD_RATE, UploadCut, upload_end};
+use obeya_core::decide::limits::{
+    self, BODY_MS, BYTES_KEPT, FILES_KEPT, Refusal, UPLOAD_RATE, UploadCut, upload_end,
+};
 
 #[test]
 fn limits() {
@@ -12,6 +14,16 @@ fn limits() {
     assert_eq!(limits::may_send(30, 29, 10, 1), Ok(()));
     assert_eq!(limits::may_call(100, 100), Err(Refusal::Tokens));
     assert_eq!(limits::may_call(100, 99), Ok(()));
+    assert_eq!(limits::may_keep(199, 0, 1), Ok(()));
+    assert_eq!(limits::may_keep(200, 0, 1), Err(Refusal::FilesKept));
+    // The bytes cap lets a file land on it and refuses any over-run.
+    assert_eq!(limits::may_keep(0, BYTES_KEPT - 1, 1), Ok(()));
+    assert_eq!(limits::may_keep(0, BYTES_KEPT, 0), Ok(()));
+    assert_eq!(limits::may_keep(0, BYTES_KEPT, 1), Err(Refusal::BytesKept));
+    // A total that cannot be read is more than any cap: both fields
+    // saturate, and the files cap answers first.
+    assert_eq!(limits::may_keep(u64::MAX, 0, 1), Err(Refusal::FilesKept));
+    assert_eq!(limits::may_keep(0, u64::MAX, 10), Err(Refusal::BytesKept));
 }
 
 #[test]
@@ -22,6 +34,8 @@ fn a_limit_says_which_and_names_no_timing() {
         Refusal::Rate,
         Refusal::Tokens,
         Refusal::Files,
+        Refusal::FilesKept,
+        Refusal::BytesKept,
     ] {
         let t = r.text();
         assert!(!t.contains('!'), "{t}");
@@ -29,6 +43,26 @@ fn a_limit_says_which_and_names_no_timing() {
             assert!(!t.contains(unit), "{t}");
         }
     }
+}
+
+/// The kept caps' sentences are built from their constants (OB-85, R1):
+/// a raised constant moves the sentence with it.
+#[test]
+fn a_kept_limit_names_its_constant() {
+    assert_eq!(
+        Refusal::FilesKept.text(),
+        format!(
+            "You keep {} files already. Delete a chat to free room.",
+            FILES_KEPT
+        )
+    );
+    assert_eq!(
+        Refusal::BytesKept.text(),
+        format!(
+            "You keep {} MB of files already. Delete a chat to free room.",
+            BYTES_KEPT >> 20
+        )
+    );
 }
 
 /// The size limit of an upload's body, web/api.rs `UPLOAD_MAX` (14 MiB),
