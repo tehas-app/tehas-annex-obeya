@@ -1025,7 +1025,9 @@ async fn add_text(
         ));
     };
     // Whether the ticket is frozen is read, not guessed from an old list.
-    let _ = app.tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS).await;
+    let _ = app
+        .tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS)
+        .await;
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
     {
@@ -1114,7 +1116,9 @@ async fn change_text(
         app.update_line(&who.login, factory, cid, &l);
     };
     // Whether the ticket is frozen is read, not guessed from an old list.
-    let _ = app.tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS).await;
+    let _ = app
+        .tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS)
+        .await;
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
     {
