@@ -531,8 +531,14 @@ library solid 123689
 # fail-closed or correctness feature may raise its own line by its
 # measured cost, with this why; the owner confirmed this raise for the
 # charter on 2026-11-28.
-page obeya 219783 59699
-total obeya 412853 111751
+# Raised again, by the PM's ruling of 2026-12-01, accepted by name, for
+# the draft's kind: one owner for its two words (R1). The page's read is
+# the one helper isProblem in obeya-text.js, which the chat's and the
+# ticket's models ask, as the chat kinds ask isWizard and isEpic. The
+# first view by 241 bytes of script, the total by 244, the island chat
+# by 2.
+page obeya 220024 59699
+total obeya 413097 111751
 # Raised for OB-88, a correctness fix under the owner's ruling of
 # 2026-11-26 (hard rule 1; the owner, 2026-11-26): a press made, a reply
 # sent or a close made in a filed draft's chat keeps the person in the
@@ -563,7 +569,10 @@ lazy ticket 24801
 lazy tour 17835
 island account 2963
 island board 34640
-island chat 33803
+# Raised with the draft's kind on 2026-12-01, by the PM's ruling
+# accepted by name: the chat's model asks obeya-text.js's isProblem for
+# the draft card's bug read. The island by 2 bytes.
+island chat 33805
 island commands 3463
 island composer 10483
 island dock 3237
