@@ -337,7 +337,7 @@ async fn command(
                 })
                 .collect();
             if needs.is_empty() {
-                say("Nothing needs you right now.");
+                say(decide::needs::NOTHING);
             } else {
                 say(&format!(
                     "These need you:\n\n{}\n\nPick one under **Needs you** to go through it.",
@@ -382,7 +382,7 @@ async fn command(
                     true,
                 );
             }
-            Some(_) => say("Use lowercase letters, digits and dashes, and a name not built in."),
+            Some(_) => say(decide::commands::NAME_RULE),
             None => say("Write it as **/define name: what it does**, or use the Commands view."),
         },
         "find" => {

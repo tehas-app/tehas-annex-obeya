@@ -14,6 +14,8 @@ pub const BUILTIN: [(&str, &str); 6] = [
 const NAME_CHARS: usize = 32;
 /// The most characters of what a command does, as a person saves it.
 pub const TEXT_CHARS: usize = 2000;
+/// Why a name that is not a command name is refused, as the person reads it.
+pub const NAME_RULE: &str = "Use lowercase letters, digits and dashes, and a name not built in.";
 
 /// A command's name: lowercase letters, digits and dashes, a letter first,
 /// at most `NAME_CHARS` long, and not a built-in one.

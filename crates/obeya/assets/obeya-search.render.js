@@ -4,6 +4,7 @@
 import { createEffect, html, onCleanup } from "./kit/vendor/solid.js";
 import { press, useModel, viewOn } from "./obeya-parts.render.js";
 import { model } from "./obeya-search.model.js";
+import { SEARCH_UNREAD } from "./obeya-text.js";
 /** @import { Group, Hit, Search } from "./obeya-types" */
 
 export const mount = viewOn((props, { emit, first }, host) => {
@@ -28,7 +29,7 @@ export const mount = viewOn((props, { emit, first }, host) => {
   const draw = (x) => {
     if (!x.open) return null;
     if (x.searching) return html`<p class="obeya-searching">Searching…</p>`;
-    if (!x.tickets.length && !x.messages.length) return html`<p class="obeya-res-none">${x.down ? "Search cannot be read just now." : "Nothing found for “" + x.q + "”. Try another word."}</p>`;
+    if (!x.tickets.length && !x.messages.length) return html`<p class="obeya-res-none">${x.down ? SEARCH_UNREAD : "Nothing found for “" + x.q + "”. Try another word."}</p>`;
     return x.groups.map(group);
   };
   createEffect(() => m().q, (text) => { if (q && q.value.trim() !== text && document.activeElement !== q) q.value = text; });

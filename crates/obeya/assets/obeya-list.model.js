@@ -1,6 +1,6 @@
 // The list's model: what a "View all" lists, sorted and filtered by its
 // address (obeya-types.d.ts, ListSpec). Pure.
-import { DOWN, PLACES_UNREAD, STAGES, releasesSaid, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
+import { DOWN, PLACES_UNREAD, SEARCH_UNREAD, STAGES, releasesSaid, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
 import { leftOutOf, ticketOf } from "./obeya-store.js";
 import { mark, releaseTitle, whoOf } from "./obeya-search.model.js";
 import { listed, needs } from "./obeya-side.model.js";
@@ -51,7 +51,7 @@ export function spec(s, now) {
       rows: left.concat(ticketRows(s, tk.flatMap((y) => y.t || []), (t) => { const x = (tk.find((y) => y.x.n === t.n) || { x: { text: "" } }).x; return { cells: { state: x.text, at: "" }, sort: { state: x.text, at: 0 } }; })) };
   }
   if (l.kind === "search") {
-    const h = s.listHits, w = s.listQ, down = h && h.down ? "Search cannot be read just now." : "";
+    const h = s.listHits, w = s.listQ, down = h && h.down ? SEARCH_UNREAD : "";
     if (l.in === "chats") return { title: "“" + w + "” in your chats", sub: (h ? h.messages.length : 0) + " messages, newest first", ready: !!h, down,
       cols: [{ key: "text", label: "Message" }, { key: "who", label: "From" }, { key: "chat", label: "Chat" }, { key: "at", label: "When", cls: "obeya-n" }],
       rows: (h ? h.messages : []).map((x) => { const who = whoOf(x); return { text: x.snippet, open: { cid: x.cid, seq: x.seq },

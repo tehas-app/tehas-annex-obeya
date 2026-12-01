@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CHANGE, CLOSE_AS, PRESS, STAGES } from "../obeya-text.js";
+import { CHANGE, CLOSE_AS, NAME_RULE, NEEDS_DUPLICATE, NOT_HERE, NOT_HERE_HEADING, NOTHING_NEEDS, PRESS, SEARCH_UNREAD, STAGES } from "../obeya-text.js";
 import { CHAT_ID, STAGE_IDS, parse } from "../obeya-route.js";
 import { FIRST, rest } from "../obeya-fit.js";
 import { render } from "../obeya-markdown.js";
@@ -32,12 +32,22 @@ function number(e) {
 }
 /** A Rust constant's value, by name. @param {string} text @param {string} name */
 const rustConst = (text, name) => number(one(text, new RegExp("\\bconst " + name + ": \\w+ = ([^;]+);"), name)[1]);
+/** A Rust string constant's value, by name. @param {string} text @param {string} name */
+const rustString = (text, name) => one(text, new RegExp("\\b(?:pub )?const " + name + ": &str =\\s*\"([^\"]*)\";"), name)[1];
 
 const state = source("../core/src/decide/state.rs");
 const asks = source("../core/src/asks.rs");
 const presses = source("../core/src/decide/presses.rs");
 const refs = source("../core/src/decide/refs.rs");
 const commands = source("../core/src/decide/commands.rs");
+const closing = source("../core/src/decide/closing.rs");
+const needs = source("../core/src/decide/needs.rs");
+const ansSkills = source("../core/src/answers/skills.rs");
+const decSkills = source("../core/src/decide/skills.rs");
+const webApi = source("src/web/api.rs");
+const webFile = source("src/web.rs");
+const sentFixture = source("src/fixture/sent.rs");
+const worldFixture = source("src/fixture/world.rs");
 
 test("the stage words are decide::state::Stage::WORDS, in order", () => {
   const rust = words(one(state, /const WORDS: \[&'static str; 7\] =\s*(\[[^\]]*\])/, "Stage::WORDS")[1]);
@@ -195,4 +205,51 @@ test("a chat named in a message links as decide::refs::chat_refs mentions it", (
 // ruling, 2026-11-24). This pins the field's reading.
 test("a duplicate's number is read kindly from what is typed", () => {
   assert.match(page("obeya-acts.render.js"), /const dupOf = \(v\) => \{ const m = \/\^\\s\*#\?\(\\d\{1,9\}\)\\b\//);
+});
+
+test("the command-name refusal is decide::commands::NAME_RULE, once on the page", () => {
+  assert.equal(NAME_RULE, rustString(commands, "NAME_RULE"));
+  assert.match(source("src/web/chat.rs"), /say\(decide::commands::NAME_RULE\)/, "the helper says the owning const");
+  assert.match(webApi, /error\(StatusCode::CONFLICT, decide::commands::NAME_RULE\)/, "the API refuses with the owning const");
+  assert.doesNotMatch(page("obeya-acts.render.js"), /Use lowercase letters, digits and dashes/, "the page reads the copy, never writes it");
+  assert.match(page("obeya-acts.render.js"), /P\.toast\(NAME_RULE\)/, "saveCommand toasts the copy");
+});
+
+test("the duplicate's refusal is decide::closing::NEEDS_DUPLICATE, once on the page", () => {
+  assert.equal(NEEDS_DUPLICATE, rustString(closing, "NEEDS_DUPLICATE"));
+  assert.match(closing, /return Err\(NEEDS_DUPLICATE\.to_owned\(\)\);/, "close_request returns the owning const");
+  assert.match(worldFixture, /refused\(409, decide::closing::NEEDS_DUPLICATE\)/, "the fixture refuses with the owning const");
+  assert.doesNotMatch(page("obeya-acts.render.js"), /Name the ticket it duplicates\./, "the dialog reads the copy, never writes it");
+  assert.match(page("obeya-acts.render.js"), /of == null \? NEEDS_DUPLICATE :/, "the dialog sets it from the copy");
+});
+
+test("the skills answer names its API and chat once", () => {
+  assert.equal(rustString(ansSkills, "CHAT"), "obeya");
+  assert.match(ansSkills, /pub const API: u64 = 1;/, "the answer's API const");
+  assert.match(decSkills, /a\.api == Skills::API/, "skills_hold reads the API const");
+  assert.match(decSkills, /a\.chat == Skills::CHAT/, "skills_hold reads the chat const");
+  assert.match(decSkills, /c == Skills::CHAT/, "a skill's chats read the chat const");
+  assert.match(sentFixture, /chats: \[Skills::CHAT\]/, "the fixture serves the chat const");
+  assert.match(sentFixture, /api: Skills::API,\n\s+chat: Skills::CHAT,/, "the fixture's sample answer serves them");
+  assert.match(worldFixture, /api: Skills::API,\n\s+chat: Skills::CHAT,/, "the fixture's empty answer serves them");
+});
+
+test("the empty needs line is decide::needs::NOTHING, once on the page", () => {
+  assert.equal(NOTHING_NEEDS, rustString(needs, "NOTHING"));
+  assert.match(source("src/web/chat.rs"), /say\(decide::needs::NOTHING\)/, "the helper says the owning const");
+  assert.doesNotMatch(page("obeya-side.render.js"), /Nothing needs you right now\./, "the side reads the copy, never writes it");
+  assert.match(page("obeya-side.render.js"), /\$\{NOTHING_NEEDS\}/, "the side says it from the copy");
+});
+
+test("an unreadable search and a missing chat are the server's, once on the page", () => {
+  assert.equal(SEARCH_UNREAD, rustString(webApi, "SEARCH_UNREAD"));
+  assert.doesNotMatch(page("obeya-list.model.js"), /Search cannot be read just now\./, "the list reads the copy, never writes it");
+  assert.match(page("obeya-list.model.js"), /\? SEARCH_UNREAD :/, "the list says it from the copy");
+  assert.doesNotMatch(page("obeya-search.render.js"), /Search cannot be read just now\./, "the box reads the copy, never writes it");
+  assert.match(page("obeya-search.render.js"), /\$\{x\.down \? SEARCH_UNREAD :/, "the box says it from the copy");
+  assert.equal(NOT_HERE, rustString(webFile, "NOT_HERE"));
+  assert.equal(NOT_HERE_HEADING, NOT_HERE.replace(/\.$/, ""), "the heading is the sentence without its period");
+  assert.doesNotMatch(page("obeya-chat.render.js"), /This chat is not here/, "the chat view reads the copies, never writes them");
+  assert.match(page("obeya-chat.render.js"), /NOT_HERE_HEADING :/, "the heading reads the heading copy");
+  assert.match(page("obeya-chat.render.js"), /\$\{NOT_HERE\}\. /, "the note reads the sentence copy");
 });

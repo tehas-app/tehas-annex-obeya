@@ -12,7 +12,7 @@ import { button, css, el } from "./obeya-kit.js";
 import { again, follow, land, peek, presses, releases, shown, tickets, view } from "./obeya-data.render.js";
 import { pinNumber, plannedOf, why as saidIn } from "./obeya-answers.js";
 import { usePage } from "./obeya-page.state.js";
-import { CLOSE_AS, DOWN, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
+import { CLOSE_AS, DOWN, NAME_RULE, NEEDS_DUPLICATE, aboutTicket, chatTitle, closing, holding, isEpic, isWizard, planOf, planSaid, replying, shipped, stageNameOf } from "./obeya-text.js";
 import { render as markdown } from "./obeya-markdown.js";
 import { note } from "./obeya-change.js";
 import { windows } from "./obeya-events.js";
@@ -482,7 +482,7 @@ export const saveCommand = action(function* (/** @type {Page} */ P, /** @type {{
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(x.name) || P.S().commands.some((c) => c.builtin && c.name === x.name)) {
     // Long enough to draw the form busy, then as it was.
     yield Promise.resolve();
-    P.toast("Use lowercase letters, digits and dashes, and a name not built in.");
+    P.toast(NAME_RULE);
     return;
   }
   const a = yield P.ask.addCommand(x.name, x.text, x.shared);
@@ -694,7 +694,7 @@ function askClose(P, n, reasons) {
     e.preventDefault();
     err.hidden = true;
     const reason = chosen(), of = dupOf(dup.value);
-    dup.setCustomValidity(reason !== "duplicate" ? "" : of == null ? "Name the ticket it duplicates." : of === n ? "#" + n + " cannot duplicate itself." : "");
+    dup.setCustomValidity(reason !== "duplicate" ? "" : of == null ? NEEDS_DUPLICATE : of === n ? "#" + n + " cannot duplicate itself." : "");
     if (!f.reportValidity()) return;
     const text = noteBox.value.trim(), as = closeWords(reason, of);
     // Industry posts one comment as the person: the duplicate's line and

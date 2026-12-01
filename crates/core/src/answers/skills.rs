@@ -9,6 +9,12 @@ pub struct Skills {
     pub skills: Vec<Skill>,
 }
 
+impl Skills {
+    /// The answer version this reads, and the only chat Obeya takes skills for.
+    pub const API: u64 = 1;
+    pub const CHAT: &str = "obeya";
+}
+
 /// One plugin skill: instruction text, named by its plugin and pin.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Skill {

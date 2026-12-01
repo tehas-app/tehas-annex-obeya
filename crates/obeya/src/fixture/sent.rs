@@ -1,6 +1,7 @@
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
+use obeya_core::answers::Skills;
 use obeya_core::asks::{Close, Press, PressKind};
 
 // Industry's answers as the fixture writes them. Each type writes its
@@ -862,13 +863,13 @@ pub(super) fn sample_skills() -> SentSkills {
         commit: "0123456789abcdef0123456789abcdef01234567",
         id,
         about,
-        chats: ["obeya"],
+        chats: [Skills::CHAT],
         text,
         sha256: obeya_core::digest::hex(&obeya_core::digest::sha256(text.as_bytes())),
     };
     SentSkills {
-        api: 1,
-        chat: "obeya",
+        api: Skills::API,
+        chat: Skills::CHAT,
         skills: vec![
             skill(
                 "grill",

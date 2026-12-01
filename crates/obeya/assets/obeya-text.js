@@ -54,6 +54,14 @@ export const closedStages = (list) => list.map((x) => ({ key: x.key, name: x.nam
 export const DOWN = "Cannot read the factory now.";
 export const PULLS_UNREAD = "The pull requests cannot be read now.";
 export const PLACES_UNREAD = "The releases cannot be read now.";
+/** The server's sentences the page says too, held equal by test/words.test.mjs. */
+export const NAME_RULE = "Use lowercase letters, digits and dashes, and a name not built in.";
+export const NEEDS_DUPLICATE = "Name the ticket it duplicates.";
+export const NOTHING_NEEDS = "Nothing needs you right now.";
+export const SEARCH_UNREAD = "Search cannot be read just now.";
+export const NOT_HERE = "This chat is not here.";
+/** The topic's heading: NOT_HERE without its final period. */
+export const NOT_HERE_HEADING = "This chat is not here";
 /** A failed read is PLACES_UNREAD; the server's own sentence stays. @param {string} [e] */
 export const releasesSaid = (e) => (e === DOWN ? PLACES_UNREAD : e || "");
 

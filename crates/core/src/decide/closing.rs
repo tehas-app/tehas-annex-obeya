@@ -5,6 +5,8 @@ use crate::asks::{Close, CloseReason};
 
 /// The most characters a closing's note has, as industry takes it.
 pub const CLOSE_NOTE_CHARS: usize = 2000;
+/// Why a duplicate that names no ticket is refused, as the person reads it.
+pub const NEEDS_DUPLICATE: &str = "Name the ticket it duplicates.";
 
 /// A field of what the page sent: not there (or null), there as the
 /// expected type, or there as anything else.
@@ -44,7 +46,7 @@ pub fn close_request(n: u64, asked: &Asked<'_>) -> Result<Close, String> {
     }
     let of = if reason == CloseReason::Duplicate {
         let Field::Is(m @ 1..) = asked.of else {
-            return Err("Name the ticket it duplicates.".to_owned());
+            return Err(NEEDS_DUPLICATE.to_owned());
         };
         if m == n {
             return Err(format!("#{n} cannot duplicate itself."));

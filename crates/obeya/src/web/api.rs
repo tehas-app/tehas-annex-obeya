@@ -1890,10 +1890,7 @@ fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
         .given()
         .filter(|n| decide::commands::is_command_name(n.trim()))
     else {
-        return error(
-            StatusCode::CONFLICT,
-            "Use lowercase letters, digits and dashes, and a name not built in.",
-        );
+        return error(StatusCode::CONFLICT, decide::commands::NAME_RULE);
     };
     let name = name.trim();
     let Some(text) = text.given() else {
