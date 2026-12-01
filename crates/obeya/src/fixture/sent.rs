@@ -268,7 +268,7 @@ pub(super) struct SentPending {
     pub(super) stale: bool,
 }
 
-/// One of [`LEFT_OUT`] as industry lists it.
+/// One of [`super::LEFT_OUT`] as industry lists it.
 #[derive(Serialize)]
 pub(super) struct LeftOutRow {
     pub(super) issue: u64,
