@@ -62,7 +62,6 @@ export const SEARCH_UNREAD = "Search cannot be read just now.";
 export const NOT_HERE = "This chat is not here.";
 /** The topic's heading: NOT_HERE without its final period. */
 export const NOT_HERE_HEADING = "This chat is not here";
-/** Why frozen work stays put, said at the session view's foot too. */
 export const NEVER_PULLED = "Work in progress is never pulled from the production line.";
 /** A failed read is PLACES_UNREAD; the server's own sentence stays. @param {string} [e] */
 export const releasesSaid = (e) => (e === DOWN ? PLACES_UNREAD : e || "");
