@@ -42,7 +42,7 @@ use obeya_core::asks::{
 use obeya_core::bridge;
 use obeya_core::decide::standing::{Heard, Shut};
 use obeya_core::decide::{self, tickets::Ticket};
-use obeya_core::outcomes::{Down, Fail};
+use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::{Industry, On, Stream};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
@@ -1421,6 +1421,26 @@ impl App {
             }
             Down::Unreachable | Down::Unheard => error(StatusCode::BAD_GATEWAY, DOWN),
             Down::NotReader => error(StatusCode::FORBIDDEN, NO_READ),
+        }
+    }
+
+    /// Industry's no, in the one answer (#428): out of reach reads as
+    /// down, and a refusal as a conflict that says why in its own words,
+    /// or `when_silent` when it said none. A size refusal is a conflict
+    /// too: trying again would not change it. Only what industry did not
+    /// answer at all reads as its being out of reach. Handlers keep just
+    /// the arms they mean differently.
+    pub(crate) fn failed(&self, who: &Who, f: Fail, when_silent: &str) -> Response<Out> {
+        match f {
+            Fail::Down(d) => self.down(who, d),
+            Fail::Unreadable => error(StatusCode::BAD_GATEWAY, DOWN),
+            Fail::Refused(r) => match r.why {
+                Why::Missing => error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
+                Why::Invalid | Why::Forbidden | Why::Conflict | Why::TooLarge => {
+                    error(StatusCode::CONFLICT, &r.sentence_or(when_silent))
+                }
+                _ => error(StatusCode::BAD_GATEWAY, DOWN),
+            },
         }
     }
 
