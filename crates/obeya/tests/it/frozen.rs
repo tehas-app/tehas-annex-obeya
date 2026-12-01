@@ -1125,3 +1125,61 @@ async fn a_change_press_is_refused_when_the_read_again_lacks_the_ticket() {
     assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
     assert!(w.industry.calls(&Ask::Change(457)).is_empty());
 }
+
+/// The frozen check's window is `TICKETS_FRESH_MS`: a list kept for less
+/// than it is used as it is, and a list older is read again before the
+/// hold runs. The list is un-frozen behind the read in both phases, so
+/// the refused press can only come from the list kept.
+#[tokio::test]
+async fn the_frozen_check_uses_the_list_inside_the_window_and_reads_past_it() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Ask::Press(440),
+        crate::common::view(440, "running", "Being worked on", json!([])),
+    );
+    // The truth un-freezes #440: only a list kept can still freeze it.
+    let mut t = crate::common::tickets();
+    for row in t["tickets"].as_array_mut().unwrap() {
+        if row["issue"] == 440 {
+            row["state"]["kind"] = json!("queued");
+            row["state"]["says"] = json!("Assigned to be worked on");
+        }
+    }
+    w.industry.set(Ask::Tickets, t);
+    // Inside the window the kept list answers, and the read is not asked.
+    w.clock
+        .fetch_add(decide::limits::TICKETS_FRESH_MS / 3, Ordering::SeqCst);
+    let before = w.industry.calls(&Ask::Tickets).len();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/440/act"),
+            Some(json!({"kind": "hold", "reason": "x"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before);
+    assert!(w.industry.calls(&Ask::Press(440)).is_empty());
+    // Older than the window, the list is read again before the hold: the
+    // fresh list does not freeze #440, so the press is not refused.
+    w.clock.fetch_add(
+        decide::limits::TICKETS_FRESH_MS * 2 / 3 + 1,
+        Ordering::SeqCst,
+    );
+    let before = w.industry.calls(&Ask::Tickets).len();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/440/act"),
+            Some(json!({"kind": "hold", "reason": "x"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
+    assert_eq!(w.industry.calls(&Ask::Press(440)).len(), 1);
+}
