@@ -843,6 +843,9 @@ async fn press_sent(
 const NOT_OFFERED: &str = "That answer is not one the question offers now.";
 /// What an answer industry would not take as a press is refused with.
 const NOT_SENT: &str = "That answer could not be sent.";
+/// What the two text routes refuse with when the text cannot be changed
+/// now, where the factory gave no words of its own.
+const TEXT_NOT_NOW: &str = "The ticket's text cannot be changed now.";
 /// What an answer says when the factory did not say in time whether it
 /// has it, or the connection was lost after it went out (D26).
 const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
@@ -1063,22 +1066,12 @@ async fn add_text(
         .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
     match added {
         Ok(_) => {}
-        Err(Fail::Down(d)) => return Err(app.down(who, d)),
-        Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Forbidden | Why::Conflict) => {
-            return Err(error(
-                StatusCode::CONFLICT,
-                &r.sentence_or("The ticket's text cannot be changed now."),
-            ));
-        }
-        Err(Fail::Refused(r)) if r.why == Why::Missing => {
-            return Err(error(
-                StatusCode::NOT_FOUND,
-                decide::text::NO_SUCH_OPEN_TICKET,
-            ));
-        }
-        Err(Fail::Refused(_) | Fail::Unreadable) => {
+        // A size refusal reads as out of reach here, as it always has;
+        // the rest of industry's no goes to the one answer.
+        Err(Fail::Refused(r)) if r.why == Why::TooLarge => {
             return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
         }
+        Err(f) => return Err(app.failed(who, f, TEXT_NOT_NOW)),
     }
     let said = format!("@{} added a point to #{n}'s text", who.login);
     let mut chats = vec![cid.to_owned()];
@@ -1187,25 +1180,15 @@ async fn change_text(
         .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
     match changed {
         Ok(_) => {}
-        Err(Fail::Down(d)) => return Err(app.down(who, d)),
         Err(Fail::Refused(r)) if r.why == Why::Forbidden => {
             return Err(error(StatusCode::FORBIDDEN, &decide::text::not_yours(n)));
         }
-        Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Conflict) => {
-            return Err(error(
-                StatusCode::CONFLICT,
-                &r.sentence_or("The ticket's text cannot be changed now."),
-            ));
-        }
-        Err(Fail::Refused(r)) if r.why == Why::Missing => {
-            return Err(error(
-                StatusCode::NOT_FOUND,
-                decide::text::NO_SUCH_OPEN_TICKET,
-            ));
-        }
-        Err(Fail::Refused(_) | Fail::Unreadable) => {
+        // A size refusal reads as out of reach here, as it always has;
+        // the rest of industry's no goes to the one answer.
+        Err(Fail::Refused(r)) if r.why == Why::TooLarge => {
             return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
         }
+        Err(f) => return Err(app.failed(who, f, TEXT_NOT_NOW)),
     }
     mark(EditState::Made);
     let said = format!("@{} changed #{n}'s text", who.login);

@@ -30,7 +30,7 @@ use obeya_core::asks::{
 };
 use obeya_core::decide;
 use obeya_core::decide::releases::{Slot, Write};
-use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::On;
 use obeya_port::store::{
     Anchors, Chat, ChatKind, Claim, Command, Draft, File, Filed, Holding, Line, LineData, Record,
@@ -1531,9 +1531,7 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
                 });
                 return json_reply(StatusCode::CONFLICT, &said);
             }
-            Err(Fail::Refused(r)) => return comment_refused(&r),
-            Err(Fail::Unreadable) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
-            Err(Fail::Down(d)) => return app.down(who, d),
+            Err(f) => return app.failed(who, f, "That is not allowed now."),
         }
     }
     let Some(place) = app.file_place().await else {
@@ -1632,9 +1630,7 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
             json_reply(StatusCode::CONFLICT, &said)
         }
         // Refused for another reason, as work under way takes no comment.
-        Err(Fail::Refused(r)) => comment_refused(&r),
-        Err(Fail::Unreadable) => error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Err(Fail::Down(d)) => app.down(who, d),
+        Err(f) => app.failed(who, f, "That is not allowed now."),
     }
 }
 
@@ -1787,21 +1783,6 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
         Err(Fail::Refused(r)) => error(StatusCode::BAD_GATEWAY, &r.sentence_or(super::DOWN)),
         Err(Fail::Unreadable) => error(StatusCode::BAD_GATEWAY, super::DOWN),
         Err(Fail::Down(d)) => app.down(who, d),
-    }
-}
-
-/// Industry's refusal of a comment that is not about an ask: a ticket that
-/// is gone, or a comment it does not take, said as such. Only what it did
-/// not answer reads as industry being out of reach, since trying again
-/// would not change the rest.
-fn comment_refused(r: &Refusal) -> R {
-    match r.why {
-        Why::Missing => error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
-        Why::Invalid | Why::Forbidden | Why::Conflict | Why::TooLarge => error(
-            StatusCode::CONFLICT,
-            &r.sentence_or("That is not allowed now."),
-        ),
-        _ => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
 }
 
