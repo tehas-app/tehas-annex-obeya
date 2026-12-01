@@ -2,8 +2,23 @@
 //! how long an upload may take (design F3).
 
 use obeya_core::decide::limits::{
-    self, BODY_MS, BYTES_KEPT, FILES_KEPT, Refusal, UPLOAD_RATE, UploadCut, upload_end,
+    self, BODY_MS, BYTES_KEPT, FILES_KEPT, PINS_MAX, Refusal, TICKETS_FRESH_FOR_STATE_MS,
+    TICKETS_FRESH_MS, UPLOAD_RATE, UploadCut, pins_full, upload_end,
 };
+
+/// A page may read the pin refusal, so its words are pinned byte for byte.
+#[test]
+fn the_pin_refusal_names_the_cap() {
+    assert_eq!(pins_full(), "Five chats are pinned. Unpin one first.");
+    assert_eq!(PINS_MAX, 5);
+}
+
+/// The ticket list's two freshness ages, as the shell's calls ask them.
+#[test]
+fn the_freshness_ages_are_the_ones_the_shell_asks() {
+    assert_eq!(TICKETS_FRESH_MS, 30_000);
+    assert_eq!(TICKETS_FRESH_FOR_STATE_MS, 15_000);
+}
 
 #[test]
 fn limits() {

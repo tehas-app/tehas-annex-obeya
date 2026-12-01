@@ -18,6 +18,15 @@ pub const FILE_NAME_CHARS: usize = 200;
 pub const SEARCH_CHARS: usize = 200;
 /// A hold's reason, posted on the ticket: one line, 1 to this many characters.
 pub const HOLD_REASON_CHARS: usize = 300;
+/// How fresh the factory's ticket list must be before a press on a ticket
+/// acts, in milliseconds: those presses read whether the ticket is frozen
+/// from a fresh read, never from an older list. The shell's ticket presses
+/// all ask this one age (`web/chat.rs`, `web/api.rs`).
+pub const TICKETS_FRESH_MS: i64 = 30_000;
+/// How fresh the list must be for the page's state, in milliseconds: the
+/// state shows the factory's needs from the tickets, and a list this age
+/// answers them well enough to show.
+pub const TICKETS_FRESH_FOR_STATE_MS: i64 = 15_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -62,6 +71,20 @@ impl Refusal {
             ),
         }
     }
+}
+
+/// The refusal sentence when a pin goes past the cap. It names the count
+/// `PINS_MAX` sets, never a second copy of it (R1); the words are byte for
+/// byte what they were before OB-7B, when they were written apart from the
+/// cap.
+pub fn pins_full() -> String {
+    let count = count_word(PINS_MAX);
+    let (first, rest) = count.split_at(1);
+    format!(
+        "{}{} chats are pinned. Unpin one first.",
+        first.to_uppercase(),
+        rest
+    )
 }
 
 /// The word for a count, as a refusal sentence names it: only the words
