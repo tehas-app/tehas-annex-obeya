@@ -12,9 +12,10 @@ as the beta's.
 Line numbers are at this page's pull request. Lines in other
 repositories name their commit. The sources outside this repository:
 
-- industry: tehas-industry's `refactor/coding-standard-v2` at f35cbf07,
-  `api/surface-2.0.txt` (last changed at 132cfca7; the surface landed
-  with industry #1740, dcf95fb2) and `docs/contract.md`.
+- industry: tehas-industry at v2.0.0-rc.1, a9f84dfb (main's tip; the
+  `refactor/coding-standard-v2` work landed there),
+  `api/surface-2.0.txt` (last changed at ffea9645, #2041; the surface
+  landed with industry #1740, dcf95fb2) and `docs/contract.md`.
 - SPEC: the plugin specification 2.0.0, revision 4, 2026-11-24 (sha256
   d1dc4f6187e1...). It names Obeya nowhere (0 matches).
 - The 1.8 to 1.10 survival note beside SPEC,
@@ -22,18 +23,29 @@ repositories name their commit. The sources outside this repository:
 - The beta plan, `beta-final-tehas-obeya.md`: OB-24a at lines 572-586,
   its addition at 1071-1075, the owner's answers in section 6a.
 
+Refreshed 2026-12-01 against the signed factory v2.0.0-beta.4
+(54e742c76) and industry v2.0.0-rc.1 (a9f84dfb), the two releases
+Obeya's rc stack ships beside. The G5 seams re-read at these two: the
+factory's kit, `/obeya/*`, the host bridge and the gateway wire.
+Cites of `api/surface-2.0.txt` and industry `docs/contract.md` name
+rc.1 unless they name a commit of their own; the numbers moved when
+the surface and the contract grew. The kit's re-pin to the signed
+factory rc.1 is the obeya rc.2 lane (OB-8); until it lands Obeya's
+vendor pin stays beta.2, and the pin's page below says what holds at
+beta.4.
+
 ## 1. Nine of the ten frozen terms
 
 | Term | Statement |
 | --- | --- |
-| Industry's `/obeya/*` routes, as Obeya calls them | Stable. Every route Obeya calls (`crates/adapters/src/industry/http.rs:170-489`) is a public line of industry's surface (item 4). The three sentences Obeya matches (`crates/adapters/src/industry/read.rs:17-22`) are industry's `obeya-sentence` lines 1149-1151, word for word. One change is decided and additive: a ticket row's `unread`, OB-66 (item 6). |
-| The gateway's wire | Stable. The address and key (`crates/adapters/src/gateway.rs:65`, `:92`) are industry's `gateway-route ANY /<pool>/v1/<path>` and `gateway-header authorization` (surface lines 724, 726). Obeya reads 429 and 503 as busy (`gateway.rs:106`). The surface's `gateway-status` lines (728-733) list 503 but not 429, though industry's gateway answers 429 when it has no free slot (`crates/obeya/tests/gateway-answers/gateway.429.json`, recorded at industry f96d45dd). Nothing changes in Obeya. Asked of industry: list 429 or say it is internal. |
+| Industry's `/obeya/*` routes, as Obeya calls them | Stable. Every route Obeya calls (`crates/adapters/src/industry/http.rs:170-489`) is a public line of industry's surface (item 4). The three sentences Obeya matches (`crates/adapters/src/industry/read.rs:17-22`) are industry's `obeya-sentence` lines 1147-1149 at rc.1, word for word. One change is decided and additive: a ticket row's `unread`, OB-66 (item 6). |
+| The gateway's wire | Stable. The address and key (`crates/adapters/src/gateway.rs:65`, `:92`) are industry's `gateway-route ANY /<pool>/v1/<path>` and `gateway-header authorization` (surface lines 725 and 722 at rc.1; the old pair of cites named them the other way round). Obeya reads 429 and 503 as busy (`gateway.rs:106`). The surface's `gateway-status` lines (727-732 at rc.1) list 503 but not 429, though industry's gateway answers 429 when it has no free slot (`crates/obeya/tests/gateway-answers/gateway.429.json`, recorded at industry f96d45dd). rc.1 added `gateway-passthrough model-status` (line 724): a model server's answer reaches the caller with its status and body as they came, 429, 503 and 504 included (industry `docs/contract.md:145` at rc.1, IND-B76). Nothing changes in Obeya. Asked of industry: list 429 or say it is internal. |
 | `config.json` | Stable, with the owner's answer on OB-20: unknown keys stay refused (decided by the owner, 2026-11-25; plan 6a A3, line 734). Each table denies unknown keys (`Config`, `Obeya`, `Limits`, `WorkshopReach` and `Factory` in `crates/obeya/src/config.rs`). One change is decided and additive: OB-45, an industry `-alpha.N` in `industry_version` (the owner accepted it; plan 6a A7, line 738). It has landed: #261, merged at 7884699 (item 11). A second, a narrowing, came in v1.0.0-beta.5 (#362): an https `workshop.url` is refused with 78 (the Contract's `config.json` table). `is_version` takes `alpha`, `beta` and `rc` under one rule (`config.rs:170-192`), and the test that refused `1.0.0-alpha.1` now takes `2.0.0-alpha.1` (`crates/obeya/tests/it/config.rs:152-157`). |
 | The `tehas-obeya serve` command line and exit codes | Stable, with one additive change that has landed. The command line is unchanged (`crates/obeya/src/main.rs:46`), and 1, 64 and 78 stand (`main.rs:210`, `:217`, `:267`, `:410`). OB-21: the owner said yes to exit 0 on a graceful SIGTERM stop (plan line 985). PR #243 adds it, merged at dbdb3d3: `served` returns `ExitCode::SUCCESS` after the stop (`main.rs:244-253`), held by `a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0` (`crates/obeya/tests/it/serve.rs:419`). The Contract's exit-codes row says so (`docs/architecture.md:1565`). It is additive: 0 was in the Contract and is now reached. |
-| The bridge fragment | Stable. The route and handler are `crates/obeya/src/web.rs:767` and `:826-858`; the limits, 200 notes of 60 characters, `crates/core/src/bridge.rs:12-13`; `Fragment` and `fragment` at `:61` and `:88`. Industry lists `fragment.json` as public (industry `docs/contract.md:287`). |
+| The bridge fragment | Stable. The route and handler are `crates/obeya/src/web.rs:767` and `:826-858`; the limits, 200 notes of 60 characters, `crates/core/src/bridge.rs:12-13`; `Fragment` and `fragment` at `:61` and `:88`. Industry lists `fragment.json` as public (industry `docs/contract.md:360` at rc.1). |
 | The stores' schema, with the stored JSON | Stable. The shared file is at version 1 and a person's at 3 (`crates/store/src/lib.rs:135-136`, the steps at `:141-161` for a person's file and `crates/store/src/shared.rs:23` for the shared one). A newer file is refused (`lib.rs:303-312`) with 78 (`crates/obeya/src/main.rs:210`). No beta lane changes the schema or the stored JSON: the rules forbid it. |
 | `GET /health` | Stable. `crates/obeya/src/web.rs:746`: 200, `text/plain; charset=utf-8`, `ok`. |
-| Industry's sign-in hand-off | Stable on Obeya's side: `signIn` at `crates/obeya/assets/obeya-signin.js:61-81` opens `<landing>/auth/frame` with `origin` and `challenge` (`:65`). On industry's side the route is not promised: `/auth/frame` is no line of `api/surface-2.0.txt`, and industry's contract makes every page internal (industry `docs/contract.md:135`). Nothing changes in Obeya. Asked of industry: list the hand-off in its surface, or say how 2.x keeps it. |
+| Industry's sign-in hand-off | Stable on Obeya's side: `signIn` at `crates/obeya/assets/obeya-signin.js:61-81` opens `<landing>/auth/frame` with `origin` and `challenge` (`:65`). On industry's side the route is promised: `route GET /auth/frame` is line 1153 of `api/surface-2.0.txt` at rc.1, and the contract lists it public from industry 2.0.0 (industry `docs/contract.md:147` at rc.1), landed by #1786 (IND-B76, item 10). Pages stay internal beside it (`docs/contract.md:146`). Nothing changes in Obeya. |
 | The page addresses | Stable. `crates/obeya/src/web.rs:747-765`: `/f/<f>` (a 308), `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>`. |
 
 ## 2. D31 to D34, against SPEC revision 4
@@ -63,7 +75,12 @@ Stable.
   longer an unsigned pull, re-pinned to the signed beta kit v2.0.0-beta.1
   (5f2600fc) by OB-35, and to v2.0.0-beta.2 on 2026-11-30 for the release
   candidate, the same files; Obeya 1.0.0's kit: D23 (the owner,
-  2026-11-29)). The kit's own files
+  2026-11-29)). The kit at the signed factory v2.0.0-beta.4
+  (54e742c76) is the same bytes a third time: each file
+  `vendor/tehas/MANIFEST` pins under `host/fun/kit/` hashes there as
+  it pins, `events.js` with a18cb0e9..., so the nine names hold at
+  beta.4 and the re-pin to the signed factory rc.1 (OB-8) moves only
+  the tag line. The kit's own files
   there are byte
   for byte what they were at the old pin 422328ba (the OB-22 Log row in
   the plan; the OB-35 re-pin moved only the theme and pages.css, not one
@@ -101,25 +118,26 @@ Stable.
 ## 4. Industry's `api/surface-2.0.txt` against Obeya's routes
 
 Stable. Each row of the routes table (`docs/architecture.md:1474`) is a
-`route` line of the surface:
+`route` line of the surface (the line numbers below are rc.1's):
 
 | Obeya calls | Surface line |
 | --- | --- |
-| POST `/obeya/take`, `/obeya/signout` | 1189, 1188 |
-| GET `/obeya/who` (with or without `?factory=`) | 1171 |
-| GET `/obeya/f/<f>/events`, `/tickets`, `/releases` | 1160, 1169, 1162 |
-| POST `/releases/plan`, `/apply`, `/move`, `/prepare`, `/release` | 1179, 1177, 1178, 1180, 1181 |
-| GET `/ticket/<n>`, `/ticket/<n>/session`, `/ticket/<n>/debug` | 1165, 1168, 1166 |
-| POST `/ticket/<n>/act`, `/text`, `/change`, `/comment` | 1183, 1186, 1184, 1185 |
-| POST `/file` | 1175 |
-| GET and POST `/report`; GET `/skills` | 1163, 1182; 1164 |
+| POST `/obeya/take`, `/obeya/signout` | 1188, 1187 |
+| GET `/obeya/who` (with or without `?factory=`) | 1170 |
+| GET `/obeya/f/<f>/events`, `/tickets`, `/releases` | 1159, 1168, 1161 |
+| POST `/releases/plan`, `/apply`, `/move`, `/prepare`, `/release` | 1178, 1176, 1177, 1179, 1180 |
+| GET `/ticket/<n>`, `/ticket/<n>/session`, `/ticket/<n>/debug` | 1164, 1167, 1165 |
+| POST `/ticket/<n>/act`, `/text`, `/change`, `/comment` | 1182, 1185, 1183, 1184 |
+| POST `/file` | 1174 |
+| GET and POST `/report`; GET `/skills` | 1162, 1181; 1163 |
 
 The headers Obeya sends, `x-industry-obeya` and `x-industry-session`,
-are surface lines 734-735. The surface also lists routes Obeya does not
-call: `/activity`, `/queue` (GET and POST), `/ticket/<n>/entry/<id>`,
-`/ticket/<n>/withdraw` and `/obeya/serves` (lines 1159, 1161, 1176,
-1167, 1187, 1170). They are not Obeya's to freeze. The gaps on the
-gateway's 429 and the sign-in hand-off are in item 1.
+are surface lines 733-734 at rc.1. The surface also lists routes Obeya
+does not call: `/activity` (1158), `/queue` GET and POST (1160, 1175),
+`/ticket/<n>/entry/<id>` (1166), `/ticket/<n>/withdraw` (1186) and
+`/obeya/serves` (1169). They are not Obeya's to freeze. The gap on the
+gateway's 429 is in item 1; the sign-in hand-off gap closed with
+IND-B76 at rc.1 (item 10).
 
 ## 5. SPEC part 4's grants against Obeya's plugin-answer rules
 
@@ -157,7 +175,7 @@ owner, 2026-11-25). OB-66 builds both of these (item 12):
   beside 2.2 reads them all.
 
 - Today a row whose read failed is left out of industry's lists (industry
-  #1736, f96d45dd9; industry `docs/contract.md:1575`), and 2.1 keeps it
+  #1736, f96d45dd9; industry `docs/contract.md:1789` at rc.1), and 2.1 keeps it
   with `"unread": true` and its last known fields
   (`docs/architecture.md:1092`).
 - Obeya's `Row` (`crates/core/src/answers.rs:97-129`) has no `unread`,
@@ -165,7 +183,7 @@ owner, 2026-11-25). OB-66 builds both of these (item 12):
   until OB-66 lands, such a row reads and its last known fields show as
   current. That is the fail-open case OB-66 ends.
 - Industry's `tickets.unread.json` is a list that did not read whole
-  (`generatedAt` null, no rows; industry `docs/contract.md:323`). It is
+  (`generatedAt` null, no rows; industry `docs/contract.md:397` at rc.1). It is
   not a row's flag, so OB-66 needs a new sample from industry.
 - Labels: the gap has ended. Since industry #1746 (95f5c685) a row lists
   every label, and tehas #3231 (merged 2026-11-25) gives a label's raw
@@ -173,7 +191,7 @@ owner, 2026-11-25). OB-66 builds both of these (item 12):
   (`answers.rs:118`). No reservation is needed for labels.
 - One more, for OB-66 to ask: industry 2.0's ticket view carries
   `changes_unread` when a ticket's pull requests could not be read whole
-  (industry #1715, industry `docs/contract.md:1544`; in every ticket
+  (industry #1715, industry `docs/contract.md:1753` at rc.1; in every ticket
   sample, `ticket.json:92`). Obeya's `View` does not read it
   (`answers.rs:475-495`) and its pull requests come from the row's
   `pulls` (`answers.rs:120`). Verified with tehas-5b (plan 1116): a
@@ -241,10 +259,10 @@ open at this head; OB-55's vipune part moves there.
 
 | Lane | Statement |
 | --- | --- |
-| IND-B76 | The two asks of item 1 are settled with tehas-5b as an industry lane (plan 1090): `route GET /auth/frame` becomes public from 2.0.0, with a contract row (origin, an S256 challenge, postMessage to exactly that origin, data `{code}`, one-use, traded at `/obeya/take`), and the gateway's pass-through rule goes in: a model server's 429 or 503 comes unchanged, and the gateway never makes one up. It has not landed at 931237ec: the surface lists no `auth/frame` line, and its `gateway-status` lines (728-733) still list 503 and not 429. Both asks stand until it lands, and this page then drops them. |
-| IND-B77 | Landed: industry #1780, merged at 931237ec. The ticket view's `changes_unread` has a recorded sample (`ticket.changes-unread.json`; industry `docs/contract.md:317`). A new section "Reserved for a later 2.x release" (industry `docs/contract.md:499`) fixes the names a later release sends: a row's `unread` on `/tickets`, `/queue` and `/releases` (2.0 never sends it, planned 2.2), a `/tickets` row's `changes_unread` beside its `pulls` (only `/tickets` rows carry pulls, so no such flag on the other two), and IND-P1: an optional client `entry` id on a comment (industry `docs/contract.md:557`), a repeat answered with the first entry, planned 2.2. |
-| IND-B78 | Decided, open at this head: industry #1781 (branch `beta/ind-b78-left-out`; the re-scope at plan 1133). The tickets and releases answers gain a top-level `left_out`, `[{issue, why}]`: a ticket whose read failed (more than five open closing pull requests, or an answer that could not be read) is listed there by number, never also as a row, with industry's words for how the read failed. The key is absent when nothing was left out; `/queue` and its `held[].unread` are as they were. `tickets.left-out.json` and `releases.left-out.json` record it. It ends the silent leaving-out (industry #1736, part one's item 6). Obeya reads it in OB-66 (item 12). |
-| IND-B80 | Decided, with industry (plan 1146): when a milestones pass changes the stored view, it sends a releases-only hint, a correctness fix before industry's own beta.1. It is not at 931237ec yet. Obeya needs no change: the real stream already sends releases with a queue change, and OB-91 makes the fixture's news do the same. |
+| IND-B76 | The two asks of item 1 are settled with tehas-5b as an industry lane (plan 1090): `route GET /auth/frame` becomes public from 2.0.0, with a contract row (origin, an S256 challenge, postMessage to exactly that origin, data `{code}`, one-use, traded at `/obeya/take`), and the gateway's pass-through rule goes in: a model server's 429 or 503 comes unchanged, and the gateway never makes one up. It landed: #1786 at df22da61, in v2.0.0-rc.1 (industry `docs/contract.md:145` and `:147` at rc.1; surface `route GET /auth/frame` 1153, `gateway-passthrough model-status` 724). The sign-in ask is dropped. The gateway ask stays open only in item 1: the `gateway-status` lines (727-732 at rc.1) still list 503 and not 429. |
+| IND-B77 | Landed: industry #1780, merged at 931237ec. The ticket view's `changes_unread` has a recorded sample (`ticket.changes-unread.json`; industry `docs/contract.md:389` at rc.1). The section "Reserved for a later 2.x release" (industry `docs/contract.md:609` at rc.1) fixes the names a later release sends: a row's `unread` on `/tickets`, `/queue` and `/releases` (2.0 never sends it, planned 2.2), a `/tickets` row's `changes_unread` beside its `pulls` (only `/tickets` rows carry pulls, so no such flag on the other two), and IND-P1: an optional client `entry` id on a comment (industry `docs/contract.md:667` at rc.1), a repeat answered with the first entry, planned 2.2. |
+| IND-B78 | Decided and landed: industry #1781, merged at 57de3bf2, in v2.0.0-rc.1 (the re-scope at plan 1133). The tickets and releases answers gain a top-level `left_out`, `[{issue, why}]`: a ticket whose read failed (more than five open closing pull requests, or an answer that could not be read) is listed there by number, never also as a row, with industry's words for how the read failed. The key is absent when nothing was left out; `/queue` and its `held[].unread` are as they were. `tickets.left-out.json` and `releases.left-out.json` record it. It ends the silent leaving-out (industry #1736, part one's item 6). Obeya reads it in OB-66 (item 12). |
+| IND-B80 | Decided, with industry (plan 1146): when a milestones pass changes the stored view, it sends a releases-only hint, a correctness fix before industry's own beta.1. It landed: #1789 at 2fbf8d0e, in v2.0.0-rc.1 (industry `docs/contract.md:2353` at rc.1). Obeya needs no change: the real stream already sends releases with a queue change, and OB-91 makes the fixture's news do the same. |
 
 ## 11. OB-45 has landed
 
