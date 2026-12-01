@@ -1,5 +1,8 @@
 # AGENTS.md
 
+This repository follows tehas-standard v2 (`tehas.toml`):
+https://github.com/tehas-app/tehas-standard/tree/v2/v2
+
 Rules for agents working in this repository.
 
 ## What this is
@@ -9,9 +12,6 @@ stands, talks it through, and decides where it goes. It is a pluggable piece
 of tehas (the factory, `tehas-app/tehas-factory`) and tehas-industry (which runs
 several factories, `tehas-app/tehas-industry`). Start a session with
 `docs/handover.md`.
-
-This repository follows tehas-standard v2 (`tehas.toml`):
-https://github.com/tehas-app/tehas-standard/tree/v2/v2
 
 ## Hard rules
 
