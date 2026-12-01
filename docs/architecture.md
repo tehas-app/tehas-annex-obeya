@@ -636,7 +636,7 @@ move, the frozen list, is written out under "Contract" below.
 | Industry's route rests: `tickets`, `releases`, `releases/{plan,apply,move,prepare,release}`, `ticket/<n>[/session,/debug,/act,/text,/change,/comment]`, `file`, `report`, `skills` | industry | `crates/adapters/src/industry/http.rs` since O4.9 | none since O4.6. At the fork 26: web/api.rs 14, web/chat.rs 6, tools.rs 4, turn.rs 1, web.rs 1 | `industry-rests` | done (O4) |
 | The transport helpers `industry::get`, `post`, `take`, `who`, `signout`, `skills`, and the port's `call` and `events` | industry | gone in O4.9: the port is one named method per ask, and `HttpIndustry::send` (private) is the transport | none since O4.9. At the fork 28 calls: web/api.rs 11, web/chat.rs 7, web.rs 4, tools.rs 4, turn.rs 2; and `call` made directly at `src/web/api.rs:400` (`pass`) and `src/web.rs:141` (`Ending`), 30 in the check | `industry-calls` | done (O4) |
 | Headers `x-industry-obeya`, `x-industry-session`; `Host` is the landing's authority | industry | `crates/adapters/src/industry/http.rs` names `KEY_HEADER` and `SESSION_HEADER` and makes the request, since O4.9; since DRY-R1 `src/main.rs` hands `KEY_HEADER` to the program (`App::with_bridge_header`), which reads it on the inbound bridge call | none since DRY-R1 (`src/web.rs` read `industry::http::KEY_HEADER`, an adapter's name, until then); `src/config.rs:81` documents the landing's origin; `crates/adapters/src/origin.rs` (obeya-adapters since OB-61, obeya-port from O7.5) reads its `authority` as a `Host` header, for the config's check and the adapter alike, since O7.2d | `industry-headers` | done (O4) |
-| What industry's statuses mean (400, 401, 403, 404, 409, 413, 5xx, 504) | industry | `crates/adapters/src/industry/read.rs`: the status table maps them to `Down`, `Why` and the named answers; the stream's refusal too (`stream_refused`), since O4.9; the one table of a status for each `Why` (`STATUSES`, read by `why_of_status`) beside it since OB-77g (#351), in `crates/core/src/outcomes.rs` from OB-13b until then, so the core's outcomes name no status | none since O4.7. At the fork 26 places, a `match` counted once: web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2 | `industry-statuses` | done (O4) |
+| What industry's statuses mean (400, 401, 403, 404, 409, 413, 5xx, 504) | industry | `crates/adapters/src/industry/read.rs`: the status table maps them to `Down`, `Why` and the named answers; the stream's refusal too (`stream_refused`), since O4.9; the one table of a status for each `Why` (`STATUSES`, read by `why_of_status`) beside it since OB-77g (#351), in `crates/core/src/outcomes.rs` from OB-13b until then, so the core's outcomes name no status | none since O4.7. At the fork 26 places by the old reading, a `match` counted once: web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2 (27 by today's checks) | `industry-statuses` | done (O4) |
 | Industry's sentences `KEY_REFUSED`, `NOT_READER`, `NO_RELEASES` | industry | `crates/adapters/src/industry/read.rs` | none since O2.1. At the fork `NO_RELEASES` at `src/web/api.rs:384`, compared at 424, and `src/fixture.rs:206` | `industry-sentences` | done (O4, O2) |
 | Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `crates/core/src/answers/` (since OB-16a, #326, which split `answers.rs` by what each part reads, behind the one `answers::` path), typed, tested on industry's samples in `tests/industry-samples/` (70 at industry 4047d9e0; 51 at 9e2458b0 when first written) | the ticket view read raw by key: 0, and read by its own types since #316 (OB-10e): `answers::View`, `ViewState`, `Question`, `Action` and `Entry` answer the shell's reads in `tools.rs` (was 11), `turn.rs` (was 3) and `web/chat.rs` (was 2), and one that does not read is unreadable, never a default (A6, OB-46); `decide::offers::press_checked` checks a press against the whole view read, from the ticket as the caller got it, and offers reads no `Value` (OB-17, reworked by #316: `Verbatim::listed` and `question` are gone); what passes through whole is only the R4 pass-through list below and the edge's `Verbatim::progress`, `presses` and `finished`, tested on industry's samples; none in decide or web.rs (O6.5 typed `millwright_news`; O6.10 moved `others_pressed`'s, `took`'s and `progress_facts`' reading, and web.rs's done test, into those three); the releases answer and the list read typed by `decide::releases::Places::from_releases` and `decide::tickets::tickets_from` since O4.4; industry's sentences in a view and an answer made plain by `Verbatim::plain_view` and `plain_answer` (O6.11), so `view[` is 0 in the core; at the fork parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece typed as `decide::console::Shown` since O6.9; the flow events read through `Fields` by name since OB-10e; the flow's kind words owned by `answers::FlowKind` (`of`, `word`) since OB-77g, the debug output matching its variants and never one of industry's words | `untyped-signatures`, `untyped-fields` | O4, O6 |
 | Industry's releases and view as the page reads them (passed through at `src/web/api.rs:228-231,674-690`) | industry | `crates/core/src/answers/` (since OB-16a, #326) | none on the page since OB-13a: `assets/obeya-answers.js` reads the releases, an Auto release plan and a ticket's view into Obeya's names (`factory`, `plannedOf`, `viewOf`, typed in `assets/obeya-types.d.ts`); at the fork the releases fields (`.slots`, `.units`, `pin.issue/epic`, `.basis`) were 39 lines in 10 JS files, the view fields (`.millwright`, `.logbook`, `.pending`, `.progress.stages/detail`, `.question.answers` since AP, D26) 13 lines in 5, and 50 lines in 12 at 8eae06c; `roll.auto` is `Roll::auto`, required (no-compat item 6) | `industry-fields-pages` | done (OB-13a) |
@@ -2512,8 +2512,8 @@ O6.14a added the kind `phase` to `state-words` and took the fixture off
 its allowed list. Measured with 532f53f1's checks, this table had
 `page-statuses` 35, which DRY-R1 narrowed since, and
 `untyped-signatures`, `untyped-fields` and `core-inward` as the
-ARCH-TIGHTEN table below gives them. The Tip and Max columns are the
-branch at O7.8. Every check in `architecture.toml` has a row. The final
+ARCH-TIGHTEN table below gives them. The Tip and Max columns were the
+branch at O7.8 until 2026-12-01. Every check in `architecture.toml` has a row. The final
 review compares each count with this.
 Re-measured on main at v1.0.0-alpha.1 (8c2e918), by the steps under
 "To measure again" below: each of the 68 checks' Fork, Tip and Max is
@@ -2522,9 +2522,12 @@ the v1.0.0-rc.1 merge) on 2026-12-01, by the same steps: each of the 76 checks'
 Fork, Tip and Max is as the table gives it. The five checks added after
 alpha.1 (`board-stages`, `speaker-words`, `use-kinds`, `record-kinds`,
 `log-kinds`) are measured at the fork for the first time, and the Tip and
-Max columns are brought from the branch at O7.8 to this head. Where a fresh
-Fork differs from a table number the caption does not restate each one; the
-notes under the table keep the old readings.
+Max columns are brought from the branch at O7.8 to this head. Six Fork
+values moved from the readings the notes under the table first gave:
+`industry-statuses` 26 to 27, `state-words` 54 to 62, `page-models-pure`
+3 to 5, `port-to-adapter` 8 to 7, `fixture-web` 3 to 0, `program-adapters`
+2 to 3. The notes under the table keep the old readings; those that moved
+say so.
 
 | Check | Rule | Fork | Tip | Max |
 | --- | --- | --- | --- | --- |
@@ -2643,9 +2646,10 @@ types reached nothing then. `adapters-inward-lists` 0.
 `program-fixture` 16: `web.rs` held the fixture's world, its reset
 words (`Rolling`, `Plugins`, `Blueprint`, `Sample`) and the seed, and
 `program-fixture-lists` 1 is its `use crate::{Secret, assets, bridge,
-fixture};` (web.rs:34). `fixture-web` 3: `fixture.rs` used `web::App`
+fixture};` (web.rs:34). `fixture-web` 3 (0 by today's checks): `fixture.rs`
+used `web::App`
 and `web::make_chat_for_seed` twice; `fixture-web-lists` 0.
-`program-adapters` 2: `turn.rs:14` (`gateway::Failure`) and `web.rs:28`
+`program-adapters` 2 (3 by today's checks): `turn.rs:14` (`gateway::Failure`) and `web.rs:28`
 (`gateway::Model`), the model port then inside its adapter;
 `program-adapters-lists` 0. `store-connection` 5: memory's SQL in
 `memory.rs`, through `Person::with` closures.
@@ -2664,7 +2668,7 @@ over the adapters' own modules since O7.5 and O7.7: `gateway.rs:18` and
 `industry.rs:22` (`use crate::{Fut, Secret}`, the port's now),
 `industry.rs:110` (`config::authority`, `origin` since O7.2d), and
 `memory.rs` 7 (`related`, `store::Stores`, four calls into decide's
-search, `scrubbed`). `port-to-adapter` 8, over every file of the port
+search, `scrubbed`). `port-to-adapter` 8 (7 by today's checks), over every file of the port
 since O7.5: at the fork each port shared its file with its adapter, so
 the 8 are the adapter halves' own reach, `industry.rs:110` and
 `memory.rs`'s 7, the lines `adapters-inward` counts too. `crate-core`,
@@ -2677,7 +2681,8 @@ crate, no adapters' crate to name. `facade` 0: one crate, no face.
 `decide`, `Secret` and the `industry` items were the one crate's, and
 every path to them from a file that stayed in the program reads as a
 path through the face today. Read over every fork file, as the table
-had them before O7.8's review, they were 79 and 9: the other 21 and 1
+had them before O7.8's review, they were 79 and 9 (`face-only-e2e-lists` 10
+by today's checks): the other 21 and 1
 are in `decide.rs`, `bridge.rs`, `store.rs`, `memory.rs` and
 `gateway.rs`, whose code is in the other crates now (52 and 1 by
 O7.4's pattern; O7.5 added `Secret`, `Industry` and `On`, and O7.7
@@ -2831,8 +2836,8 @@ To measure again, from the owner's checkout:
 git -C /mnt/bulk/work/tehas-obeya fetch origin
 git -C /mnt/bulk/work/tehas-obeya worktree add --detach /mnt/bulk/work/wt/obeya-v2-fork-a385 a38547a3
 cd /mnt/bulk/work/wt/obeya-v2-fork-a385
-git show origin/refactor/coding-standard-v2:scripts/architecture.py > scripts/architecture.py
-git show origin/refactor/coding-standard-v2:architecture.toml > architecture.toml
+git show origin/main:scripts/architecture.py > scripts/architecture.py
+git show origin/main:architecture.toml > architecture.toml
 sed -i -e 's#"crates/obeya/src/\*\*/\*\.rs"#"crates/obeya/src/assets.rs", "crates/obeya/src/config.rs", "crates/obeya/src/debug.rs", "crates/obeya/src/fixture.rs", "crates/obeya/src/lib.rs", "crates/obeya/src/live.rs", "crates/obeya/src/main.rs", "crates/obeya/src/mask.rs", "crates/obeya/src/session.rs", "crates/obeya/src/tools.rs", "crates/obeya/src/turn.rs", "crates/obeya/src/web.rs", "crates/obeya/src/web/**/*.rs"#g' \
   -e 's#"crates/adapters/src/industry/http.rs"#"crates/obeya/src/industry.rs"#g' \
   -e 's#"crates/adapters/src/industry/read.rs"#"crates/obeya/src/industry.rs"#g' \
@@ -2854,11 +2859,11 @@ git worktree remove --force /mnt/bulk/work/wt/obeya-v2-fork-a385
 The tip column is `python3 -I scripts/architecture.py --force` on the
 branch. Without the path mapping the fork reads higher where the
 allowed file is missing: `industry-routes` 10, `industry-calls` 33,
-`industry-statuses` 27, `industry-sentences` 4, `industry-headers` 2,
+`industry-statuses` 31, `industry-sentences` 4, `industry-headers` 2,
 `gateway-wire` 22, `gateway-tools-wire` 10, `gateway-route` 1,
 `pages-json-parse` 3, `page-api-routes` 36, `store-sql` 94,
-`shell-clock` 15, `bridge-fragment` 2, `program-adapters` 14 and
-`store-connection` 43. It reads 0 where the checked files are missing,
+`shell-clock` 15, `bridge-fragment` 2, `program-adapters` 20,
+`store-connection` 43, `face-only-e2e` 79 and `face-only-e2e-lists` 10. It reads 0 where the checked files are missing,
 as the inner crates' are: `industry-port-untyped`, `core-inward`,
 `core-untyped`, `decide-root`, `store-inward`, `adapters-inward` and
 `port-to-adapter`. Mapping all of `crates/core/src/**` to
@@ -2890,7 +2895,7 @@ the fork (at O7.8 and at 03641eb), a written temporary rise.
 
 O6.2 added `decide-root` at 175 and
 `state-words` at 45, above their fork values of 163 and 43 (by O6.2's
-checks; 54 by today's), since the
+checks; 62 by today's), since the
 work between the fork and O6 added the items and lines before the
 checks existed (the Idea stage, D22, the answer press, D26, the unknown
 states, D28, the phase names, D32, and O4.8). O6.3 took them to 156 and
@@ -2915,4 +2920,4 @@ can be cut for a grader.
 | 2026-11-23 | f8f681a9 (end of O4, after NC-A) | three fresh graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract) | partial | mostly | mostly | partial | partial | partial | mostly | mostly | mostly | not graded | adopting | Two of three agreed on every rule: R1 m/p/p, R3 m/m/met, R6 p/p/m; the rest agreed. Up from O1: R2 and R7 to mostly (the industry and model ports with fakes and sample tests). R1 down a band, read more strictly: industry's state and slot words as String across modules, config keys in web::Site, press kinds and limits again in the pages, store-sql 7. Still partial: R4 (untyped-signatures 100, pages-untyped 223), R5 (decide.rs 165 public items, store.rs 101; O6), R6 (memory and the store have no named outcomes or failure fakes). R8 waits on O7's crates. R9's note on the answer press (D26) and the tool filter (D22) changed in place: both land before 1.0.0, the first release of this contract. R10 not graded: an export has no pull requests. Pass line adopting 3 of 3. |
 | 2026-11-24 | 03641eb1 (alpha.1 candidate, after O7 and F2 to F4) | three fresh graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract), run by the overseer (tehas-docs-1e) with the grade kit | mostly | mostly | mostly | partial | mostly | mostly | mostly | met | mostly | met | adopting | Combined per rule as two of three, else the lower: R1 p/m/m, R8 met/m/met, R9 met/m/m; the rest agreed. Tests 428, pages 125; the architecture test holds (above 0: untyped-signatures 87, untyped-fields 8, page-models-pure 3, facade 5); the Fork values equal the graders' measurement for all 68 checks. Against the dry run at b1b4008: R3 and R9 one band down (the apply and move status decisions, the open facade rise, three Contract terms), R10 one up. The gaps below met are written as departures and floors with an end then written as "before the beta" (#227; every one re-dated by OB-96, beta.2). The PM ruled that v1.0.0-alpha.1 may tag at adopting; conformant applies from the beta. The grade is in the grade kit's final-03641eb.md. |
 | 2026-11-26 | f8af134 (v1.0.0-beta.1, the API freeze) | three fresh Opus graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract), run by the final boss (work-6c) with the grade kit | partial | mostly | mostly | partial | partial | mostly | mostly | met | mostly | mostly | adopting | Lower band per rule; no verifier pass, which the grade file says; confirmed honest by the final boss. The one fail, from all three: the facade rise is open past its "before the beta" end. beta.1 is the API freeze, not a grade gate (the owner's early-beta rule, 2026-11-25); beta.2 ends the facade rise (OB-19), re-dates or ends the expired "before the beta" ends, and brings R1 and R4 to at least mostly. The grade file: work-6c's export at obeya-grade-b1-f8af134. |
-| 2026-11-28 | a77c28e2 | three fresh blind Opus graders, each on an export with no history or plan, from a different angle, run by the final boss with the grade kit | mostly | mostly | met | mostly | mostly (allowed) | mostly | mostly | met | met | mostly | not conformant | Lower band per rule. The confirmed blockers were the damaged draft read as none and the industry status table in the core. The rest was documentation, the fork table, small owner moves, a FakeStore parity suite and six small security and robustness fixes. The audit found no blocker. The grade kit is final-boss/grade-obeya-a77c28e2. A fix round followed (a blind review of it found no blocker) and rc.1 is the current candidate. |
+| 2026-11-28 | a77c28e2 | three fresh blind Opus graders, each on an export with no history or plan, from a different angle, run by the final boss with the grade kit | mostly | mostly | met | mostly | mostly (allowed) | mostly | mostly | met | met | mostly | adopting | Not conformant, so below the 1.0.0 gate. Lower band per rule. The confirmed blockers were the damaged draft read as none and the industry status table in the core. The rest was documentation, the fork table, small owner moves, a FakeStore parity suite and six small security and robustness fixes. The audit found no blocker. A person confirmed the grade: the final boss ruled the verdict stands (G1). The grade is in the final boss's grade file. A fix round followed (a blind review of it found no blocker) and rc.1 is the current candidate. |
