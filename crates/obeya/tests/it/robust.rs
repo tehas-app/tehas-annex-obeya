@@ -514,6 +514,62 @@ async fn industry_out_of_reach_lets_in_no_one_it_never_answered_for() {
     assert_eq!(r.status, 403);
 }
 
+// Industry's kinds of no, settled in one answer: a refusal says why in the
+// person's own terms, and only what trying again could change reads as the
+// factory being out of reach (#428).
+
+/// A press refused for size is a conflict with its own words: the person
+/// can make the note shorter. The old list read it as 502 DOWN, where
+/// trying again is the wrong advice.
+#[tokio::test]
+async fn a_press_refused_for_size_says_conflict_with_its_words() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.industry.fail(
+        Ask::Press(431),
+        Fail::Refused(Refusal::new(Why::TooLarge, Some("The note is too long."))),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (409, Some("The note is too long.")),
+        "{}",
+        r.text
+    );
+}
+
+/// The same no with no sentence of its own: the press rule answers.
+#[tokio::test]
+async fn a_press_refused_for_size_without_words_says_the_press_rule() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    w.industry.fail(
+        Ask::Press(431),
+        Fail::Refused(Refusal::new(Why::TooLarge, None)),
+    );
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/act"),
+            Some(json!({"kind": "retry"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, r.body["error"].as_str()),
+        (409, Some("That press is not allowed now.")),
+        "{}",
+        r.text
+    );
+}
+
 // ------------------------------------------------------------ security
 
 #[tokio::test]
