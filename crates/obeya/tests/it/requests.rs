@@ -473,7 +473,7 @@ async fn a_person_at_the_bytes_cap_is_refused_in_their_sentence() {
             Some(&c),
         )
         .await;
-    assert!(d.status.is_success(), "{}", d.text);
+    assert_eq!(d.status, 200, "{}", d.text);
     seed_files(&w, &cid2, 19, 10 * mib, "b");
     w.store
         .seed_file("alice", &cid2, "br", "b.bin", 10 * mib - 1);
@@ -526,7 +526,7 @@ async fn removing_a_chat_frees_the_room() {
             Some(&c),
         )
         .await;
-    assert!(d.status.is_success(), "{}", d.text);
+    assert_eq!(d.status, 200, "{}", d.text);
     let file = json!({"name": "n.txt", "data": upload_data(1)});
     let r = w.call(Method::POST, &path, Some(file), Some(&c)).await;
     assert_eq!(r.status, 201, "{}", r.text);
