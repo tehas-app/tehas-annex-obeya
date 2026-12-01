@@ -4,8 +4,9 @@
 use hyper::Method;
 use obeya_core::asks::ChangeAsk;
 use obeya_core::decide;
-use obeya_core::outcomes::{Refusal, Why};
+use obeya_core::outcomes::{Down, Refusal, Why};
 use serde_json::{Value, json};
+use std::sync::atomic::Ordering;
 
 use obeya_port::model::Message;
 
@@ -659,4 +660,134 @@ async fn the_helper_does_not_offer_to_move_frozen_work() {
             .iter()
             .all(|l| l["choices"].is_null())
     );
+}
+
+const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
+
+/// The press reads the tickets before the frozen hold runs (OB-S1): a
+/// factory that cannot answer now answers DOWN, and nothing is written.
+#[tokio::test]
+async fn a_point_press_answers_down_when_the_tickets_cannot_be_read() {
+    let (w, c) = signed_in().await;
+    w.industry.set(
+        Ask::AddPoint(457),
+        json!({"ok": true, "url": "https://tracker.example/acme/issues/457"}),
+    );
+    w.model.push(calls(
+        "That is not in the ticket's text yet.",
+        &[(
+            "propose_text",
+            json!({"number": 457, "point": "Keep it fast."}),
+        )],
+    ));
+    w.model.says("That is not in the ticket's text yet.");
+    let (cid, got) = open(&w, &c, 457).await;
+    let line = &got["lines"][0];
+    assert!(line.get("adds").is_some());
+    // The offer came while the factory answered; then it stops.
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    w.industry.fail(Ask::Tickets, Down::Unreachable);
+    let before = w.industry.calls(&Ask::Tickets).len();
+    let r = choose(&w, &c, &cid, &line["seq"], json!({})).await;
+    assert_eq!(
+        (r.status, &r.body["error"]),
+        (502, &json!(DOWN)),
+        "{}",
+        r.text
+    );
+    // Asked once, and the hold never ran on the stale cache.
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
+    assert!(w.industry.calls(&Ask::AddPoint(457)).is_empty());
+}
+
+/// The same press on a stale list that no longer holds the ticket: the
+/// hold does not pass because the ticket is not there to be checked.
+#[tokio::test]
+async fn a_point_press_answers_down_when_the_stale_list_lacks_the_ticket() {
+    let (w, c) = signed_in().await;
+    w.industry.set(
+        Ask::AddPoint(457),
+        json!({"ok": true, "url": "https://tracker.example/acme/issues/457"}),
+    );
+    w.model.push(calls(
+        "That is not in the ticket's text yet.",
+        &[(
+            "propose_text",
+            json!({"number": 457, "point": "Keep it fast."}),
+        )],
+    ));
+    w.model.says("That is not in the ticket's text yet.");
+    let (cid, got) = open(&w, &c, 457).await;
+    let line = &got["lines"][0];
+    // #457 drops out of the list while the factory still answers.
+    let mut t = crate::common::tickets();
+    t["tickets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|x| x["issue"] != 457);
+    w.industry.set(Ask::Tickets, t);
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    let r = w
+        .call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    // Then it stops answering: the read again is asked and does not
+    // answer, and the list kept is a stale one that lacks the ticket.
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    w.industry.fail(Ask::Tickets, Down::Unreachable);
+    let r = choose(&w, &c, &cid, &line["seq"], json!({})).await;
+    assert_eq!(
+        (r.status, &r.body["error"]),
+        (502, &json!(DOWN)),
+        "{}",
+        r.text
+    );
+    assert!(w.industry.calls(&Ask::AddPoint(457)).is_empty());
+}
+
+#[tokio::test]
+async fn a_change_press_answers_down_when_the_tickets_cannot_be_read() {
+    let (w, c) = signed_in().await;
+    w.industry
+        .set(Ask::Change(457), json!({"number": 457, "changed": true}));
+    let (cid, got) = proposed(&w, &c).await;
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    w.industry.fail(Ask::Tickets, Down::Unreachable);
+    let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
+    assert_eq!(
+        (r.status, &r.body["error"]),
+        (502, &json!(DOWN)),
+        "{}",
+        r.text
+    );
+    assert!(w.industry.calls(&Ask::Change(457)).is_empty());
+}
+
+/// A message to a ticket chat is refused while its tickets cannot be
+/// read: the turn that may act on the ticket never sees a stale or empty
+/// view of it.
+#[tokio::test]
+async fn a_message_to_a_ticket_chat_answers_down_when_the_tickets_cannot_be_read() {
+    let (w, c) = signed_in().await;
+    w.model.says("Noted.");
+    let (cid, got) = open(&w, &c, 457).await;
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    w.industry.fail(Ask::Tickets, Down::Unreachable);
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "Any news?", "files": [], "version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, &r.body["error"]),
+        (502, &json!(DOWN)),
+        "{}",
+        r.text
+    );
+    // The line is not kept: the chat is as it was.
+    let after = chat(&w, &c, &cid).await;
+    assert_eq!(after["lines"], got["lines"]);
 }

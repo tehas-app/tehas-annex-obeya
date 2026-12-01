@@ -840,11 +840,15 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
         Ok(c) => c,
         Err(r) => return r,
     };
-    // Whether the ticket is frozen is read, not guessed from an empty cache.
-    if c.kind == ChatKind::Ticket {
-        let _ = app
+    // Whether the ticket is frozen is read, not guessed from an empty cache:
+    // a factory that cannot answer now answers DOWN, so the turn never sees
+    // a stale or empty view of it.
+    if c.kind == ChatKind::Ticket
+        && let Err(d) = app
             .tickets_fresh(f, &who.industry, decide::limits::TICKETS_FRESH_MS)
-            .await;
+            .await
+    {
+        return app.down(who, d);
     }
     let version = match version_of(body) {
         Ok(v) => v,

@@ -1024,10 +1024,15 @@ async fn add_text(
             "A point is one or two sentences.",
         ));
     };
-    // Whether the ticket is frozen is read, not guessed from an old list.
-    let _ = app
+    // Whether the ticket is frozen is read, not guessed from an old list:
+    // a factory that cannot answer now answers DOWN, so the hold never
+    // runs on a stale or empty cache.
+    if let Err(d) = app
         .tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS)
-        .await;
+        .await
+    {
+        return Err(app.down(who, d));
+    }
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
     {
@@ -1115,10 +1120,15 @@ async fn change_text(
         }
         app.update_line(&who.login, factory, cid, &l);
     };
-    // Whether the ticket is frozen is read, not guessed from an old list.
-    let _ = app
+    // Whether the ticket is frozen is read, not guessed from an old list:
+    // a factory that cannot answer now answers DOWN, so the hold never
+    // runs on a stale or empty cache.
+    if let Err(d) = app
         .tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS)
-        .await;
+        .await
+    {
+        return Err(app.down(who, d));
+    }
     if let Some(t) = app.ticket(factory, n)
         && t.frozen
     {
