@@ -2,7 +2,7 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { PULLS_UNREAD, ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
+import { PULLS_UNREAD, ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isProblem, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { TicketModel } from "./obeya-types" */
@@ -21,7 +21,7 @@ export function model(s, _p, now) {
     // A draft a plugin shaped is filed from its card in the chat, where its
     // whole text shows with the label; this view shows sub-tickets by title.
     const on = d.split ? d.subs.filter((x) => x.on).length : 0, shaped = shapedWith(d.shaped && d.shaped.labels);
-    return { open: true, draft: true, seq: l ? l.seq : 0, title: d.title, kind: d.kind === "problem" ? ["Problem", "obeya-k-ask"] : ["Idea", "obeya-k-wizard"], login: s.login,
+    return { open: true, draft: true, seq: l ? l.seq : 0, title: d.title, kind: isProblem(d) ? ["Problem", "obeya-k-ask"] : ["Idea", "obeya-k-wizard"], login: s.login,
       html: render(d.body || "", shaped ? { ...R, links: false } : R) + (d.epic ? "<h4>Part of</h4><p>#" + d.epic + "</p>" : ""), subs: d.split ? d.subs.map((x) => ({ title: x.title, on: x.on })) : null,
       file: shaped ? null : fileLabel(d.epic, on), shaped, busy: !!(c && s.busy["file:" + c.cid]), can: s.canFile && s.readable };
   }

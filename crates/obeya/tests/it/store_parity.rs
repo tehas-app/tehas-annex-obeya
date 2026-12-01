@@ -7,9 +7,10 @@
 
 use std::collections::BTreeSet;
 
+use obeya_core::asks::DraftKind;
 use obeya_port::memory::Doc;
 use obeya_port::store::{
-    Chat, ChatKind, Command, Draft, Fail as StoreFail, File, LineData, Speaker, Stale,
+    Chat, ChatKind, Command, Draft, Fail as StoreFail, File, Holding, LineData, Speaker, Stale,
     Store as StorePort, StoredDraft, Use,
 };
 use obeya_store::SqliteStore;
@@ -54,7 +55,7 @@ fn made(store: &dyn StorePort, factory: &str, id: &str, ticket: Option<u64>, at:
 
 fn draft() -> Draft {
     Draft {
-        kind: "idea".to_owned(),
+        kind: DraftKind::Idea,
         title: "A draft".to_owned(),
         body: "Its body".to_owned(),
         epic: None,
@@ -874,4 +875,40 @@ fn case_an_upload_after_a_clearing_is_kept(store: &dyn StorePort, who: &str) {
 #[test]
 fn an_upload_after_a_clearing_is_kept() {
     ask_both(case_an_upload_after_a_clearing_is_kept);
+}
+
+/// The held totals answer alike from the fake and the file, and fall
+/// when a chat's removal takes its files (#346).
+fn case_holding_counts_and_falls(store: &dyn StorePort, who: &str) {
+    assert_eq!(
+        store.holding("alice"),
+        Ok(Holding::default()),
+        "{who}: a person with no files holds none"
+    );
+    made(store, "acme", &cid(1), None, 100);
+    made(store, "acme", &cid(2), None, 101);
+    assert_eq!(upload(store, &cid(1), "f1"), Ok(()), "{who}: the first");
+    assert_eq!(upload(store, &cid(2), "f2"), Ok(()), "{who}: the second");
+    assert_eq!(
+        store.holding("alice"),
+        Ok(Holding {
+            files: 2,
+            bytes: 10
+        }),
+        "{who}: the totals count both chats"
+    );
+    let out = store
+        .remove_chat("alice", "acme", &cid(1))
+        .unwrap_or_else(|e| panic!("{who}: the removal answers: {e}"));
+    assert!(out.done, "{who}: the removal is done");
+    assert_eq!(
+        store.holding("alice"),
+        Ok(Holding { files: 1, bytes: 5 }),
+        "{who}: the removal frees its files"
+    );
+}
+
+#[test]
+fn holding_counts_and_falls_alike() {
+    ask_both(case_holding_counts_and_falls);
 }

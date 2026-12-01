@@ -1,11 +1,12 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::{Duration, Instant};
 
+use obeya_core::asks::DraftKind;
 use obeya_port::memory::{Doc, Find, Index as _};
 use obeya_port::store::Shared;
 use obeya_port::store::{
-    Action, Chat, ChatKind, Chats, Choices, Command, Draft, Fail as StoreFail, Given, Line,
-    LineData, Queued, RecordData, RecordKind, Records, Refused, Removal, Rest, Sent, Speaker,
+    Action, Chat, ChatKind, Chats, Choices, Command, Draft, Fail as StoreFail, Given, Holding,
+    Line, LineData, Queued, RecordData, RecordKind, Records, Refused, Removal, Rest, Sent, Speaker,
     Stale, StoredDraft, Use,
 };
 use obeya_store::{PERSON_VERSION, Person, SHARED_VERSION, SqliteStore, StoreFailOf};
@@ -220,6 +221,21 @@ pub(crate) fn refuse_uses(stores: &SqliteStore, login: &str) {
             "CREATE TRIGGER uses_full BEFORE INSERT ON uses BEGIN SELECT RAISE(FAIL, 'full'); END;",
         )
         .unwrap();
+}
+
+/// A failure play: `login`'s file no longer has its files table, so the
+/// kept totals cannot be read. The rows stay as `files_old`.
+pub(crate) fn break_files(stores: &SqliteStore, login: &str) {
+    raw(&stores.person(login).unwrap())
+        .execute_batch("ALTER TABLE files RENAME TO files_old")
+        .unwrap();
+}
+
+/// How many file rows `login`'s broken file still keeps.
+pub(crate) fn files_rows_kept(stores: &SqliteStore, login: &str) -> i64 {
+    raw(&stores.person(login).unwrap())
+        .query_row("SELECT COUNT(*) FROM files_old", [], |r| r.get(0))
+        .unwrap()
 }
 
 /// A line kept by a later Obeya: a kind and fields this one does not know.
@@ -566,7 +582,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
     let mut c = chat("k7m2q9x4a", "acme");
     c.pinned_at = Some(1);
     c.draft = Some(StoredDraft::Draft(Draft {
-        kind: "idea".into(),
+        kind: DraftKind::Idea,
         title: "x".into(),
         body: String::new(),
         epic: None,
@@ -876,7 +892,7 @@ fn a_damaged_draft_is_kept_and_reads_unreadable() {
     assert_eq!(p.chats("acme").unwrap().len(), 1);
     s.forget("alice", "acme", "k7m2q9x4a").unwrap();
     let d = Draft {
-        kind: "idea".into(),
+        kind: DraftKind::Idea,
         title: "x".into(),
         body: String::new(),
         epic: None,
@@ -1571,5 +1587,43 @@ fn own_commands_that_cannot_be_read_are_a_failure_never_none() {
     assert_eq!(
         p.commands("acme").map(|c| c.len()),
         Err(StoreFail::Unreadable)
+    );
+}
+
+/// The kept totals are the rows: they count every file of every chat,
+/// fall when a chat's removal takes its rows and bytes, and read the
+/// same from a store opened again on the same folder (#346).
+#[test]
+fn holding_counts_the_persons_files_and_falls_with_them() {
+    let dir = TestDir::new();
+    let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    let p = stores.person("alice").unwrap();
+    assert_eq!(p.holding(), Ok(Holding::default()));
+    p.add_chat(&chat("k7m2q9x4a", "acme")).unwrap();
+    p.add_chat(&chat("k7m2q9x4b", "acme")).unwrap();
+    p.add_file("k7m2q9x4a", "f1", "a.txt", "text/plain", b"abc", 5)
+        .unwrap();
+    p.add_file("k7m2q9x4a", "f2", "b.txt", "text/plain", b"de", 5)
+        .unwrap();
+    p.add_file("k7m2q9x4b", "f3", "c.txt", "text/plain", b"hello", 5)
+        .unwrap();
+    assert_eq!(
+        p.holding(),
+        Ok(Holding {
+            files: 3,
+            bytes: 10
+        })
+    );
+    assert!(
+        stores
+            .remove_chat("alice", "acme", "k7m2q9x4a")
+            .unwrap()
+            .done
+    );
+    assert_eq!(p.holding(), Ok(Holding { files: 1, bytes: 5 }));
+    let again = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
+    assert_eq!(
+        again.person("alice").unwrap().holding(),
+        Ok(Holding { files: 1, bytes: 5 })
     );
 }

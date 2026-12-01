@@ -16,7 +16,7 @@
 
 use std::collections::BTreeSet;
 
-use obeya_core::asks::AsCame;
+use obeya_core::asks::{AsCame, DraftKind};
 use obeya_core::decide::state::Stage;
 use obeya_core::decide::tickets::{Ticket, TryIt};
 use serde::{Deserialize, Serialize};
@@ -138,6 +138,17 @@ pub trait Lines: Send + Sync {
     ) -> Result<(), Fail>;
     /// Files of one chat by id, as a line lists them.
     fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, Fail>;
+    /// What the person's chats hold in files: how many, and the bytes
+    /// they take, as the rows count them. Removing a chat frees its
+    /// files. Bytes a failed write left with no row are not counted; a
+    /// clearing takes them with the folder.
+    ///
+    /// The default keeps a store that does not answer its own rows
+    /// closed: an unreadable total, never an empty holding (G4: an
+    /// addition to a frozen port carries a default that fails closed).
+    fn holding(&self, _login: &str) -> Result<Holding, Fail> {
+        Err(Fail::Unreadable)
+    }
 }
 
 /// The debug records of a chat (D17): what a turn gave the helper, and
@@ -908,6 +919,13 @@ pub struct File {
     pub size: u64,
 }
 
+/// What a person's own chats hold in files: how many, and their bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Holding {
+    pub files: u64,
+    pub bytes: u64,
+}
+
 /// The helper's choices in a line: a question (`offer` false) or buttons
 /// that may be left (`offer` true), and the one chosen.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1109,8 +1127,10 @@ pub struct Internal {
 /// epic of sub-tickets, each of which may be left out; and what was filed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
-    /// `idea` or `problem`.
-    pub kind: String,
+    /// The draft's kind: its words are the core's [`DraftKind`], read from
+    /// the stored text. A stored kind of another word makes the whole
+    /// draft unreadable, never a guess.
+    pub kind: DraftKind,
     pub title: String,
     pub body: String,
     /// The epic its sub-tickets join, when they join one.
@@ -1215,6 +1235,86 @@ mod tests {
     use super::*;
     use obeya_core::asks::PressKind;
 
+    /// G4: the holding default is the closed one. A store that does not
+    /// answer its own rows refuses the totals, and they never read as
+    /// empty: the reading side fails closed, as the upload does.
+    #[test]
+    fn the_holding_default_refuses_and_never_reads_empty() {
+        struct NoHolding;
+        impl Lines for NoHolding {
+            fn lines(&self, _login: &str, _cid: &str) -> Result<Vec<Line>, Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn line(&self, _login: &str, _cid: &str, _seq: u64) -> Result<Option<Line>, Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn append(
+                &self,
+                _login: &str,
+                _cid: &str,
+                _at: i64,
+                _who: Speaker,
+                _text: &str,
+                _data: LineData,
+            ) -> Result<(Line, u32), Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn set_line_data(
+                &self,
+                _login: &str,
+                _cid: &str,
+                _seq: u64,
+                _data: &LineData,
+            ) -> Result<u32, Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn append_all(
+                &self,
+                _login: &str,
+                _cid: &str,
+                _at: i64,
+                _lines: &[(Speaker, &str, LineData)],
+                _draft: Option<(&Draft, Option<&str>)>,
+            ) -> Result<Vec<Line>, Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn cut_turns(
+                &self,
+                _login: &str,
+                _at: i64,
+                _line: (Speaker, &str, &LineData),
+            ) -> Result<Vec<String>, Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn claim_choice(
+                &self,
+                _login: &str,
+                _cid: &str,
+                _seen: u32,
+                _seq: u64,
+                _choice: &str,
+            ) -> Result<Result<(Line, u32), Claim>, Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn add_file(
+                &self,
+                _login: &str,
+                _cid: &str,
+                _id: &str,
+                _name: &str,
+                _kind: &str,
+                _bytes: &[u8],
+                _at: i64,
+            ) -> Result<(), Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn files(&self, _login: &str, _cid: &str, _ids: &[String]) -> Result<Vec<File>, Fail> {
+                Err(Fail::Unreadable)
+            }
+        }
+        assert_eq!(NoHolding.holding("alice"), Err(Fail::Unreadable));
+    }
+
     #[test]
     fn a_summary_writes_the_fields_in_the_order_the_page_has_read_them() {
         let c = Chat {
@@ -1283,10 +1383,34 @@ mod tests {
     }
 
     #[test]
+    fn a_draft_reads_and_writes_its_kind_word() {
+        let d = Draft {
+            kind: DraftKind::Problem,
+            title: "T".to_owned(),
+            body: "B".to_owned(),
+            epic: None,
+            split: false,
+            subs: Vec::new(),
+            filed: None,
+            shaped: None,
+        };
+        assert_eq!(json!(d)["kind"], json!("problem"));
+        assert_eq!(serde_json::from_value::<Draft>(json!(&d)).unwrap(), d);
+        // A stored kind outside the two words is never guessed: the draft
+        // reads as unreadable, and the store keeps the text whole.
+        let bad = json!({
+            "kind": "wish", "title": "T", "body": "B", "epic": null,
+            "split": false, "subs": [], "filed": null
+        });
+        assert!(serde_json::from_value::<Draft>(bad).is_err());
+    }
+
+    #[test]
     fn a_draft_joined_an_epic_when_its_subs_were_filed_into_it() {
-        let mut d: Draft = serde_json::from_str(
-            r#"{"kind":"idea","title":"T","body":"B","epic":421,"split":true,"subs":[],"filed":{"number":421,"subs":[425]}}"#,
-        )
+        let mut d: Draft = serde_json::from_value(json!({
+            "kind": DraftKind::Idea.word(), "title": "T", "body": "B", "epic": 421,
+            "split": true, "subs": [], "filed": { "number": 421, "subs": [425] }
+        }))
         .unwrap();
         assert!(d.joined());
         d.filed = Some(Filed {

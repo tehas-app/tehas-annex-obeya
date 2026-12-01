@@ -1,4 +1,5 @@
 use crate::outcomes::Fail;
+use serde::Deserialize;
 
 use super::*;
 
@@ -58,6 +59,12 @@ pub enum Access {
     NotServed,
     /// The tracker hides the factory from the person.
     Hidden,
+}
+
+/// N2 `GET /obeya/serves`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Serves {
+    pub factories: Vec<String>,
 }
 
 /// A close's answer (D15).

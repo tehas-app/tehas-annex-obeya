@@ -1,5 +1,7 @@
 //! A draft's shape and what filing it says (D11).
 
+use crate::asks::DraftKind;
+
 use super::releases::{self, Slot};
 
 /// The most sub-tickets one draft holds.
@@ -17,10 +19,10 @@ pub enum Shape {
 /// two or more separable parts is an epic of them; one part alone is the
 /// ticket itself. Each part says what it is and when it is done, so it can
 /// be built and reviewed on its own.
-pub fn draft_shape(kind: &str, subs: &[(&str, &str)]) -> Result<Shape, &'static str> {
+pub fn draft_shape(kind: DraftKind, subs: &[(&str, &str)]) -> Result<Shape, &'static str> {
     match subs.len() {
         0 => Ok(Shape::One),
-        _ if kind == "problem" => Err("a problem is one ticket, with no sub-tickets"),
+        _ if kind == DraftKind::Problem => Err("a problem is one ticket, with no sub-tickets"),
         1 => Err("one part is one ticket: draft it with no sub-tickets"),
         n if n > SUBS_MAX => Err("at most ten sub-tickets: join the smaller ones"),
         n if subs

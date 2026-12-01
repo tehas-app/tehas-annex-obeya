@@ -1,11 +1,5 @@
 use serde::Deserialize;
 
-/// Any refusal: industry's sentence, which says why.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Refused {
-    pub error: String,
-}
-
 /// N1 `POST /obeya/take`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Taken {
@@ -32,10 +26,4 @@ pub struct Standing {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SignedOut {
     pub signed_out: bool,
-}
-
-/// N2 `GET /obeya/serves`.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Serves {
-    pub factories: Vec<String>,
 }

@@ -7,12 +7,22 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, watch};
 
-use super::data::*;
-use super::model::*;
-use super::releases::*;
-use super::sent::*;
-use super::state::*;
-use super::*;
+use super::data::{
+    ANSWER_SENT, ASK_OPTIONS, ASK_QUESTION, ASKED, BLUEPRINTED, BP_ANSWERS, Blueprint, Item, NEWS,
+    NOTHING_WAITS, OWN_RUNS, PHASE, PHASED, REPLY_TAKEN, Rolling, STALE_AGO, STALE_REPLY,
+    SYNC_PASS, Sample, being_built, busy, refused_why,
+};
+use super::model::seed;
+use super::releases::{MOVED_ON, RELEASES, ROLLED_AGO, gained_said};
+use super::sent::{
+    Act, ActBody, Acted, HELD_REFUSED, LABELS_ONLY, Plugins, REPORT_REPO, SentAccess, SentAdded,
+    SentApplied, SentAsk, SentChanged, SentEvent, SentFiled, SentIssue, SentLogin, SentMayReport,
+    SentNoRun, SentPlaced, SentPlan, SentPlanBoard, SentPlanned, SentRefusal, SentRefusedBoard,
+    SentRelease, SentReported, SentRun, SentSaid, SentSession, SentSignedOut, SentSkills,
+    SentStepped, SentUrl, SentView, SentWhat, SentWrote, industry_how, sample_skills, wire,
+};
+use super::state::{Asked, Closed, State};
+use super::{CHOICE, FACTORY, FILING, LOGIN, MOVES_AFTER, NEXT, PLAN, PRESS};
 use crate::web::Fixture;
 use obeya_adapters::industry::read::{self, NO_RELEASES};
 use obeya_core::answers::{
@@ -33,12 +43,12 @@ use obeya_port::memory::Memory;
 use obeya_port::store::Store;
 
 pub struct World {
-    pub(super) state: Mutex<State>,
-    pub(super) events: broadcast::Sender<Hint>,
-    pub(super) generation: AtomicU64,
+    state: Mutex<State>,
+    events: broadcast::Sender<Hint>,
+    generation: AtomicU64,
     /// The last answer given to the port: its status and its body's bytes,
     /// as industry would send them.
-    pub(super) last: Mutex<Option<(u16, Vec<u8>)>>,
+    last: Mutex<Option<(u16, Vec<u8>)>>,
     /// Whether the person's chats cannot be searched in this world, as when
     /// memory fails (`{"search": "unread"}`).
     pub(super) search_down: AtomicBool,
@@ -48,21 +58,21 @@ pub struct World {
     /// built board then reads as unreadable and the tickets have no places,
     /// which the prototype does not show, so no scenario opens the board
     /// under it.
-    pub(super) board_refused: AtomicBool,
+    board_refused: AtomicBool,
     /// Until when, in the world's milliseconds, industry's stream cannot be
     /// reached (`{"lost": ms}`); and what ends the stream open at the time.
-    pub(super) lost_until: AtomicI64,
+    lost_until: AtomicI64,
     /// Whether, until then, each ask opens the stream, sends the queue as
     /// industry does on each open, and drops it at once (`"flap": true`,
     /// OB-98), rather than being refused.
-    pub(super) flap: AtomicBool,
-    pub(super) cut: watch::Sender<u64>,
+    flap: AtomicBool,
+    cut: watch::Sender<u64>,
     /// Whether industry's releases cannot be read in this world, though its
     /// tickets can (`{"releases": "unread"}`, OB-57).
-    pub(super) releases_down: AtomicBool,
+    releases_down: AtomicBool,
     /// The world's time in milliseconds: the wall clock, or the one
     /// `with_clock` hands it, so tests can set it beside App's.
-    pub(super) clock: Box<dyn Fn() -> i64 + Send + Sync>,
+    clock: Box<dyn Fn() -> i64 + Send + Sync>,
 }
 
 impl Default for World {
@@ -94,7 +104,7 @@ impl World {
         self
     }
 
-    pub(super) fn now(&self) -> i64 {
+    fn now(&self) -> i64 {
         (self.clock)()
     }
 
@@ -116,7 +126,7 @@ impl World {
     /// Industry's stream out of reach for `ms` from now, by the world's
     /// clock: the stream open now ends, and every ask of it until then is
     /// refused, or, with `flap`, opened and dropped at once. Zero is never.
-    pub(super) fn lose_stream(&self, ms: i64, flap: bool) {
+    fn lose_stream(&self, ms: i64, flap: bool) {
         let until = if ms > 0 { self.now() + ms } else { 0 };
         self.lost_until.store(until, Ordering::Relaxed);
         self.flap.store(flap, Ordering::Relaxed);
@@ -125,7 +135,7 @@ impl World {
         }
     }
 
-    pub(super) fn lock(&self) -> MutexGuard<'_, State> {
+    fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -149,7 +159,7 @@ impl World {
     }
 
     /// A press on ticket `n` that industry answered, kept for its flow.
-    pub(super) fn pressed(&self, n: u64, press: &ActBody, answer: &Said) {
+    fn pressed(&self, n: u64, press: &ActBody, answer: &Said) {
         let at = obeya_core::bridge::rfc3339(self.now());
         let kind = press.acted();
         let words = match (kind.press(), press.choice.is()) {
@@ -233,13 +243,13 @@ impl World {
         }
     }
 
-    pub(super) fn tell(&self, h: Hint) {
+    fn tell(&self, h: Hint) {
         let _ = self.events.send(h);
     }
 
     /// Sets a ticket's state, as a sync pass in industry would, and says
     /// what the pass says, whether the news or a press set it going.
-    pub(super) fn set_state(&self, n: u64, state: &str) {
+    fn set_state(&self, n: u64, state: &str) {
         let changed = {
             let mut s = self.lock();
             // The pass brings the list up to the ticket's own cache.
@@ -275,7 +285,7 @@ impl World {
     /// person's words, and the factory starts a turn on it a little later.
     /// Either waits as pending until the factory acts, and the same press
     /// again meanwhile is refused. None when the sample is off.
-    pub(super) fn blueprint_act(self: &Arc<Self>, kind: PressKind, body: &ActBody) -> Option<Said> {
+    fn blueprint_act(self: &Arc<Self>, kind: PressKind, body: &ActBody) -> Option<Said> {
         let now = self.now();
         let refuse = |why: &str| Some(refused(409, why));
         {
@@ -337,7 +347,7 @@ impl World {
 
     /// Industry's answer to an act on ticket `n`: its view, with `said`
     /// after it.
-    pub(super) fn viewed(&self, n: u64, said: Option<String>) -> Said {
+    fn viewed(&self, n: u64, said: Option<String>) -> Said {
         match self.lock().view(n, self.now()) {
             Some(v) => reply(200, &SentView { said, ..v }),
             None => reply(200, &SentSaid { said }),
@@ -367,7 +377,7 @@ impl World {
     /// takes `{"kind": "close", ...}` (D15): its rules and refusals, then
     /// the ticket leaves its release and the open list, and the answer is
     /// industry's sentence with the view after it.
-    pub(super) fn closing(&self, n: u64, state: &str, body: &ActBody) -> Said {
+    fn closing(&self, n: u64, state: &str, body: &ActBody) -> Said {
         let Some(reason) = body
             .reason
             .is()
@@ -467,20 +477,20 @@ impl World {
 /// "refused"}`, releases refused with the board beside the error (OB-107);
 /// `{"releases": "unread"}`, releases that cannot be read beside tickets
 /// that can (OB-57). A body that cannot be read is the plain sample.
-pub(super) struct ResetAsk {
-    pub(super) sample: Sample,
-    pub(super) first: bool,
-    pub(super) debug: bool,
-    pub(super) reporter: bool,
-    pub(super) search_down: bool,
-    pub(super) board_refused: bool,
-    pub(super) lost: i64,
-    pub(super) flap: bool,
-    pub(super) releases_down: bool,
+struct ResetAsk {
+    sample: Sample,
+    first: bool,
+    debug: bool,
+    reporter: bool,
+    search_down: bool,
+    board_refused: bool,
+    lost: i64,
+    flap: bool,
+    releases_down: bool,
 }
 
 impl ResetAsk {
-    pub(super) fn of(raw: &[u8]) -> ResetAsk {
+    fn of(raw: &[u8]) -> ResetAsk {
         let b = serde_json::from_slice::<Value>(raw).unwrap_or(Value::Null);
         let rolling = match b["roll"].as_str() {
             Some("prepare") => Rolling::On,
@@ -582,7 +592,7 @@ pub struct FixtureIndustry(pub Arc<World>);
 
 /// A sample console of the work on ticket `n`, as a factory's agent writes
 /// it, read from `offset`, or its last part when none is asked.
-pub(super) fn session_console(n: u64, state: &str, offset: Option<usize>) -> SentRun {
+fn session_console(n: u64, state: &str, offset: Option<usize>) -> SentRun {
     let what = if state == "plan" { "plan" } else { "work" };
     let mut lines = vec![format!("{what}-{n}-1: started on #{n}")];
     let steps = [
@@ -615,25 +625,21 @@ pub(super) fn session_console(n: u64, state: &str, offset: Option<usize>) -> Sen
 /// What the fixture's industry answers: a status and its body's bytes,
 /// which the port's own decoders read, as they read the real industry's,
 /// and a refusal's sentence, which the ticket's flow keeps.
-pub(super) struct Said {
-    pub(super) status: u16,
-    pub(super) bytes: Vec<u8>,
-    pub(super) error: Option<String>,
+struct Said {
+    status: u16,
+    bytes: Vec<u8>,
+    error: Option<String>,
 }
 
 impl Said {
     /// Whether industry did what was asked: every answer but a refusal.
-    pub(super) fn ok(&self) -> bool {
+    fn ok(&self) -> bool {
         self.error.is_none()
     }
 
     /// The answer as the port reads it, by the method's decoder, kept as
     /// `world`'s last.
-    pub(super) fn read<T>(
-        self,
-        world: &World,
-        decode: fn(u16, &[u8]) -> Result<T, Fail>,
-    ) -> Result<T, Fail> {
+    fn read<T>(self, world: &World, decode: fn(u16, &[u8]) -> Result<T, Fail>) -> Result<T, Fail> {
         let answer = decode(self.status, &self.bytes);
         *world.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.status, self.bytes));
         answer
@@ -642,22 +648,13 @@ impl Said {
 
 /// The pin of a move: the issue or the epic it names.
 #[derive(serde::Deserialize)]
-pub(super) struct PinCame {
-    pub(super) issue: Option<u64>,
-    pub(super) epic: Option<u64>,
-}
-
-/// What an `AsCame` holds, read as `T`, the type the stand-in acts on.
-/// Obeya keeps only JSON of its own making this way, so what does not read
-/// says there was nothing to act on. The stand-in reads a pass-on the way
-/// industry would, and this is the one place the fixture names a wire
-/// value for one.
-pub(super) fn wire<T: serde::de::DeserializeOwned>(v: &obeya_core::asks::AsCame) -> Option<T> {
-    serde_json::from_value(serde_json::to_value(v).ok()?).ok()
+struct PinCame {
+    issue: Option<u64>,
+    epic: Option<u64>,
 }
 
 /// Industry's answer `body`, with `status`.
-pub(super) fn reply(status: u16, body: &impl Serialize) -> Said {
+fn reply(status: u16, body: &impl Serialize) -> Said {
     Said {
         status,
         bytes: serde_json::to_vec(body).unwrap_or_default(),
@@ -667,7 +664,7 @@ pub(super) fn reply(status: u16, body: &impl Serialize) -> Said {
 
 /// Industry's refusal, with `status`: its sentence, and the millwright's
 /// ask when there is one.
-pub(super) fn refusal(status: u16, why: String, ask: Option<SentAsk>) -> Said {
+fn refusal(status: u16, why: String, ask: Option<SentAsk>) -> Said {
     let body = SentRefusal {
         error: why.clone(),
         ask,
@@ -679,28 +676,32 @@ pub(super) fn refusal(status: u16, why: String, ask: Option<SentAsk>) -> Said {
 }
 
 /// Industry's refusal, with `status`, in its words.
-pub(super) fn refused(status: u16, why: impl Into<String>) -> Said {
+fn refused(status: u16, why: impl Into<String>) -> Said {
     refusal(status, why.into(), None)
+}
+
+/// Industry's refusal of a change to ticket `n`'s text: no such ticket,
+/// or its text stays as it is (A13). Each route names its own sentence
+/// for a refusal by the ticket's own state, `own`.
+fn text_refused(s: &State, n: u64, own: impl FnOnce() -> String) -> Option<Said> {
+    if !s.items.contains_key(&n) {
+        return Some(refused(404, "There is nothing here by that name."));
+    }
+    s.text_frozen(n, own).map(|why| refused(409, why))
 }
 
 /// Industry's 404 for a factory Obeya is not on for, before anything else
 /// of a factory's route; else what `said` answers.
-pub(super) async fn at<F: Future<Output = Said>>(on: On<'_>, said: impl FnOnce() -> F) -> Said {
+async fn at<F: Future<Output = Said>>(on: On<'_>, said: impl FnOnce() -> F) -> Said {
     if on.factory != FACTORY {
         return refused(404, "Obeya is not on for that factory");
     }
     said().await
 }
 
-/// A press or a close on a ticket: both go to industry as one act.
-pub(super) enum Act<'a> {
-    Press(&'a Press),
-    Close(&'a Close),
-}
-
 /// The two presses on a release.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+enum Step {
     Prepare,
     Release,
 }
@@ -708,19 +709,19 @@ pub(super) enum Step {
 // What the world answers each ask of the port, as industry would: the
 // request's own JSON as industry gets it, and today's statuses and bodies.
 impl World {
-    pub(super) async fn take(&self) -> Said {
+    async fn take(&self) -> Said {
         reply(200, &SentSession { session: "fixture" })
     }
 
-    pub(super) async fn me(&self) -> Said {
+    async fn me(&self) -> Said {
         reply(200, &SentLogin { login: LOGIN })
     }
 
-    pub(super) async fn sign_out(&self) -> Said {
+    async fn sign_out(&self) -> Said {
         reply(200, &SentSignedOut { signed_out: true })
     }
 
-    pub(super) async fn access(&self) -> Said {
+    async fn access(&self) -> Said {
         let access = SentAccess {
             login: LOGIN,
             can_read: true,
@@ -731,20 +732,20 @@ impl World {
         reply(200, &access)
     }
 
-    pub(super) async fn tickets(&self) -> Said {
+    async fn tickets(&self) -> Said {
         reply(200, &self.lock().tickets())
     }
 
     // D17: industry answers these for anyone; the fixture's world says
     // whether Obeya shows them.
-    pub(super) async fn flow(&self, n: u64) -> Said {
+    async fn flow(&self, n: u64) -> Said {
         match self.lock().flow(n, self.now()) {
             Some(v) => reply(200, &v),
             None => refused(404, "There is no such ticket here."),
         }
     }
 
-    pub(super) async fn may_report(&self) -> Said {
+    async fn may_report(&self) -> Said {
         let can = self.lock().reporter;
         let may = SentMayReport {
             can,
@@ -754,7 +755,7 @@ impl World {
         reply(200, &may)
     }
 
-    pub(super) async fn report(&self, ask: &ReportAsk) -> Said {
+    async fn report(&self, ask: &ReportAsk) -> Said {
         tokio::time::sleep(PRESS).await;
         let mut s = self.lock();
         if !s.reporter {
@@ -796,7 +797,7 @@ impl World {
         reply(200, &reported)
     }
 
-    pub(super) async fn skills(&self) -> Said {
+    async fn skills(&self) -> Said {
         let plugins = self.lock().plugins;
         match plugins {
             Plugins::None => {
@@ -814,11 +815,11 @@ impl World {
 
     /// Industry's 404 for every route of the releases of a factory that
     /// plans none.
-    pub(super) fn unplanned(&self) -> Option<Said> {
+    fn unplanned(&self) -> Option<Said> {
         self.lock().unplanned.then(|| refused(404, NO_RELEASES))
     }
 
-    pub(super) async fn releases(&self) -> Said {
+    async fn releases(&self) -> Said {
         if let Some(no) = self.unplanned() {
             return no;
         }
@@ -843,7 +844,7 @@ impl World {
     }
 
     /// A prepare or a release (`step`) of a release of `kind`.
-    pub(super) async fn release_step(&self, step: Step, kind: ReleaseKind) -> Said {
+    async fn release_step(&self, step: Step, kind: ReleaseKind) -> Said {
         if let Some(no) = self.unplanned() {
             return no;
         }
@@ -901,7 +902,7 @@ impl World {
         reply(200, &answer)
     }
 
-    pub(super) async fn plan(&self) -> Said {
+    async fn plan(&self) -> Said {
         if let Some(no) = self.unplanned() {
             return no;
         }
@@ -926,7 +927,7 @@ impl World {
         reply(200, &planned)
     }
 
-    pub(super) async fn apply(&self, ask: &ApplyAsk) -> Said {
+    async fn apply(&self, ask: &ApplyAsk) -> Said {
         if let Some(no) = self.unplanned() {
             return no;
         }
@@ -956,7 +957,7 @@ impl World {
         reply(200, &applied)
     }
 
-    pub(super) async fn move_unit(&self, ask: &MoveAsk) -> Said {
+    async fn move_unit(&self, ask: &MoveAsk) -> Said {
         if let Some(no) = self.unplanned() {
             return no;
         }
@@ -1032,7 +1033,7 @@ impl World {
         reply(200, &SentPlaced { ok: true, said })
     }
 
-    pub(super) async fn console(&self, n: u64, offset: Option<u64>) -> Said {
+    async fn console(&self, n: u64, offset: Option<u64>) -> Said {
         let offset = offset.and_then(|o| usize::try_from(o).ok());
         match self.state_of(n) {
             None => refused(404, decide::text::NO_SUCH_OPEN_TICKET),
@@ -1041,7 +1042,7 @@ impl World {
         }
     }
 
-    pub(super) async fn ticket(&self, n: u64) -> Said {
+    async fn ticket(&self, n: u64) -> Said {
         match self.lock().view(n, self.now()) {
             Some(v) => reply(200, &v),
             None => refused(404, "There is nothing here by that name."),
@@ -1049,7 +1050,7 @@ impl World {
     }
 
     /// A press or a close on ticket `n`, as industry's act takes it.
-    pub(super) async fn act(self: &Arc<Self>, n: u64, act: Act<'_>) -> Said {
+    async fn act(self: &Arc<Self>, n: u64, act: Act<'_>) -> Said {
         let closes = matches!(act, Act::Close(_));
         let body = ActBody::of(n, &act);
         let w = self;
@@ -1167,7 +1168,7 @@ impl World {
         r
     }
 
-    pub(super) async fn add_point(&self, n: u64, point: &str) -> Said {
+    async fn add_point(&self, n: u64, point: &str) -> Said {
         tokio::time::sleep(PRESS).await;
         let point = point.trim();
         if point.is_empty() || point.chars().count() > decide::text::POINT_CHARS {
@@ -1181,7 +1182,7 @@ impl World {
         }
         {
             let mut s = self.lock();
-            if let Some(no) = s.text_refused(n, || being_built(n)) {
+            if let Some(no) = text_refused(&s, n, || being_built(n)) {
                 return no;
             }
             s.points.entry(n).or_default().push(point.to_owned());
@@ -1194,7 +1195,7 @@ impl World {
         reply(200, &added)
     }
 
-    pub(super) async fn change(&self, n: u64, ask: &ChangeAsk) -> Said {
+    async fn change(&self, n: u64, ask: &ChangeAsk) -> Said {
         tokio::time::sleep(PRESS).await;
         let title = ask.title.trim();
         let text = ask.body.as_str();
@@ -1213,7 +1214,7 @@ impl World {
         }
         let changed = {
             let mut s = self.lock();
-            if let Some(no) = s.text_refused(n, || OWN_RUNS.to_owned()) {
+            if let Some(no) = text_refused(&s, n, || OWN_RUNS.to_owned()) {
                 return no;
             }
             let was = s.items.get(&n).map(|i| (i.title.clone(), s.body_of(n, i)));
@@ -1230,7 +1231,7 @@ impl World {
         reply(200, &SentChanged { number: n, changed })
     }
 
-    pub(super) async fn comment(&self, n: u64, ask: &CommentAsk) -> Said {
+    async fn comment(&self, n: u64, ask: &CommentAsk) -> Said {
         let url = SentUrl {
             url: format!("https://example.com/acme/acme-web/issues/{n}#new"),
         };
@@ -1257,7 +1258,7 @@ impl World {
         reply(200, &url)
     }
 
-    pub(super) async fn file(&self, ask: &FileAsk) -> Said {
+    async fn file(&self, ask: &FileAsk) -> Said {
         tokio::time::sleep(FILING).await;
         let (n, subs, epic, slot, title) = {
             let mut s = self.lock();

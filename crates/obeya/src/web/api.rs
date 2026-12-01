@@ -33,8 +33,8 @@ use obeya_core::decide::releases::{Slot, Write};
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::industry::On;
 use obeya_port::store::{
-    Anchors, Chat, ChatKind, Claim, Command, Draft, File, Filed, Line, LineData, Record, Speaker,
-    Stale, Summary, Use,
+    Anchors, Chat, ChatKind, Claim, Command, Draft, File, Filed, Holding, Line, LineData, Record,
+    Speaker, Stale, Summary, Use,
 };
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
@@ -972,6 +972,8 @@ fn limit_word(r: decide::limits::Refusal) -> &'static str {
         decide::limits::Refusal::Rate => Limits::MESSAGES,
         decide::limits::Refusal::Tokens => Limits::TOKENS,
         decide::limits::Refusal::Files => "files_per_message",
+        decide::limits::Refusal::FilesKept => "files_kept",
+        decide::limits::Refusal::BytesKept => "bytes_kept",
     }
 }
 
@@ -1141,7 +1143,7 @@ fn file_ask(d: &Draft, draft: String) -> FileAsk {
     };
     FileAsk {
         draft,
-        kind: d.kind.clone(),
+        kind: d.kind.word().to_owned(),
         title: d.title.clone(),
         body: d.body.clone(),
         epic: d.epic,
@@ -1422,6 +1424,19 @@ async fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
             decide::limits::FILE_BYTES >> 20
         );
         return error(StatusCode::PAYLOAD_TOO_LARGE, &why);
+    }
+    // A total that cannot be read is more than any cap, as the message
+    // rate's is in say: the cap fails closed.
+    let held = app.stores.holding(&who.login).unwrap_or(Holding {
+        files: u64::MAX,
+        bytes: u64::MAX,
+    });
+    if let Err(r) = decide::limits::may_keep(
+        held.files,
+        held.bytes,
+        u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+    ) {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, &r.text());
     }
     let Ok(id) = crate::random::bytes::<12>(app.random()).map(|b| obeya_core::digest::hex(&b))
     else {
