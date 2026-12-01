@@ -1,7 +1,7 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, PULLS_UNREAD, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isWizard, minor, ms, planOf, shapedWith, shipped, textFrozen, ticketPresses, tryIt, working } from "./obeya-text.js";
+import { CHANGE, DOWN, PULLS_UNREAD, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isProblem, isWizard, minor, ms, planOf, shapedWith, shipped, textFrozen, ticketPresses, tryIt, working } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { ChatModel, LineView, Local, State, TicketView } from "./obeya-types" */
@@ -166,7 +166,7 @@ export function model(s, _p, now, z) {
     } else if (l.press && !ch) v.press = { label: l.press.label, busy: !!s.busy["press:" + l.seq], off: !s.readable };
     if (l.draft && l.seq === lastDraft && c && c.draft === "open" && !l.draft.filed) {
       const dr = l.draft, on = dr.split ? dr.subs.filter((x) => x.on).length : 0, by = shapedWith(dr.shaped && dr.shaped.labels), DR = by ? { ...R, links: false } : R;
-      v.draft = { bug: dr.kind === "problem", title: dr.title, html: render(dr.body || "", DR), epic: dr.epic, split: dr.split, subs: dr.subs.map((x) => ({ title: x.title, on: x.on, html: x.body ? render(x.body, DR) : "" })), shaped: by,
+      v.draft = { bug: isProblem(dr), title: dr.title, html: render(dr.body || "", DR), epic: dr.epic, split: dr.split, subs: dr.subs.map((x) => ({ title: x.title, on: x.on, html: x.body ? render(x.body, DR) : "" })), shaped: by,
         file: fileLabel(dr.epic, on), login: s.login, busy: !!s.busy["file:" + c.cid], keeping: !!s.busy["keep:" + c.cid], can: s.canFile && s.readable, down: !s.readable };
     }
     return v;

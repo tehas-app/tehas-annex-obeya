@@ -1143,7 +1143,7 @@ fn file_ask(d: &Draft, draft: String) -> FileAsk {
     };
     FileAsk {
         draft,
-        kind: d.kind.clone(),
+        kind: d.kind.word().to_owned(),
         title: d.title.clone(),
         body: d.body.clone(),
         epic: d.epic,

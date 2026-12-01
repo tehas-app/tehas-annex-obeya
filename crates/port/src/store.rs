@@ -16,7 +16,7 @@
 
 use std::collections::BTreeSet;
 
-use obeya_core::asks::AsCame;
+use obeya_core::asks::{AsCame, DraftKind};
 use obeya_core::decide::state::Stage;
 use obeya_core::decide::tickets::{Ticket, TryIt};
 use serde::{Deserialize, Serialize};
@@ -1127,8 +1127,10 @@ pub struct Internal {
 /// epic of sub-tickets, each of which may be left out; and what was filed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
-    /// `idea` or `problem`.
-    pub kind: String,
+    /// The draft's kind: its words are the core's [`DraftKind`], read from
+    /// the stored text. A stored kind of another word makes the whole
+    /// draft unreadable, never a guess.
+    pub kind: DraftKind,
     pub title: String,
     pub body: String,
     /// The epic its sub-tickets join, when they join one.
@@ -1381,10 +1383,34 @@ mod tests {
     }
 
     #[test]
+    fn a_draft_reads_and_writes_its_kind_word() {
+        let d = Draft {
+            kind: DraftKind::Problem,
+            title: "T".to_owned(),
+            body: "B".to_owned(),
+            epic: None,
+            split: false,
+            subs: Vec::new(),
+            filed: None,
+            shaped: None,
+        };
+        assert_eq!(json!(d)["kind"], json!("problem"));
+        assert_eq!(serde_json::from_value::<Draft>(json!(&d)).unwrap(), d);
+        // A stored kind outside the two words is never guessed: the draft
+        // reads as unreadable, and the store keeps the text whole.
+        let bad = json!({
+            "kind": "wish", "title": "T", "body": "B", "epic": null,
+            "split": false, "subs": [], "filed": null
+        });
+        assert!(serde_json::from_value::<Draft>(bad).is_err());
+    }
+
+    #[test]
     fn a_draft_joined_an_epic_when_its_subs_were_filed_into_it() {
-        let mut d: Draft = serde_json::from_str(
-            r#"{"kind":"idea","title":"T","body":"B","epic":421,"split":true,"subs":[],"filed":{"number":421,"subs":[425]}}"#,
-        )
+        let mut d: Draft = serde_json::from_value(json!({
+            "kind": DraftKind::Idea.word(), "title": "T", "body": "B", "epic": 421,
+            "split": true, "subs": [], "filed": { "number": 421, "subs": [425] }
+        }))
         .unwrap();
         assert!(d.joined());
         d.filed = Some(Filed {

@@ -5,7 +5,7 @@
 //! shape.
 
 use crate::answers::{self, Pin, View};
-use crate::asks::PressKind;
+use crate::asks::{DraftKind, PressKind};
 use crate::decide::{blueprint, filing, presses, releases, skills, state, text, tickets::Ticket};
 
 use super::filing::Shape;
@@ -336,12 +336,19 @@ pub fn change_of(
     text::edit_of(&view.title, &view.text, title, body.unwrap_or("")).map_err(No::why)
 }
 
-/// A draft of `kind` with its title, body and sub-tickets, each a title and
-/// a body as given, trimmed: its shape, or why it is refused.
-pub fn draft_of(kind: &str, title: &str, body: &str, subs: &[(&str, &str)]) -> Result<Shape, No> {
-    if !matches!(kind, "idea" | "problem") {
+/// A draft of the kind the word names, with its title, body and
+/// sub-tickets, each a title and a body as given, trimmed: the kind and
+/// its shape, or why it is refused. The words are the core's
+/// [`DraftKind`]'s; a word outside them is refused, not guessed.
+pub fn draft_of(
+    kind: &str,
+    title: &str,
+    body: &str,
+    subs: &[(&str, &str)],
+) -> Result<(DraftKind, Shape), No> {
+    let Some(kind) = DraftKind::of(kind) else {
         return Err(No::why("a draft is an idea or a problem"));
-    }
+    };
     if !text::is_title(title) {
         return Err(No::why(text::title_refused()));
     }
@@ -359,7 +366,9 @@ pub fn draft_of(kind: &str, title: &str, body: &str, subs: &[(&str, &str)]) -> R
             return Err(No::why("a sub-ticket's body is too long"));
         }
     }
-    filing::draft_shape(kind, subs).map_err(No::why)
+    filing::draft_shape(kind, subs)
+        .map(|s| (kind, s))
+        .map_err(No::why)
 }
 
 /// A draft's shape as the helper is told it.

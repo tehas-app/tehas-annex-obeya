@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use hyper::Method;
 use obeya_core::answers::Verbatim;
-use obeya_core::asks::{AsCame, MoveAsk, Place, ReleaseKind};
+use obeya_core::asks::{AsCame, DraftKind, MoveAsk, Place, ReleaseKind};
 use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 use obeya_port::store::{Chat, ChatKind, Draft, LineData, Speaker, StoredDraft};
@@ -118,7 +118,7 @@ fn a_turns_lines_and_draft_are_kept_all_or_none() {
     .unwrap();
     break_lines(&s, "alice");
     let draft = Draft {
-        kind: "idea".into(),
+        kind: DraftKind::Idea,
         title: "A title".into(),
         body: String::new(),
         epic: None,
