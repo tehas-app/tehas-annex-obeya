@@ -861,7 +861,7 @@ impl State {
     /// stays, and nothing is put there. In next and the backlog, work under
     /// way and finished stays; the rest move as units, urgent ones first,
     /// to next while it has room for ten open tickets, else to the backlog.
-    fn auto(&self) -> [Vec<u64>; 3] {
+    pub(super) fn auto(&self) -> [Vec<u64>; 3] {
         let state = |n: u64| {
             self.items
                 .get(&n)
