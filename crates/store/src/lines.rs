@@ -3,7 +3,7 @@
 
 use std::os::unix::fs::OpenOptionsExt as _;
 
-use obeya_port::store::{Claim, Draft, File, Line, LineData, Lines, Speaker};
+use obeya_port::store::{Claim, Draft, File, Holding, Line, LineData, Lines, Speaker};
 use rusqlite::{OptionalExtension as _, params};
 use serde_json::json;
 
@@ -90,6 +90,10 @@ impl Lines for SqliteStore {
 
     fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, StoreFail> {
         self.person(login)?.files(cid, ids)
+    }
+
+    fn holding(&self, login: &str) -> Result<Holding, StoreFail> {
+        self.person(login)?.holding()
     }
 }
 
@@ -467,5 +471,23 @@ impl Person {
             }
         }
         Ok(out)
+    }
+
+    /// What the person's chats hold: how many files, and the bytes the
+    /// rows count. Bytes left with no row by a failed write are not in
+    /// it; a clearing takes them with the folder.
+    pub fn holding(&self) -> Result<Holding, StoreFail> {
+        self.read(|db| {
+            db.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM files",
+                [],
+                |r| {
+                    Ok(Holding {
+                        files: u64::try_from(r.get::<_, i64>(0)?).unwrap_or(u64::MAX),
+                        bytes: u64::try_from(r.get::<_, i64>(1)?).unwrap_or(u64::MAX),
+                    })
+                },
+            )
+        })
     }
 }

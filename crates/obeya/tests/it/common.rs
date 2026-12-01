@@ -30,8 +30,8 @@ use obeya_port::memory::{self, Doc, Find, Hit, Index, Memory};
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya_port::store::{
     Anchors, Chat, ChatKind, Chats, Claim, Cleared, Command, Draft, Fail as StoreFail, File,
-    Ledger, Line, LineData, Lines, Record, RecordData, RecordKind, Records, Removal, Shared,
-    Speaker, Stale, Store, StoredDraft, Use,
+    Holding, Ledger, Line, LineData, Lines, Record, RecordData, RecordKind, Records, Removal,
+    Shared, Speaker, Stale, Store, StoredDraft, Use,
 };
 use obeya_store::SqliteStore;
 use serde::de::DeserializeOwned;
@@ -1147,6 +1147,16 @@ impl FakeStore {
         .unwrap();
     }
 
+    /// A kept file as the rows keep it, for the cap tests: the size is
+    /// given, so a test fills the cap without making the bytes.
+    pub fn seed_file(&self, login: &str, cid: &str, id: &str, name: &str, size: u64) {
+        let mut rows = self.rows(login);
+        rows.files.insert(
+            id.to_owned(),
+            (cid.to_owned(), name.to_owned(), String::new(), size),
+        );
+    }
+
     fn played(&self) -> Option<StorePlay> {
         *self.play.lock().unwrap()
     }
@@ -2054,6 +2064,15 @@ impl Lines for FakeStore {
             }
         }
         Ok(out)
+    }
+
+    fn holding(&self, login: &str) -> Result<Holding, StoreFail> {
+        self.ask(login, false)?;
+        let rows = self.rows(login);
+        Ok(Holding {
+            files: rows.files.len() as u64,
+            bytes: rows.files.values().map(|(_, _, _, size)| *size).sum(),
+        })
     }
 }
 
