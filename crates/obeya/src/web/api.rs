@@ -845,10 +845,11 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     };
     // Whether the ticket is frozen is read, not guessed from an empty cache:
     // a factory that cannot answer now answers DOWN, so the turn never sees
-    // a stale or empty view of it.
+    // a stale or empty view of it. The words go through frozen or not, to
+    // be kept for later (D16): the frozen answer itself is ignored.
     if c.kind == ChatKind::Ticket
         && let Err(d) = app
-            .tickets_fresh(f, &who.industry, decide::limits::TICKETS_FRESH_MS)
+            .frozen_now(f, &who.industry, c.ticket.unwrap_or_default())
             .await
     {
         return app.down(who, d);

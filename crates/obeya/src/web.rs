@@ -1486,6 +1486,21 @@ impl App {
             .and_then(|c| c.list.iter().find(|t| t.n == n).cloned())
     }
 
+    /// Whether ticket `n` is frozen, read now rather than guessed from an
+    /// old list: the factory is asked fresh, so a hold never runs on a
+    /// stale or empty cache. A factory that cannot answer now answers
+    /// `Down`; a ticket that is not in the read is not frozen.
+    pub(crate) async fn frozen_now(
+        self: &Arc<Self>,
+        factory: &str,
+        session: &str,
+        n: u64,
+    ) -> Result<bool, Down> {
+        self.tickets_fresh(factory, session, decide::limits::TICKETS_FRESH_MS)
+            .await?;
+        Ok(self.ticket(factory, n).is_some_and(|t| t.frozen))
+    }
+
     /// The planning plus production seconds of the factory's last finished
     /// tickets, newest last, at most [`decide::frozen::ESTIMATE_PAST_MAX`]: the
     /// highest numbers stand for the newest. Factory data only, read as

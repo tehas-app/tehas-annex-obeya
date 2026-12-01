@@ -1046,19 +1046,18 @@ async fn add_text(
     // Whether the ticket is frozen is read, not guessed from an old list:
     // a factory that cannot answer now answers DOWN, so the hold never
     // runs on a stale or empty cache.
-    if let Err(d) = app
-        .tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS)
-        .await
-    {
-        return Err(app.down(who, d));
-    }
-    if let Some(t) = app.ticket(factory, n)
-        && t.frozen
-    {
-        return Err(error(
-            StatusCode::CONFLICT,
-            &decide::text::text_frozen(n, &t.kind),
-        ));
+    match app.frozen_now(factory, &who.industry, n).await {
+        Err(d) => return Err(app.down(who, d)),
+        Ok(false) => {}
+        Ok(true) => {
+            // The read the check just made is the cache's still, so the
+            // frozen ticket is here with its kind.
+            let kind = app.ticket(factory, n).map_or_else(String::new, |t| t.kind);
+            return Err(error(
+                StatusCode::CONFLICT,
+                &decide::text::text_frozen(n, &kind),
+            ));
+        }
     }
     // The planner does not read the text again during its session (D16).
     if let Some(t) = app.ticket(factory, n)
@@ -1132,19 +1131,18 @@ async fn change_text(
     // Whether the ticket is frozen is read, not guessed from an old list:
     // a factory that cannot answer now answers DOWN, so the hold never
     // runs on a stale or empty cache.
-    if let Err(d) = app
-        .tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS)
-        .await
-    {
-        return Err(app.down(who, d));
-    }
-    if let Some(t) = app.ticket(factory, n)
-        && t.frozen
-    {
-        return Err(error(
-            StatusCode::CONFLICT,
-            &decide::text::text_frozen(n, &t.kind),
-        ));
+    match app.frozen_now(factory, &who.industry, n).await {
+        Err(d) => return Err(app.down(who, d)),
+        Ok(false) => {}
+        Ok(true) => {
+            // The read the check just made is the cache's still, so the
+            // frozen ticket is here with its kind.
+            let kind = app.ticket(factory, n).map_or_else(String::new, |t| t.kind);
+            return Err(error(
+                StatusCode::CONFLICT,
+                &decide::text::text_frozen(n, &kind),
+            ));
+        }
     }
     // The planner does not read the text again during its session (D16).
     if let Some(t) = app.ticket(factory, n)
