@@ -639,11 +639,7 @@ impl Said {
 
     /// The answer as the port reads it, by the method's decoder, kept as
     /// `world`'s last.
-    fn read<T>(
-        self,
-        world: &World,
-        decode: fn(u16, &[u8]) -> Result<T, Fail>,
-    ) -> Result<T, Fail> {
+    fn read<T>(self, world: &World, decode: fn(u16, &[u8]) -> Result<T, Fail>) -> Result<T, Fail> {
         let answer = decode(self.status, &self.bytes);
         *world.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.status, self.bytes));
         answer
