@@ -795,8 +795,9 @@ async fn press_sent(
         && decide::presses::frozen_refuses(press_kind)
     {
         let why = format!(
-            "#{n} is frozen while {}. Work in progress is never pulled from the production line.",
-            decide::state::frozen_while(&t.kind)
+            "#{n} is frozen while {}. {}",
+            decide::state::frozen_while(&t.kind),
+            decide::frozen::NEVER_PULLED
         );
         return Err(refusal(StatusCode::CONFLICT, &why));
     }

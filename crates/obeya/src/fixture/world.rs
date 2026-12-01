@@ -1124,10 +1124,7 @@ impl World {
                 _ => return refused(409, "That press does not fit the ticket's state."),
             };
             if kind == Some(PressKind::Hold) && busy(&state) {
-                return refused(
-                    409,
-                    "Work in progress is never pulled from the production line.",
-                );
+                return refused(409, decide::frozen::NEVER_PULLED);
             }
             if kind == Some(PressKind::Hold) {
                 let reason = body.reason.is().map_or("", |r| r.trim()).to_owned();
