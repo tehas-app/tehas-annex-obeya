@@ -791,3 +791,85 @@ async fn a_message_to_a_ticket_chat_answers_down_when_the_tickets_cannot_be_read
     let after = chat(&w, &c, &cid).await;
     assert_eq!(after["lines"], got["lines"]);
 }
+
+/// A Hold press is refused while the tickets cannot be read: the hold
+/// never runs on the stale list that does not freeze the ticket (#440).
+#[tokio::test]
+async fn a_hold_press_answers_down_when_the_tickets_cannot_be_read() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    // The list kept says #440 is not frozen: its unit no longer fixes it.
+    let mut rel = crate::common::releases();
+    for slot in rel["slots"].as_array_mut().unwrap() {
+        for unit in slot["units"].as_array_mut().unwrap() {
+            if unit["pin"]["issue"] == 440 {
+                unit["fixed"] = json!(false);
+            }
+        }
+    }
+    w.industry.set(Ask::Releases, rel);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Ask::Press(440),
+        crate::common::view(440, "running", "Being worked on", json!([])),
+    );
+    // The truth would freeze #440 again, but the read is now asked and
+    // does not answer.
+    w.industry.set(Ask::Releases, crate::common::releases());
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    w.industry.fail(Ask::Tickets, Down::Unreachable);
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/440/act"),
+            Some(json!({"kind": "hold", "reason": "x"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, &r.body["error"]),
+        (502, &json!(DOWN)),
+        "{}",
+        r.text
+    );
+    assert!(w.industry.calls(&Ask::Press(440)).is_empty());
+}
+
+/// A Release press on a stale list that lacks the ticket is refused too:
+/// the hold does not pass because the ticket is not there to be checked
+/// (#440).
+#[tokio::test]
+async fn a_release_press_answers_down_when_the_stale_list_lacks_the_ticket() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let mut t = crate::common::tickets();
+    t["tickets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|x| x["issue"] != 440);
+    w.industry.set(Ask::Tickets, t);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Ask::Press(440),
+        crate::common::view(440, "running", "Being worked on", json!([])),
+    );
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    w.industry.fail(Ask::Tickets, Down::Unreachable);
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/440/act"),
+            Some(json!({"kind": "release"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, &r.body["error"]),
+        (502, &json!(DOWN)),
+        "{}",
+        r.text
+    );
+    assert!(w.industry.calls(&Ask::Press(440)).is_empty());
+}

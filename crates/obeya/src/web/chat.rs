@@ -772,9 +772,21 @@ async fn press_sent(
             act: act.whole.clone(),
         }),
     };
-    if let Some(t) = app.ticket(factory, n)
+    // Whether the ticket is frozen is read, not guessed from an old list:
+    // a factory that cannot answer now answers DOWN, so the hold never
+    // runs on a stale or empty cache. Only the presses a frozen ticket
+    // refuses need the read.
+    let frozen_press = decide::presses::frozen_refuses(press_kind);
+    if frozen_press
+        && let Err(d) = app
+            .tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS)
+            .await
+    {
+        return Err(app.down(who, d));
+    }
+    if frozen_press
+        && let Some(t) = app.ticket(factory, n)
         && t.frozen
-        && decide::presses::frozen_refuses(press_kind)
     {
         return Err(error(
             StatusCode::CONFLICT,
