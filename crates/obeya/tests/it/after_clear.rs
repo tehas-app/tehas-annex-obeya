@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use hyper::Method;
+use obeya_core::asks::DraftKind;
 use obeya_port::store::{Act, Action, Choice, Choices, Draft, LineData, Press, Speaker};
 use serde_json::{Value, json};
 
@@ -267,7 +268,7 @@ async fn filled_by_the_store(w: &Arc<World>, cookie: &str, cid: String) -> Page 
         },
     );
     let draft = Draft {
-        kind: "idea".to_owned(),
+        kind: DraftKind::Idea,
         title: "Charts".to_owned(),
         body: "Dark".to_owned(),
         epic: None,

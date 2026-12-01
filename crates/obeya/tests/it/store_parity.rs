@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use obeya_core::asks::DraftKind;
 use obeya_port::memory::Doc;
 use obeya_port::store::{
     Chat, ChatKind, Command, Draft, Fail as StoreFail, File, LineData, Speaker, Stale,
@@ -54,7 +55,7 @@ fn made(store: &dyn StorePort, factory: &str, id: &str, ticket: Option<u64>, at:
 
 fn draft() -> Draft {
     Draft {
-        kind: "idea".to_owned(),
+        kind: DraftKind::Idea,
         title: "A draft".to_owned(),
         body: "Its body".to_owned(),
         epic: None,

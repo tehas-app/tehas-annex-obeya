@@ -1,6 +1,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::{Duration, Instant};
 
+use obeya_core::asks::DraftKind;
 use obeya_port::memory::{Doc, Find, Index as _};
 use obeya_port::store::Shared;
 use obeya_port::store::{
@@ -566,7 +567,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
     let mut c = chat("k7m2q9x4a", "acme");
     c.pinned_at = Some(1);
     c.draft = Some(StoredDraft::Draft(Draft {
-        kind: "idea".into(),
+        kind: DraftKind::Idea,
         title: "x".into(),
         body: String::new(),
         epic: None,
@@ -876,7 +877,7 @@ fn a_damaged_draft_is_kept_and_reads_unreadable() {
     assert_eq!(p.chats("acme").unwrap().len(), 1);
     s.forget("alice", "acme", "k7m2q9x4a").unwrap();
     let d = Draft {
-        kind: "idea".into(),
+        kind: DraftKind::Idea,
         title: "x".into(),
         body: String::new(),
         epic: None,
