@@ -342,10 +342,10 @@ rule = "R1"
 what = "a line's speaker words (person, helper, note, status) are written and read in the store alone, as obeya_store::Speaker; everyone else matches the Speaker, or reads a stored word with Speaker::of"
 pattern = '\bwho\b(\.as_str\(\))?\s*(==|!=)\s*"(person|helper|note|status)"|"(person|helper|note|status)"\s*(==|!=)\s*[\w.&*]*\bwho\b|\bmatch\s+[\w.&*]*\bwho\b\.as_str\(\)|"(person|helper)"\s*(if\b.*?)?(=>|\|)'
 files = ["crates/*/src/**/*.rs", "crates/*/build.rs"]
-allowed = ["crates/store/src/**"]
+allowed = ["crates/port/src/store.rs"]
 comment = "//"
 max = 0
-why = "Added by OB-10d + OB-13c (branch ob-10d) at 0, from the speaker row of docs/architecture.md \"Departures (R1: words with no owner yet)\". On the base (origin/ob-14, 5004334) the pattern counted 6 lines, all in web/api.rs: as_comment and search each matched who.as_str() on \"person\" and \"helper\". They match the Speaker now (a memory hit's stored word read with Speaker::of). It counts a comparison of who with a word, a match on who's word, and an arm on \"person\" or \"helper\". A bare arm on \"note\" or \"status\" is not counted: the debug output's own event kinds (debug.rs line) and the /status command (web/chat.rs) share those words, and neither is a speaker."
+why = "Added by OB-10d + OB-13c (branch ob-10d) at 0, from the speaker row of docs/architecture.md \"Departures (R1: words with no owner yet)\". On the base (origin/ob-14, 5004334) the pattern counted 6 lines, all in web/api.rs: as_comment and search each matched who.as_str() on \"person\" and \"helper\". They match the Speaker now (a memory hit's stored word read with Speaker::of). It counts a comparison of who with a word, a match on who's word, and an arm on \"person\" or \"helper\". A bare arm on \"note\" or \"status\" is not counted: the debug output's own event kinds (debug.rs line) and the /status command (web/chat.rs) share those words, and neither is a speaker. OB-7a (branch ob-7a) pointed allowed at crates/port/src/store.rs: since OB-77a the words are written and read there, as `Speaker::as_str` and `Speaker::of`, and the store crate writes none: measured 0 with the store off the list."
 
 [[check]]
 id = "use-kinds"
@@ -353,10 +353,10 @@ rule = "R1"
 what = "the uses the limits count (message, tokens) are written in the store alone, as obeya_store::Use, which used and uses_since take"
 pattern = '\b(used|uses_since)\(\s*"|\bwhat\b\s*(==|!=)\s*"(message|tokens)"'
 files = ["crates/*/src/**/*.rs", "crates/*/build.rs"]
-allowed = ["crates/store/src/**"]
+allowed = ["crates/port/src/store.rs"]
 comment = "//"
 max = 0
-why = "Added by OB-10d + OB-13c (branch ob-10d) at 0, from the use-kinds row of docs/architecture.md \"Departures (R1: words with no owner yet)\". On the base (origin/ob-14, 5004334) the pattern counted 5 lines: turn.rs 3 (the day's tokens read once and written twice) and web/api.rs 2 (the messages in the window, read and written). used and uses_since take Use now, so a word cannot be passed; the check holds that no later signature takes the word again. It counts a call of used or uses_since with a word, and a comparison of what with one. The bare words are not counted: \"message\" is also the debug output's event kind and industry's logbook kind."
+why = "Added by OB-10d + OB-13c (branch ob-10d) at 0, from the use-kinds row of docs/architecture.md \"Departures (R1: words with no owner yet)\". On the base (origin/ob-14, 5004334) the pattern counted 5 lines: turn.rs 3 (the day's tokens read once and written twice) and web/api.rs 2 (the messages in the window, read and written). used and uses_since take Use now, so a word cannot be passed; the check holds that no later signature takes the word again. It counts a call of used or uses_since with a word, and a comparison of what with one. The bare words are not counted: \"message\" is also the debug output's event kind and industry's logbook kind. OB-7a (branch ob-7a) pointed allowed at crates/port/src/store.rs, where OB-77a moved `Use` and its `word`: the store crate writes none, measured 0 with the store off the list."
 
 [[check]]
 id = "record-kinds"
@@ -364,10 +364,32 @@ rule = "R1"
 what = "a debug record's kinds (given, sent) are written and read in the store alone, as obeya_store::RecordKind, which Record carries and record takes through RecordData"
 pattern = '"(given|sent)"\s*(if\b.*?)?(=>|\|)|(==|!=)\s*"(given|sent)"|\brecord\([^;]*"(given|sent)"|^\s*"(given|sent)",\s*$'
 files = ["crates/*/src/**/*.rs", "crates/*/build.rs"]
-allowed = ["crates/store/src/**"]
+allowed = ["crates/port/src/store.rs"]
 comment = "//"
 max = 0
-why = "Added by OB-10d + OB-13c (branch ob-10d) at 0, from the debug-record row of docs/architecture.md \"Departures (R1: words with no owner yet)\". On the base (origin/ob-14, 5004334) the pattern counted 5 lines: debug.rs 3 (who sent a record, and the text output's two arms), turn.rs 1 (the given record's word, on its own line in the call) and web/chat.rs 1 (the sent record's call). record takes RecordData, whose kind is its RecordKind, and debug.rs matches RecordKind and its words RecordKind::GIVEN and SENT. It counts an arm on a word, a comparison with one, and a word given to record, on the call's line or on a line of its own."
+why = "Added by OB-10d + OB-13c (branch ob-10d) at 0, from the debug-record row of docs/architecture.md \"Departures (R1: words with no owner yet)\". On the base (origin/ob-14, 5004334) the pattern counted 5 lines: debug.rs 3 (who sent a record, and the text output's two arms), turn.rs 1 (the given record's word, on its own line in the call) and web/chat.rs 1 (the sent record's call). record takes RecordData, whose kind is its RecordKind, and debug.rs matches RecordKind and its words RecordKind::GIVEN and SENT. It counts an arm on a word, a comparison with one, and a word given to record, on the call's line or on a line of its own. OB-7a (branch ob-7a) pointed allowed at crates/port/src/store.rs, where OB-77a moved `RecordKind`: the store crate writes none, measured 0 with the store off the list."
+
+[[check]]
+id = "draft-kinds"
+rule = "R1"
+what = "the draft kind words (idea, problem) are written and read in asks.rs alone, as asks::DraftKind; everyone else matches the DraftKind, and the pages read a draft's kind only through obeya-text.js's isProblem"
+pattern = '\bkind\s*(==|!=)\s*"(idea|problem)"|"(idea|problem)"\s*(==|!=)\s*[\w.&*]*\bkind\b|\bkind\s*:\s*"(idea|problem)"|"kind"\s*:\s*"(idea|problem)"|"kind"\s*:\s*if\b.*\{\s*"(idea|problem)"|\bkind\s*=\s*if\b.*\{\s*"(idea|problem)"|one_of\([^)]*"(idea|problem)"|"(idea|problem)"\s*(if\b.*?)?(=>|\|)'
+files = ["crates/*/src/**/*.rs", "crates/*/build.rs"]
+allowed = ["crates/core/src/asks.rs"]
+comment = "//"
+max = 0
+why = "Added by OB-7a (branch ob-7a) at 0, from the R1 gap in the OB-6 grade (breaks, obeya rc.1): the two words were compared or written in six places with no owner, no check and no map row. On the base (6492b99f) the pattern counted 7 lines: offers.rs 1 (the matches! in draft_of), filing.rs 1 (kind == \"problem\"), tools.rs 1 (the tool's one_of list), fixture/model.rs 3 (first_draft's if/else, the epic answer's json! kind, the filed draft's kind) and store.rs 1 (the joined test's stored text). draft_of now reads the word with DraftKind::of and refuses any other with the same sentence; draft_shape, the tool handler and the fixture match the variants; the tool offers DraftKind::WORDS. The stored word, the schema list and the refusal bytes do not move: a stored kind outside the two words makes the draft unreadable, never a guess (rule 4). The enum lives in asks.rs beside FileAsk and PressKind, its model: the port reads the core (port/Cargo.toml), so the crate that both the decides and the stored Draft can name is the core (R8); the lane file named the port, the OB-6 break allows \"or core asks\". The page's half is draft-kinds-pages; words.test.mjs holds the page's word equal to WORDS. Docs: docs/architecture.md, \"Obeya's own knowledge\", the draft kind row."
+
+[[check]]
+id = "draft-kinds-pages"
+rule = "R1"
+what = "the pages read a draft's kind words only through obeya-text.js, whose isProblem compares the word; the models ask the helper"
+pattern = '\.kind\s*(===|!==)\s*"(idea|problem)"|\bkind:\s*"(idea|problem)"'
+files = ["crates/obeya/assets/**/*.js"]
+allowed = ["crates/obeya/assets/obeya-text.js", "crates/obeya/assets/test/**"]
+comment = "//"
+max = 0
+why = "Added by OB-7a (branch ob-7a) at 0, the page half of the draft-kinds row. On the base (6492b99f) the pattern counted 2 lines: obeya-chat.model.js 1 (the draft view's bug read) and obeya-ticket.model.js 1 (the kind label's read). Both ask obeya-text.js's isProblem now, as the chat kinds ask isWizard and isEpic (chat-kinds-pages); the card's Problem and Idea labels are the page's own words, not the kind. test/words.test.mjs holds isProblem's word equal to asks::DraftKind::WORDS, as it holds PINS_MAX's copy."
 
 # R1: Obeya's own names, each known in one module.
 
@@ -399,10 +421,10 @@ rule = "R1"
 what = "a chat's kind words (wizard, ticket, epic) are compared and written only in the store, which owns the chat"
 pattern = '\bkind\s*(==|!=)\s*"(wizard|ticket|epic)"|make_chat\([^)]*"(wizard|ticket|epic)"|"(wizard|ticket|epic)"\.to_owned\(\)|\bis_epic \{ "epic" \}'
 files = ["crates/*/src/**/*.rs", "crates/*/build.rs"]
-allowed = ["crates/store/src/**"]
+allowed = ["crates/port/src/store.rs"]
 comment = "//"
 max = 0
-why = "O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move. O7.6 (branch obeya-v2-o7-6) moved store.rs to crates/store/src/lib.rs, the obeya-store crate, as the O7 re-plan of 2026-11-24 says; the allowed path follows it. Still 0. OB-60b (branch ob-60b) added crates/*/build.rs to files, so the build script, which sits beside src and outside the glob before, is counted as the program's code is (ARCH, R1: knowledge with two owners); the count does not move."
+why = "O7.1 (branch obeya-v2-o7-1) widened files from crates/obeya/src/**/*.rs to crates/*/src/**/*.rs, so code that O7 moves into its own crates stays counted; one crate today, so the count does not move. O7.6 (branch obeya-v2-o7-6) moved store.rs to crates/store/src/lib.rs, the obeya-store crate, as the O7 re-plan of 2026-11-24 says; the allowed path follows it. OB-7a (branch ob-7a) pointed allowed at crates/port/src/store.rs, where OB-77a moved `ChatKind` and its `of` and `as_str`: the store crate writes no kind word, measured 0 with the store off the list. Still 0. OB-60b (branch ob-60b) added crates/*/build.rs to files, so the build script, which sits beside src and outside the glob before, is counted as the program's code is (ARCH, R1: knowledge with two owners); the count does not move."
 
 [[check]]
 id = "chat-kinds-pages"

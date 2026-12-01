@@ -155,6 +155,11 @@ export const isEpic = (c) => c.kind === "epic";
 /** A chat about one ticket, not an epic. @param {{ kind: string }} c */
 export const aboutTicket = (c) => c.kind === "ticket";
 
+/** A draft to fix, not to build. The word is the core's DraftKind's, held
+ * equal in test/words.test.mjs; the page reads a draft's kind only here.
+ * @param {{ kind: string }} d */
+export const isProblem = (d) => d.kind === "problem";
+
 /** A chat no longer listed reads as a new one. @param {ChatLike | undefined} c */
 export const chatTitle = (c) => (c && !isWizard(c) && c.ticket ? "#" + c.ticket + " " : "") + ((c && c.title) || "New chat");
 

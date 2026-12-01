@@ -228,12 +228,42 @@ pub struct CommentAsk {
     pub answers_ask: bool,
 }
 
+/// What a draft is: an idea to build, or a problem to fix. The two words
+/// are written and read here, as [`PressKind`] does its words. The tool
+/// offers them, the store keeps a draft's, and the page's `isProblem`
+/// reads its own copy, held equal in `assets/test/words.test.mjs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DraftKind {
+    Idea,
+    Problem,
+}
+
+impl DraftKind {
+    pub const ALL: [DraftKind; 2] = [DraftKind::Idea, DraftKind::Problem];
+
+    /// The kind words, in [`DraftKind::ALL`]'s order: the helper's tool
+    /// offers them in this order, and a stored draft holds one.
+    pub const WORDS: [&'static str; 2] = ["idea", "problem"];
+
+    /// The kind's word, as the draft stores it and the file ask sends it.
+    pub fn word(self) -> &'static str {
+        DraftKind::WORDS[self as usize]
+    }
+
+    /// The kind of a word: none when it is neither, so an unknown word is
+    /// read as unreadable, never as a default kind.
+    pub fn of(word: &str) -> Option<DraftKind> {
+        DraftKind::ALL.into_iter().find(|k| k.word() == word)
+    }
+}
+
 /// A draft filed as tickets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileAsk {
     /// The draft's id at industry, so a filing tried again is not filed twice.
     pub draft: String,
-    /// `idea` or `problem`.
+    /// The draft's kind as its [`DraftKind::word`], for industry's body.
     pub kind: String,
     pub title: String,
     pub body: String,
@@ -266,4 +296,25 @@ impl ReportAsk {
     pub const SAID_MAX: usize = 4000;
     /// The most a debug output filed may be, in bytes.
     pub const OUTPUT_MAX: usize = 2 << 20;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DraftKind;
+    use serde_json::{json, from_str};
+
+    #[test]
+    fn the_draft_kind_words_round_trip_and_refuse_any_other() {
+        assert_eq!(DraftKind::WORDS, ["idea", "problem"]);
+        for k in DraftKind::ALL {
+            assert_eq!(DraftKind::of(k.word()), Some(k));
+        }
+        // An unknown word, however near, is none: never a default kind.
+        assert_eq!(DraftKind::of("wish"), None);
+        assert_eq!(DraftKind::of("Idea"), None);
+        assert_eq!(DraftKind::of("idea "), None);
+        // The stored word is the lowercase word, as the drafts always held it.
+        assert_eq!(json!(DraftKind::Problem), json!("problem"));
+        assert_eq!(from_str::<DraftKind>("\"idea\"").unwrap(), DraftKind::Idea);
+    }
 }

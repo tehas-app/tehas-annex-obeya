@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::web::App;
 use obeya_core::answers::EntryKind;
-use obeya_core::asks::PressKind;
+use obeya_core::asks::{DraftKind, PressKind};
 use obeya_core::decide::blueprint::Pressed;
 use obeya_core::decide::offers::{self, No};
 use obeya_core::decide::releases::Slot;
@@ -276,7 +276,7 @@ fn spec(tool: Tool) -> ToolSpec {
         Tool::DraftTicket => (
             "Write or rewrite this chat's draft ticket, with its sub-tickets when it is an epic, all in one call. It is shown to the person, who files it themselves.",
             vec![
-                ("kind", Param::one_of(&["idea", "problem"])),
+                ("kind", Param::one_of(&DraftKind::WORDS)),
                 ("title", Param::text()),
                 ("body", Param::text()),
                 ("epic", Param::Number),
@@ -1335,8 +1335,8 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
             )
         })
         .collect();
-    let shape = match offers::draft_of(kind, title, body, &parts) {
-        Ok(s) => s,
+    let (kind, shape) = match offers::draft_of(kind, title, body, &parts) {
+        Ok(ks) => ks,
         Err(no) => return no.into(),
     };
     let subs: Vec<Sub> = parts
@@ -1353,7 +1353,7 @@ fn draft_ticket(ctx: &Ctx<'_>, left: &mut Left, args: &Args) -> What {
             .is_some_and(|t| offers::takes_parts(&t))
     });
     left.drafted = Some(Draft {
-        kind: kind.to_owned(),
+        kind,
         title: title.to_owned(),
         body: body.to_owned(),
         epic,

@@ -79,6 +79,18 @@ test("the ways to close are asks::CloseReason::WORDS", () => {
   assert.deepEqual(CLOSE_AS.map(([k]) => k), rust);
 });
 
+test("the draft kinds are asks::DraftKind::WORDS, as the page reads them", () => {
+  const rust = words(one(asks, /const WORDS: \[&'static str; 2\] = (\[[^\]]*\])/, "DraftKind::WORDS")[1]);
+  assert.deepEqual(rust, ["idea", "problem"]);
+  // The page reads a draft's kind only through obeya-text.js's isProblem,
+  // whose word must stay one of the two; neither model compares one itself.
+  const text = page("obeya-text.js");
+  assert.equal(one(text, /export const isProblem = \(d\) => d\.kind === "([^"]*)";/, "isProblem's word")[1], rust[1]);
+  for (const f of ["obeya-chat.model.js", "obeya-ticket.model.js"]) {
+    assert.doesNotMatch(page(f), /\.kind\s*={2,3}\s*"(idea|problem)"/, f + " reads a draft kind itself");
+  }
+});
+
 test("the input limits are the server's", () => {
   const message = rustConst(source("../core/src/decide/limits.rs"), "MESSAGE_CHARS");
   const reply = rustConst(source("../core/src/decide/blueprint.rs"), "REPLY_MAX");

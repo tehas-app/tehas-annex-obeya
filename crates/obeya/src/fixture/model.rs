@@ -10,6 +10,7 @@ use super::world::*;
 use super::*;
 use crate::tools::Tool;
 use crate::turn;
+use obeya_core::asks::DraftKind;
 use obeya_core::decide;
 use obeya_core::decide::state::Kind;
 use obeya_port::Fut;
@@ -155,7 +156,7 @@ pub(super) fn subs_json(titles: &[String]) -> Vec<SubArg> {
 /// them, at most ten, and one stays one ticket. With no colon it stays one
 /// ticket, and a fix is a problem, never split. The real helper judges the
 /// size itself. Gives the kind, the title and the parts.
-pub(super) fn first_draft(text: &str) -> Option<(&'static str, String, Vec<String>)> {
+pub(super) fn first_draft(text: &str) -> Option<(DraftKind, String, Vec<String>)> {
     let lower = text.to_lowercase();
     let wants = [
         "add ",
@@ -191,7 +192,11 @@ pub(super) fn first_draft(text: &str) -> Option<(&'static str, String, Vec<Strin
     } else {
         parts.into_iter().take(decide::filing::SUBS_MAX).collect()
     };
-    let kind = if problem { "problem" } else { "idea" };
+    let kind = if problem {
+        DraftKind::Problem
+    } else {
+        DraftKind::Idea
+    };
     Some((kind, head.trim().trim_end_matches('.').to_owned(), parts))
 }
 
@@ -586,7 +591,11 @@ impl FixtureModel {
                 text.push_str(SHAPED_SAID);
             }
             let mut args = json!({
-                "kind": if is_problem { "problem" } else { "idea" },
+                "kind": if is_problem {
+                    DraftKind::Problem
+                } else {
+                    DraftKind::Idea
+                },
                 "title": short_title(&said),
                 "body": format!("What: {said}.\n\n{DRAFT_DONE}"),
                 "subs": subs,
@@ -863,7 +872,7 @@ pub fn seed(
         LineData::default(),
     )?;
     let d = Draft {
-        kind: "idea".to_owned(),
+        kind: DraftKind::Idea,
         title: "Weekly report by email".to_owned(),
         body: "A short email every Friday with what merged that week".to_owned(),
         epic: None,

@@ -2,7 +2,7 @@
 //! from the ticket and the chat as read.
 
 use obeya_core::answers::{self, Pin, Verbatim};
-use obeya_core::asks::PressKind;
+use obeya_core::asks::{DraftKind, PressKind};
 use obeya_core::decide::filing::Shape;
 use obeya_core::decide::offers::{self, No};
 use obeya_core::decide::releases::Slot;
@@ -338,7 +338,7 @@ fn a_change_is_the_persons_to_make_and_changes_something() {
 #[test]
 fn a_draft_is_an_idea_or_a_problem_of_a_titled_shape() {
     assert_eq!(
-        offers::draft_of("idea", "Faster", "", &[]).unwrap(),
+        offers::draft_of("idea", "Faster", "", &[]).unwrap().1,
         Shape::One
     );
     assert_eq!(
@@ -377,13 +377,18 @@ fn a_draft_is_an_idea_or_a_problem_of_a_titled_shape() {
     );
     let part = "What: one part.\n\nDone when: it is done.";
     assert_eq!(
-        offers::draft_of("idea", "Faster", "", &[("a", part), ("b", part)]).unwrap(),
+        offers::draft_of("idea", "Faster", "", &[("a", part), ("b", part)])
+            .unwrap()
+            .1,
         Shape::Epic(2)
     );
     // The filing's own rules come after the draft's.
     assert_eq!(
-        offers::draft_of("problem", "Broken", "", &[("a", part), ("b", part)]).map_err(|n| n.error),
-        decide::filing::draft_shape("problem", &[("a", part), ("b", part)]).map_err(str::to_owned)
+        offers::draft_of("problem", "Broken", "", &[("a", part), ("b", part)])
+            .map(|(_, s)| s)
+            .map_err(|n| n.error),
+        decide::filing::draft_shape(DraftKind::Problem, &[("a", part), ("b", part)])
+            .map_err(str::to_owned)
     );
     assert_eq!(offers::shape_said(Shape::One), "one ticket");
     assert_eq!(offers::shape_said(Shape::Epic(3)), "an epic of 3 tickets");
