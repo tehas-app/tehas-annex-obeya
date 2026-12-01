@@ -2023,8 +2023,9 @@ So eight things are frozen, each written out in its section below, with
 where the code and the tests hold it. The final grade at 03641eb found
 two more terms that Obeya keeps and neither the plan's list nor these
 eight named: industry's
-sign-in hand-off and the page addresses. They are frozen too, ten in
-all:
+sign-in hand-off and the page addresses. The release assets, which
+industry's installer reads, are a third such term, named since the
+grade. They are frozen too, eleven in all:
 
 | Frozen | Section below | Held by |
 | --- | --- | --- |
@@ -2038,6 +2039,7 @@ all:
 | `GET /health` | `GET /health` | the route in `App::handle`, `src/web.rs`; `health_and_pages` (`tests/it/web.rs`) and `the_csp_allows_only_self_and_framing_by_the_factorys_dashboard` (`tests/it/robust.rs`); the oracle's `signin-built.js` waits on it |
 | Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `signIn` in `assets/obeya-signin.js`; the oracle's `signin-built.js`, its checks that the pop-up opens and names Obeya's origin and a challenge |
 | The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | the routes in `App::handle`, `src/web.rs`; `tests/it/web.rs`; `assets/obeya-route.js` and `assets/test/route.test.mjs` |
+| The release assets: `tehas-obeya-TAG-linux-ARCH.tar.gz` holding `tehas-obeya`, with its `.sha256` and its `.minisig` signature | The release assets | `scripts/pack-release.sh`, `scripts/sign-release.sh`; the names, the hash and the trusted comment held by `scripts/pack-release_test.sh`, run by the gate and by the release workflow |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
 rules for what a later Obeya or a plugin may add, decided since the
@@ -2358,6 +2360,23 @@ Links that people keep and share point at these, so they are frozen.
 The query and the fragment after them are the page's own state
 (`assets/obeya-route.js`), not frozen. `tests/it/web.rs` holds the
 server's half, `assets/test/route.test.mjs` the page's.
+
+### The release assets
+
+First in v0.1.0. Each architecture of a release carries three files:
+`tehas-obeya-TAG-linux-ARCH.tar.gz`, holding `tehas-obeya` alone at the
+top, `tehas-obeya-TAG-linux-ARCH.tar.gz.sha256`, its hash for
+`sha256sum -c`, and `tehas-obeya-TAG-linux-ARCH.tar.gz.minisig`, its
+minisign signature, whose trusted comment is `tehas-obeya <tag> <file>`.
+`industry obeya create` downloads the three files of the tag its
+settings pin, checks the signature and the comment with Obeya's public
+key, and unpacks `tehas-obeya` by that name (`docs/releasing.md`,
+"What a release is"). `scripts/pack-release.sh` writes the tarball and
+the hash, and `scripts/sign-release.sh` makes the signature. The names,
+the hash and the comment are held by `scripts/pack-release_test.sh`,
+which the gate and the release workflow run before signing. A name is
+what industry's installer reads, so a change to one goes in parallel
+steps with industry (R9).
 
 ### A chat line
 
