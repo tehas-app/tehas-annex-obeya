@@ -74,11 +74,10 @@ pub(crate) fn new_file(path: &str) -> Option<(Vec<u8>, &'static str)> {
     {
         return None;
     }
-    let kind = if path.ends_with(".js") {
-        "text/javascript; charset=utf-8"
-    } else if path.ends_with(".css") {
-        "text/css; charset=utf-8"
-    } else {
+    let Some((_, ext)) = path.rsplit_once('.') else {
+        return None;
+    };
+    let Some(kind) = crate::kinds::live_kind(ext) else {
         return None;
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");

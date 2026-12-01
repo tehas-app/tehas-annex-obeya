@@ -20,6 +20,7 @@ mod gateway_port;
 mod gateway_samples;
 mod golden;
 mod industry_samples;
+mod kinds;
 mod left_out;
 mod limits;
 mod memory;

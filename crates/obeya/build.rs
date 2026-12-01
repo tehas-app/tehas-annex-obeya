@@ -22,6 +22,11 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
 
+// The one file-kind table, shared with the crate (R1): this script reads
+// the page rows, the crate reads the live and upload rows. It is read at
+// compile time here and there, so a row change rebuilds both.
+include!("src/kinds.rs");
+
 struct File {
     /// Where it is served under `/assets/`.
     path: String,
@@ -32,17 +37,7 @@ struct File {
 
 fn kind(name: &str) -> Option<&'static str> {
     let ext = name.rsplit_once('.').map(|(_, e)| e)?;
-    Some(match ext {
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "html" => "text/html; charset=utf-8",
-        "svg" => "image/svg+xml",
-        "woff2" => "font/woff2",
-        "txt" => "text/plain; charset=utf-8",
-        "png" => "image/png",
-        "json" => "application/json",
-        _ => return None,
-    })
+    page_kind(ext)
 }
 
 fn hashed(name: &str, bytes: &[u8]) -> String {
@@ -296,6 +291,30 @@ fn main() {
     println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=../../vendor/tehas");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/kinds.rs");
+    // The table is shared with the crate, which reads the live and the
+    // upload rows. A row either side needs must not go missing quietly:
+    // the build stops here, where the table is read.
+    assert_eq!(
+        live_kind("js"),
+        Some("text/javascript; charset=utf-8"),
+        "the live js row went from the kind table"
+    );
+    assert_eq!(
+        live_kind("css"),
+        Some("text/css; charset=utf-8"),
+        "the live css row went from the kind table"
+    );
+    assert_eq!(
+        upload_kind("png"),
+        Some("image/png"),
+        "the upload png row went from the kind table"
+    );
+    assert_eq!(
+        upload_kind("txt"),
+        Some("text/plain"),
+        "the upload txt row went from the kind table"
+    );
 
     let mut files = Vec::new();
     walk(&assets, &assets, &mut files);
