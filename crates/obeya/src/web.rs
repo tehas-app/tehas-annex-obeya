@@ -64,7 +64,7 @@ struct Cut {
 fn streams(r: &Response<Out>) -> bool {
     r.headers()
         .get(header::CONTENT_TYPE)
-        .is_some_and(|v| v.as_bytes() == b"text/event-stream")
+        .is_some_and(|v| v.as_bytes() == crate::kinds::STREAM.as_bytes())
 }
 
 impl Cut {
@@ -619,7 +619,7 @@ fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Respons
 
 fn json_reply<T: serde::Serialize + ?Sized>(status: StatusCode, v: &T) -> Response<Out> {
     match serde_json::to_string(v) {
-        Ok(text) => reply(status, "application/json", text),
+        Ok(text) => reply(status, crate::kinds::JSON, text),
         // Not seen: what Obeya answers is JSON already, or plain fields.
         // Half an answer is never sent.
         Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, WENT_WRONG),
@@ -999,11 +999,12 @@ impl App {
                 serde_json::to_string(&Said::why(TOO_MANY)).unwrap_or_else(|_| "{}".to_owned());
             format!(
                 "HTTP/1.1 503 Service Unavailable\r\n\
-                 content-type: application/json\r\n\
+                 content-type: {}\r\n\
                  content-length: {}\r\n\
                  cache-control: no-store\r\n\
                  x-content-type-options: nosniff\r\n\
                  connection: close\r\n\r\n{said}",
+                crate::kinds::JSON,
                 said.len()
             )
             .into_bytes()
@@ -1256,7 +1257,7 @@ impl App {
              font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
              form-action 'self'; frame-src http: https:; frame-ancestors {ancestors}"
         );
-        let mut r = reply(StatusCode::OK, "text/html; charset=utf-8", html);
+        let mut r = reply(StatusCode::OK, crate::kinds::HTML, html);
         if let Ok(v) = HeaderValue::from_str(&policy) {
             r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
         }
@@ -2150,7 +2151,7 @@ fn page_said(status: StatusCode, why: &str) -> Response<Out> {
          <body><p>{}</p></body></html>",
         crate::html::escape(why)
     );
-    let mut r = reply(status, "text/html; charset=utf-8", html);
+    let mut r = reply(status, crate::kinds::HTML, html);
     r.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),

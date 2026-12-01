@@ -2108,7 +2108,7 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let mut r = Response::new(http_body_util::BodyExt::boxed(ChannelBody(rx)));
     r.headers_mut().insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_static("text/event-stream"),
+        HeaderValue::from_static(crate::kinds::STREAM),
     );
     // The connection closes when its stream ends, so its live place is
     // given back and never serves other requests outside `MAX_CONNS`.

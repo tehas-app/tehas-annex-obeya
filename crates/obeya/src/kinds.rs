@@ -18,6 +18,15 @@ pub struct Kind {
     pub upload: bool,
 }
 
+/// The content type the server's own answers carry: the shell, the board,
+/// the dialogs. The one HTML the server writes, and the shell row of the
+/// table, say the same bytes.
+pub const HTML: &str = "text/html; charset=utf-8";
+/// The content type of every JSON answer, said or refused, written and raw.
+pub const JSON: &str = "application/json";
+/// The content type of the live stream, in the header and in the read-back.
+pub const STREAM: &str = "text/event-stream";
+
 pub const KINDS: &[Kind] = &[
     Kind {
         ext: "js",
@@ -42,7 +51,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         ext: "html",
-        content: "text/html; charset=utf-8",
+        content: HTML,
         page: true,
         live: false,
         upload: false,
@@ -80,7 +89,7 @@ pub const KINDS: &[Kind] = &[
     },
     Kind {
         ext: "json",
-        content: "application/json",
+        content: JSON,
         page: true,
         live: false,
         upload: true,
