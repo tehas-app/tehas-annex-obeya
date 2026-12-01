@@ -537,8 +537,8 @@ library solid 123689
 # ticket's models ask, as the chat kinds ask isWizard and isEpic. The
 # first view by 241 bytes of script, the total by 244, the island chat
 # by 2.
-page obeya 220024 59699
-total obeya 413097 111751
+page obeya 220577 59699
+total obeya 413626 111751
 # Raised for OB-88, a correctness fix under the owner's ruling of
 # 2026-11-26 (hard rule 1; the owner, 2026-11-26): a press made, a reply
 # sent or a close made in a filed draft's chat keeps the person in the
@@ -563,7 +563,7 @@ lazy mega 15484
 lazy preview 3639
 lazy prioritize 3086
 lazy session 3798
-lazy search 8137
+lazy search 8166
 lazy signin 5301
 lazy ticket 24801
 lazy tour 17835
@@ -572,14 +572,14 @@ island board 34640
 # Raised with the draft's kind on 2026-12-01, by the PM's ruling
 # accepted by name: the chat's model asks obeya-text.js's isProblem for
 # the draft card's bug read. The island by 2 bytes.
-island chat 33805
+island chat 33816
 island commands 3463
 island composer 10483
 island dock 3237
 island list 10701
 island log 11527
 island mega 9654
-island search 5369
+island search 5398
 island side 7499
 island ticket 16994
 island topbar 3720
