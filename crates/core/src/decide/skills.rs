@@ -44,10 +44,10 @@ impl Shaping {
 /// not empty and with none at all, so none starts a heading of its own.
 pub fn skills_hold(a: &Skills) -> bool {
     let name = |s: &str| !s.trim().is_empty() && !s.chars().any(char::is_control);
-    a.api == 1
-        && a.chat == "obeya"
+    a.api == Skills::API
+        && a.chat == Skills::CHAT
         && a.skills.iter().all(|s| {
-            s.chats.iter().any(|c| c == "obeya")
+            s.chats.iter().any(|c| c == Skills::CHAT)
                 && s.sha256 == crate::digest::hex(&crate::digest::sha256(s.text.as_bytes()))
                 && !s.text.chars().any(|c| c.is_control() && c != '\n')
                 && [&s.plugin, &s.label, &s.commit, &s.id]

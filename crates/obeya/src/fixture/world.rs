@@ -396,7 +396,7 @@ impl World {
             }
             let of = if reason == "duplicate" {
                 let Some(&m) = body.of.is() else {
-                    return refused(409, "Name the ticket it duplicates.");
+                    return refused(409, decide::closing::NEEDS_DUPLICATE);
                 };
                 if m == n {
                     return refused(409, format!("#{n} cannot duplicate itself."));
@@ -802,8 +802,8 @@ impl World {
         match plugins {
             Plugins::None => {
                 let none = SentSkills {
-                    api: 1,
-                    chat: "obeya",
+                    api: Skills::API,
+                    chat: Skills::CHAT,
                     skills: Vec::new(),
                 };
                 reply(200, &none)

@@ -2,7 +2,7 @@
 // kept by what they show, so a row that did not change is not drawn again.
 import { For, createEffect, html } from "./kit/vendor/solid.js";
 import { ICON, icon, inner, num, press, useModel, viewOn } from "./obeya-parts.render.js";
-import { DOWN } from "./obeya-text.js";
+import { DOWN, NOTHING_NEEDS } from "./obeya-text.js";
 import { model } from "./obeya-side.model.js";
 
 /** @typedef {ReturnType<typeof model>} M */
@@ -43,7 +43,7 @@ export const mount = viewOn((props, ctx, host) => {
   return html`<button class="obeya-newchat" id="obeya-newchat" type="button" onClick=${() => emit("new-chat")}><span>+</span> New chat</button>
     <section class=${() => "obeya-needs" + (m().needsN ? "" : " obeya-clear")} id="obeya-needs" aria-labelledby="obeya-needs-h">
       <h2 class="obeya-needs-head" id="obeya-needs-h">Needs you <span class="obeya-count" id="obeya-attn-n" data-obeya-n=${() => String(m().needsN)}>${() => String(m().needsN)}</span></h2>
-      <div id="obeya-attn">${() => (m().needsN ? null : html`<p class="obeya-empty">Nothing needs you right now.</p>`)}${rows(() => m().needs, need)}${() => all(m().needsN, "needs")}</div>
+      <div id="obeya-attn">${() => (m().needsN ? null : html`<p class="obeya-empty">${NOTHING_NEEDS}</p>`)}${rows(() => m().needs, need)}${() => all(m().needsN, "needs")}</div>
     </section>
     <div class="obeya-seg" role="tablist" aria-label="Show">${tab("obeya-chats", false, "Chats")}${tab("obeya-epics", true, "Tickets")}</div>
     <div class="obeya-panes">${pane("obeya-chats", false, [rows(() => m().chats, chat), () => all(m().chatsN, "chats")])}${pane("obeya-epics", true, [

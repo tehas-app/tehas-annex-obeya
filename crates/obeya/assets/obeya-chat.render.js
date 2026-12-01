@@ -8,7 +8,7 @@ import { Errored, For, Loading, createEffect, createSignal, html, latest, untrac
 import { ICON, attachment, debugPress, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
-import { DOWN, asks, closing, isEpic, isWizard } from "./obeya-text.js";
+import { DOWN, NOT_HERE, NOT_HERE_HEADING, asks, closing, isEpic, isWizard } from "./obeya-text.js";
 import { model, presses as pressesOf, progress as progressOf } from "./obeya-chat.model.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
@@ -46,7 +46,7 @@ export const mount = viewOn((props, ctx, host) => {
    */
   const topic = (t, mode) => {
     if (!t) {
-      return [html`<div class="obeya-topic-top"><h2 class="obeya-topic-title">${mode === "missing" ? "This chat is not here" : "New chat"}</h2></div>`,
+      return [html`<div class="obeya-topic-top"><h2 class="obeya-topic-title">${mode === "missing" ? NOT_HERE_HEADING : "New chat"}</h2></div>`,
         html`<div class="obeya-topic-what">${mode === "missing" ? null : html`<span class="obeya-tag obeya-k-wizard">New</span>`}</div>`];
     }
     const what = isWizard(t)
@@ -276,7 +276,7 @@ export const mount = viewOn((props, ctx, host) => {
       onScroll=${(/** @type {Event} */ e) => { const s = /** @type {HTMLElement} */ (e.currentTarget); near = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>${() =>
       mode() === "loading" ? skeleton(4, "obeya-tall")
       : html`<div class="obeya-inner">${mode() === "hello" ? () => { const g = greeting(); return g ? hello(g) : null; }
-        : mode() === "missing" ? html`<div class="obeya-note">This chat is not here. <a href="./" onClick=${(/** @type {Event} */ e) => { e.preventDefault(); emit("new-chat"); }}>Start a new chat</a></div>`
+        : mode() === "missing" ? html`<div class="obeya-note">${NOT_HERE} <a href="./" onClick=${(/** @type {Event} */ e) => { e.preventDefault(); emit("new-chat"); }}>Start a new chat</a></div>`
         : html`${() => { const u = draftUnread(); return u ? html`<div class="obeya-draft-unread">${u}</div>` : null; }}${lines}`}</div>`}</div>
     <p class="obeya-sr" id="obeya-said" aria-live="polite">${said}</p>
     <div class="obeya-thinking" id="obeya-thinking" hidden=${() => !m().busy}><span class="obeya-dots"><i></i><i></i><i></i></span>One moment</div>

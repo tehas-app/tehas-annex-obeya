@@ -8,6 +8,9 @@ use serde::Serialize;
 use super::state::{self, Wait};
 use super::tickets::Ticket;
 
+/// What the `/needs` says when no row does, as the person reads it.
+pub const NOTHING: &str = "Nothing needs you right now.";
+
 /// One row under "Needs you".
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
