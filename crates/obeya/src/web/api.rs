@@ -581,7 +581,10 @@ fn commands(app: &App, login: &str, f: &str) -> Option<Vec<Command>> {
 async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing) -> R {
     // Needs come from the tickets; without them the chats still show, and
     // the page is told the factory cannot be read now.
-    let readable = app.tickets_fresh(f, &who.industry, 15_000).await.is_ok();
+    let readable = app
+        .tickets_fresh(f, &who.industry, decide::limits::TICKETS_FRESH_FOR_STATE_MS)
+        .await
+        .is_ok();
     // What cannot be read fails the state, never an empty list. The chats
     // are read first, so a person whose store cannot be opened is refused
     // here, as the leading opening refused them (hard rule 4): every part
@@ -839,7 +842,9 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     };
     // Whether the ticket is frozen is read, not guessed from an empty cache.
     if c.kind == ChatKind::Ticket {
-        let _ = app.tickets_fresh(f, &who.industry, 30_000).await;
+        let _ = app
+            .tickets_fresh(f, &who.industry, decide::limits::TICKETS_FRESH_MS)
+            .await;
     }
     let version = match version_of(body) {
         Ok(v) => v,
@@ -1339,7 +1344,7 @@ fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
             return store_failed();
         };
         if pins.len() >= decide::limits::PINS_MAX {
-            return error(StatusCode::CONFLICT, super::PINS_FULL);
+            return error(StatusCode::CONFLICT, &decide::limits::pins_full());
         }
         if app
             .stores
