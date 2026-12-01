@@ -673,7 +673,7 @@ move, the frozen list, is written out under "Contract" below.
 | The draft card, and its `joined` rule | the port: `Chat.draft: Option<StoredDraft>` in `crates/port/src/store.rs` since OB-73 (#356), a `Draft` as kept or `Unreadable` with the stored text whole, read by `Chat::draft` (`Option<Draft>` before; the answer types left the store for the port in OB-77a) | `joined`: `Draft::joined` and `Chat::joined` in `crates/port/src/store.rs` (OB-16b wrote them into `chats.rs`, OB-77a moved them with the types), and `Filing::joined` in `crates/core/src/decide/filing.rs` | none | O3 |
 | Debug record kinds (`given`, `sent`) | the store, as `RecordKind` (its words `RecordKind::GIVEN` and `SENT`), carried by `Record` and by `RecordData` (`Given`, `Sent`), which `Person::record` takes, since OB-10d + OB-13c | at alpha.1 `pub type Record = (i64, String, Value)` (`crates/store/src/lib.rs:54`) hid `Value` from `untyped-signatures`; counted by `untyped-fields` since ARCH-TIGHTEN; read in debug.rs, web/api.rs. Since OB-10d + OB-13c debug.rs matches `RecordKind`, turn.rs writes a `Given`, web/chat.rs a `Sent` | `record-kinds` | O3; done (OB-10d + OB-13c) |
 | Use kinds (`message`, `tokens`) | the store, as `Use`, which `used` and `uses_since` take, since OB-10d + OB-13c | turn.rs:416,436; web/api.rs:715,743 at alpha.1; none since OB-10d + OB-13c | `use-kinds` | O3; done (OB-10d + OB-13c) |
-| The time | `App::now()` (`src/web.rs:480`); the wall clock in `src/clock.rs` (`now_ms`) since O7.2g, read there and in main.rs only | at the fork `crate::now_ms()` at `store.rs:977`, `web/api.rs:370` and 10 in fixture.rs; none since O7.2g: `SqliteStore::open(root, clock)` is handed the clock that stamps `people.seen`, the fixture's `World` keeps a clock that defaults to `clock::now_ms` and hands its `State` the time, and the tour's stamp and the fixture's seed take `app.now()` | `shell-clock` | done (O7.2g) |
+| The time | `App::now()` (`src/web.rs:480`); the wall clock in `src/clock.rs` (`now_ms`) since O7.2g, read there and in main.rs only | at the fork `crate::now_ms()` at `store.rs:403`, `web/api.rs:370` and 10 in fixture.rs; none since O7.2g: `SqliteStore::open(root, clock)` is handed the clock that stamps `people.seen`, the fixture's `World` keeps a clock that defaults to `clock::now_ms` and hands its `State` the time, and the tour's stamp and the fixture's seed take `app.now()` | `shell-clock` | done (O7.2g) |
 | Helper tool names | `src/tools.rs`, the `Tool` enum (`Tool::ALL`, its names, `Tool::parse`; `Name::Unknown` for a name Obeya does not know) | the prompts (`src/system-*.md`), prompt craft; `FixtureModel` calls a `Tool` (`src/fixture/model.rs`, `call`). At the fork: tools.rs 29 lines, fixture.rs 20 | `tool-names` | done (O5) |
 | The prompt's sentences | `src/turn.rs` (`INTRO`, `CATCH_UP_ASK`, `ABOUT`, `FROZEN_WHILE`, `TICKET_DATA`, `NOTE_LEAD`, `SESSION_IS_OPEN`) and `crates/core/src/decide/skills.rs` (`FROM_THE_PLUGIN`), as consts | `FixtureModel` compares with the consts. At the fork it parsed 13 back, written again | `prompt-sentences` | done (O5) |
 | Stage words and names | `decide::state::Stage` (`WORDS`, `name`; the stage filter in `src/tools.rs` reads `Stage::WORDS` since O6.3) | the page's copy in `assets/obeya-text.js` (`STAGES`, `CHANGE`), which obeya-route.js's stage ids and obeya-progress.js's names read since O8.14; `test/words.test.mjs` holds them equal to `Stage::WORDS` and `Stage::name` | none | done (O8.14) |
@@ -2517,14 +2517,21 @@ branch at O7.8. Every check in `architecture.toml` has a row. The final
 review compares each count with this.
 Re-measured on main at v1.0.0-alpha.1 (8c2e918), by the steps under
 "To measure again" below: each of the 68 checks' Fork, Tip and Max is
-as the table gives it.
+as the table gives it. Re-measured on main at 6492b99f (the head after
+the v1.0.0-rc.1 merge) on 2026-12-01, by the same steps: each of the 76 checks'
+Fork, Tip and Max is as the table gives it. The five checks added after
+alpha.1 (`board-stages`, `speaker-words`, `use-kinds`, `record-kinds`,
+`log-kinds`) are measured at the fork for the first time, and the Tip and
+Max columns are brought from the branch at O7.8 to this head. Where a fresh
+Fork differs from a table number the caption does not restate each one; the
+notes under the table keep the old readings.
 
 | Check | Rule | Fork | Tip | Max |
 | --- | --- | --- | --- | --- |
 | `industry-routes` | R1 | 2 | 0 | 0 |
 | `industry-rests` | R1 | 26 | 0 | 0 |
 | `industry-calls` | R2 | 30 | 0 | 0 |
-| `industry-statuses` | R6 | 26 | 0 | 0 |
+| `industry-statuses` | R6 | 27 | 0 | 0 |
 | `industry-sentences` | R1 | 2 | 0 | 0 |
 | `industry-in-pages` | R2 | 0 | 0 | 0 |
 | `fixture-routes` | R7 | 25 | 0 | 0 |
@@ -2537,8 +2544,8 @@ as the table gives it.
 | `tests-gateway-wire` | R7 | 14 | 0 | 0 |
 | `prompt-sentences` | R1 | 14 | 0 | 0 |
 | `tool-names` | R1 | 20 | 0 | 0 |
-| `untyped-signatures` | R4 | 154 | 87 | 87 (written floor for alpha.1) |
-| `untyped-fields` | R4 | 13 | 8 | 8 (written floor for alpha.1) |
+| `untyped-signatures` | R4 | 154 | 3 | 3 |
+| `untyped-fields` | R4 | 13 | 1 | 1 |
 | `industry-port-untyped` | R4 | 5 | 0 | 0 |
 | `pages-untyped` | R4 | 236 | 0 | 0 |
 | `pages-json-parse` | R4 | 2 | 0 | 0 |
@@ -2546,9 +2553,13 @@ as the table gives it.
 | `core-inward` | R8 | 2 | 0 | 0 |
 | `core-untyped` | R4 | 49 | 0 | 0 |
 | `decide-root` | R5 | 163 | 0 | 0 |
-| `state-words` | R1 | 54 | 0 | 0 |
+| `state-words` | R1 | 62 | 0 | 0 |
+| `board-stages` | R1 | 11 | 0 | 0 |
 | `slot-words` | R1 | 22 | 0 | 0 |
 | `press-words` | R1 | 58 | 0 | 0 |
+| `speaker-words` | R1 | 20 | 0 | 0 |
+| `use-kinds` | R1 | 4 | 0 | 0 |
+| `record-kinds` | R1 | 5 | 0 | 0 |
 | `page-api-routes` | R1 | 30 | 0 | 0 |
 | `page-addresses` | R1 | 4 | 0 | 0 |
 | `chat-kinds` | R1 | 18 | 0 | 0 |
@@ -2559,13 +2570,14 @@ as the table gives it.
 | `shell-clock` | R3 | 12 | 0 | 0 |
 | `page-statuses` | R4 | 38 | 0 | 0 |
 | `page-requests` | R2 | 0 | 0 | 0 |
-| `page-models-pure` | R3 | 3 | 0 | 0 |
+| `page-models-pure` | R3 | 5 | 0 | 0 |
 | `page-models-inward` | R8 | 0 | 0 | 0 |
 | `page-events` | R1 | 6 | 0 | 0 |
 | `live-kinds-pages` | R1 | 12 | 0 | 0 |
 | `page-words` | R1 | 41 | 0 | 0 |
 | `industry-fields-pages` | R1 | 53 | 0 | 0 |
 | `log-kinds-pages` | R1 | 3 | 0 | 0 |
+| `log-kinds` | R1 | 3 | 0 | 0 |
 | `cli-flags` | R1 | 0 | 0 | 0 |
 | `exit-codes` | R1 | 0 | 0 | 0 |
 | `bridge-fragment` | R1 | 0 | 0 | 0 |
@@ -2573,21 +2585,21 @@ as the table gives it.
 | `store-inward` | R8 | 10 | 0 | 0 |
 | `adapters-inward` | R8 | 10 | 0 | 0 |
 | `adapters-inward-lists` | R8 | 0 | 0 | 0 |
-| `port-to-adapter` | R8 | 8 | 0 | 0 |
+| `port-to-adapter` | R8 | 7 | 0 | 0 |
 | `crate-core` | R8 | 0 | 0 | 0 |
 | `crate-store` | R8 | 0 | 0 | 0 |
 | `crate-port` | R8 | 0 | 0 | 0 |
 | `crate-adapters` | R8 | 0 | 0 | 0 |
 | `fixture-adapters` | R8 | 0 | 0 | 0 |
 | `inner-crates-effects` | R3 | 1 | 0 | 0 |
-| `facade` | R9 | 0 | 5 | 5 |
+| `facade` | R9 | 0 | 0 | 0 |
 | `face-only-e2e` | R9 | 58 | 0 | 0 |
 | `face-only-e2e-lists` | R9 | 8 | 0 | 0 |
 | `program-fixture` | R8 | 16 | 0 | 0 |
 | `program-fixture-lists` | R8 | 1 | 0 | 0 |
-| `fixture-web` | R8 | 3 | 0 | 0 |
+| `fixture-web` | R8 | 0 | 0 | 0 |
 | `fixture-web-lists` | R8 | 0 | 0 | 0 |
-| `program-adapters` | R8 | 2 | 0 | 0 |
+| `program-adapters` | R8 | 3 | 0 | 0 |
 | `program-adapters-lists` | R8 | 0 | 0 | 0 |
 | `program-adapters-crate` | R8 | 0 | 0 | 0 |
 | `store-connection` | R8 | 5 | 0 | 0 |
@@ -2703,9 +2715,10 @@ the same. No other check is above its fork value.
 
 Every other check is at or below its fork value, and so is every other max. The
 three reports are not checks and have no max, but grew: `public-items`
-582 at the fork, 707 at O7.8; `page-exports` 200 at the fork, 230 at
-O7.8; `core-surface` 172 at the fork, 196 at O7.8 (the 195 of
-532f53f1 and DRY-R1's `limits::HOLD_REASON_CHARS`). Since 532f53f1,
+582 at the fork, 707 at O7.8, 1197 at 6492b99f on 2026-12-01;
+`page-exports` 200 at the fork, 230 at O7.8, 247 at 6492b99f;
+`core-surface` 172 at the fork, 196 at O7.8, 255 at 6492b99f (the 195
+of 532f53f1 and DRY-R1's `limits::HOLD_REASON_CHARS`). Since 532f53f1,
 each step's Log row gives its own: `public-items` ran to 702 by O7.2g,
 stood at 702 after O7.4 merged with #197 and #216, then rose to 707 with
 O7.5 (the port's crate), fell to 706 with O7.6 (lib.rs's `pub mod
@@ -2855,8 +2868,10 @@ crate, so that check maps to the core's five fork files alone.
 ## Temporary rises
 
 No check's count at the tip, and no max, is above its fork value (as
-"Fork values" gives them, measured with O7.8's checks). No rise is
-open.
+"Fork values" gives them). No rise is open, and `architecture.toml`
+has no temporary_rises entries. The claim rests on the head 6492b99f,
+re-measured on 2026-12-01: the fork a38547a3 read by today's checks
+under the path mapping of "Fork values", the tip read by the same.
 
 Earlier rises, all ended. The e2e face: `facade` was 5 against 0 at
 the fork (at O7.8 and at 03641eb), a written temporary rise.
@@ -2900,3 +2915,4 @@ can be cut for a grader.
 | 2026-11-23 | f8f681a9 (end of O4, after NC-A) | three fresh graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract) | partial | mostly | mostly | partial | partial | partial | mostly | mostly | mostly | not graded | adopting | Two of three agreed on every rule: R1 m/p/p, R3 m/m/met, R6 p/p/m; the rest agreed. Up from O1: R2 and R7 to mostly (the industry and model ports with fakes and sample tests). R1 down a band, read more strictly: industry's state and slot words as String across modules, config keys in web::Site, press kinds and limits again in the pages, store-sql 7. Still partial: R4 (untyped-signatures 100, pages-untyped 223), R5 (decide.rs 165 public items, store.rs 101; O6), R6 (memory and the store have no named outcomes or failure fakes). R8 waits on O7's crates. R9's note on the answer press (D26) and the tool filter (D22) changed in place: both land before 1.0.0, the first release of this contract. R10 not graded: an export has no pull requests. Pass line adopting 3 of 3. |
 | 2026-11-24 | 03641eb1 (alpha.1 candidate, after O7 and F2 to F4) | three fresh graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract), run by the overseer (tehas-docs-1e) with the grade kit | mostly | mostly | mostly | partial | mostly | mostly | mostly | met | mostly | met | adopting | Combined per rule as two of three, else the lower: R1 p/m/m, R8 met/m/met, R9 met/m/m; the rest agreed. Tests 428, pages 125; the architecture test holds (above 0: untyped-signatures 87, untyped-fields 8, page-models-pure 3, facade 5); the Fork values equal the graders' measurement for all 68 checks. Against the dry run at b1b4008: R3 and R9 one band down (the apply and move status decisions, the open facade rise, three Contract terms), R10 one up. The gaps below met are written as departures and floors with an end then written as "before the beta" (#227; every one re-dated by OB-96, beta.2). The PM ruled that v1.0.0-alpha.1 may tag at adopting; conformant applies from the beta. The grade is in the grade kit's final-03641eb.md. |
 | 2026-11-26 | f8af134 (v1.0.0-beta.1, the API freeze) | three fresh Opus graders, each on an export with no history or plan, from a different angle (structure, tests and checks, contract), run by the final boss (work-6c) with the grade kit | partial | mostly | mostly | partial | partial | mostly | mostly | met | mostly | mostly | adopting | Lower band per rule; no verifier pass, which the grade file says; confirmed honest by the final boss. The one fail, from all three: the facade rise is open past its "before the beta" end. beta.1 is the API freeze, not a grade gate (the owner's early-beta rule, 2026-11-25); beta.2 ends the facade rise (OB-19), re-dates or ends the expired "before the beta" ends, and brings R1 and R4 to at least mostly. The grade file: work-6c's export at obeya-grade-b1-f8af134. |
+| 2026-11-28 | a77c28e2 | three fresh blind Opus graders, each on an export with no history or plan, from a different angle, run by the final boss with the grade kit | mostly | mostly | met | mostly | mostly (allowed) | mostly | mostly | met | met | mostly | not conformant | Lower band per rule. The confirmed blockers were the damaged draft read as none and the industry status table in the core. The rest was documentation, the fork table, small owner moves, a FakeStore parity suite and six small security and robustness fixes. The audit found no blocker. The grade kit is final-boss/grade-obeya-a77c28e2. A fix round followed (a blind review of it found no blocker) and rc.1 is the current candidate. |
