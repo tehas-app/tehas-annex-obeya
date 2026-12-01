@@ -1,8 +1,6 @@
 use std::time::Duration;
 
-use serde::Serialize;
-
-use super::sent::*;
+use super::sent::{Plugins, StateOf};
 use obeya_core::answers::Hint;
 use obeya_core::decide;
 use obeya_core::decide::state::Kind;
@@ -257,16 +255,6 @@ pub(super) fn says(kind: &str) -> &'static str {
     }
 }
 
-/// Industry's `state` for a ticket: a phase carries its label (D32).
-#[derive(Serialize)]
-pub(super) struct StateOf {
-    pub(super) kind: String,
-    pub(super) says: &'static str,
-    pub(super) tone: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) phase: Option<&'static str>,
-}
-
 /// Industry's `state` for `kind`, written by its word.
 pub(super) fn state_of(kind: &Kind) -> StateOf {
     let word = kind.word();
@@ -369,13 +357,6 @@ pub const LEFT_OUT: [(u64, &str); 2] = [
 /// it). [`CHANGES_UNREAD`]'s pull requests read in part there, on its row
 /// and its view (`changes_unread`).
 pub const ROW_UNREAD: u64 = 444;
-
-/// One of [`LEFT_OUT`] as industry lists it.
-#[derive(Serialize)]
-pub(super) struct LeftOutRow {
-    pub(super) issue: u64,
-    pub(super) why: &'static str,
-}
 
 /// The samples of a ticket whose blueprint is drafted and whose question
 /// waits (D16): off, on, or on with the person's reply to the planner sent

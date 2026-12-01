@@ -7,12 +7,22 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, watch};
 
-use super::data::*;
-use super::model::*;
-use super::releases::*;
-use super::sent::*;
-use super::state::*;
-use super::*;
+use super::data::{
+    ANSWER_SENT, ASK_OPTIONS, ASK_QUESTION, ASKED, BLUEPRINTED, BP_ANSWERS, Blueprint, Item, NEWS,
+    NOTHING_WAITS, OWN_RUNS, PHASE, PHASED, REPLY_TAKEN, Rolling, STALE_AGO, STALE_REPLY,
+    SYNC_PASS, Sample, being_built, busy, refused_why,
+};
+use super::model::seed;
+use super::releases::{MOVED_ON, RELEASES, ROLLED_AGO, gained_said};
+use super::sent::{
+    Act, ActBody, Acted, HELD_REFUSED, LABELS_ONLY, Plugins, REPORT_REPO, SentAccess, SentAdded,
+    SentApplied, SentAsk, SentChanged, SentEvent, SentFiled, SentIssue, SentLogin, SentMayReport,
+    SentNoRun, SentPlaced, SentPlan, SentPlanBoard, SentPlanned, SentRefusal, SentRefusedBoard,
+    SentRelease, SentReported, SentRun, SentSaid, SentSession, SentSignedOut, SentSkills,
+    SentStepped, SentUrl, SentView, SentWhat, SentWrote, industry_how, sample_skills, wire,
+};
+use super::state::{Asked, Closed, State};
+use super::{CHOICE, FACTORY, FILING, LOGIN, MOVES_AFTER, NEXT, PLAN, PRESS};
 use crate::web::Fixture;
 use obeya_adapters::industry::read::{self, NO_RELEASES};
 use obeya_core::answers::{
@@ -647,15 +657,6 @@ pub(super) struct PinCame {
     pub(super) epic: Option<u64>,
 }
 
-/// What an `AsCame` holds, read as `T`, the type the stand-in acts on.
-/// Obeya keeps only JSON of its own making this way, so what does not read
-/// says there was nothing to act on. The stand-in reads a pass-on the way
-/// industry would, and this is the one place the fixture names a wire
-/// value for one.
-pub(super) fn wire<T: serde::de::DeserializeOwned>(v: &obeya_core::asks::AsCame) -> Option<T> {
-    serde_json::from_value(serde_json::to_value(v).ok()?).ok()
-}
-
 /// Industry's answer `body`, with `status`.
 pub(super) fn reply(status: u16, body: &impl Serialize) -> Said {
     Said {
@@ -683,6 +684,16 @@ pub(super) fn refused(status: u16, why: impl Into<String>) -> Said {
     refusal(status, why.into(), None)
 }
 
+/// Industry's refusal of a change to ticket `n`'s text: no such ticket,
+/// or its text stays as it is (A13). Each route names its own sentence
+/// for a refusal by the ticket's own state, `own`.
+fn text_refused(s: &State, n: u64, own: impl FnOnce() -> String) -> Option<Said> {
+    if !s.items.contains_key(&n) {
+        return Some(refused(404, "There is nothing here by that name."));
+    }
+    s.text_frozen(n, own).map(|why| refused(409, why))
+}
+
 /// Industry's 404 for a factory Obeya is not on for, before anything else
 /// of a factory's route; else what `said` answers.
 pub(super) async fn at<F: Future<Output = Said>>(on: On<'_>, said: impl FnOnce() -> F) -> Said {
@@ -690,12 +701,6 @@ pub(super) async fn at<F: Future<Output = Said>>(on: On<'_>, said: impl FnOnce()
         return refused(404, "Obeya is not on for that factory");
     }
     said().await
-}
-
-/// A press or a close on a ticket: both go to industry as one act.
-pub(super) enum Act<'a> {
-    Press(&'a Press),
-    Close(&'a Close),
 }
 
 /// The two presses on a release.
@@ -1181,7 +1186,7 @@ impl World {
         }
         {
             let mut s = self.lock();
-            if let Some(no) = s.text_refused(n, || being_built(n)) {
+            if let Some(no) = text_refused(&s, n, || being_built(n)) {
                 return no;
             }
             s.points.entry(n).or_default().push(point.to_owned());
@@ -1213,7 +1218,7 @@ impl World {
         }
         let changed = {
             let mut s = self.lock();
-            if let Some(no) = s.text_refused(n, || OWN_RUNS.to_owned()) {
+            if let Some(no) = text_refused(&s, n, || OWN_RUNS.to_owned()) {
                 return no;
             }
             let was = s.items.get(&n).map(|i| (i.title.clone(), s.body_of(n, i)));

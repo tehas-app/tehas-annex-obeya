@@ -1,9 +1,6 @@
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
-use super::data::*;
-use super::state::*;
-use super::world::*;
 use obeya_core::asks::{Close, Press, PressKind};
 
 // Industry's answers as the fixture writes them. Each type writes its
@@ -27,6 +24,16 @@ pub(super) struct SentAsk {
     pub(super) options: [&'static str; 2],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) answers: Option<bool>,
+}
+
+/// Industry's `state` for a ticket: a phase carries its label (D32).
+#[derive(Serialize)]
+pub(super) struct StateOf {
+    pub(super) kind: String,
+    pub(super) says: &'static str,
+    pub(super) tone: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) phase: Option<&'static str>,
 }
 
 /// A ticket's view (`/ticket/<n>`), and a press's or a close's answer
@@ -259,6 +266,13 @@ pub(super) struct SentPending {
     pub(super) by: &'static str,
     pub(super) at: i64,
     pub(super) stale: bool,
+}
+
+/// One of [`LEFT_OUT`] as industry lists it.
+#[derive(Serialize)]
+pub(super) struct LeftOutRow {
+    pub(super) issue: u64,
+    pub(super) why: &'static str,
 }
 
 /// The open tickets (`/tickets`).
@@ -724,6 +738,59 @@ impl<T> Came<T> {
     pub(super) fn none(&self) -> bool {
         matches!(self, Came::Missing | Came::Null(()))
     }
+}
+
+/// What industry's act reads a body as, from its `kind` and whether it
+/// says who it is `by`: an answer is `{issue, choice, by}` (D26), and may
+/// say its kind; any other press says it, and so does a close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Acted<'a> {
+    Press(PressKind),
+    Close,
+    /// A kind that is neither, as it came; empty when none is said.
+    Other(&'a str),
+}
+
+impl<'a> Acted<'a> {
+    pub(super) fn of(kind: Option<&'a str>, by: bool) -> Acted<'a> {
+        match kind {
+            Some(Close::WORD) => Acted::Close,
+            Some(k) => PressKind::of(k).map_or(Acted::Other(k), Acted::Press),
+            None if by => Acted::Press(PressKind::Answer),
+            None => Acted::Other(""),
+        }
+    }
+
+    /// The press, when it is one.
+    pub(super) fn press(self) -> Option<PressKind> {
+        match self {
+            Acted::Press(k) => Some(k),
+            Acted::Close | Acted::Other(_) => None,
+        }
+    }
+
+    pub(super) fn word(self) -> &'a str {
+        match self {
+            Acted::Press(k) => k.word(),
+            Acted::Close => Close::WORD,
+            Acted::Other(w) => w,
+        }
+    }
+}
+
+/// A press or a close on a ticket: both go to industry as one act.
+pub(super) enum Act<'a> {
+    Press(&'a Press),
+    Close(&'a Close),
+}
+
+/// What an `AsCame` holds, read as `T`, the type the stand-in acts on.
+/// Obeya keeps only JSON of its own making this way, so what does not read
+/// says there was nothing to act on. The stand-in reads a pass-on the way
+/// industry would, and this is the one place the fixture names a wire
+/// value for one.
+pub(super) fn wire<T: serde::de::DeserializeOwned>(v: &obeya_core::asks::AsCame) -> Option<T> {
+    serde_json::from_value(serde_json::to_value(v).ok()?).ok()
 }
 
 /// What industry's act reads of a press's or a close's body.

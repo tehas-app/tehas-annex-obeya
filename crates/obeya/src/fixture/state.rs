@@ -1,53 +1,29 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::data::*;
-use super::releases::*;
-use super::sent::*;
-use super::world::*;
-use super::*;
+use super::data::{
+    ALICES, ASK_ACT, ASK_OPTIONS, ASK_QUESTION, ASKED, BLUEPRINTED, BP_ANSWERS, CHANGES_UNREAD,
+    EPICS, Item, LEFT_OUT, PLUGIN_COMMIT, PREVIEWS, ROW_UNREAD, TICKETS, TOOK, URGENT,
+    append_agreed, being_built, bp_question, busy, kind_of, obeya_kind, says, state_of, urgent,
+};
+use super::releases::{
+    BUMP, BUMP_UAT, NOTHING_CLOSED, OTHER_WAITS, PATCH_CHANGES, PATCH_FIRST, PATCH_NOTES, PATCHES,
+    PREPARE_FIRST, RELEASES, ROLL_OFF, WAITS, open_said,
+};
+use super::sent::{
+    HELD, LeftOutRow, Plugins, SentAct, SentAction, SentAnswered, SentAsk, SentAssistant,
+    SentBoard, SentBump, SentCan, SentCell, SentChange, SentChoice, SentClosing, SentDetail,
+    SentEntry, SentEvent, SentFlow, SentHold, SentMillwright, SentMove, SentOffer, SentOffers,
+    SentPart, SentPending, SentPin, SentPlanLine, SentPlanTicket, SentPlanUnit, SentPlugin,
+    SentPreview, SentProgress, SentQuestion, SentRoll, SentRow, SentSlot, SentTickets, SentTicks,
+    SentUat, SentUnit, SentUnitTicket, SentView, SentWalk, SentWhat, entry, industry_how, rule,
+    stages,
+};
+use super::{CAP, FACTORY, LOGIN, NEXT};
 use obeya_core::answers::{self};
 use obeya_core::asks::{Close, CloseReason, PressKind, ReportAsk};
 use obeya_core::decide;
 use obeya_core::decide::state::{BoardStage, Kind};
-
-/// What industry's act reads a body as, from its `kind` and whether it
-/// says who it is `by`: an answer is `{issue, choice, by}` (D26), and may
-/// say its kind; any other press says it, and so does a close.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Acted<'a> {
-    Press(PressKind),
-    Close,
-    /// A kind that is neither, as it came; empty when none is said.
-    Other(&'a str),
-}
-
-impl<'a> Acted<'a> {
-    pub(super) fn of(kind: Option<&'a str>, by: bool) -> Acted<'a> {
-        match kind {
-            Some(Close::WORD) => Acted::Close,
-            Some(k) => PressKind::of(k).map_or(Acted::Other(k), Acted::Press),
-            None if by => Acted::Press(PressKind::Answer),
-            None => Acted::Other(""),
-        }
-    }
-
-    /// The press, when it is one.
-    pub(super) fn press(self) -> Option<PressKind> {
-        match self {
-            Acted::Press(k) => Some(k),
-            Acted::Close | Acted::Other(_) => None,
-        }
-    }
-
-    pub(super) fn word(self) -> &'a str {
-        match self {
-            Acted::Press(k) => k.word(),
-            Acted::Close => Close::WORD,
-            Acted::Other(w) => w,
-        }
-    }
-}
 
 /// Where the blueprint sample's question stands: the person's replies, the
 /// press the factory has not acted on yet (its kind, an answer's word and
@@ -354,16 +330,6 @@ impl State {
             ));
         }
         self.own(n).is_some_and(|i| busy(&i.state)).then(own)
-    }
-
-    /// Industry's refusal of a change to ticket `n`'s text: no such ticket,
-    /// or its text stays as it is (A13). Each route names its own sentence
-    /// for a refusal by the ticket's own state, `own`.
-    pub(super) fn text_refused(&self, n: u64, own: impl FnOnce() -> String) -> Option<Said> {
-        if !self.items.contains_key(&n) {
-            return Some(refused(404, "There is nothing here by that name."));
-        }
-        self.text_frozen(n, own).map(|why| refused(409, why))
     }
 
     pub(super) fn author(n: u64) -> &'static str {
