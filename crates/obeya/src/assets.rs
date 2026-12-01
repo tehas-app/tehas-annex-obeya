@@ -74,12 +74,8 @@ pub(crate) fn new_file(path: &str) -> Option<(Vec<u8>, &'static str)> {
     {
         return None;
     }
-    let Some((_, ext)) = path.rsplit_once('.') else {
-        return None;
-    };
-    let Some(kind) = crate::kinds::live_kind(ext) else {
-        return None;
-    };
+    let (_, ext) = path.rsplit_once('.')?;
+    let kind = crate::kinds::live_kind(ext)?;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
     std::fs::read(root.join(path)).ok().map(|b| (b, kind))
 }
