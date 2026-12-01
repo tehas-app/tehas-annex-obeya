@@ -148,6 +148,7 @@ if command -v minisign >/dev/null; then
   env -u OBEYA_MINISIGN_PASSWORD "$root/scripts/sign-release.sh" v0.0.1 "$tmp/dist" "$tmp/key.sec" "$tmp/key.pub" >/dev/null
   for arch in x86_64 aarch64; do
     name=tehas-obeya-v0.0.1-linux-$arch.tar.gz
+    [ -f "$tmp/dist/$name.minisig" ] || fail "$name.minisig is not there after signing"
     minisign -V -p "$tmp/key.pub" -m "$tmp/dist/$name" | grep -qx "Trusted comment: tehas-obeya v0.0.1 $name" ||
       fail "$name.minisig does not carry the trusted comment industry checks"
   done
