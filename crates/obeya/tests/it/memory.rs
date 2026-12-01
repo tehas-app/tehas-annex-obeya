@@ -265,7 +265,11 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
         .unwrap();
     m.add("bob", &doc("bbbbbbbb1", 1, "bob's own words"))
         .unwrap();
-    let root = s.person("alice").unwrap().root().join("vipune");
+    let root = s
+        .person("alice")
+        .unwrap()
+        .root()
+        .join(VipuneMemory::PROGRAM);
     let kept = std::fs::read_to_string(root.join("kept")).unwrap();
     assert!(kept.contains("sluggish") && !kept.contains("bob"));
     let hits = m.search_meaning("alice", "slow", 10).unwrap();
@@ -769,4 +773,26 @@ async fn a_clearing_whose_after_step_fails_is_still_a_clearing() {
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["removed"]["chats"], 0);
     assert!(!heard_gone(&mut live, &cid).await);
+}
+
+/// The program's name is the adapter's, not the composition root's: the
+/// constant is what main.rs names the binary by, and what names each
+/// person's store folder. (OB-7G, R1.)
+#[test]
+fn vipune_names_its_program() {
+    assert_eq!(VipuneMemory::PROGRAM, "vipune");
+    let dir = TestDir::new();
+    let bin = dir.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    let s = stores(&dir);
+    let m = VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed);
+    m.add("alice", &doc("aaaaaaaa1", 1, "the program's own name"))
+        .unwrap();
+    // The store folder is the constant, not a second written word.
+    let root = s
+        .person("alice")
+        .unwrap()
+        .root()
+        .join(VipuneMemory::PROGRAM);
+    assert!(root.join("kept").exists());
 }

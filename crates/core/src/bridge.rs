@@ -6,6 +6,7 @@
 
 use serde::Serialize;
 
+use crate::decide::refs::page_base;
 use crate::decide::state::{Wait, waits_on};
 use crate::decide::tickets::Ticket;
 
@@ -108,7 +109,7 @@ pub fn fragment(
         menu: vec![MenuItem {
             id: "obeya",
             label: "Obeya",
-            url: format!("{obeya_url}/f/{factory}/"),
+            url: format!("{obeya_url}{}", page_base(factory)),
             open: "page",
         }],
         ticket_notes,

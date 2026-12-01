@@ -1,7 +1,25 @@
-//! The tests of decide's refs: chat ids and ticket numbers, and where text
-//! names them.
+//! The tests of decide's refs: chat ids, ticket numbers, the factory's
+//! page address, and where text names them.
 
 use obeya_core::decide;
+
+/// The page base is the factory's address, one way. The three old writers
+/// (the bridge menu, the redirect and the fixture's line) each wrote it
+/// apart; all three now take it from here.
+#[test]
+fn page_base_is_the_factory_address_slashed() {
+    assert_eq!(decide::refs::page_base("acme"), "/f/acme/");
+    assert_eq!(decide::refs::page_base("tehas-obeya"), "/f/tehas-obeya/");
+    // The bridge menu's url, the redirect's Location and the fixture's
+    // line are each this base, joined to what the reader already knows.
+    assert_eq!(
+        format!(
+            "http://obeya.example.org{}",
+            decide::refs::page_base("acme")
+        ),
+        "http://obeya.example.org/f/acme/"
+    );
+}
 
 #[test]
 fn chat_ids_have_a_letter_and_no_look_alikes() {
