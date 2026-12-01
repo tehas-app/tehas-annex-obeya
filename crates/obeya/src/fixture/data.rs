@@ -127,7 +127,7 @@ pub(super) const ALICES: [u64; 7] = [418, 431, 425, 427, 412, 421, 436];
 /// kind `phase` with its label.
 pub(super) const PHASE: &str = "audit-review";
 
-pub(super) const PHASE_LABEL: &str = "tehas:p-audit-review";
+const PHASE_LABEL: &str = "tehas:p-audit-review";
 
 /// The commit of the sample plugin that answers #418's question (D34).
 pub(super) const PLUGIN_COMMIT: &str = "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e";
@@ -290,7 +290,7 @@ pub(super) fn obeya_kind(state: &str) -> String {
     decide::state::kind_of(kind.word(), (kind == Kind::Phase).then_some(PHASE_LABEL))
 }
 
-pub(super) fn tone(kind: &str) -> &'static str {
+fn tone(kind: &str) -> &'static str {
     match Kind::of(kind) {
         Kind::Planning | Kind::Running | Kind::Refreshing | Kind::Phase => "run",
         Kind::Question | Kind::NeedsPerson => "ask",

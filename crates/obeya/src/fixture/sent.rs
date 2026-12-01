@@ -730,7 +730,7 @@ impl<T> Came<T> {
     }
 
     /// Whether the body says it at all, null among what it says.
-    pub(super) fn said(&self) -> bool {
+    fn said(&self) -> bool {
         !matches!(self, Came::Missing)
     }
 

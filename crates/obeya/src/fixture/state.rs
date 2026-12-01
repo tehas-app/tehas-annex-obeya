@@ -332,7 +332,7 @@ impl State {
         self.own(n).is_some_and(|i| busy(&i.state)).then(own)
     }
 
-    pub(super) fn author(n: u64) -> &'static str {
+    fn author(n: u64) -> &'static str {
         if ALICES.contains(&n) || n >= 458 || n == 442 {
             LOGIN
         } else if n % 2 == 1 {
@@ -344,7 +344,7 @@ impl State {
 
     /// The preview of the ticket's pull request, as industry reports it:
     /// none once it is merged.
-    pub(super) fn preview(n: u64, i: &Item) -> Option<SentPreview> {
+    fn preview(n: u64, i: &Item) -> Option<SentPreview> {
         PREVIEWS
             .iter()
             .find(|(k, _)| *k == n && i.state != "ship")
@@ -355,14 +355,14 @@ impl State {
     }
 
     /// Ticket `n`'s pull request, as the prototype numbers it.
-    pub(super) fn pull(n: u64) -> String {
+    fn pull(n: u64) -> String {
         format!("https://example.com/acme/acme-web/pull/{}", n + 30)
     }
 
     /// Where the work stands, as industry's view has it, for a ticket ready
     /// to merge: its stages and the link to its pull request. Other stages
     /// leave it to the page.
-    pub(super) fn progress(n: u64, i: &Item, now: i64) -> Option<SentProgress> {
+    fn progress(n: u64, i: &Item, now: i64) -> Option<SentProgress> {
         let what = |text: &str| SentCell::What {
             text: text.to_owned(),
         };
@@ -464,7 +464,7 @@ impl State {
         })
     }
 
-    pub(super) fn row(&self, n: u64, i: &Item) -> SentRow {
+    fn row(&self, n: u64, i: &Item) -> SentRow {
         let kind = kind_of(&i.state);
         let mut labels: Vec<&str> = if URGENT.contains(&n) {
             vec!["urgent"]
@@ -516,13 +516,13 @@ impl State {
     }
 
     /// Whether ticket `n`'s row says `unread`, in the `left_out` sample.
-    pub(super) fn row_unread(&self, n: u64) -> bool {
+    fn row_unread(&self, n: u64) -> bool {
         self.left_out && n == ROW_UNREAD
     }
 
     /// The open pull requests of ticket `n`: those with a preview, as the
     /// prototype's `PULLS` numbers them.
-    pub(super) fn pulls(n: u64, i: &Item) -> Vec<u64> {
+    fn pulls(n: u64, i: &Item) -> Vec<u64> {
         if PREVIEWS.iter().any(|(k, _)| *k == n) && i.state != "ship" {
             vec![n + 30]
         } else {
@@ -549,13 +549,13 @@ impl State {
     }
 
     /// Whether the answers leave ticket `n` out, as one industry could not read.
-    pub(super) fn leaves_out(&self, n: u64) -> bool {
+    fn leaves_out(&self, n: u64) -> bool {
         self.left_out && LEFT_OUT.iter().any(|(k, _)| *k == n)
     }
 
     /// An answer's `left_out` list, when the sample leaves tickets out: the
     /// key is absent otherwise, as industry sends it.
-    pub(super) fn left_out_list(&self) -> Option<Vec<LeftOutRow>> {
+    fn left_out_list(&self) -> Option<Vec<LeftOutRow>> {
         self.left_out.then(|| {
             LEFT_OUT
                 .iter()
@@ -565,7 +565,7 @@ impl State {
     }
 
     /// The stage as industry's releases name it.
-    pub(super) fn stage_of(&self, n: u64) -> BoardStage {
+    fn stage_of(&self, n: u64) -> BoardStage {
         match self.items.get(&n).map(|i| i.state.as_str()) {
             Some("ship") => BoardStage::Finished,
             Some(s) if busy(s) => BoardStage::Underway,
@@ -574,7 +574,7 @@ impl State {
         }
     }
 
-    pub(super) fn urgent(&self, n: u64) -> bool {
+    fn urgent(&self, n: u64) -> bool {
         let Some(i) = self.items.get(&n) else {
             return false;
         };
@@ -608,7 +608,7 @@ impl State {
     }
 
     /// Each release's units: an epic with its parts, or a loose ticket.
-    pub(super) fn units(&self, order: &[Vec<u64>; 3]) -> [Vec<SentUnit>; 3] {
+    fn units(&self, order: &[Vec<u64>; 3]) -> [Vec<SentUnit>; 3] {
         order.each_ref().map(|list| {
             let mut seen = BTreeSet::new();
             let mut units = Vec::new();
@@ -743,7 +743,7 @@ impl State {
 
     /// The changelog of a prepared `kind`: for a patch the sample's, for a
     /// minor next's finished tickets.
-    pub(super) fn changes(&self, kind: &str) -> Vec<SentChange> {
+    fn changes(&self, kind: &str) -> Vec<SentChange> {
         let change = |issue: u64, kind| SentChange {
             issue,
             title: self.items.get(&issue).map(|i| i.title.clone()),
@@ -774,7 +774,7 @@ impl State {
 
     /// What keeps release `kind` from being done, as industry's
     /// `release::NotYet` says it, or None when it is done.
-    pub(super) fn not_yet(&self, kind: &str) -> Option<String> {
+    fn not_yet(&self, kind: &str) -> Option<String> {
         let k = Self::slot_for(kind);
         let (open, all) = (self.open_in(k), self.order[k].len());
         if open > 0 {
@@ -787,7 +787,7 @@ impl State {
     }
 
     /// Release `kind`'s roll as industry sends it (`milestones::offers`).
-    pub(super) fn roll(&self, kind: &str) -> SentRoll {
+    fn roll(&self, kind: &str) -> SentRoll {
         let roll = |state, at, why, auto| SentRoll {
             mode: "prepare",
             state,
@@ -823,7 +823,7 @@ impl State {
     }
 
     /// Release `kind` as industry offers it on the board.
-    pub(super) fn offer(&self, kind: &str) -> SentOffer {
+    fn offer(&self, kind: &str) -> SentOffer {
         let can = |r: Result<(), String>| SentCan {
             can: r.is_ok(),
             why: r.err(),
@@ -861,7 +861,7 @@ impl State {
     /// stays, and nothing is put there. In next and the backlog, work under
     /// way and finished stays; the rest move as units, urgent ones first,
     /// to next while it has room for ten open tickets, else to the backlog.
-    pub(super) fn auto(&self) -> [Vec<u64>; 3] {
+    fn auto(&self) -> [Vec<u64>; 3] {
         let state = |n: u64| {
             self.items
                 .get(&n)
@@ -981,7 +981,7 @@ impl State {
             .fold(base, |b, p| append_agreed(&b, p))
     }
 
-    pub(super) fn base_body(&self, n: u64, i: &Item) -> String {
+    fn base_body(&self, n: u64, i: &Item) -> String {
         match n {
             427 => "## What\n\nThe ticket wizard forgets every answer when the page reloads. Someone halfway through filing a ticket who reloads, or whose laptop sleeps and the tab is reloaded, has to start again from the first question.\n\nKeep the answers given so far, so a reload lands on the same question with the earlier answers in place.\n\n## Why\n\nSupport counted 14 people last month who started a ticket twice. Three of them gave up and wrote an email instead, which then had to be filed by hand. Long answers, such as steps to reproduce a problem, are the ones lost most often, and the ones that take longest to write again.\n\n## How it should work\n\n- Each answer is kept as soon as it is given, in the browser only.\n- A reload, or opening the wizard again in the same browser, offers to continue: “Continue where you left off” or “Start again”.\n- Filing the ticket, or pressing “Start again”, clears what was kept.\n- Answers are kept for one day at most, then cleared without asking.\n- Nothing is sent anywhere until the ticket is filed.\n\n## Done when\n\n- A reload in the middle of the wizard lands on the same question, with the earlier answers in place.\n- A filed ticket leaves nothing behind in the browser.\n- Answers older than a day are gone.\n- A second tab of the wizard does not overwrite the first one's answers.\n\n## Out of scope\n\nKeeping answers across devices, and drafts that last longer than a day. Both need an account to keep them in, which is a ticket of its own.\n\n## Notes\n\nAttachments are not kept: a file chosen before the reload has to be chosen again, and the wizard says so on the question it belongs to.".to_owned(),
             418 => "## What\n\nRate limits need to know what they count: requests per account, or per internet address.\n\n## Why\n\n#419 and #420 build on the answer.\n\n## Done when\n\nThe choice is written down and the limit uses it.".to_owned(),
@@ -1218,7 +1218,7 @@ impl State {
     /// Reply to the planner while it waits; the question and the person's
     /// replies among its comments; the press the factory has not acted on
     /// yet.
-    pub(super) fn blueprinted(v: &mut SentView, a: &Asked, state: &str, now_ms: i64) {
+    fn blueprinted(v: &mut SentView, a: &Asked, state: &str, now_ms: i64) {
         let now = now_ms / 1000;
         let asks = state == "ask";
         v.question = asks.then(|| SentQuestion {
@@ -1299,7 +1299,7 @@ impl State {
         }
     }
 
-    pub(super) fn millwright(&self, n: u64) -> SentMillwright {
+    fn millwright(&self, n: u64) -> SentMillwright {
         if n != ASKED {
             return SentMillwright {
                 ask: None,
