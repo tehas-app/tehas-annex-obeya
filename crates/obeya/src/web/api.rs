@@ -54,10 +54,10 @@ fn not_here() -> R {
 }
 
 fn stale(version: u32) -> R {
-    json_reply(
-        StatusCode::CONFLICT,
-        &json!({"error": super::STALE, "stale": true, "version": version}),
-    )
+    let mut said = super::Said::why(super::STALE);
+    said.stale = Some(true);
+    said.version = Some(version);
+    json_reply(StatusCode::CONFLICT, &said)
 }
 
 /// What a request whose body does not read as its route's says, where the
@@ -363,10 +363,11 @@ async fn factory(
             // A factory that plans no releases, its milestones kept by hand or
             // none at all: the page reads it as an empty plan, not as a
             // factory it cannot reach.
-            Ok(Board::NotPlanned { said }) => json_reply(
-                StatusCode::NOT_FOUND,
-                &json!({"error": said, "planned": false}),
-            ),
+            Ok(Board::NotPlanned { said }) => {
+                let mut body = super::Said::why(said);
+                body.planned = Some(false);
+                json_reply(StatusCode::NOT_FOUND, &body)
+            }
             Err(e) => releases_reply::<ReleasesAnswer>(app, who, Err(e)),
         },
         (&Method::POST, ["releases", "plan"]) => {
@@ -522,10 +523,12 @@ fn releases_reply<T>(app: &App, who: &Who, r: Result<Answered<T>, Fail>) -> R {
             ok(&a.doc)
         }
         Err(Fail::Refused(r)) => match r.why {
-            Why::Conflict => json_reply(
-                StatusCode::CONFLICT,
-                &json!({"error": r.sentence_or("The releases changed. Read them again."), "stale": true}),
-            ),
+            Why::Conflict => {
+                let mut said =
+                    super::Said::why(r.sentence_or("The releases changed. Read them again."));
+                said.stale = Some(true);
+                json_reply(StatusCode::CONFLICT, &said)
+            }
             Why::Missing => error(StatusCode::NOT_FOUND, super::NO_OBEYA),
             Why::Invalid => bad(&r.sentence_or("That is not allowed.")),
             Why::Forbidden => error(
@@ -877,7 +880,9 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
             | decide::limits::Refusal::Files => StatusCode::BAD_REQUEST,
             _ => StatusCode::TOO_MANY_REQUESTS,
         };
-        return json_reply(status, &json!({"error": r.text(), "limit": limit_word(r)}));
+        let mut said = super::Said::why(r.text());
+        said.limit = Some(limit_word(r).to_owned());
+        return json_reply(status, &said);
     }
     // The files are read before the version moves, so a failure leaves
     // the chat as it was for a try again.
@@ -1214,10 +1219,9 @@ async fn file(
                 Why::Conflict | Why::Invalid | Why::Forbidden => StatusCode::CONFLICT,
                 _ => StatusCode::BAD_GATEWAY,
             };
-            return json_reply(
-                status,
-                &json!({"error": r.sentence_or(super::DOWN), "version": c.version}),
-            );
+            let mut said = super::Said::why(r.sentence_or(super::DOWN));
+            said.version = Some(c.version);
+            return json_reply(status, &said);
         }
         Ok(Err(Fail::Unreadable)) | Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
         Ok(Err(Fail::Down(d))) => return app.down(who, d),
@@ -1518,11 +1522,14 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
         match app.industry.comment(on, n, &ask).await {
             Ok(Comment::Posted(c)) => logged = Some(c.url),
             Ok(Comment::AskWaits(w)) => {
-                return json_reply(
-                    StatusCode::CONFLICT,
-                    &json!({"error": "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
-                            "ask": {"question": w.ask.question, "options": w.ask.options}}),
+                let mut said = super::Said::why(
+                    "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
                 );
+                said.ask = Some(super::SaidAsk {
+                    question: w.ask.question,
+                    options: w.ask.options,
+                });
+                return json_reply(StatusCode::CONFLICT, &said);
             }
             Err(Fail::Refused(r)) => return comment_refused(&r),
             Err(Fail::Unreadable) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
@@ -1614,11 +1621,16 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
             app.hub.to_factory(f, News::TicketChanged { n });
             ok(&json!({"url": c.url}))
         }
-        Ok(Comment::AskWaits(w)) => json_reply(
-            StatusCode::CONFLICT,
-            &json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
-                    "ask": {"question": w.ask.question, "options": w.ask.options}}),
-        ),
+        Ok(Comment::AskWaits(w)) => {
+            let mut said = super::Said::why(
+                "The millwright waits for an answer here. This comment will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
+            );
+            said.ask = Some(super::SaidAsk {
+                question: w.ask.question,
+                options: w.ask.options,
+            });
+            json_reply(StatusCode::CONFLICT, &said)
+        }
         // Refused for another reason, as work under way takes no comment.
         Err(Fail::Refused(r)) => comment_refused(&r),
         Err(Fail::Unreadable) => error(StatusCode::BAD_GATEWAY, super::DOWN),

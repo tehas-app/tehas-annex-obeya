@@ -631,7 +631,50 @@ fn ok<T: serde::Serialize + ?Sized>(v: &T) -> Response<Out> {
 }
 
 fn error(status: StatusCode, why: &str) -> Response<Out> {
-    json_reply(status, &json!({"error": why}))
+    json_reply(status, &Said::why(why))
+}
+
+/// What a refusal answers: its `error`, and only the extra keys that say
+/// something. Every refusal body is built from here, so each key is
+/// written once (#427).
+#[derive(serde::Serialize)]
+struct Said {
+    error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stale: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign_in: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    planned: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ask: Option<SaidAsk>,
+}
+
+/// The open ask a refusal hands the page, so the person can answer it
+/// where they stand.
+#[derive(serde::Serialize)]
+struct SaidAsk {
+    question: String,
+    options: Vec<String>,
+}
+
+impl Said {
+    /// A refusal that only says why.
+    fn why(error: impl Into<String>) -> Said {
+        Said {
+            error: error.into(),
+            stale: None,
+            version: None,
+            limit: None,
+            sign_in: None,
+            planned: None,
+            ask: None,
+        }
+    }
 }
 
 /// A store that cannot be read: a failure the page shows, never
@@ -641,10 +684,9 @@ fn store_failed() -> Response<Out> {
 }
 
 fn sign_in() -> Response<Out> {
-    json_reply(
-        StatusCode::UNAUTHORIZED,
-        &json!({"error": SIGN_IN, "sign_in": true}),
-    )
+    let mut said = Said::why(SIGN_IN);
+    said.sign_in = Some(true);
+    json_reply(StatusCode::UNAUTHORIZED, &said)
 }
 
 fn not_found() -> Response<Out> {
@@ -953,7 +995,8 @@ impl App {
         // The whole refusal for a connection past the cap, ready to write
         // once what was asked is read, within its short time (`refuse`).
         let refusal: Bytes = {
-            let said = json!({"error": TOO_MANY}).to_string();
+            let said = serde_json::to_string(&Said::why(TOO_MANY))
+                .unwrap_or_else(|_| "{}".to_owned());
             format!(
                 "HTTP/1.1 503 Service Unavailable\r\n\
                  content-type: application/json\r\n\
