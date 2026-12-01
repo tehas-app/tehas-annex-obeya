@@ -1,8 +1,6 @@
 use std::time::Duration;
 
-use serde::Serialize;
-
-use super::sent::*;
+use super::sent::{Plugins, StateOf};
 use obeya_core::answers::Hint;
 use obeya_core::decide;
 use obeya_core::decide::state::Kind;
@@ -129,7 +127,7 @@ pub(super) const ALICES: [u64; 7] = [418, 431, 425, 427, 412, 421, 436];
 /// kind `phase` with its label.
 pub(super) const PHASE: &str = "audit-review";
 
-pub(super) const PHASE_LABEL: &str = "tehas:p-audit-review";
+const PHASE_LABEL: &str = "tehas:p-audit-review";
 
 /// The commit of the sample plugin that answers #418's question (D34).
 pub(super) const PLUGIN_COMMIT: &str = "5a3c1e0d9b8f7a6e5d4c3b2a1f0e9d8c7b6a5f4e";
@@ -257,16 +255,6 @@ pub(super) fn says(kind: &str) -> &'static str {
     }
 }
 
-/// Industry's `state` for a ticket: a phase carries its label (D32).
-#[derive(Serialize)]
-pub(super) struct StateOf {
-    pub(super) kind: String,
-    pub(super) says: &'static str,
-    pub(super) tone: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) phase: Option<&'static str>,
-}
-
 /// Industry's `state` for `kind`, written by its word.
 pub(super) fn state_of(kind: &Kind) -> StateOf {
     let word = kind.word();
@@ -302,7 +290,7 @@ pub(super) fn obeya_kind(state: &str) -> String {
     decide::state::kind_of(kind.word(), (kind == Kind::Phase).then_some(PHASE_LABEL))
 }
 
-pub(super) fn tone(kind: &str) -> &'static str {
+fn tone(kind: &str) -> &'static str {
     match Kind::of(kind) {
         Kind::Planning | Kind::Running | Kind::Refreshing | Kind::Phase => "run",
         Kind::Question | Kind::NeedsPerson => "ask",
@@ -369,13 +357,6 @@ pub const LEFT_OUT: [(u64, &str); 2] = [
 /// it). [`CHANGES_UNREAD`]'s pull requests read in part there, on its row
 /// and its view (`changes_unread`).
 pub const ROW_UNREAD: u64 = 444;
-
-/// One of [`LEFT_OUT`] as industry lists it.
-#[derive(Serialize)]
-pub(super) struct LeftOutRow {
-    pub(super) issue: u64,
-    pub(super) why: &'static str,
-}
 
 /// The samples of a ticket whose blueprint is drafted and whose question
 /// waits (D16): off, on, or on with the person's reply to the planner sent

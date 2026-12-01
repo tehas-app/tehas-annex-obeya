@@ -950,10 +950,10 @@ in obeya-store. `store-inward` names the six modules, as its `what` says
 a split does, and stays 0. The stores' schema and stored JSON are
 unchanged. `answers.rs` is OB-16a's.
 
-Five files at the edges have no written departure. Each is one edge
-module grown feature by feature, and each row gives what it holds, its
-size measured at this pull request, the cause, the split by what each
-part would know, and the end:
+Six files at the edges have no written departure. Each is one edge
+module grown feature by feature, or two that read each other, and each
+row gives what it holds, its size measured at this pull request, the
+cause, the split by what each part would know, and the end:
 
 | Where | What it holds | Size | Cause | Split | End |
 | --- | --- | --- | --- | --- | --- |
@@ -962,6 +962,7 @@ part would know, and the end:
 | `crates/obeya/src/web/api.rs` | The page API whole: the route table and its body limits, the session, signout and clearing handlers, and a handler for each ask of the page: chats with their lines, drafts, keeps and pins, files and uploads, ticket views, comments, the debug output and report, releases replies, the own and shared commands, search, and the live stream | 2114 lines | The page API grew one route per feature, each handler written beside `route` with its reply helpers; OB-77's port steps and the blind review's findings each added handlers and limits here | by subject: chats, tickets, releases, files and commands, each a module; `route`, its body limits and the request helpers stay at the root | ended by 1.1.0 (#392): `web/api/` holds the subjects, and every route answers the same bytes |
 | `crates/obeya/src/tools.rs` | The helper's tools: the `Tool` enum with the schema text of its fourteen tools, what a turn may offer (`Offer`, `Outcome`, `What`), the shapes a read answers back to the model (`Listed`, `Tickets`, `Row`, `Viewed`, `Found`, `ChatRead`, `ProgressRead` and the rest), the reads, the proposals, the draft card, the keep-for-later mark, `pending` and `blueprint`, and the file's own tests | 1497 lines | Each tool added its schema, its read and its answer shape at once, in one place, and the model-facing shapes grew as a second set of types beside the tools that answer them | grouped by what the tools do: the ticket reads, the chat and memory reads, the proposals, the draft and the keep; the schemas and the outcome types beside the root | ended by 1.1.0 (#393): a `tools/` module answers `run`, `schemas` and `schemas_for` as now, each tool beside the shapes it reads |
 | `crates/port/src/store.rs` | The store's ports: the five parts `Chats`, `Lines`, `Records`, `Ledger` and `Shared`, the whole `Store`, and every type they name, with the stored-JSON readers that keep the bytes the stores have always written (the hand-written `Serialize` and `Deserialize` of `Refused`, `Line`, `Speaker` and `LineData`) | 1432 lines, 75 public items | OB-77a moved the ports, their answer types and the JSON readers into the port crate as one file, with the types set beside the traits that name them; each later port step added one more stored type, and the stores' schema and stored JSON are a frozen term, so the module only grew in place | `store/line.rs` for the line and its data, `store/draft.rs` for the draft and what it names, and the rest behind the same `obeya_port::store` path | ended by 1.1.0 (#394): the parts sit under `crates/port/src/store/`, and every `obeya_port::store::` name and the stored bytes are as now |
+| `crates/obeya/src/fixture/model.rs` and `world.rs` | The seeding of the world's chats and the sample memory, which needs the world it seeds and is built from the model's canned answers | model.rs 1116 lines, world.rs 1598 | OB-7D made every other pair of the fixture's six parts read one way only (`sent` nothing, `data` `sent`, `state` `sent` and `data`, `world` the three, `releases` read by `state` and `world`) and hid what no sibling names; `seed` is the model's own and `model.rs` stayed outside that pass, so `world.rs` calls `model::seed` (world.rs:15, 579) and `model.rs` names `World` (model.rs:23), its `title`, `state_of` and `parts` (model.rs:638-686) and its `search_down` (model.rs:1092) | a seventh part, `fixture/seed.rs`, holding `seed`, the sample-memory build and the seed-only helpers it alone uses, importing `model` and `world`, so `model` keeps the canned answers and reads no later part | ended by 1.1.0 (#404), with the model's prompt-craft work, or a ruling to keep the cycle as written history |
 
 #### Departures (R6)
 
@@ -1787,7 +1788,12 @@ Every end names the beta that ends it.
   `mod.rs` holds the timings and re-exports, so every path used before
   compiles unchanged (move-only: no name, signature or behaviour
   changed, only visibility widened inside the module, `pub(super)`).
-  The golden pins of OB-104 are untouched.
+  The golden pins of OB-104 are untouched. Completed by OB-7D: the
+  parts name each other with named imports, one way only (`sent` reads
+  no sibling, `data` reads `sent`, `state` reads `sent` and `data`,
+  `world` reads the three), and each part keeps private all that no
+  sibling names. The `model` and `world` cycle is the one that stands,
+  written in the Departures (R5) table above.
 
 **R6: failures the fakes cannot play.** Ended by OB-63: the fakes play
 both failures.
