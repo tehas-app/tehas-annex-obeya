@@ -995,8 +995,8 @@ impl App {
         // The whole refusal for a connection past the cap, ready to write
         // once what was asked is read, within its short time (`refuse`).
         let refusal: Bytes = {
-            let said = serde_json::to_string(&Said::why(TOO_MANY))
-                .unwrap_or_else(|_| "{}".to_owned());
+            let said =
+                serde_json::to_string(&Said::why(TOO_MANY)).unwrap_or_else(|_| "{}".to_owned());
             format!(
                 "HTTP/1.1 503 Service Unavailable\r\n\
                  content-type: application/json\r\n\
