@@ -20,3 +20,9 @@ pub fn read<T: DeserializeOwned>(value: &Value) -> Option<T> {
 pub(super) fn plain_sentence<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(crate::plain::sentence(&String::deserialize(d)?))
 }
+
+/// Any refusal: industry's sentence, which says why.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Refused {
+    pub error: String,
+}
