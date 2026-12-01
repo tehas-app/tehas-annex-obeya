@@ -949,6 +949,19 @@ in obeya-store. `store-inward` names the six modules, as its `what` says
 a split does, and stays 0. The stores' schema and stored JSON are
 unchanged. `answers.rs` is OB-16a's.
 
+Five files at the edges have no written departure. Each is one edge
+module grown feature by feature, and each row gives what it holds, its
+size measured at this pull request, the cause, the split by what each
+part would know, and the end:
+
+| Where | What it holds | Size | Cause | Split | End |
+| --- | --- | --- | --- | --- | --- |
+| `crates/obeya/src/web.rs` | The HTTP side whole: the `Cut` stream body, the connection caps and their refusal reads, the session cookie, the person's standing, `App` with its 61 methods (serve and routing, the body limits, the page and the bridge fragment, the ticket cache, the turn locks, the reach news), the `Ending` decorator over industry's port, the response builders, and the asset serving with gzip | 2174 lines, 129 fns | One home for the HTTP edge: every feature that answers a request added a method to `App` or a const beside it, from the cookie and the caps to the body limits and the stream's ask, and the decorator and the asset serving were written here and never moved | `Ending` to `web/ending.rs`, the asset serving to `assets.rs`, the response builders beside the replies they build; `App` and the routing stay in `web.rs` | ended by 1.1.0 (#390): the decorator and the assets serve from their own modules, and every route answers from `web.rs` as now |
+| `crates/obeya/src/web/chat.rs` | What follows a person's words or press in a chat: Obeya's own answers (the commands, the ask about a chat's kind, the better-chat offer), the presses a person makes from a chat (the press, the answer, the close, the text add and change, the choices), the status lines when a ticket moves (the status, the catch-up, the preview, the refill keeps), and industry's hint stream (the upstream ask, its ends) | 2107 lines | One module for the chat's whole edge: each chat feature wrote its functions beside the ones before, and OB-77's store-port steps rewrote a little of every part, so the file grew with the shell instead of by subject | commands, presses, news and upstream, each part its own module naming what it knows | ended by 1.1.0 (#391): the four parts sit under `web/`, and every `web::chat::` path answers as now |
+| `crates/obeya/src/web/api.rs` | The page API whole: the route table and its body limits, the session, signout and clearing handlers, and a handler for each ask of the page: chats with their lines, drafts, keeps and pins, files and uploads, ticket views, comments, the debug output and report, releases replies, the own and shared commands, search, and the live stream | 2114 lines | The page API grew one route per feature, each handler written beside `route` with its reply helpers; OB-77's port steps and the blind review's findings each added handlers and limits here | by subject: chats, tickets, releases, files and commands, each a module; `route`, its body limits and the request helpers stay at the root | ended by 1.1.0 (#392): `web/api/` holds the subjects, and every route answers the same bytes |
+| `crates/obeya/src/tools.rs` | The helper's tools: the `Tool` enum with the schema text of its fourteen tools, what a turn may offer (`Offer`, `Outcome`, `What`), the shapes a read answers back to the model (`Listed`, `Tickets`, `Row`, `Viewed`, `Found`, `ChatRead`, `ProgressRead` and the rest), the reads, the proposals, the draft card, the keep-for-later mark, `pending` and `blueprint`, and the file's own tests | 1497 lines | Each tool added its schema, its read and its answer shape at once, in one place, and the model-facing shapes grew as a second set of types beside the tools that answer them | grouped by what the tools do: the ticket reads, the chat and memory reads, the proposals, the draft and the keep; the schemas and the outcome types beside the root | ended by 1.1.0 (#393): a `tools/` module answers `run`, `schemas` and `schemas_for` as now, each tool beside the shapes it reads |
+| `crates/port/src/store.rs` | The store's ports: the five parts `Chats`, `Lines`, `Records`, `Ledger` and `Shared`, the whole `Store`, and every type they name, with the stored-JSON readers that keep the bytes the stores have always written (the hand-written `Serialize` and `Deserialize` of `Refused`, `Line`, `Speaker` and `LineData`) | 1432 lines, 75 public items | OB-77a moved the ports, their answer types and the JSON readers into the port crate as one file, with the types set beside the traits that name them; each later port step added one more stored type, and the stores' schema and stored JSON are a frozen term, so the module only grew in place | `store/line.rs` for the line and its data, `store/draft.rs` for the draft and what it names, and the rest behind the same `obeya_port::store` path | ended by 1.1.0 (#394): the parts sit under `crates/port/src/store/`, and every `obeya_port::store::` name and the stored bytes are as now |
+
 #### Departures (R6)
 
 R6 asks for retries inside the adapter. Obeya's adapters do not retry,
@@ -2023,8 +2036,9 @@ So eight things are frozen, each written out in its section below, with
 where the code and the tests hold it. The final grade at 03641eb found
 two more terms that Obeya keeps and neither the plan's list nor these
 eight named: industry's
-sign-in hand-off and the page addresses. They are frozen too, ten in
-all:
+sign-in hand-off and the page addresses. The release assets, which
+industry's installer reads, are a third such term, named since the
+grade. They are frozen too, eleven in all:
 
 | Frozen | Section below | Held by |
 | --- | --- | --- |
@@ -2038,6 +2052,7 @@ all:
 | `GET /health` | `GET /health` | the route in `App::handle`, `src/web.rs`; `health_and_pages` (`tests/it/web.rs`) and `the_csp_allows_only_self_and_framing_by_the_factorys_dashboard` (`tests/it/robust.rs`); the oracle's `signin-built.js` waits on it |
 | Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `signIn` in `assets/obeya-signin.js`; the oracle's `signin-built.js`, its checks that the pop-up opens and names Obeya's origin and a challenge |
 | The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | the routes in `App::handle`, `src/web.rs`; `tests/it/web.rs`; `assets/obeya-route.js` and `assets/test/route.test.mjs` |
+| The release assets: `tehas-obeya-TAG-linux-ARCH.tar.gz` holding `tehas-obeya`, with its `.sha256` and its `.minisig` signature | The release assets | `scripts/pack-release.sh`, `scripts/sign-release.sh`; the names, the hash and the trusted comment held by `scripts/pack-release_test.sh`, run by the gate and by the release workflow |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
 rules for what a later Obeya or a plugin may add, decided since the
@@ -2358,6 +2373,23 @@ Links that people keep and share point at these, so they are frozen.
 The query and the fragment after them are the page's own state
 (`assets/obeya-route.js`), not frozen. `tests/it/web.rs` holds the
 server's half, `assets/test/route.test.mjs` the page's.
+
+### The release assets
+
+First in v0.1.0. Each architecture of a release carries three files:
+`tehas-obeya-TAG-linux-ARCH.tar.gz`, holding `tehas-obeya` alone at the
+top, `tehas-obeya-TAG-linux-ARCH.tar.gz.sha256`, its hash for
+`sha256sum -c`, and `tehas-obeya-TAG-linux-ARCH.tar.gz.minisig`, its
+minisign signature, whose trusted comment is `tehas-obeya <tag> <file>`.
+`industry obeya create` downloads the three files of the tag its
+settings pin, checks the signature and the comment with Obeya's public
+key, and unpacks `tehas-obeya` by that name (`docs/releasing.md`,
+"What a release is"). `scripts/pack-release.sh` writes the tarball and
+the hash, and `scripts/sign-release.sh` makes the signature. The names,
+the hash and the comment are held by `scripts/pack-release_test.sh`,
+which the gate and the release workflow run before signing. A name is
+what industry's installer reads, so a change to one goes in parallel
+steps with industry (R9).
 
 ### A chat line
 
