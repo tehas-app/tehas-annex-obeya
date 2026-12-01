@@ -17,6 +17,7 @@ pub mod config;
 pub mod debug;
 pub mod fixture;
 mod html;
+pub mod kinds;
 pub mod live;
 pub mod mask;
 pub mod random;

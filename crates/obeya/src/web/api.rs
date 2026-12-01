@@ -1385,17 +1385,7 @@ fn kind_of(name: &str) -> &'static str {
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
-    match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "pdf" => "application/pdf",
-        "txt" | "md" | "log" => "text/plain",
-        "csv" => "text/csv",
-        "json" => "application/json",
-        _ => "application/octet-stream",
-    }
+    crate::kinds::upload_kind(&ext).unwrap_or("application/octet-stream")
 }
 
 async fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
