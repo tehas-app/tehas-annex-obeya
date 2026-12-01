@@ -792,33 +792,32 @@ async fn a_message_to_a_ticket_chat_answers_down_when_the_tickets_cannot_be_read
     assert_eq!(after["lines"], got["lines"]);
 }
 
-/// A Hold press is refused while the tickets cannot be read: the hold
-/// never runs on the stale list that does not freeze the ticket (#440).
+/// A Hold press is refused while the tickets cannot be read: the held
+/// list does not freeze #440, so only the read again can stop the press
+/// (#440). Without the read the press goes: the fake factory takes it.
 #[tokio::test]
 async fn a_hold_press_answers_down_when_the_tickets_cannot_be_read() {
     let w = World::new();
     let c = w.sign_in("alice").await;
-    // The list kept says #440 is not frozen: its unit no longer fixes it.
-    let mut rel = crate::common::releases();
-    for slot in rel["slots"].as_array_mut().unwrap() {
-        for unit in slot["units"].as_array_mut().unwrap() {
-            if unit["pin"]["issue"] == 440 {
-                unit["fixed"] = json!(false);
-            }
+    // The list kept says #440 is not frozen: nothing of it is built.
+    let mut t = crate::common::tickets();
+    for row in t["tickets"].as_array_mut().unwrap() {
+        if row["issue"] == 440 {
+            row["state"]["kind"] = json!("queued");
+            row["state"]["says"] = json!("Assigned to be worked on");
         }
     }
-    w.industry.set(Ask::Releases, rel);
+    w.industry.set(Ask::Tickets, t);
     w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
         .await;
+    // A press the factory would take: only the hold can stop it.
     w.industry.set(
         Ask::Press(440),
         crate::common::view(440, "running", "Being worked on", json!([])),
     );
-    // The truth would freeze #440 again, but the read is now asked and
-    // does not answer.
-    w.industry.set(Ask::Releases, crate::common::releases());
     w.clock.fetch_add(120_000, Ordering::SeqCst);
     w.industry.fail(Ask::Tickets, Down::Unreachable);
+    let before = w.industry.calls(&Ask::Tickets).len();
     let r = w
         .call(
             Method::POST,
@@ -833,6 +832,8 @@ async fn a_hold_press_answers_down_when_the_tickets_cannot_be_read() {
         "{}",
         r.text
     );
+    // Asked once, and nothing was sent.
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
     assert!(w.industry.calls(&Ask::Press(440)).is_empty());
 }
 
@@ -857,6 +858,7 @@ async fn a_release_press_answers_down_when_the_stale_list_lacks_the_ticket() {
     );
     w.clock.fetch_add(120_000, Ordering::SeqCst);
     w.industry.fail(Ask::Tickets, Down::Unreachable);
+    let before = w.industry.calls(&Ask::Tickets).len();
     let r = w
         .call(
             Method::POST,
@@ -871,5 +873,255 @@ async fn a_release_press_answers_down_when_the_stale_list_lacks_the_ticket() {
         "{}",
         r.text
     );
+    // Asked once, and nothing was sent.
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
     assert!(w.industry.calls(&Ask::Press(440)).is_empty());
+}
+
+/// The held list does not freeze #440 and the read again says it is
+/// built: the Hold press is refused and nothing is sent. The hold runs
+/// on the read, not on the list kept (#440, the case the issue gave).
+#[tokio::test]
+async fn a_hold_press_is_refused_when_the_read_again_freezes_the_ticket() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let mut t = crate::common::tickets();
+    for row in t["tickets"].as_array_mut().unwrap() {
+        if row["issue"] == 440 {
+            row["state"]["kind"] = json!("queued");
+            row["state"]["says"] = json!("Assigned to be worked on");
+        }
+    }
+    w.industry.set(Ask::Tickets, t);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Ask::Press(440),
+        crate::common::view(440, "running", "Being worked on", json!([])),
+    );
+    // The truth now freezes #440.
+    w.industry.set(Ask::Tickets, crate::common::tickets());
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    let before = w.industry.calls(&Ask::Tickets).len();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/440/act"),
+            Some(json!({"kind": "hold", "reason": "x"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(
+        r.body["error"],
+        json!(
+            "#440 is frozen while it is being built. Work in progress is never pulled from the production line."
+        ),
+    );
+    // Asked once, and nothing was sent.
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
+    assert!(w.industry.calls(&Ask::Press(440)).is_empty());
+}
+
+/// The read again answers and its list lacks #440: the hold cannot tell
+/// whether it is frozen, so it fails closed and nothing is sent (#440).
+#[tokio::test]
+async fn a_hold_press_is_refused_when_the_read_again_lacks_the_ticket() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let mut t = crate::common::tickets();
+    t["tickets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|x| x["issue"] != 440);
+    w.industry.set(Ask::Tickets, t);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Ask::Press(440),
+        crate::common::view(440, "running", "Being worked on", json!([])),
+    );
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    let before = w.industry.calls(&Ask::Tickets).len();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/440/act"),
+            Some(json!({"kind": "hold", "reason": "x"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(
+        r.body["error"],
+        json!(
+            "#440 is not in the factory's list of open tickets, so Obeya cannot tell whether it is frozen."
+        ),
+    );
+    // Asked once, and nothing was sent.
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
+    assert!(w.industry.calls(&Ask::Press(440)).is_empty());
+}
+
+/// A Release press fails closed the same way: a ticket the read again
+/// lacks has no knowable frozen state (#440).
+#[tokio::test]
+async fn a_release_press_is_refused_when_the_read_again_lacks_the_ticket() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    let mut t = crate::common::tickets();
+    t["tickets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|x| x["issue"] != 440);
+    w.industry.set(Ask::Tickets, t);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Ask::Press(440),
+        crate::common::view(440, "running", "Being worked on", json!([])),
+    );
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    let before = w.industry.calls(&Ask::Tickets).len();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/440/act"),
+            Some(json!({"kind": "release"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(
+        r.body["error"],
+        json!(
+            "#440 is not in the factory's list of open tickets, so Obeya cannot tell whether it is frozen."
+        ),
+    );
+    // Asked once, and nothing was sent.
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
+    assert!(w.industry.calls(&Ask::Press(440)).is_empty());
+}
+
+/// The read again answers and its list holds #440 as one the factory
+/// could not read: its state shown is last known, not current, so the
+/// hold fails closed (#440).
+#[tokio::test]
+async fn a_hold_press_is_refused_when_the_read_again_cannot_read_the_ticket() {
+    let w = World::new();
+    let c = w.sign_in("alice").await;
+    // The list kept says #440 is not frozen.
+    let mut t = crate::common::tickets();
+    for row in t["tickets"].as_array_mut().unwrap() {
+        if row["issue"] == 440 {
+            row["state"]["kind"] = json!("queued");
+            row["state"]["says"] = json!("Assigned to be worked on");
+        }
+    }
+    w.industry.set(Ask::Tickets, t);
+    w.call(Method::GET, &format!("{F}/tickets"), None, Some(&c))
+        .await;
+    w.industry.set(
+        Ask::Press(440),
+        crate::common::view(440, "running", "Being worked on", json!([])),
+    );
+    // The read again holds #440, but could not read it.
+    let mut t = crate::common::tickets();
+    for row in t["tickets"].as_array_mut().unwrap() {
+        if row["issue"] == 440 {
+            row["unread"] = json!(true);
+        }
+    }
+    w.industry.set(Ask::Tickets, t);
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    let before = w.industry.calls(&Ask::Tickets).len();
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/440/act"),
+            Some(json!({"kind": "hold", "reason": "x"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(
+        r.body["error"],
+        json!(
+            "#440's state could not be read just now, so Obeya cannot tell whether it is frozen."
+        ),
+    );
+    // Asked once, and nothing was sent.
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
+    assert!(w.industry.calls(&Ask::Press(440)).is_empty());
+}
+
+/// A point press fails closed too: the read again lacks #457, so its
+/// frozen state cannot be told and the point is not added (#440).
+#[tokio::test]
+async fn a_point_press_is_refused_when_the_read_again_lacks_the_ticket() {
+    let (w, c) = signed_in().await;
+    w.industry.set(
+        Ask::AddPoint(457),
+        json!({"ok": true, "url": "https://tracker.example/acme/issues/457"}),
+    );
+    w.model.push(calls(
+        "That is not in the ticket's text yet.",
+        &[(
+            "propose_text",
+            json!({"number": 457, "point": "Keep it fast."}),
+        )],
+    ));
+    w.model.says("That is not in the ticket's text yet.");
+    let (cid, got) = open(&w, &c, 457).await;
+    let line = &got["lines"][0];
+    // #457 drops out of the list while the factory still answers.
+    let mut t = crate::common::tickets();
+    t["tickets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|x| x["issue"] != 457);
+    w.industry.set(Ask::Tickets, t);
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    let before = w.industry.calls(&Ask::Tickets).len();
+    let r = choose(&w, &c, &cid, &line["seq"], json!({})).await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(
+        r.body["error"],
+        json!(
+            "#457 is not in the factory's list of open tickets, so Obeya cannot tell whether it is frozen."
+        ),
+    );
+    // Asked once, and the point was not added.
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
+    assert!(w.industry.calls(&Ask::AddPoint(457)).is_empty());
+}
+
+/// A change press fails closed the same way: the read again lacks #457,
+/// so its frozen state cannot be told and the text is not changed
+/// (#440).
+#[tokio::test]
+async fn a_change_press_is_refused_when_the_read_again_lacks_the_ticket() {
+    let (w, c) = signed_in().await;
+    w.industry
+        .set(Ask::Change(457), json!({"number": 457, "changed": true}));
+    let (cid, got) = proposed(&w, &c).await;
+    let mut t = crate::common::tickets();
+    t["tickets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|x| x["issue"] != 457);
+    w.industry.set(Ask::Tickets, t);
+    w.clock.fetch_add(120_000, Ordering::SeqCst);
+    let before = w.industry.calls(&Ask::Tickets).len();
+    let r = choose(&w, &c, &cid, &got["lines"][0]["seq"], json!({})).await;
+    assert_eq!(r.status, 409, "{}", r.text);
+    assert_eq!(
+        r.body["error"],
+        json!(
+            "#457 is not in the factory's list of open tickets, so Obeya cannot tell whether it is frozen."
+        ),
+    );
+    // Asked once, and the text was not changed.
+    assert_eq!(w.industry.calls(&Ask::Tickets).len(), before + 1);
+    assert!(w.industry.calls(&Ask::Change(457)).is_empty());
 }
