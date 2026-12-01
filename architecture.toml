@@ -407,13 +407,13 @@ why = "The map at the fork (O1): obeya-acts.render.js 18, obeya-page.js 6, obeya
 [[check]]
 id = "page-addresses"
 rule = "R1"
-what = "the page's own addresses /f/<f>, /c/<cid> and /t/<n> are built only in obeya-route.js"
-pattern = '\bbase \+ "/[tc]/"|"/f/" \+'
-files = ["crates/obeya/assets/**/*.js"]
-allowed = ["crates/obeya/assets/obeya-route.js"]
+what = "the page's own addresses /f/<f>, /c/<cid> and /t/<n> are built only in obeya-route.js, and the factory's base /f/<f>/ in Rust only in decide::refs::page_base"
+pattern = '\bbase \+ "/[tc]/"|"/f/" \+|format!\("/f/'
+files = ["crates/obeya/assets/**/*.js", "crates/*/src/**/*.rs"]
+allowed = ["crates/obeya/assets/obeya-route.js", "crates/core/src/decide/refs.rs"]
 comment = "//"
 max = 0
-why = "The map at the fork (O1): obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which builds the /f/<f> base that obeya-route.js takes as a parameter. O8.10 (branch obeya-v2-o8-10) built them with obeya-route.js, to 0: baseOf names the factory's base and chatAt a chat's or a ticket's own address under it."
+why = "The map at the fork (O1): obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which builds the /f/<f> base that obeya-route.js takes as a parameter. O8.10 (branch obeya-v2-o8-10) built them with obeya-route.js, to 0: baseOf names the factory's base and chatAt a chat's or a ticket's own address under it. OB-7G (branch ob-7g) widened files to the Rust as well, with the base built by page_base (decide::refs) and read at the three old writers: the bridge menu, the redirect and the fixture line, so the count stays 0 and the Rust owner is named by allowed; /obeya/f/ and /api/f/ do not match, the quote must come right before /f/."
 
 [[check]]
 id = "chat-kinds"

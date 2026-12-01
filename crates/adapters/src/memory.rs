@@ -148,6 +148,10 @@ pub struct VipuneMemory {
 }
 
 impl VipuneMemory {
+    /// The program's name: the binary the composition root runs, and the
+    /// folder of each person's own store.
+    pub const PROGRAM: &'static str = "vipune";
+
     pub fn new(
         index: Arc<dyn Index>,
         bin: PathBuf,
@@ -162,7 +166,7 @@ impl VipuneMemory {
     }
 
     fn root(&self, login: &str) -> Result<PathBuf, Fail> {
-        Ok(self.index.home(login)?.join("vipune"))
+        Ok(self.index.home(login)?.join(Self::PROGRAM))
     }
 
     /// Runs `vipune` with `args`, which name no words of the person's, and

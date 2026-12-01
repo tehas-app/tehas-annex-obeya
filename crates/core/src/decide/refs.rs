@@ -1,4 +1,5 @@
-//! Chat ids and ticket numbers, and where text names them.
+//! Chat ids, ticket numbers, the factory's page address, and where text
+//! names them.
 
 /// The letters and digits of a chat id: no i, l, o, 0 or 1, which read
 /// alike.
@@ -79,4 +80,11 @@ pub fn ticket_refs(text: &str) -> Vec<u64> {
 pub fn exact_only(words: &str) -> bool {
     let w = words.trim().trim_start_matches('#');
     (!w.is_empty() && w.bytes().all(|b| b.is_ascii_digit())) || is_chat_id(w)
+}
+
+/// The page's own address for a factory, the base Obeya serves its page
+/// at. Written here alone, as the page writes its addresses in
+/// `obeya-route.js` alone.
+pub fn page_base(factory: &str) -> String {
+    format!("/f/{factory}/")
 }

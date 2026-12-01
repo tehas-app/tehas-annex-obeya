@@ -19,6 +19,7 @@ use obeya_adapters::gateway::Gateway;
 use obeya_adapters::industry::http::HttpIndustry;
 use obeya_adapters::industry::link::Keeper;
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
+use obeya_core::decide::refs::page_base;
 use obeya_port::Secret;
 use obeya_port::memory::Memory;
 use obeya_port::model::Model;
@@ -343,7 +344,7 @@ async fn serve_real(
         MemoryKind::Local => Arc::new(LocalMemory::new(stores.clone())),
         MemoryKind::Vipune => Arc::new(VipuneMemory::new(
             stores.clone(),
-            PathBuf::from("vipune"),
+            PathBuf::from(VipuneMemory::PROGRAM),
             obeya::secrets::scrubbed,
         )),
     };
@@ -439,8 +440,8 @@ async fn serve_fixture(
         return ExitCode::from(1);
     }
     eprintln!(
-        "tehas-obeya: the fixture serves http://{at}/f/{}/",
-        fixture::FACTORY
+        "tehas-obeya: the fixture serves http://{at}{}",
+        page_base(fixture::FACTORY)
     );
     served(app, listener, stop).await
 }

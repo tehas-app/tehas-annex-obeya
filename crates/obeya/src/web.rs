@@ -1064,7 +1064,7 @@ impl App {
                     "text/plain; charset=utf-8",
                     "",
                 );
-                if let Ok(v) = HeaderValue::from_str(&format!("/f/{f}/")) {
+                if let Ok(v) = HeaderValue::from_str(&decide::refs::page_base(f)) {
                     r.headers_mut().insert(header::LOCATION, v);
                 }
                 r
