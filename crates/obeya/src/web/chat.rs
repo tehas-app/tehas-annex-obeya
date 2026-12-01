@@ -772,17 +772,36 @@ async fn press_sent(
             act: act.whole.clone(),
         }),
     };
-    if let Some(t) = app.ticket(factory, n)
-        && t.frozen
-        && decide::presses::frozen_refuses(press_kind)
+    // Whether the ticket is frozen is read, not guessed from an old list:
+    // a factory that cannot answer now answers DOWN, so the hold never
+    // runs on a stale or empty cache. Only the presses a frozen ticket
+    // refuses need the read.
+    let frozen_press = decide::presses::frozen_refuses(press_kind);
+    if frozen_press
+        && let Err(d) = app
+            .tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS)
+            .await
     {
-        return Err(error(
-            StatusCode::CONFLICT,
-            &format!(
-                "#{n} is frozen while {}. Work in progress is never pulled from the production line.",
-                decide::state::frozen_while(&t.kind)
-            ),
-        ));
+        return Err(app.down(who, d));
+    }
+    if frozen_press {
+        match app.ticket(factory, n) {
+            Some(t) if t.frozen => {
+                return Err(error(
+                    StatusCode::CONFLICT,
+                    &format!(
+                        "#{n} is frozen while {}. Work in progress is never pulled from the production line.",
+                        decide::state::frozen_while(&t.kind)
+                    ),
+                ));
+            }
+            // A ticket the fresh list lacks, or one the factory could not
+            // read, has no knowable frozen state: the hold fails closed
+            // rather than pass on an unknown (#440).
+            Some(t) if t.unread => return Err(frozen_state_unread(n)),
+            None => return Err(frozen_state_missing(n)),
+            Some(_) => {}
+        }
     }
     let press = match press {
         Some(p) => p,
@@ -967,6 +986,30 @@ fn press_refused(app: &App, who: &Who, f: Fail) -> Response<Out> {
     }
 }
 
+/// The frozen gate's no when the fresh list does not hold the ticket: its
+/// frozen state cannot be read, so nothing a frozen ticket refuses runs
+/// (#440).
+fn frozen_state_missing(n: u64) -> Response<Out> {
+    error(
+        StatusCode::CONFLICT,
+        &format!(
+            "#{n} is not in the factory's list of open tickets, so Obeya cannot tell whether it is frozen."
+        ),
+    )
+}
+
+/// The frozen gate's no when the factory could not read the ticket on its
+/// list: its state shown is last known, not current, so the gate fails
+/// closed (#440).
+fn frozen_state_unread(n: u64) -> Response<Out> {
+    error(
+        StatusCode::CONFLICT,
+        &format!(
+            "#{n}'s state could not be read just now, so Obeya cannot tell whether it is frozen."
+        ),
+    )
+}
+
 /// What follows a press industry took: the note `said`, with its `data`,
 /// in the person's chat about the ticket and in `here`, and the quiet line
 /// of a press that waits for the factory after it (D16); the factory's
@@ -1033,18 +1076,23 @@ async fn add_text(
     {
         return Err(app.down(who, d));
     }
-    if let Some(t) = app.ticket(factory, n)
-        && t.frozen
-    {
+    // A ticket the fresh list lacks, or one the factory could not read,
+    // has no knowable frozen state: the gate fails closed rather than
+    // let the text through on an unknown (#440).
+    let Some(t) = app.ticket(factory, n) else {
+        return Err(frozen_state_missing(n));
+    };
+    if t.frozen {
         return Err(error(
             StatusCode::CONFLICT,
             &decide::text::text_frozen(n, &t.kind),
         ));
     }
+    if t.unread {
+        return Err(frozen_state_unread(n));
+    }
     // The planner does not read the text again during its session (D16).
-    if let Some(t) = app.ticket(factory, n)
-        && decide::state::blueprint_open(&t.kind)
-    {
+    if decide::state::blueprint_open(&t.kind) {
         return Err(error(StatusCode::CONFLICT, &decide::text::session_text(n)));
     }
     let task = {
@@ -1129,18 +1177,23 @@ async fn change_text(
     {
         return Err(app.down(who, d));
     }
-    if let Some(t) = app.ticket(factory, n)
-        && t.frozen
-    {
+    // A ticket the fresh list lacks, or one the factory could not read,
+    // has no knowable frozen state: the gate fails closed rather than
+    // let the text through on an unknown (#440).
+    let Some(t) = app.ticket(factory, n) else {
+        return Err(frozen_state_missing(n));
+    };
+    if t.frozen {
         return Err(error(
             StatusCode::CONFLICT,
             &decide::text::text_frozen(n, &t.kind),
         ));
     }
+    if t.unread {
+        return Err(frozen_state_unread(n));
+    }
     // The planner does not read the text again during its session (D16).
-    if let Some(t) = app.ticket(factory, n)
-        && decide::state::blueprint_open(&t.kind)
-    {
+    if decide::state::blueprint_open(&t.kind) {
         return Err(error(StatusCode::CONFLICT, &decide::text::session_text(n)));
     }
     let on = On {
