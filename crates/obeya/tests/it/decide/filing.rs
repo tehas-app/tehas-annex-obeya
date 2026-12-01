@@ -120,26 +120,41 @@ fn a_large_idea_is_an_epic_of_its_parts_and_a_small_one_one_ticket() {
     use decide::filing::Shape;
     let part = "## What\n\nThe box.\n\n## Done when\n\n- It finds a ticket by its title.";
     let bold = "**What:** the index.\n**Done when:** a search answers at once.";
-    assert_eq!(decide::filing::draft_shape(DraftKind::Idea,&[]), Ok(Shape::One));
-    assert_eq!(decide::filing::draft_shape(DraftKind::Problem,&[]), Ok(Shape::One));
     assert_eq!(
-        decide::filing::draft_shape(DraftKind::Idea,&[("Box", part), ("Index", bold), ("Rank", part)]),
+        decide::filing::draft_shape(DraftKind::Idea, &[]),
+        Ok(Shape::One)
+    );
+    assert_eq!(
+        decide::filing::draft_shape(DraftKind::Problem, &[]),
+        Ok(Shape::One)
+    );
+    assert_eq!(
+        decide::filing::draft_shape(
+            DraftKind::Idea,
+            &[("Box", part), ("Index", bold), ("Rank", part)]
+        ),
         Ok(Shape::Epic(3))
     );
     // A problem is never split, and one part alone is the ticket itself.
-    assert!(decide::filing::draft_shape(DraftKind::Problem,&[("A", part), ("B", part)]).is_err());
-    assert!(decide::filing::draft_shape(DraftKind::Idea,&[("A", part)]).is_err());
+    assert!(decide::filing::draft_shape(DraftKind::Problem, &[("A", part), ("B", part)]).is_err());
+    assert!(decide::filing::draft_shape(DraftKind::Idea, &[("A", part)]).is_err());
     // Each part says what it is and when it is done.
-    assert!(decide::filing::draft_shape(DraftKind::Idea,&[("A", part), ("B", "")]).is_err());
-    assert!(decide::filing::draft_shape(DraftKind::Idea,&[("A", part), ("B", "## What\n\nIt.")]).is_err());
+    assert!(decide::filing::draft_shape(DraftKind::Idea, &[("A", part), ("B", "")]).is_err());
     assert!(
-        decide::filing::draft_shape(DraftKind::Idea,&[("A", part), ("B", "Whatever.\n\nDone whenever.")])
+        decide::filing::draft_shape(DraftKind::Idea, &[("A", part), ("B", "## What\n\nIt.")])
             .is_err()
     );
+    assert!(
+        decide::filing::draft_shape(
+            DraftKind::Idea,
+            &[("A", part), ("B", "Whatever.\n\nDone whenever.")]
+        )
+        .is_err()
+    );
     let many = vec![("A", part); decide::filing::SUBS_MAX + 1];
-    assert!(decide::filing::draft_shape(DraftKind::Idea,&many).is_err());
+    assert!(decide::filing::draft_shape(DraftKind::Idea, &many).is_err());
     assert_eq!(
-        decide::filing::draft_shape(DraftKind::Idea,&many[..decide::filing::SUBS_MAX]),
+        decide::filing::draft_shape(DraftKind::Idea, &many[..decide::filing::SUBS_MAX]),
         Ok(Shape::Epic(decide::filing::SUBS_MAX))
     );
 }

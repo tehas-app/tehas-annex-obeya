@@ -301,7 +301,7 @@ impl ReportAsk {
 #[cfg(test)]
 mod tests {
     use super::DraftKind;
-    use serde_json::{json, from_str};
+    use serde_json::{from_str, json};
 
     #[test]
     fn the_draft_kind_words_round_trip_and_refuse_any_other() {
