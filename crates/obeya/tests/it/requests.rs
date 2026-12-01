@@ -31,6 +31,25 @@ async fn new_chat(w: &World, c: &str) -> (String, u64) {
     (cid, r.body["chat"]["version"].as_u64().unwrap())
 }
 
+/// A chat that stands on its own: a blank one is answered again by the
+/// next `POST /chats`, so a test that needs two chats tells each one a
+/// line before making the next.
+async fn said_chat(w: &World, c: &str) -> String {
+    let (cid, v) = new_chat(w, c).await;
+    w.model.says("A line for the chat.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "room", "files": [], "version": v})),
+            Some(c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+    cid
+}
+
 /// Each of `bodies` to `path` is a 400 that says `why`.
 async fn refused(
     w: &World,
@@ -446,7 +465,7 @@ async fn the_last_file_under_the_file_cap_is_kept() {
 #[tokio::test]
 async fn a_person_at_the_bytes_cap_is_refused_in_their_sentence() {
     let (w, c) = signed_in().await;
-    let (cid, _) = new_chat(&w, &c).await;
+    let cid = said_chat(&w, &c).await;
     let mib = 1 << 20;
     // The cap full: 200 MiB in twenty rows of ten.
     seed_files(&w, &cid, 20, 10 * mib, "b");
@@ -464,7 +483,8 @@ async fn a_person_at_the_bytes_cap_is_refused_in_their_sentence() {
     );
     // One row short of the cap: the last byte lands on it, and the byte
     // after it is over.
-    let (cid2, _) = new_chat(&w, &c).await;
+    let cid2 = said_chat(&w, &c).await;
+    assert_ne!(cid, cid2, "two chats, not the blank one twice");
     let d = w
         .call(
             Method::DELETE,
@@ -510,8 +530,9 @@ async fn a_person_at_the_bytes_cap_is_refused_in_their_sentence() {
 #[tokio::test]
 async fn removing_a_chat_frees_the_room() {
     let (w, c) = signed_in().await;
-    let (cid1, _) = new_chat(&w, &c).await;
-    let (cid2, _) = new_chat(&w, &c).await;
+    let cid1 = said_chat(&w, &c).await;
+    let cid2 = said_chat(&w, &c).await;
+    assert_ne!(cid1, cid2, "two chats, not the blank one twice");
     seed_files(&w, &cid1, 100, 1, "a");
     seed_files(&w, &cid2, 100, 1, "b");
     let path = format!("{F}/chats/{cid1}/files");
