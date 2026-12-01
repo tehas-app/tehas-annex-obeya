@@ -251,5 +251,7 @@ test("an unreadable search and a missing chat are the server's, once on the page
   assert.equal(NOT_HERE_HEADING, NOT_HERE.replace(/\.$/, ""), "the heading is the sentence without its period");
   assert.doesNotMatch(page("obeya-chat.render.js"), /This chat is not here/, "the chat view reads the copies, never writes them");
   assert.match(page("obeya-chat.render.js"), /NOT_HERE_HEADING :/, "the heading reads the heading copy");
-  assert.match(page("obeya-chat.render.js"), /\$\{NOT_HERE\}\. /, "the note reads the sentence copy");
+  assert.ok(NOT_HERE.endsWith("."), "the sentence carries its own period");
+  assert.doesNotMatch(page("obeya-chat.render.js"), /\$\{NOT_HERE\}\.\s/, "the note adds no second period after the sentence");
+  assert.match(page("obeya-chat.render.js"), /\$\{NOT_HERE\} <a href="\.\/"[\s\S]*Start a new chat<\/a>/, "the note renders the sentence, a space and the link, as main does");
 });

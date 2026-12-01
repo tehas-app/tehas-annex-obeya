@@ -276,7 +276,7 @@ export const mount = viewOn((props, ctx, host) => {
       onScroll=${(/** @type {Event} */ e) => { const s = /** @type {HTMLElement} */ (e.currentTarget); near = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>${() =>
       mode() === "loading" ? skeleton(4, "obeya-tall")
       : html`<div class="obeya-inner">${mode() === "hello" ? () => { const g = greeting(); return g ? hello(g) : null; }
-        : mode() === "missing" ? html`<div class="obeya-note">${NOT_HERE}. <a href="./" onClick=${(/** @type {Event} */ e) => { e.preventDefault(); emit("new-chat"); }}>Start a new chat</a></div>`
+        : mode() === "missing" ? html`<div class="obeya-note">${NOT_HERE} <a href="./" onClick=${(/** @type {Event} */ e) => { e.preventDefault(); emit("new-chat"); }}>Start a new chat</a></div>`
         : html`${() => { const u = draftUnread(); return u ? html`<div class="obeya-draft-unread">${u}</div>` : null; }}${lines}`}</div>`}</div>
     <p class="obeya-sr" id="obeya-said" aria-live="polite">${said}</p>
     <div class="obeya-thinking" id="obeya-thinking" hidden=${() => !m().busy}><span class="obeya-dots"><i></i><i></i><i></i></span>One moment</div>
