@@ -287,7 +287,6 @@ const CHAT_FORGOTTEN: &str =
 const HISTORY_FORGOTTEN: &str =
     "Your history is gone from search, but it could not be cleared. Try again soon.";
 pub const STALE: &str = "This chat changed in another window. It is shown as it is now.";
-const PINS_FULL: &str = "Five chats are pinned. Unpin one first.";
 
 /// The factory's tickets as Obeya last read them.
 #[derive(Clone, Debug)]

@@ -4,7 +4,7 @@ Date: 2026-11-25. Lane OB-24a of the beta plan. Read at main dbdb3d3.
 Each item below says whether it holds for 1.0 as it stands, or what
 changes and in which lane. What each frozen term is stays written once,
 in `docs/architecture.md` "Contract" (line 1430), and this page does
-not restate it. Part two (OB-24b), below, adds the tenth term, the
+not restate it. Part two (OB-24b), below, adds the eleventh term, the
 library paths tehas-e2e reads, industry's settled items and the beta's
 decisions. The beta's readiness report (OB-28) carries this statement
 as the beta's.
@@ -34,7 +34,7 @@ factory rc.1 is the obeya rc.2 lane (OB-8); until it lands Obeya's
 vendor pin stays beta.2, and the pin's page below says what holds at
 beta.4.
 
-## 1. Nine of the ten frozen terms
+## 1. Ten of the eleven frozen terms
 
 | Term | Statement |
 | --- | --- |
@@ -42,11 +42,12 @@ beta.4.
 | The gateway's wire | Stable. The address and key (`crates/adapters/src/gateway.rs:65`, `:92`) are industry's `gateway-route ANY /<pool>/v1/<path>` and `gateway-header authorization` (surface lines 725 and 722 at rc.1; the old pair of cites named them the other way round). Obeya reads 429 and 503 as busy (`gateway.rs:106`). The surface's `gateway-status` lines (727-732 at rc.1) list 503 and not 429. The beta's ask, to list 429 or say it is internal, is answered at rc.1: the 429 of a model pool with no free slot is the model server's answer, which the gateway passes through as it came, and the gateway's own answers are the gateway-status lines (`gateway-passthrough model-status`, surface line 724; industry `docs/contract.md:145` at rc.1, with industry's sample `tests/samples/gateway.429.json` beside `crates/gateway/src/proxy.rs:275`; IND-B76). Obeya's own sample of it stays (`crates/obeya/tests/gateway-answers/gateway.429.json`, recorded at industry f96d45dd). Nothing changes in Obeya. The ask is closed. |
 | `config.json` | Stable, with the owner's answer on OB-20: unknown keys stay refused (decided by the owner, 2026-11-25; plan 6a A3, line 734). Each table denies unknown keys (`Config`, `Obeya`, `Limits`, `WorkshopReach` and `Factory` in `crates/obeya/src/config.rs`). One change is decided and additive: OB-45, an industry `-alpha.N` in `industry_version` (the owner accepted it; plan 6a A7, line 738). It has landed: #261, merged at 7884699 (item 11). A second, a narrowing, came in v1.0.0-beta.5 (#362): an https `workshop.url` is refused with 78 (the Contract's `config.json` table). `is_version` takes `alpha`, `beta` and `rc` under one rule (`config.rs:170-192`), and the test that refused `1.0.0-alpha.1` now takes `2.0.0-alpha.1` (`crates/obeya/tests/it/config.rs:152-157`). |
 | The `tehas-obeya serve` command line and exit codes | Stable, with one additive change that has landed. The command line is unchanged (`crates/obeya/src/main.rs:46`), and 1, 64 and 78 stand (`main.rs:210`, `:217`, `:267`, `:410`). OB-21: the owner said yes to exit 0 on a graceful SIGTERM stop (plan line 985). PR #243 adds it, merged at dbdb3d3: `served` returns `ExitCode::SUCCESS` after the stop (`main.rs:244-253`), held by `a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0` (`crates/obeya/tests/it/serve.rs:419`). The Contract's exit-codes row says so (`docs/architecture.md:1565`). It is additive: 0 was in the Contract and is now reached. |
-| The bridge fragment | Stable. The route and handler are `crates/obeya/src/web.rs:767` and `:826-858`; the limits, 200 notes of 60 characters, `crates/core/src/bridge.rs:12-13`; `Fragment` and `fragment` at `:61` and `:88`. Industry lists `fragment.json` as public (industry `docs/contract.md:360` at rc.1). |
+| The bridge fragment | Stable. The route is the `bridge` arm of `App::handle` and the handler is `App::bridge` (`crates/obeya/src/web.rs`); the limits, 200 notes of 60 characters, `crates/core/src/bridge.rs:12-13`; `Fragment` and `fragment` at `:61` and `:88`. Industry lists `fragment.json` as public (industry `docs/contract.md:360` at rc.1). |
 | The stores' schema, with the stored JSON | Stable. The shared file is at version 1 and a person's at 3 (`crates/store/src/lib.rs:135-136`, the steps at `:141-161` for a person's file and `crates/store/src/shared.rs:23` for the shared one). A newer file is refused (`lib.rs:303-312`) with 78 (`crates/obeya/src/main.rs:210`). No beta lane changes the schema or the stored JSON: the rules forbid it. |
-| `GET /health` | Stable. `crates/obeya/src/web.rs:746`: 200, `text/plain; charset=utf-8`, `ok`. |
+| `GET /health` | Stable. The `health` arm of `App::handle` (`crates/obeya/src/web.rs`): 200, `text/plain; charset=utf-8`, `ok`. |
 | Industry's sign-in hand-off | Stable on Obeya's side: `signIn` at `crates/obeya/assets/obeya-signin.js:61-81` opens `<landing>/auth/frame` with `origin` and `challenge` (`:65`). On industry's side the route is promised: `route GET /auth/frame` is line 1153 of `api/surface-2.0.txt` at rc.1, and the contract lists it public from industry 2.0.0 (industry `docs/contract.md:147` at rc.1), landed by #1786 (IND-B76, item 10). Pages stay internal beside it (`docs/contract.md:146`). Nothing changes in Obeya. |
-| The page addresses | Stable. `crates/obeya/src/web.rs:747-765`: `/f/<f>` (a 308), `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>`. |
+| The page addresses | Stable. The `f` arms of `App::handle` (`crates/obeya/src/web.rs`), each page answered by `App::page`: `/f/<f>` (a 308), `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>`. |
+| The release assets | Stable. `scripts/pack-release.sh` packs the tarball and writes its hash, `scripts/sign-release.sh` signs each tarball, and `scripts/pack-release_test.sh` holds the names, the hash and the trusted comment: the gate (`.github/workflows/check.yml`) runs it, and the release workflow runs it before signing. `industry obeya create` downloads the three files of the tag its settings pin (`docs/releasing.md`). |
 
 ## 2. D31 to D34, against SPEC revision 4
 
@@ -231,7 +232,7 @@ The R4 and store chains no longer gate beta.1: they go on in a beta.N,
 add-only (plan 1138). "Conformant" in the grade applies at the final
 only.
 
-## 8. The tenth term, the library paths tehas-e2e reads
+## 8. The eleventh term, the library paths tehas-e2e reads
 
 | Term | Statement |
 | --- | --- |
