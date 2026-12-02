@@ -1186,7 +1186,8 @@ async fn a_filing_cut_off_after_industry_answered_files_the_draft_whole() {
     crate::gate::until(
         "industry heard the filing",
         || !w.industry.calls(&Ask::File).is_empty(),
-    );
+    )
+    .await;
     press.abort();
     assert!(
         press.await.unwrap_err().is_cancelled(),
@@ -1220,7 +1221,8 @@ async fn a_filing_key_is_released_when_its_caller_goes_away() {
     crate::gate::until(
         "industry heard the filing",
         || !w.industry.calls(&Ask::File).is_empty(),
-    );
+    )
+    .await;
     let second = w
         .call(
             Method::POST,
