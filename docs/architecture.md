@@ -362,7 +362,8 @@ only that way.
 - The beesknees26 theme and the logo and logotype come from the pinned
   tehas kit (A20, D23): tehas-factory's signed release, re-pinned to the
   signed beta kit v2.0.0-beta.1 (OB-35), then to v2.0.0-beta.2 for the
-  release candidate (2026-11-30, the same files), pulled again at tehas's
+  release candidate (2026-11-30, the same files), then to v2.0.0-rc.1 for
+  obeya rc.2 (2026-12-02, the same files), pulled again at tehas's
   beta if the kit moved. Obeya 1.0.0's kit: D23 (the owner, 2026-11-29).
   `scripts/tehas.py` pulls them and writes a manifest in the format
   `cargo xtask tehas pull` uses in tehas-industry (B2). Never edited by

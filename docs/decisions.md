@@ -13,8 +13,8 @@ assumptions, listed under "Assumed, for the owner to confirm" at the end.
   beside them; the owner took it out on 2026-11-20. The page title is
   "Tehas obeya". Obeya vendors the tehas files itself,
   by a pull step with a manifest, never by hand. Since OB-22 the pin is
-  tehas's signed tag, at the signed beta kit v2.0.0-beta.2 since 2026-11-30 (v2.0.0-beta.1
-  from OB-35),
+  tehas's signed tag, at the signed factory kit v2.0.0-rc.1 since 2026-12-02 (v2.0.0-beta.2
+  from 2026-11-30, v2.0.0-beta.1 from OB-35),
   and each beta takes tehas's newest signed tag (A20, D23; before OB-22,
   one unsigned commit of tehas's v2 branch). Obeya 1.0.0's kit: D23 (the
   owner, 2026-11-29).
