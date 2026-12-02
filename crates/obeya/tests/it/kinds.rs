@@ -25,6 +25,24 @@ fn the_page_assets_answer_as_build_rs_answered() {
 }
 
 #[test]
+fn the_plain_answer_says_the_same_bytes_as_the_txt_row() {
+    assert_eq!(obeya::kinds::PLAIN, "text/plain; charset=utf-8");
+    assert_eq!(page_kind("txt"), Some(obeya::kinds::PLAIN));
+}
+
+#[test]
+fn the_shell_asks_the_table_which_kinds_are_scripts_and_styles() {
+    assert!(obeya::kinds::is_script("text/javascript; charset=utf-8"));
+    assert!(!obeya::kinds::is_script("text/css; charset=utf-8"));
+    assert!(!obeya::kinds::is_script("text/plain; charset=utf-8"));
+    assert!(!obeya::kinds::is_script(""));
+    assert!(obeya::kinds::is_style("text/css; charset=utf-8"));
+    assert!(!obeya::kinds::is_style("text/javascript; charset=utf-8"));
+    // A prefix is not an answer of the table: the shell matches whole.
+    assert!(!obeya::kinds::is_style("text/css"));
+}
+
+#[test]
 fn the_live_reads_answer_as_assets_rs_answered() {
     assert_eq!(live_kind("js"), Some("text/javascript; charset=utf-8"));
     assert_eq!(live_kind("css"), Some("text/css; charset=utf-8"));

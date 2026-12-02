@@ -690,11 +690,7 @@ fn sign_in() -> Response<Out> {
 }
 
 fn not_found() -> Response<Out> {
-    reply(
-        StatusCode::NOT_FOUND,
-        "text/plain; charset=utf-8",
-        "Not found.\n",
-    )
+    reply(StatusCode::NOT_FOUND, crate::kinds::PLAIN, "Not found.\n")
 }
 
 /// An upload's body, read frame by frame within `max` and within its
@@ -1101,13 +1097,9 @@ impl App {
         // `api::route` after the person and standing have answered (audit
         // F3), to the cap of its route (`api::body_max`).
         let r = match (&method, s.as_slice()) {
-            (&Method::GET, ["health"]) => reply(StatusCode::OK, "text/plain; charset=utf-8", "ok"),
+            (&Method::GET, ["health"]) => reply(StatusCode::OK, crate::kinds::PLAIN, "ok"),
             (&Method::GET, ["f", f]) if self.config.factories.contains_key(*f) => {
-                let mut r = reply(
-                    StatusCode::PERMANENT_REDIRECT,
-                    "text/plain; charset=utf-8",
-                    "",
-                );
+                let mut r = reply(StatusCode::PERMANENT_REDIRECT, crate::kinds::PLAIN, "");
                 if let Ok(v) = HeaderValue::from_str(&decide::refs::page_base(f)) {
                     r.headers_mut().insert(header::LOCATION, v);
                 }
