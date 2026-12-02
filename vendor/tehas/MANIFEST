@@ -2,9 +2,9 @@
 # `scripts/tehas.py pull <tag>`. Never edit this folder by hand:
 # run the step with the new tag. `scripts/tehas.py check --again`
 # pulls the tag again and compares.
-tag v2.0.0-rc.1
-commit 3bf8d5425d3c3ef60921c1de1ca55b2f6467aedc
-release tehas-v2.0.0-rc.1-linux-x86_64.tar.gz 820df97843e9b44a73c6e8988103b5450f1c88ee0334637c6fc1bff4ffbb3ca5
+tag v2.0.0
+commit 38037ee7aadc5cba82b849111c52dabb1923e5ca
+release tehas-v2.0.0-linux-x86_64.tar.gz 283c524161a7449df321c1705d4d18a28781b02bd001ac61082b1e634a87f345
 file d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd host/fun/IBMPlex-OFL.txt
 file 08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7 host/fun/IBMPlexMono-400.woff2
 file 01d285447409c8a588692162439a038b8cbd7871309ee20267b0d2d91c6e8e22 host/fun/IBMPlexMono-500.woff2
