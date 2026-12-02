@@ -186,8 +186,8 @@ only; industry's names are mapped before the prompt is built.
 | retry | Try again | | |
 | plan | Ask for a blueprint | | |
 | refine | Refine | | |
-| move | Move to 0.9 (the release's name) | | |
-| answer | the question's option, as the factory gave it | | the question |
+| move | Move to 0.9 (the release's name) | the release's name | |
+| answer | the question's option, as the factory gave it | the chosen word | the question |
 | reply | Send to the planner | the person's own words | the words, as a line above the button |
 | ask again | Ask the planner again | fixed words | what the last turn left unfinished |
 | take proposals | Take the planner's proposals | fixed words | the proposals, as a list above the button |
