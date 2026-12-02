@@ -8,10 +8,9 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use http_body_util::BodyExt as _;
 use hyper::{Response, StatusCode};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, MissedTickBehavior};
 
@@ -687,6 +686,37 @@ pub(super) fn with_stage(
     PageView { doc }
 }
 
+/// A refusal `press_sent` hands back: the answer to the person, and the
+/// one sentence its body says, kept typed so the record never reparses
+/// what was already written.
+struct Refusal {
+    response: Response<Out>,
+    refused: Refused,
+}
+
+/// A refusal that only says why: the body it writes, and the same
+/// sentence for the record.
+fn refusal(status: StatusCode, why: &str) -> Refusal {
+    Refusal {
+        response: error(status, why),
+        refused: Refused::of_sentence(why),
+    }
+}
+
+/// What `App::down` answers, with the sentence its body says for the
+/// record.
+fn down_refusal(app: &App, who: &Who, d: Down) -> Refusal {
+    let why = match d {
+        Down::SignIn => obeya_core::plain::SIGN_IN,
+        Down::Unreachable | Down::Unheard => super::DOWN,
+        Down::NotReader => super::NO_READ,
+    };
+    Refusal {
+        response: app.down(who, d),
+        refused: Refused::of_sentence(why),
+    }
+}
+
 /// A person's press on ticket `n`, made now through industry's own press
 /// route, in a task of its own so a closed page cannot cut it short. The
 /// sentence said, and the ticket's view after it.
@@ -700,26 +730,16 @@ pub(super) async fn press(
 ) -> Result<Done, Response<Out>> {
     let r = press_sent(app, who, factory, n, act, here).await;
     if !app.experimental() {
-        return r;
+        return r.map_err(|r| r.response);
     }
     // The press as sent and what came of it, for the debug output (D17).
     let (answer, refused, back) = match r {
         Ok(ok) => ("accepted".to_owned(), None, Ok(ok)),
-        Err(refused) => {
-            let (parts, body) = refused.into_parts();
-            let bytes = body
-                .collect()
-                .await
-                .map(|b| b.to_bytes())
-                .unwrap_or_default();
-            let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
-            (
-                format!("refused ({})", parts.status.as_u16()),
-                said.get("error")
-                    .and_then(|e| Refused::of_json(e.to_string())),
-                Err(Response::from_parts(parts, super::body(bytes))),
-            )
-        }
+        Err(r) => (
+            format!("refused ({})", r.response.status().as_u16()),
+            Some(r.refused),
+            Err(r.response),
+        ),
     };
     let about = ticket_chat(app, &who.login, factory, n);
     if let Some(cid) = here.map(str::to_owned).or(about) {
@@ -742,9 +762,9 @@ async fn press_sent(
     n: u64,
     act: &PressAsk,
     here: Option<&str>,
-) -> Result<Done, Response<Out>> {
+) -> Result<Done, Refusal> {
     let Some(press_kind) = act.kind else {
-        return Err(error(StatusCode::BAD_REQUEST, NOT_A_PRESS));
+        return Err(refusal(StatusCode::BAD_REQUEST, NOT_A_PRESS));
     };
     // A reply carries the person's words, and only them, and the adapter
     // writes its body; an answer goes by its word, read below (D26); any
@@ -756,13 +776,11 @@ async fn press_sent(
     let press = match press_kind {
         PressKind::Reply => {
             let Some(text) = act.text.as_deref().and_then(decide::blueprint::reply_of) else {
-                return Err(error(
-                    StatusCode::BAD_REQUEST,
-                    &format!(
-                        "A reply to the planner is 1 to {} characters.",
-                        decide::blueprint::REPLY_MAX
-                    ),
-                ));
+                let why = format!(
+                    "A reply to the planner is 1 to {} characters.",
+                    decide::blueprint::REPLY_MAX
+                );
+                return Err(refusal(StatusCode::BAD_REQUEST, &why));
             };
             Some(Press::Reply { text })
         }
@@ -782,18 +800,17 @@ async fn press_sent(
             .tickets_fresh(factory, &who.industry, decide::limits::TICKETS_FRESH_MS)
             .await
     {
-        return Err(app.down(who, d));
+        return Err(down_refusal(app, who, d));
     }
     if frozen_press {
         match app.ticket(factory, n) {
             Some(t) if t.frozen => {
-                return Err(error(
-                    StatusCode::CONFLICT,
-                    &format!(
-                        "#{n} is frozen while {}. Work in progress is never pulled from the production line.",
-                        decide::state::frozen_while(&t.kind)
-                    ),
-                ));
+                let why = format!(
+                    "#{n} is frozen while {}. {}",
+                    decide::state::frozen_while(&t.kind),
+                    decide::frozen::NEVER_PULLED
+                );
+                return Err(refusal(StatusCode::CONFLICT, &why));
             }
             // A ticket the fresh list lacks, or one the factory could not
             // read, has no knowable frozen state: the hold fails closed
@@ -823,7 +840,7 @@ async fn press_sent(
     // be read is no answer.
     let answer = task
         .await
-        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?
+        .map_err(|_| refusal(StatusCode::BAD_GATEWAY, super::DOWN))?
         .map_err(|f| match f {
             f if answering => answer_refused(app, who, factory, n, f),
             f => press_refused(app, who, f),
@@ -862,6 +879,9 @@ async fn press_sent(
 const NOT_OFFERED: &str = "That answer is not one the question offers now.";
 /// What an answer industry would not take as a press is refused with.
 const NOT_SENT: &str = "That answer could not be sent.";
+/// What the two text routes refuse with when the text cannot be changed
+/// now, where the factory gave no words of its own.
+const TEXT_NOT_NOW: &str = "The ticket's text cannot be changed now.";
 /// What an answer says when the factory did not say in time whether it
 /// has it, or the connection was lost after it went out (D26).
 const MAY_BE_SENT: &str = "The factory did not say in time whether it has the answer. The ticket shows it on its next look.";
@@ -875,25 +895,25 @@ async fn answer_press(
     factory: &str,
     n: u64,
     label: Option<&str>,
-) -> Result<Press, Response<Out>> {
+) -> Result<Press, Refusal> {
     let on = On {
         session: &who.industry,
         factory,
     };
     let view = match app.industry.ticket(on, n).await.and_then(Ticket::read) {
         Ok(v) => v.read,
-        Err(Fail::Down(d)) => return Err(app.down(who, d)),
+        Err(Fail::Down(d)) => return Err(down_refusal(app, who, d)),
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
-            return Err(error(
+            return Err(refusal(
                 StatusCode::NOT_FOUND,
                 decide::text::NO_SUCH_OPEN_TICKET,
             ));
         }
-        Err(_) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
+        Err(_) => return Err(refusal(StatusCode::BAD_GATEWAY, super::DOWN)),
     };
     let choice = label.and_then(|l| view.question.as_ref()?.choice_of(l));
     let Some(choice) = choice else {
-        return Err(error(StatusCode::CONFLICT, NOT_OFFERED));
+        return Err(refusal(StatusCode::CONFLICT, NOT_OFFERED));
     };
     Ok(Press::Answer(AnswerAsk {
         choice,
@@ -905,18 +925,18 @@ async fn answer_press(
 /// did not say in time, or the connection was lost after the answer went
 /// out, it may be recorded: no note and no waiting line, the ticket's pages
 /// read it again, and nothing says to try again.
-fn answer_refused(app: &App, who: &Who, factory: &str, n: u64, f: Fail) -> Response<Out> {
+fn answer_refused(app: &App, who: &Who, factory: &str, n: u64, f: Fail) -> Refusal {
     match f {
         Fail::Down(Down::Unheard) => may_be_sent(app, factory, n),
         Fail::Refused(r) if r.why == Why::Late => may_be_sent(app, factory, n),
-        Fail::Refused(r) if r.why == Why::Invalid => error(StatusCode::CONFLICT, NOT_SENT),
+        Fail::Refused(r) if r.why == Why::Invalid => refusal(StatusCode::CONFLICT, NOT_SENT),
         f => press_refused(app, who, f),
     }
 }
 
-fn may_be_sent(app: &App, factory: &str, n: u64) -> Response<Out> {
+fn may_be_sent(app: &App, factory: &str, n: u64) -> Refusal {
     ticket_changed(app, factory, n);
-    error(StatusCode::GATEWAY_TIMEOUT, MAY_BE_SENT)
+    refusal(StatusCode::GATEWAY_TIMEOUT, MAY_BE_SENT)
 }
 
 /// Tells the factory's pages that ticket `n` may have changed.
@@ -952,7 +972,7 @@ pub(super) async fn close(
     let closed = task
         .await
         .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?
-        .map_err(|f| press_refused(app, who, f))?;
+        .map_err(|f| press_refused(app, who, f).response)?;
     pressed(
         app,
         who,
@@ -971,43 +991,39 @@ pub(super) async fn close(
 }
 
 /// Industry's no to a press or a close, in its words where it gave them.
-fn press_refused(app: &App, who: &Who, f: Fail) -> Response<Out> {
+fn press_refused(app: &App, who: &Who, f: Fail) -> Refusal {
     match f {
-        Fail::Down(d) => app.down(who, d),
+        Fail::Down(d) => down_refusal(app, who, d),
         Fail::Refused(r) => match r.why {
-            Why::Invalid | Why::Forbidden | Why::Conflict => error(
-                StatusCode::CONFLICT,
-                &r.sentence_or("That press is not allowed now."),
-            ),
-            Why::Missing => error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
-            _ => error(StatusCode::BAD_GATEWAY, super::DOWN),
+            Why::Invalid | Why::Forbidden | Why::Conflict => {
+                let why = r.sentence_or("That press is not allowed now.");
+                refusal(StatusCode::CONFLICT, &why)
+            }
+            Why::Missing => refusal(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
+            _ => refusal(StatusCode::BAD_GATEWAY, super::DOWN),
         },
-        Fail::Unreadable => error(StatusCode::BAD_GATEWAY, super::DOWN),
+        Fail::Unreadable => refusal(StatusCode::BAD_GATEWAY, super::DOWN),
     }
 }
 
 /// The frozen gate's no when the fresh list does not hold the ticket: its
 /// frozen state cannot be read, so nothing a frozen ticket refuses runs
 /// (#440).
-fn frozen_state_missing(n: u64) -> Response<Out> {
-    error(
-        StatusCode::CONFLICT,
-        &format!(
-            "#{n} is not in the factory's list of open tickets, so Obeya cannot tell whether it is frozen."
-        ),
-    )
+fn frozen_state_missing(n: u64) -> Refusal {
+    let why = format!(
+        "#{n} is not in the factory's list of open tickets, so Obeya cannot tell whether it is frozen."
+    );
+    refusal(StatusCode::CONFLICT, &why)
 }
 
 /// The frozen gate's no when the factory could not read the ticket on its
 /// list: its state shown is last known, not current, so the gate fails
 /// closed (#440).
-fn frozen_state_unread(n: u64) -> Response<Out> {
-    error(
-        StatusCode::CONFLICT,
-        &format!(
-            "#{n}'s state could not be read just now, so Obeya cannot tell whether it is frozen."
-        ),
-    )
+fn frozen_state_unread(n: u64) -> Refusal {
+    let why = format!(
+        "#{n}'s state could not be read just now, so Obeya cannot tell whether it is frozen."
+    );
+    refusal(StatusCode::CONFLICT, &why)
 }
 
 /// What follows a press industry took: the note `said`, with its `data`,
@@ -1080,7 +1096,7 @@ async fn add_text(
     // has no knowable frozen state: the gate fails closed rather than
     // let the text through on an unknown (#440).
     let Some(t) = app.ticket(factory, n) else {
-        return Err(frozen_state_missing(n));
+        return Err(frozen_state_missing(n).response);
     };
     if t.frozen {
         return Err(error(
@@ -1089,7 +1105,7 @@ async fn add_text(
         ));
     }
     if t.unread {
-        return Err(frozen_state_unread(n));
+        return Err(frozen_state_unread(n).response);
     }
     // The planner does not read the text again during its session (D16).
     if decide::state::blueprint_open(&t.kind) {
@@ -1111,22 +1127,12 @@ async fn add_text(
         .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
     match added {
         Ok(_) => {}
-        Err(Fail::Down(d)) => return Err(app.down(who, d)),
-        Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Forbidden | Why::Conflict) => {
-            return Err(error(
-                StatusCode::CONFLICT,
-                &r.sentence_or("The ticket's text cannot be changed now."),
-            ));
-        }
-        Err(Fail::Refused(r)) if r.why == Why::Missing => {
-            return Err(error(
-                StatusCode::NOT_FOUND,
-                decide::text::NO_SUCH_OPEN_TICKET,
-            ));
-        }
-        Err(Fail::Refused(_) | Fail::Unreadable) => {
+        // A size refusal reads as out of reach here, as it always has;
+        // the rest of industry's no goes to the one answer.
+        Err(Fail::Refused(r)) if r.why == Why::TooLarge => {
             return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
         }
+        Err(f) => return Err(app.failed(who, f, TEXT_NOT_NOW)),
     }
     let said = format!("@{} added a point to #{n}'s text", who.login);
     let mut chats = vec![cid.to_owned()];
@@ -1181,7 +1187,7 @@ async fn change_text(
     // has no knowable frozen state: the gate fails closed rather than
     // let the text through on an unknown (#440).
     let Some(t) = app.ticket(factory, n) else {
-        return Err(frozen_state_missing(n));
+        return Err(frozen_state_missing(n).response);
     };
     if t.frozen {
         return Err(error(
@@ -1190,7 +1196,7 @@ async fn change_text(
         ));
     }
     if t.unread {
-        return Err(frozen_state_unread(n));
+        return Err(frozen_state_unread(n).response);
     }
     // The planner does not read the text again during its session (D16).
     if decide::state::blueprint_open(&t.kind) {
@@ -1240,25 +1246,15 @@ async fn change_text(
         .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
     match changed {
         Ok(_) => {}
-        Err(Fail::Down(d)) => return Err(app.down(who, d)),
         Err(Fail::Refused(r)) if r.why == Why::Forbidden => {
             return Err(error(StatusCode::FORBIDDEN, &decide::text::not_yours(n)));
         }
-        Err(Fail::Refused(r)) if matches!(r.why, Why::Invalid | Why::Conflict) => {
-            return Err(error(
-                StatusCode::CONFLICT,
-                &r.sentence_or("The ticket's text cannot be changed now."),
-            ));
-        }
-        Err(Fail::Refused(r)) if r.why == Why::Missing => {
-            return Err(error(
-                StatusCode::NOT_FOUND,
-                decide::text::NO_SUCH_OPEN_TICKET,
-            ));
-        }
-        Err(Fail::Refused(_) | Fail::Unreadable) => {
+        // A size refusal reads as out of reach here, as it always has;
+        // the rest of industry's no goes to the one answer.
+        Err(Fail::Refused(r)) if r.why == Why::TooLarge => {
             return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
         }
+        Err(f) => return Err(app.failed(who, f, TEXT_NOT_NOW)),
     }
     mark(EditState::Made);
     let said = format!("@{} changed #{n}'s text", who.login);

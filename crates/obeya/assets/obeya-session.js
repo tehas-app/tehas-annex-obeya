@@ -2,7 +2,7 @@
 // dialog, read a piece at a time through industry. It opens on the latest
 // piece and follows the end while the work runs, until the person scrolls
 // up. Text only: it is never read as markup. Loaded on first use.
-import { DOWN } from "./obeya-text.js";
+import { DOWN, NEVER_PULLED } from "./obeya-text.js";
 /** @import { Page, SessionPiece } from "./obeya-types" */
 
 /** How often a live session is read again, in ms. */
@@ -39,7 +39,7 @@ export function openSession(P, n) {
   const log = el(d, "pre", "obeya-session-log");
   log.setAttribute("aria-busy", "true");
   log.tabIndex = 0;
-  dlg.append(head, log, el(d, "p", "obeya-pv-note", "Work in progress is never pulled from the production line. This view only reads it."));
+  dlg.append(head, log, el(d, "p", "obeya-pv-note", NEVER_PULLED + " This view only reads it."));
   d.body.append(dlg);
 
   let next = /** @type {number | null} */ (null), run = "", follow = true, open = true, timer = 0;

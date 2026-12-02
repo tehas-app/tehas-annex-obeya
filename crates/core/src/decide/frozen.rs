@@ -12,6 +12,10 @@ pub const ESTIMATE_PAST_MAX: usize = 10;
 /// What a frozen ticket's chat keeps saying.
 pub const FROZEN_CANNOT: &str =
     "It cannot be paused or pulled from the production line until the work is done.";
+/// Why frozen work stays where it is, said at the refusal, the fixture,
+/// the session view and the helper's prompt. One owner; held equal by
+/// `assets/test/words.test.mjs` (A13).
+pub const NEVER_PULLED: &str = "Work in progress is never pulled from the production line.";
 
 /// How long the work on a frozen ticket takes yet, at the least (D6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

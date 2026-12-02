@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CHANGE, CLOSE_AS, NAME_RULE, NEEDS_DUPLICATE, NOT_HERE, NOT_HERE_HEADING, NOTHING_NEEDS, PRESS, SEARCH_UNREAD, STAGES } from "../obeya-text.js";
+import { CHANGE, CLOSE_AS, NAME_RULE, NEEDS_DUPLICATE, NEVER_PULLED, NOT_HERE, NOT_HERE_HEADING, NOTHING_NEEDS, PRESS, SEARCH_UNREAD, STAGES } from "../obeya-text.js";
 import { CHAT_ID, STAGE_IDS, parse } from "../obeya-route.js";
 import { FIRST, rest } from "../obeya-fit.js";
 import { render } from "../obeya-markdown.js";
@@ -48,6 +48,7 @@ const webApi = source("src/web/api.rs");
 const webFile = source("src/web.rs");
 const sentFixture = source("src/fixture/sent.rs");
 const worldFixture = source("src/fixture/world.rs");
+const stateFixture = source("src/fixture/state.rs");
 
 test("the stage words are decide::state::Stage::WORDS, in order", () => {
   const rust = words(one(state, /const WORDS: \[&'static str; 7\] =\s*(\[[^\]]*\])/, "Stage::WORDS")[1]);
@@ -221,6 +222,17 @@ test("the duplicate's refusal is decide::closing::NEEDS_DUPLICATE, once on the p
   assert.match(worldFixture, /refused\(409, decide::closing::NEEDS_DUPLICATE\)/, "the fixture refuses with the owning const");
   assert.doesNotMatch(page("obeya-acts.render.js"), /Name the ticket it duplicates\./, "the dialog reads the copy, never writes it");
   assert.match(page("obeya-acts.render.js"), /of == null \? NEEDS_DUPLICATE :/, "the dialog sets it from the copy");
+});
+
+test("the frozen hold is decide::frozen::NEVER_PULLED, once on the page", () => {
+  const frozen = source("../core/src/decide/frozen.rs");
+  assert.equal(NEVER_PULLED, rustString(frozen, "NEVER_PULLED"));
+  assert.match(source("src/web/chat.rs"), /decide::frozen::NEVER_PULLED/, "the press refuses with the owning const");
+  assert.match(worldFixture, /refused\(409, decide::frozen::NEVER_PULLED\)/, "the fixture refuses with the owning const");
+  assert.match(stateFixture, /then_some\(decide::frozen::NEVER_PULLED\)/, "the fixture's hold says it from the const");
+  assert.doesNotMatch(page("obeya-session.js"), /Work in progress is never pulled from the production line\./, "the session view reads the copy, never writes it");
+  assert.match(page("obeya-session.js"), /NEVER_PULLED \+ " This view only reads it\."/ , "the session view composes the copy");
+  assert.ok(source("src/system-ticket.md").includes(NEVER_PULLED), "the prompt says the one sentence");
 });
 
 test("the skills answer names its API and chat once", () => {

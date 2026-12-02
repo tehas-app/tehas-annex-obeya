@@ -42,7 +42,7 @@ use obeya_core::asks::{
 use obeya_core::bridge;
 use obeya_core::decide::standing::{Heard, Shut};
 use obeya_core::decide::{self, tickets::Ticket};
-use obeya_core::outcomes::{Down, Fail};
+use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::{Industry, On, Stream};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
@@ -64,7 +64,7 @@ struct Cut {
 fn streams(r: &Response<Out>) -> bool {
     r.headers()
         .get(header::CONTENT_TYPE)
-        .is_some_and(|v| v.as_bytes() == b"text/event-stream")
+        .is_some_and(|v| v.as_bytes() == crate::kinds::STREAM.as_bytes())
 }
 
 impl Cut {
@@ -619,7 +619,7 @@ fn reply(status: StatusCode, kind: &'static str, b: impl Into<Bytes>) -> Respons
 
 fn json_reply<T: serde::Serialize + ?Sized>(status: StatusCode, v: &T) -> Response<Out> {
     match serde_json::to_string(v) {
-        Ok(text) => reply(status, "application/json", text),
+        Ok(text) => reply(status, crate::kinds::JSON, text),
         // Not seen: what Obeya answers is JSON already, or plain fields.
         // Half an answer is never sent.
         Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, WENT_WRONG),
@@ -631,7 +631,50 @@ fn ok<T: serde::Serialize + ?Sized>(v: &T) -> Response<Out> {
 }
 
 fn error(status: StatusCode, why: &str) -> Response<Out> {
-    json_reply(status, &json!({"error": why}))
+    json_reply(status, &Said::why(why))
+}
+
+/// What a refusal answers: its `error`, and only the extra keys that say
+/// something. Every refusal body is built from here, so each key is
+/// written once (#427).
+#[derive(serde::Serialize)]
+struct Said {
+    error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stale: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign_in: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    planned: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ask: Option<SaidAsk>,
+}
+
+/// The open ask a refusal hands the page, so the person can answer it
+/// where they stand.
+#[derive(serde::Serialize)]
+struct SaidAsk {
+    question: String,
+    options: Vec<String>,
+}
+
+impl Said {
+    /// A refusal that only says why.
+    fn why(error: impl Into<String>) -> Said {
+        Said {
+            error: error.into(),
+            stale: None,
+            version: None,
+            limit: None,
+            sign_in: None,
+            planned: None,
+            ask: None,
+        }
+    }
 }
 
 /// A store that cannot be read: a failure the page shows, never
@@ -641,10 +684,9 @@ fn store_failed() -> Response<Out> {
 }
 
 fn sign_in() -> Response<Out> {
-    json_reply(
-        StatusCode::UNAUTHORIZED,
-        &json!({"error": SIGN_IN, "sign_in": true}),
-    )
+    let mut said = Said::why(SIGN_IN);
+    said.sign_in = Some(true);
+    json_reply(StatusCode::UNAUTHORIZED, &said)
 }
 
 fn not_found() -> Response<Out> {
@@ -953,14 +995,16 @@ impl App {
         // The whole refusal for a connection past the cap, ready to write
         // once what was asked is read, within its short time (`refuse`).
         let refusal: Bytes = {
-            let said = json!({"error": TOO_MANY}).to_string();
+            let said =
+                serde_json::to_string(&Said::why(TOO_MANY)).unwrap_or_else(|_| "{}".to_owned());
             format!(
                 "HTTP/1.1 503 Service Unavailable\r\n\
-                 content-type: application/json\r\n\
+                 content-type: {}\r\n\
                  content-length: {}\r\n\
                  cache-control: no-store\r\n\
                  x-content-type-options: nosniff\r\n\
                  connection: close\r\n\r\n{said}",
+                crate::kinds::JSON,
                 said.len()
             )
             .into_bytes()
@@ -1213,7 +1257,7 @@ impl App {
              font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
              form-action 'self'; frame-src http: https:; frame-ancestors {ancestors}"
         );
-        let mut r = reply(StatusCode::OK, "text/html; charset=utf-8", html);
+        let mut r = reply(StatusCode::OK, crate::kinds::HTML, html);
         if let Ok(v) = HeaderValue::from_str(&policy) {
             r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
         }
@@ -1381,6 +1425,26 @@ impl App {
         }
     }
 
+    /// Industry's no, in the one answer (#428): out of reach reads as
+    /// down, and a refusal as a conflict that says why in its own words,
+    /// or `when_silent` when it said none. A size refusal is a conflict
+    /// too: trying again would not change it. Only what industry did not
+    /// answer at all reads as its being out of reach. Handlers keep just
+    /// the arms they mean differently.
+    pub(crate) fn failed(&self, who: &Who, f: Fail, when_silent: &str) -> Response<Out> {
+        match f {
+            Fail::Down(d) => self.down(who, d),
+            Fail::Unreadable => error(StatusCode::BAD_GATEWAY, DOWN),
+            Fail::Refused(r) => match r.why {
+                Why::Missing => error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
+                Why::Invalid | Why::Forbidden | Why::Conflict | Why::TooLarge => {
+                    error(StatusCode::CONFLICT, &r.sentence_or(when_silent))
+                }
+                _ => error(StatusCode::BAD_GATEWAY, DOWN),
+            },
+        }
+    }
+
     /// A live industry session of `login`, for work in the background.
     pub(crate) fn session_of(&self, login: &str) -> Option<String> {
         if self.fixture.is_some() {
@@ -1421,6 +1485,21 @@ impl App {
             .unwrap_or_else(|e| e.into_inner())
             .get(factory)
             .and_then(|c| c.list.iter().find(|t| t.n == n).cloned())
+    }
+
+    /// Whether ticket `n` is frozen, read now rather than guessed from an
+    /// old list: the factory is asked fresh, so a hold never runs on a
+    /// stale or empty cache. A factory that cannot answer now answers
+    /// `Down`; a ticket that is not in the read is not frozen.
+    pub(crate) async fn frozen_now(
+        self: &Arc<Self>,
+        factory: &str,
+        session: &str,
+        n: u64,
+    ) -> Result<bool, Down> {
+        self.tickets_fresh(factory, session, decide::limits::TICKETS_FRESH_MS)
+            .await?;
+        Ok(self.ticket(factory, n).is_some_and(|t| t.frozen))
     }
 
     /// The planning plus production seconds of the factory's last finished
@@ -2072,7 +2151,7 @@ fn page_said(status: StatusCode, why: &str) -> Response<Out> {
          <body><p>{}</p></body></html>",
         crate::html::escape(why)
     );
-    let mut r = reply(status, "text/html; charset=utf-8", html);
+    let mut r = reply(status, crate::kinds::HTML, html);
     r.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),

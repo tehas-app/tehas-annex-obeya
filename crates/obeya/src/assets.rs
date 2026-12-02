@@ -263,7 +263,7 @@ mod tests {
         let a = Asset {
             path: "obeya.html",
             hashed: None,
-            kind: "text/html; charset=utf-8",
+            kind: crate::kinds::HTML,
             bytes: b"<p>built</p>",
             source,
         };

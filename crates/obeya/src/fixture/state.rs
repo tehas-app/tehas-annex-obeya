@@ -1010,8 +1010,7 @@ impl State {
             _ => {}
         }
         if !i.epic && i.state != "ship" && closed.is_none() {
-            let why =
-                frozen.then_some("Work in progress is never pulled from the production line.");
+            let why = frozen.then_some(decide::frozen::NEVER_PULLED);
             if self.held.contains_key(&n) {
                 actions.push(rule(PressKind::Release, "Lift the hold", !frozen, why));
             } else {

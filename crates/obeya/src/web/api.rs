@@ -30,7 +30,7 @@ use obeya_core::asks::{
 };
 use obeya_core::decide;
 use obeya_core::decide::releases::{Slot, Write};
-use obeya_core::outcomes::{Down, Fail, Refusal, Why};
+use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::On;
 use obeya_port::store::{
     Anchors, Chat, ChatKind, Claim, Command, Draft, File, Filed, Holding, Line, LineData, Record,
@@ -54,15 +54,27 @@ fn not_here() -> R {
 }
 
 fn stale(version: u32) -> R {
-    json_reply(
-        StatusCode::CONFLICT,
-        &json!({"error": super::STALE, "stale": true, "version": version}),
-    )
+    let mut said = super::Said::why(super::STALE);
+    said.stale = Some(true);
+    said.version = Some(version);
+    json_reply(StatusCode::CONFLICT, &said)
 }
 
 /// What a request whose body does not read as its route's says, where the
 /// route has no sentence of its own.
 const NOT_READ: &str = "The request does not read as the page sends it.";
+/// What both JSON routes say about a body that does not read as an object.
+const NOT_JSON: &str = "The request must be a JSON object.";
+/// What the file routes say about a name that is not plain.
+const FILE_PLAIN: &str = "A file needs a plain name.";
+/// What the report route says when the output was not given, or is blank.
+const NO_OUTPUT: &str = "The debug output is missing.";
+/// What the filing route says when industry will not file, and gave no
+/// words of its own.
+const NOT_FILED: &str = "The issue could not be filed.";
+/// What the two command routes say when no command of the person's bears
+/// that name.
+const NO_COMMAND: &str = "There is no command of yours by that name.";
 
 /// The body read as the route's request `T`; one that does not read is
 /// refused with `why`.
@@ -135,7 +147,7 @@ where
             Err(r) => return r,
         };
         let Some(body) = Body::of(&raw) else {
-            return bad("The request must be a JSON object.");
+            return bad(NOT_JSON);
         };
         return session(app, &body).await;
     }
@@ -182,7 +194,7 @@ where
         (who, st)
     };
     let Some(body) = Body::of(&raw) else {
-        return bad("The request must be a JSON object.");
+        return bad(NOT_JSON);
     };
     match (method, s.as_slice()) {
         (&Method::GET, ["me"]) => ok(&json!({"login": who.login})),
@@ -363,10 +375,11 @@ async fn factory(
             // A factory that plans no releases, its milestones kept by hand or
             // none at all: the page reads it as an empty plan, not as a
             // factory it cannot reach.
-            Ok(Board::NotPlanned { said }) => json_reply(
-                StatusCode::NOT_FOUND,
-                &json!({"error": said, "planned": false}),
-            ),
+            Ok(Board::NotPlanned { said }) => {
+                let mut body = super::Said::why(said);
+                body.planned = Some(false);
+                json_reply(StatusCode::NOT_FOUND, &body)
+            }
             Err(e) => releases_reply::<ReleasesAnswer>(app, who, Err(e)),
         },
         (&Method::POST, ["releases", "plan"]) => {
@@ -522,10 +535,12 @@ fn releases_reply<T>(app: &App, who: &Who, r: Result<Answered<T>, Fail>) -> R {
             ok(&a.doc)
         }
         Err(Fail::Refused(r)) => match r.why {
-            Why::Conflict => json_reply(
-                StatusCode::CONFLICT,
-                &json!({"error": r.sentence_or("The releases changed. Read them again."), "stale": true}),
-            ),
+            Why::Conflict => {
+                let mut said =
+                    super::Said::why(r.sentence_or("The releases changed. Read them again."));
+                said.stale = Some(true);
+                json_reply(StatusCode::CONFLICT, &said)
+            }
             Why::Missing => error(StatusCode::NOT_FOUND, super::NO_OBEYA),
             Why::Invalid => bad(&r.sentence_or("That is not allowed.")),
             Why::Forbidden => error(
@@ -842,10 +857,11 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     };
     // Whether the ticket is frozen is read, not guessed from an empty cache:
     // a factory that cannot answer now answers DOWN, so the turn never sees
-    // a stale or empty view of it.
+    // a stale or empty view of it. The words go through frozen or not, to
+    // be kept for later (D16): the frozen answer itself is ignored.
     if c.kind == ChatKind::Ticket
         && let Err(d) = app
-            .tickets_fresh(f, &who.industry, decide::limits::TICKETS_FRESH_MS)
+            .frozen_now(f, &who.industry, c.ticket.unwrap_or_default())
             .await
     {
         return app.down(who, d);
@@ -877,7 +893,9 @@ async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
             | decide::limits::Refusal::Files => StatusCode::BAD_REQUEST,
             _ => StatusCode::TOO_MANY_REQUESTS,
         };
-        return json_reply(status, &json!({"error": r.text(), "limit": limit_word(r)}));
+        let mut said = super::Said::why(r.text());
+        said.limit = Some(limit_word(r).to_owned());
+        return json_reply(status, &said);
     }
     // The files are read before the version moves, so a failure leaves
     // the chat as it was for a try again.
@@ -1214,10 +1232,9 @@ async fn file(
                 Why::Conflict | Why::Invalid | Why::Forbidden => StatusCode::CONFLICT,
                 _ => StatusCode::BAD_GATEWAY,
             };
-            return json_reply(
-                status,
-                &json!({"error": r.sentence_or(super::DOWN), "version": c.version}),
-            );
+            let mut said = super::Said::why(r.sentence_or(super::DOWN));
+            said.version = Some(c.version);
+            return json_reply(status, &said);
         }
         Ok(Err(Fail::Unreadable)) | Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
         Ok(Err(Fail::Down(d))) => return app.down(who, d),
@@ -1406,14 +1423,14 @@ async fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
         Err(r) => return r,
     };
     let Some(name) = name.given() else {
-        return bad("A file needs a plain name.");
+        return bad(FILE_PLAIN);
     };
     let name = name.trim();
     if name.is_empty()
         || name.chars().count() > decide::limits::FILE_NAME_CHARS
         || name.contains(['/', '\\', '\n'])
     {
-        return bad("A file needs a plain name.");
+        return bad(FILE_PLAIN);
     }
     use base64::Engine as _;
     let Some(Ok(bytes)) = data
@@ -1518,15 +1535,16 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
         match app.industry.comment(on, n, &ask).await {
             Ok(Comment::Posted(c)) => logged = Some(c.url),
             Ok(Comment::AskWaits(w)) => {
-                return json_reply(
-                    StatusCode::CONFLICT,
-                    &json!({"error": "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
-                            "ask": {"question": w.ask.question, "options": w.ask.options}}),
+                let mut said = super::Said::why(
+                    "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
                 );
+                said.ask = Some(super::SaidAsk {
+                    question: w.ask.question,
+                    options: w.ask.options,
+                });
+                return json_reply(StatusCode::CONFLICT, &said);
             }
-            Err(Fail::Refused(r)) => return comment_refused(&r),
-            Err(Fail::Unreadable) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
-            Err(Fail::Down(d)) => return app.down(who, d),
+            Err(f) => return app.failed(who, f, "That is not allowed now."),
         }
     }
     let Some(place) = app.file_place().await else {
@@ -1614,15 +1632,18 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
             app.hub.to_factory(f, News::TicketChanged { n });
             ok(&json!({"url": c.url}))
         }
-        Ok(Comment::AskWaits(w)) => json_reply(
-            StatusCode::CONFLICT,
-            &json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
-                    "ask": {"question": w.ask.question, "options": w.ask.options}}),
-        ),
+        Ok(Comment::AskWaits(w)) => {
+            let mut said = super::Said::why(
+                "The millwright waits for an answer here. This comment will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
+            );
+            said.ask = Some(super::SaidAsk {
+                question: w.ask.question,
+                options: w.ask.options,
+            });
+            json_reply(StatusCode::CONFLICT, &said)
+        }
         // Refused for another reason, as work under way takes no comment.
-        Err(Fail::Refused(r)) => comment_refused(&r),
-        Err(Fail::Unreadable) => error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Err(Fail::Down(d)) => app.down(who, d),
+        Err(f) => app.failed(who, f, "That is not allowed now."),
     }
 }
 
@@ -1736,11 +1757,11 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
         return bad(&instead_why);
     }
     let Some(output) = sent.body.given() else {
-        return bad("The debug output is missing.");
+        return bad(NO_OUTPUT);
     };
     let output = output.as_str();
     if output.trim().is_empty() {
-        return bad("The debug output is missing.");
+        return bad(NO_OUTPUT);
     }
     if output.len() > ReportAsk::OUTPUT_MAX {
         let why = format!(
@@ -1764,32 +1785,15 @@ async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
         Ok(r) => {
             ok(&json!({"url": r.url, "number": r.number, "repo": r.repo, "private": r.private}))
         }
-        Err(Fail::Refused(r)) if r.why == Why::Invalid => error(
-            StatusCode::BAD_REQUEST,
-            &r.sentence_or("The issue could not be filed."),
-        ),
-        Err(Fail::Refused(r)) if r.why == Why::Forbidden => error(
-            StatusCode::FORBIDDEN,
-            &r.sentence_or("The issue could not be filed."),
-        ),
+        Err(Fail::Refused(r)) if r.why == Why::Invalid => {
+            error(StatusCode::BAD_REQUEST, &r.sentence_or(NOT_FILED))
+        }
+        Err(Fail::Refused(r)) if r.why == Why::Forbidden => {
+            error(StatusCode::FORBIDDEN, &r.sentence_or(NOT_FILED))
+        }
         Err(Fail::Refused(r)) => error(StatusCode::BAD_GATEWAY, &r.sentence_or(super::DOWN)),
         Err(Fail::Unreadable) => error(StatusCode::BAD_GATEWAY, super::DOWN),
         Err(Fail::Down(d)) => app.down(who, d),
-    }
-}
-
-/// Industry's refusal of a comment that is not about an ask: a ticket that
-/// is gone, or a comment it does not take, said as such. Only what it did
-/// not answer reads as industry being out of reach, since trying again
-/// would not change the rest.
-fn comment_refused(r: &Refusal) -> R {
-    match r.why {
-        Why::Missing => error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
-        Why::Invalid | Why::Forbidden | Why::Conflict | Why::TooLarge => error(
-            StatusCode::CONFLICT,
-            &r.sentence_or("That is not allowed now."),
-        ),
-        _ => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
 }
 
@@ -1948,10 +1952,7 @@ fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Body) ->
         return store_failed();
     };
     let Some(mut c) = own.into_iter().find(|c| c.name == name) else {
-        return error(
-            StatusCode::NOT_FOUND,
-            "There is no command of yours by that name.",
-        );
+        return error(StatusCode::NOT_FOUND, NO_COMMAND);
     };
     c.shared = match asked::<ShareBody>(body, NOT_READ) {
         Ok(a) => a.shared,
@@ -1990,10 +1991,7 @@ fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> R {
     }
     match app.stores.remove_command(&who.login, f, name) {
         Ok(true) => ok(&json!({"removed": true})),
-        Ok(false) => error(
-            StatusCode::NOT_FOUND,
-            "There is no command of yours by that name.",
-        ),
+        Ok(false) => error(StatusCode::NOT_FOUND, NO_COMMAND),
         Err(_) => store_failed(),
     }
 }
@@ -2110,7 +2108,7 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let mut r = Response::new(http_body_util::BodyExt::boxed(ChannelBody(rx)));
     r.headers_mut().insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_static("text/event-stream"),
+        HeaderValue::from_static(crate::kinds::STREAM),
     );
     // The connection closes when its stream ends, so its live place is
     // given back and never serves other requests outside `MAX_CONNS`.
