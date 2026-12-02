@@ -460,6 +460,8 @@ for (const vp of VIEWPORTS) {
     const s = await p.evaluate(() => ({ at: document.activeElement?.id, open: document.body.classList.contains("obeya-search-open"),
       q: /** @type {HTMLInputElement} */ (document.querySelector("#obeya-q")).value }));
     check(`${vp.name}: search on a fresh page keeps focus and what is typed (${JSON.stringify(s)})`, s.at === "obeya-q" && s.q === "wiz" && (vp.width >= 700 || s.open));
+    const over = await past(p, vp.width);
+    check(`${vp.name}: search open and filled, the bar fits the screen (${over.join("; ")})`, !over.length);
   });
 
   // Focus the first time a part loaded later opens, with its render module
