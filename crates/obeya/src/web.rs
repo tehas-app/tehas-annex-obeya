@@ -692,7 +692,7 @@ fn sign_in() -> Response<Out> {
 fn not_found() -> Response<Out> {
     reply(
         StatusCode::NOT_FOUND,
-        "text/plain; charset=utf-8",
+        crate::kinds::page_kind("txt").expect("the page txt row went from the kind table"),
         "Not found.\n",
     )
 }
@@ -1101,13 +1101,15 @@ impl App {
         // `api::route` after the person and standing have answered (audit
         // F3), to the cap of its route (`api::body_max`).
         let r = match (&method, s.as_slice()) {
-            (&Method::GET, ["health"]) => reply(StatusCode::OK, "text/plain; charset=utf-8", "ok"),
+            (&Method::GET, ["health"]) => {
+                let kind = crate::kinds::page_kind("txt")
+                    .expect("the page txt row went from the kind table");
+                reply(StatusCode::OK, kind, "ok")
+            }
             (&Method::GET, ["f", f]) if self.config.factories.contains_key(*f) => {
-                let mut r = reply(
-                    StatusCode::PERMANENT_REDIRECT,
-                    "text/plain; charset=utf-8",
-                    "",
-                );
+                let kind = crate::kinds::page_kind("txt")
+                    .expect("the page txt row went from the kind table");
+                let mut r = reply(StatusCode::PERMANENT_REDIRECT, kind, "");
                 if let Ok(v) = HeaderValue::from_str(&decide::refs::page_base(f)) {
                     r.headers_mut().insert(header::LOCATION, v);
                 }

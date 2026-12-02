@@ -295,24 +295,23 @@ fn main() {
     // The table is shared with the crate, which reads the live and the
     // upload rows. A row either side needs must not go missing quietly:
     // the build stops here, where the table is read.
-    assert_eq!(
-        live_kind("js"),
-        Some("text/javascript; charset=utf-8"),
+    // The rows' answers are pinned as values by tests/it/kinds.rs; here
+    // the build asks only whether each row it needs is in the table, so a
+    // row may not go missing quietly and no answer is restated twice.
+    assert!(
+        live_kind("js").is_some(),
         "the live js row went from the kind table"
     );
-    assert_eq!(
-        live_kind("css"),
-        Some("text/css; charset=utf-8"),
+    assert!(
+        live_kind("css").is_some(),
         "the live css row went from the kind table"
     );
-    assert_eq!(
-        upload_kind("png"),
-        Some("image/png"),
+    assert!(
+        upload_kind("png").is_some(),
         "the upload png row went from the kind table"
     );
-    assert_eq!(
-        upload_kind("txt"),
-        Some("text/plain"),
+    assert!(
+        upload_kind("txt").is_some(),
         "the upload txt row went from the kind table"
     );
 
@@ -329,7 +328,7 @@ fn main() {
         files.push(File {
             path: "kit/vendor/LICENSES".into(),
             hashed: None,
-            kind: "text/plain; charset=utf-8",
+            kind: page_kind("txt").expect("the page txt row went from the kind table"),
             source: at,
         });
     }
@@ -342,7 +341,7 @@ fn main() {
         files.push(File {
             path: "theme-beesknees26.css".into(),
             hashed: Some(hashed("theme-beesknees26.css", served.as_bytes())),
-            kind: "text/css; charset=utf-8",
+            kind: page_kind("css").expect("the page css row went from the kind table"),
             source: at,
         });
     }
@@ -361,7 +360,7 @@ fn main() {
         files.push(File {
             path: "business.css".into(),
             hashed: Some(hashed("business.css", served.as_bytes())),
-            kind: "text/css; charset=utf-8",
+            kind: page_kind("css").expect("the page css row went from the kind table"),
             source: at,
         });
     }
@@ -374,7 +373,7 @@ fn main() {
             files.push(File {
                 path: name.into(),
                 hashed: None,
-                kind: "image/svg+xml",
+                kind: page_kind("svg").expect("the page svg row went from the kind table"),
                 source: at,
             });
         }
