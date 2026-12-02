@@ -1,6 +1,7 @@
 //! The tests of the pure decisions, a module for each module of what
 //! decide knows.
 
+mod apis;
 mod blueprint;
 mod choices;
 mod closing;
