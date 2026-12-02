@@ -329,7 +329,7 @@ fn main() {
         files.push(File {
             path: "kit/vendor/LICENSES".into(),
             hashed: None,
-            kind: "text/plain; charset=utf-8",
+            kind: page_kind("txt").expect("the page txt row went from the kind table"),
             source: at,
         });
     }
@@ -342,7 +342,7 @@ fn main() {
         files.push(File {
             path: "theme-beesknees26.css".into(),
             hashed: Some(hashed("theme-beesknees26.css", served.as_bytes())),
-            kind: "text/css; charset=utf-8",
+            kind: page_kind("css").expect("the page css row went from the kind table"),
             source: at,
         });
     }
@@ -361,7 +361,7 @@ fn main() {
         files.push(File {
             path: "business.css".into(),
             hashed: Some(hashed("business.css", served.as_bytes())),
-            kind: "text/css; charset=utf-8",
+            kind: page_kind("css").expect("the page css row went from the kind table"),
             source: at,
         });
     }
@@ -374,7 +374,7 @@ fn main() {
             files.push(File {
                 path: name.into(),
                 hashed: None,
-                kind: "image/svg+xml",
+                kind: page_kind("svg").expect("the page svg row went from the kind table"),
                 source: at,
             });
         }
