@@ -1,8 +1,7 @@
 use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full};
-use hyper::Request;
 use hyper::Method;
-use std::sync::Arc;
+use hyper::Request;
 use obeya_core::asks::{
     ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind,
 };
@@ -10,6 +9,7 @@ use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Refusal, Why};
 use obeya_port::store::{Fail as StoreFail, Ledger, Line, LineData, Lines, Speaker};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
 
@@ -1133,7 +1133,9 @@ fn press_file(w: &World, c: &str, cid: &str, version: u64) -> tokio::task::JoinH
         .header("origin", crate::common::URL)
         .header("content-type", "application/json")
         .header("cookie", c)
-        .body(Full::new(Bytes::from(json!({"version": version}).to_string())))
+        .body(Full::new(Bytes::from(
+            json!({"version": version}).to_string(),
+        )))
         .unwrap();
     let app = Arc::clone(&w.app);
     tokio::spawn(async move {
@@ -1183,10 +1185,9 @@ async fn a_filing_cut_off_after_industry_answered_files_the_draft_whole() {
     let (w, c, cid, ver) = draft_to_file().await;
     let held = w.industry.hold_file();
     let press = press_file(&w, &c, &cid, ver);
-    crate::gate::until(
-        "industry heard the filing",
-        || !w.industry.calls(&Ask::File).is_empty(),
-    )
+    crate::gate::until("industry heard the filing", || {
+        !w.industry.calls(&Ask::File).is_empty()
+    })
     .await;
     press.abort();
     assert!(
@@ -1218,10 +1219,9 @@ async fn a_filing_key_is_released_when_its_caller_goes_away() {
     let (w, c, cid, ver) = draft_to_file().await;
     let held = w.industry.hold_file();
     let press = press_file(&w, &c, &cid, ver);
-    crate::gate::until(
-        "industry heard the filing",
-        || !w.industry.calls(&Ask::File).is_empty(),
-    )
+    crate::gate::until("industry heard the filing", || {
+        !w.industry.calls(&Ask::File).is_empty()
+    })
     .await;
     let second = w
         .call(
