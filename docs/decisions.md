@@ -408,7 +408,7 @@ and the prototype. The spec gives the reason for each.
   from ticket state only.
 - A20. The look: vendored tehas files, the kit as pinned on this branch
   (since OB-22 tehas's signed tag, v2.0.0-beta.1 since OB-35, v2.0.0-beta.2
-  since 2026-11-30, then
+  since 2026-11-30, v2.0.0-rc.1 since 2026-12-02, then
   tehas's newest signed tag at each beta, D23); `obeya-` in front of
   every class, id, data attribute and custom property Obeya adds; the
   prototype and the oracle renamed in the same pull request; cascade
