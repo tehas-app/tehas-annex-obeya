@@ -1180,9 +1180,9 @@ async fn draft_to_file() -> (World, String, String, u64) {
 /// whole: the draft reads as filed, and a second press files nothing.
 #[tokio::test]
 async fn a_filing_cut_off_after_industry_answered_files_the_draft_whole() {
-    let (w, c, cid, version) = draft_to_file().await;
+    let (w, c, cid, ver) = draft_to_file().await;
     let held = w.industry.hold_file();
-    let press = press_file(&w, &c, &cid, version);
+    let press = press_file(&w, &c, &cid, ver);
     crate::gate::until(
         "industry heard the filing",
         || !w.industry.calls(&Ask::File).is_empty(),
@@ -1214,9 +1214,9 @@ async fn a_filing_cut_off_after_industry_answered_files_the_draft_whole() {
 /// when the filing ends, even when the caller went away.
 #[tokio::test]
 async fn a_filing_key_is_released_when_its_caller_goes_away() {
-    let (w, c, cid, version) = draft_to_file().await;
+    let (w, c, cid, ver) = draft_to_file().await;
     let held = w.industry.hold_file();
-    let press = press_file(&w, &c, &cid, version);
+    let press = press_file(&w, &c, &cid, ver);
     crate::gate::until(
         "industry heard the filing",
         || !w.industry.calls(&Ask::File).is_empty(),
@@ -1225,7 +1225,7 @@ async fn a_filing_key_is_released_when_its_caller_goes_away() {
         .call(
             Method::POST,
             &format!("{F}/chats/{cid}/draft/file"),
-            Some(json!({"version": version})),
+            Some(json!({"version": ver})),
             Some(&c),
         )
         .await;

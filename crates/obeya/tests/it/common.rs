@@ -677,7 +677,8 @@ impl Industry for FakeIndustry {
     fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<Filed, Fail>> {
         Box::pin(async move {
             let a = answer(self.hear_on(Ask::File, on, Sent::File(ask.clone())), doc);
-            if let Some(held) = self.file_held.lock().unwrap().take() {
+            let held = self.file_held.lock().unwrap().take();
+            if let Some(held) = held {
                 let _ = held.acquire().await;
             }
             a
