@@ -496,7 +496,10 @@ async fn a_slow_read_that_started_first_never_steps_the_cache_back() {
             _ = tokio::time::sleep(std::time::Duration::from_millis(5)) => {}
         }
     }
-    assert!(a_early.is_none(), "the held read finished before it was let go");
+    assert!(
+        a_early.is_none(),
+        "the held read finished before it was let go"
+    );
     // B starts after A and answers first: ticket 431 has moved on.
     let moved_says = "Waiting on a review";
     let mut newer = crate::common::tickets();
@@ -504,7 +507,12 @@ async fn a_slow_read_that_started_first_never_steps_the_cache_back() {
     w.industry.set(Ask::Tickets, newer);
     let b = w.call(Method::GET, &url, None, Some(&c)).await;
     assert_eq!(b.status, 200, "{}", b.text);
-    assert_eq!(b.body["tickets"][3]["says"], json!(moved_says), "{}", b.text);
+    assert_eq!(
+        b.body["tickets"][3]["says"],
+        json!(moved_says),
+        "{}",
+        b.text
+    );
     // B said the change to the pages.
     let mut said_new = false;
     while let Ok(n) = news.try_recv() {
