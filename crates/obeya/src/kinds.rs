@@ -26,10 +26,6 @@ pub const HTML: &str = "text/html; charset=utf-8";
 pub const JSON: &str = "application/json";
 /// The content type of the live stream, in the header and in the read-back.
 pub const STREAM: &str = "text/event-stream";
-/// The content type the server's own short plain answers carry: not found,
-/// health, the redirect's empty body. The txt row of the table, for a
-/// page's text file, says the same bytes.
-pub const PLAIN: &str = "text/plain; charset=utf-8";
 
 pub const KINDS: &[Kind] = &[
     Kind {
@@ -79,7 +75,7 @@ pub const KINDS: &[Kind] = &[
     // back from their own record).
     Kind {
         ext: "txt",
-        content: PLAIN,
+        content: "text/plain; charset=utf-8",
         page: true,
         live: false,
         upload: false,
@@ -186,17 +182,4 @@ pub fn live_kind(ext: &str) -> Option<&'static str> {
 /// The kind an upload of `ext` is kept as, if it is kept as itself at all.
 pub fn upload_kind(ext: &str) -> Option<&'static str> {
     content(ext, |k| k.upload)
-}
-
-/// Whether a served kind is a script: the answer of the js and mjs page
-/// rows, asked as a whole string, not a prefix. The shell's script scan
-/// asks this.
-pub fn is_script(kind: &str) -> bool {
-    page_kind("js") == Some(kind) || page_kind("mjs") == Some(kind)
-}
-
-/// Whether a served kind is a stylesheet: the answer of the css page row,
-/// asked as a whole string, not a prefix. The shell's style scan asks this.
-pub fn is_style(kind: &str) -> bool {
-    page_kind("css") == Some(kind)
 }

@@ -123,7 +123,10 @@ fn href(name: &str) -> String {
 }
 
 fn scripts() -> impl Iterator<Item = &'static Asset> {
-    FILES.iter().filter(|a| crate::kinds::is_script(a.kind))
+    FILES.iter().filter(|a| {
+        Some(a.kind) == crate::kinds::page_kind("js")
+            || Some(a.kind) == crate::kinds::page_kind("mjs")
+    })
 }
 
 /// The stylesheets the shell links, in their order.
@@ -133,7 +136,7 @@ const STYLES: [&str; 3] = ["theme-beesknees26.css", "business.css", "obeya.css"]
 fn css_map() -> String {
     let map: serde_json::Map<String, serde_json::Value> = FILES
         .iter()
-        .filter(|a| crate::kinds::is_style(a.kind) && !STYLES.contains(&a.path))
+        .filter(|a| Some(a.kind) == crate::kinds::page_kind("css") && !STYLES.contains(&a.path))
         .filter_map(|a| {
             Some((
                 a.path.strip_suffix(".css")?.to_owned(),
