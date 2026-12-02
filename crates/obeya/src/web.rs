@@ -12,7 +12,7 @@ pub(crate) use chat::newest_press;
 
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -299,6 +299,10 @@ struct Cache {
     /// (OB-57).
     pub places_unread: bool,
     pub at: i64,
+    /// The number this read took when it began: a kept snapshot with a
+    /// higher one read after this, and this one must not step it back
+    /// (#461).
+    started: u64,
 }
 
 /// The factory's tickets, the ones left out and whether the releases were
@@ -374,6 +378,9 @@ pub struct App {
     /// while holding any of them.
     told: Mutex<chat::Told>,
     tasks: Arc<AtomicUsize>,
+    /// Each refresh takes the next number as its read begins, so the cache
+    /// can tell a newer snapshot from an older one out of order (#461).
+    refresh_seq: AtomicU64,
     /// The places for calls that change a person's files (`file_calls`).
     file_calls: Arc<tokio::sync::Semaphore>,
     /// The [`SLOW_UPLOADS`] places for uploads read past [`BODY_LIMIT`].
@@ -866,6 +873,7 @@ impl App {
             reach: Mutex::new(HashMap::new()),
             told: Mutex::new(chat::Told::default()),
             tasks: Arc::new(AtomicUsize::new(0)),
+            refresh_seq: AtomicU64::new(0),
             file_calls: Arc::new(tokio::sync::Semaphore::new(file_calls::PLACES)),
             slow_uploads: Arc::new(tokio::sync::Semaphore::new(SLOW_UPLOADS)),
             key,
@@ -1565,6 +1573,9 @@ impl App {
         // Where each ticket is comes from the releases: the list names only
         // the version of its milestone.
         let on = On { session, factory };
+        // The number says when this read began: a refresh started later
+        // takes a higher one, and the cache keeps the higher (#461).
+        let started = self.refresh_seq.fetch_add(1, Ordering::SeqCst);
         let (a, r) = tokio::join!(self.industry.tickets(on), self.industry.releases(on));
         // A list that is not N3's shape, or any no, is industry not answering.
         let a = match a {
@@ -1581,9 +1592,17 @@ impl App {
             left_out: a.left_out,
             places_unread,
             at: self.now(),
+            started,
         };
         let (changes, previews, moved, changed) = {
             let mut cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
+            // A read that began after this one may already be kept: this
+            // one came from before it, so it neither replaces that nor
+            // tells its news, and hands back the kept snapshot instead,
+            // one consistent read for the caller (OB-118, #461).
+            if let Some(kept) = cache.get(factory).filter(|o| o.started > started).cloned() {
+                return Ok(kept);
+            }
             let old = cache.get(factory);
             let changes = old
                 .map(|o| decide::news::changes(&o.list, &fresh.list))

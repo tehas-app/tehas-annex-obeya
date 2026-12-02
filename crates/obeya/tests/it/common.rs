@@ -298,6 +298,16 @@ pub struct FakeIndustry {
     reads_over: Mutex<BTreeSet<String>>,
     /// How long each read of the tickets takes, as industry slow to answer.
     tickets_wait: Mutex<std::time::Duration>,
+    /// Each of the next ordered reads of the tickets answers the next of
+    /// these documents, taken as the ask arrives and not as it finishes.
+    tickets_next: Mutex<VecDeque<Value>>,
+    /// Set, the first of the ordered reads waits, unanswered, until
+    /// `tickets_open` lets it go; the reads after it are not held.
+    tickets_holds: std::sync::atomic::AtomicBool,
+    /// Lets the held ordered read answer at last.
+    tickets_open: tokio::sync::Notify,
+    /// How many held ordered reads are under way.
+    tickets_running: std::sync::atomic::AtomicUsize,
 }
 
 impl FakeIndustry {
@@ -430,6 +440,31 @@ impl FakeIndustry {
         *self.tickets_wait.lock().unwrap() = wait;
     }
 
+    /// Each of the next reads of the tickets answers the next of `docs`,
+    /// taken as the ask arrives: a read held and answered late keeps the
+    /// document it started with, however a later read answers, so a test
+    /// can finish two refreshes out of order.
+    pub fn tickets_in_order(&self, docs: impl IntoIterator<Item = Value>) {
+        self.tickets_next.lock().unwrap().extend(docs);
+    }
+
+    /// The first of the ordered reads of the tickets is held, unanswered,
+    /// until [`tickets_answer`](Self::tickets_answer);
+    /// [`tickets_running`](Self::tickets_running) says it is under way.
+    pub fn tickets_hold(&self) {
+        self.tickets_holds.store(true, Ordering::SeqCst);
+    }
+
+    /// Lets the held ordered read answer at last.
+    pub fn tickets_answer(&self) {
+        self.tickets_open.notify_waiters();
+    }
+
+    /// How many held ordered reads of the tickets are under way.
+    pub fn tickets_running(&self) -> usize {
+        self.tickets_running.load(Ordering::SeqCst)
+    }
+
     /// Industry ends every stream it has open, as a connection that drops.
     pub fn hints_end(&self) {
         self.hints.lock().unwrap().clear();
@@ -507,9 +542,19 @@ impl Industry for FakeIndustry {
 
     fn tickets<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Tickets, Fail>> {
         Box::pin(async move {
+            let queued: Option<Value> = self.tickets_next.lock().unwrap().pop_front();
+            if queued.is_some() && self.tickets_holds.swap(false, Ordering::SeqCst) {
+                self.tickets_running.fetch_add(1, Ordering::SeqCst);
+                self.tickets_open.notified().await;
+                self.tickets_running.fetch_sub(1, Ordering::SeqCst);
+            }
             let wait = *self.tickets_wait.lock().unwrap();
             tokio::time::sleep(wait).await;
-            answer(self.hear_on(Ask::Tickets, on, Sent::Nothing), doc)
+            let g = self.hear_on(Ask::Tickets, on, Sent::Nothing);
+            match queued {
+                Some(given) => answer(Some(Given::Doc(given)), doc),
+                None => answer(g, doc),
+            }
         })
     }
 
