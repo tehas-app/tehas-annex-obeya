@@ -298,9 +298,21 @@ pub struct FakeIndustry {
     reads_over: Mutex<BTreeSet<String>>,
     /// How long each read of the tickets takes, as industry slow to answer.
     tickets_wait: Mutex<std::time::Duration>,
+    /// Set, the next filing computes its answer, waits here, and then
+    /// answers: for a test that acts while the answer is on its way.
+    file_held: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
 }
 
 impl FakeIndustry {
+    /// Arm the filing hold: the next filing waits after its answer is
+    /// ready, until the test adds a permit. The answer, the ticket number
+    /// among it, exists while it waits.
+    pub fn hold_file(&self) -> Arc<tokio::sync::Semaphore> {
+        let held = Arc::new(tokio::sync::Semaphore::new(0));
+        *self.file_held.lock().unwrap() = Some(Arc::clone(&held));
+        held
+    }
+
     fn give(&self, factory: Option<&str>, ask: Ask, g: Given) {
         let factory = match factory {
             Some(f) => Some(f.to_owned()),
@@ -663,7 +675,13 @@ impl Industry for FakeIndustry {
     }
 
     fn file<'a>(&'a self, on: On<'a>, ask: &'a FileAsk) -> Fut<'a, Result<Filed, Fail>> {
-        Box::pin(async move { answer(self.hear_on(Ask::File, on, Sent::File(ask.clone())), doc) })
+        Box::pin(async move {
+            let a = answer(self.hear_on(Ask::File, on, Sent::File(ask.clone())), doc);
+            if let Some(held) = self.file_held.lock().unwrap().take() {
+                let _ = held.acquire().await;
+            }
+            a
+        })
     }
 
     fn report<'a>(&'a self, on: On<'a>, ask: &'a ReportAsk) -> Fut<'a, Result<Reported, Fail>> {
