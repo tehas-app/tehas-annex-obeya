@@ -79,7 +79,7 @@
   .foot a { text-underline-offset: 3px }
   :root { --obeya-foot-slim: 32px }
   .foot.slim { margin: 0 clamp(16px, 2.4vw, 32px); padding-block: 0; height: var(--obeya-foot-slim); line-height: calc(var(--obeya-foot-slim) - var(--edge)) }
-  .topbar { display: flex; align-items: center; gap: 36px; min-height: 64px; padding: 0 28px }
+  .topbar { display: flex; align-items: center; gap: 36px; min-height: 64px; padding: 0 28px; min-width: 0 }
   .mark { display: flex; align-items: center; gap: 12px; white-space: nowrap }
   .mark .obeya-logo { width: 44px; height: 44px; flex: none }
   .mark .obeya-wordmark { width: auto; height: 26px; flex: none }
