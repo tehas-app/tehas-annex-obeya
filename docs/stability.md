@@ -30,9 +30,9 @@ factory's kit, `/obeya/*`, the host bridge and the gateway wire.
 Cites of `api/surface-2.0.txt` and industry `docs/contract.md` name
 rc.1 unless they name a commit of their own; the numbers moved when
 the surface and the contract grew. The kit's re-pin to the signed
-factory rc.1 is the obeya rc.2 lane (OB-8); until it lands Obeya's
-vendor pin stays beta.2, and the pin's page below says what holds at
-beta.4.
+factory rc.1 (OB-8) is this pull request; the pin's page below says
+no byte under the pin moved, so the kit's seam holds at rc.1 as it
+did at beta.4.
 
 ## 1. Ten of the eleven frozen terms
 
@@ -71,18 +71,18 @@ The brief's list also names the `tehas:event` names through the kit's
 Stable.
 
 - The names. N1 is settled in 2.0. Obeya pins the kit at tehas's signed
-  v2.0.0-beta.2 (`vendor/tehas/MANIFEST:5-7`: the tag, commit acc86614
+  v2.0.0-rc.1 (`vendor/tehas/MANIFEST:5-7`: the tag, commit 3bf8d542
   and the release's hash; pinned at OB-22, #273, landed at 9fb82369, no
   longer an unsigned pull, re-pinned to the signed beta kit v2.0.0-beta.1
-  (5f2600fc) by OB-35, and to v2.0.0-beta.2 on 2026-11-30 for the release
-  candidate, the same files; Obeya 1.0.0's kit: D23 (the owner,
+  (5f2600fc) by OB-35, to v2.0.0-beta.2 on 2026-11-30 for the release
+  candidate, the same files, and to v2.0.0-rc.1 on 2026-12-02 for obeya
+  rc.2, the same files again; Obeya 1.0.0's kit: D23 (the owner,
   2026-11-29)). The kit at the signed factory v2.0.0-beta.4
-  (54e742c76) is the same bytes a third time: each file
+  (54e742c76) was the same bytes a third time: each file
   `vendor/tehas/MANIFEST` pins under `host/fun/kit/` hashes there as
-  it pins, `events.js` with a18cb0e9..., so the nine names hold at
-  beta.4; the re-pin to the signed factory rc.1 (OB-8) rewrites the
-  pin's tag, commit and release lines, and says then whether any byte
-  under them moves. The kit's own files
+  it pins, `events.js` with a18cb0e9..., so the nine names held at
+  beta.4; the rc.1 re-pin moved no `file` line of the MANIFEST at all,
+  so the nine names hold at rc.1 too. The kit's own files
   there are byte
   for byte what they were at the old pin 422328ba (the OB-22 Log row in
   the plan; the OB-35 re-pin moved only the theme and pages.css, not one
