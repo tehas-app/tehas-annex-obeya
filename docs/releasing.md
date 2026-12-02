@@ -150,9 +150,10 @@ writes it:
   branch pull is not in use. It was re-pinned to the signed beta kit
   v2.0.0-beta.1 (`scripts/tehas.py pull v2.0.0-beta.1`, OB-35), to
   v2.0.0-beta.2 (`scripts/tehas.py pull v2.0.0-beta.2`, 2026-11-30, for the
-  release candidate; the same files), and is now at
+  release candidate; the same files), to
   v2.0.0-rc.1 (`scripts/tehas.py pull v2.0.0-rc.1`, 2026-12-02, for obeya
-  rc.2; the same files). Pull
+  rc.2; the same files), and is now at v2.0.0 (`scripts/tehas.py pull
+  v2.0.0`, 2026-12-02, for obeya 1.0.0; the same files). Pull
   again at tehas's beta if the kit moved. Obeya 1.0.0's kit: D23 (the
   owner, 2026-11-29).
   `scripts/tehas_test.py` checks all four, with no network.
