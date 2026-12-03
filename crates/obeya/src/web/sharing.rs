@@ -10,6 +10,13 @@
 //! the server's log, never silent (R6), and the item is written again with
 //! the next answer that holds it. An item already written with the same
 //! text is not written again.
+//!
+//! The writer writes an item's newest text, read as it writes, never the
+//! text the answer it came with held: two answers for one item, A then
+//! B, leave B, whatever order their batches reach the writer in. The
+//! shared memory holds each item once (its adapter's record), so an item
+//! written again after a restart, or with a changed text, is not a second
+//! copy.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -39,9 +46,16 @@ const FROM: &str = "factory";
 /// Which item, of which factory: its factory, cid and seq.
 type Key = (String, String, u64);
 
-/// The texts handed to the writer, by item: what is written, or on its
-/// way. A failed write takes its item out again.
-type Handed = Mutex<HashMap<Key, String>>;
+/// What the writer knows of each item: the newest text an answer handed
+/// it, and the text the shared memory last took. A failed write takes
+/// its item out again.
+type Handed = Mutex<HashMap<Key, Slot>>;
+
+#[derive(Default)]
+struct Slot {
+    newest: String,
+    written: Option<String>,
+}
 
 /// Industry, as the app asks it once the shared memory is on: every
 /// answer as `inner` gave it, and what a ticket's view and the releases
@@ -51,6 +65,7 @@ pub(super) struct Sharing {
     handed: Arc<Handed>,
     to_writer: Mutex<mpsc::Sender<Batch>>,
     tasks: Arc<AtomicUsize>,
+    log: Arc<Log>,
 }
 
 /// One answer's new items, for one factory, counted as a background task
@@ -75,9 +90,10 @@ impl Sharing {
         let handed: Arc<Handed> = Arc::default();
         let (to_writer, batches) = mpsc::channel::<Batch>();
         let kept = Arc::clone(&handed);
+        let said = Arc::clone(&log);
         std::thread::spawn(move || {
             for b in batches {
-                write(&*memory, &log, &kept, &b);
+                write(&*memory, &said, &kept, &b);
             }
         });
         Sharing {
@@ -85,25 +101,13 @@ impl Sharing {
             handed,
             to_writer: Mutex::new(to_writer),
             tasks,
+            log,
         }
     }
 
     /// Hands the items whose text is new to the writer.
     fn share(&self, factory: &str, items: Vec<Item>) {
-        let items: Vec<Item> = {
-            let mut handed = self.handed.lock().unwrap_or_else(|e| e.into_inner());
-            items
-                .into_iter()
-                .filter(|i| {
-                    let key = (factory.to_owned(), i.cid.clone(), i.seq);
-                    if handed.get(&key) == Some(&i.text) {
-                        return false;
-                    }
-                    handed.insert(key, i.text.clone());
-                    true
-                })
-                .collect()
-        };
+        let items = hand(&self.handed, factory, items);
         if items.is_empty() {
             return;
         }
@@ -122,9 +126,11 @@ impl Sharing {
         // the batch's count ends as the batch is dropped.
         if let Err(mpsc::SendError(b)) = sent {
             for i in &b.items {
-                forget(&self.handed, &b.factory, i);
+                forget(&self.handed, &b.factory, i, &i.text);
             }
-            eprintln!("tehas-obeya: shared memory: the writer is gone");
+            self.log.say(format_args!(
+                "tehas-obeya: shared memory: the writer is gone"
+            ));
         }
     }
 
@@ -133,35 +139,71 @@ impl Sharing {
     }
 }
 
-/// Writes one batch, in order. A write that fails is said with the item
-/// it missed, and the item is taken out of what was handed, so its next
-/// answer writes it again.
+/// The items of `items` whose text is not the newest handed for them,
+/// each now the newest.
+fn hand(handed: &Handed, factory: &str, items: Vec<Item>) -> Vec<Item> {
+    let mut handed = handed.lock().unwrap_or_else(|e| e.into_inner());
+    items
+        .into_iter()
+        .filter(|i| {
+            let key = (factory.to_owned(), i.cid.clone(), i.seq);
+            if handed.get(&key).is_some_and(|slot| slot.newest == i.text) {
+                return false;
+            }
+            handed.entry(key).or_default().newest = i.text.clone();
+            true
+        })
+        .collect()
+}
+
+/// Writes one batch, in order: each item's newest text, read as it is
+/// written, and only when the shared memory has not taken that text yet.
+/// A batch that comes after a newer one so finds nothing older to write.
+/// A write that fails is said with the item it missed, and the item is
+/// taken out of what was handed, so its next answer writes it again.
 fn write(memory: &dyn Memory, log: &Log, handed: &Handed, b: &Batch) {
     for i in &b.items {
+        let key = (b.factory.clone(), i.cid.clone(), i.seq);
+        let text = {
+            let handed = handed.lock().unwrap_or_else(|e| e.into_inner());
+            match handed.get(&key) {
+                Some(slot) if slot.written.as_ref() != Some(&slot.newest) => slot.newest.clone(),
+                _ => continue,
+            }
+        };
         let doc = Doc {
             factory: b.factory.clone(),
             cid: i.cid.clone(),
             seq: i.seq,
             at: 0,
             who: FROM.to_owned(),
-            text: i.text.clone(),
+            text,
         };
         // The shared memory names no login: its store is no person's.
-        if let Err(e) = memory.add("", &doc) {
-            forget(handed, &b.factory, i);
-            log.say(format_args!(
-                "tehas-obeya: shared memory: {} {} {} was not kept: {e}",
-                b.factory, i.cid, i.seq
-            ));
+        match memory.add("", &doc) {
+            Ok(()) => {
+                let mut handed = handed.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(slot) = handed.get_mut(&key) {
+                    slot.written = Some(doc.text);
+                }
+            }
+            Err(e) => {
+                forget(handed, &b.factory, i, &doc.text);
+                log.say(format_args!(
+                    "tehas-obeya: shared memory: {} {} {} was not kept: {e}",
+                    b.factory, i.cid, i.seq
+                ));
+            }
         }
     }
 }
 
-/// `item` taken out of what was handed, unless a newer text took its place.
-fn forget(handed: &Handed, factory: &str, item: &Item) {
+/// `item` taken out of what was handed, unless a newer text than `text`
+/// took its place: that one is on its way to the writer.
+fn forget(handed: &Handed, factory: &str, item: &Item, text: &str) {
     let mut handed = handed.lock().unwrap_or_else(|e| e.into_inner());
     let key = (factory.to_owned(), item.cid.clone(), item.seq);
-    if handed.get(&key) == Some(&item.text) {
+    if handed.get(&key).is_some_and(|slot| slot.newest == text) {
         handed.remove(&key);
     }
 }
@@ -334,3 +376,6 @@ impl Industry for Sharing {
         self.inner.report(on, ask)
     }
 }
+
+#[cfg(test)]
+mod tests;

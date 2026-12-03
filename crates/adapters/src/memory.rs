@@ -10,15 +10,20 @@
 //! `vipune` for meaning, with a store root of the person's own, passed on
 //! every call; shared, it asks `vipune` alone, in the shared store's root.
 //! The words go to `vipune` on standard input, named by `-`, never as
-//! arguments, which other local users could read.
+//! arguments, which other local users could read. The shared store holds
+//! each item once, by its factory, cid and seq: a record beside it says
+//! what it holds, so an item written again (after a restart) is not added
+//! twice, and a changed text takes the older one's place.
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::Value;
 
+use obeya_core::decide::shared::{self, Keep};
 use obeya_core::related;
 use obeya_port::memory::{Doc, Fail, Find, Hit, Index, Kind, Memory};
 
@@ -141,6 +146,30 @@ const ADD: &[&str] = &["add", "--memory-type", "fact", "-"];
 /// What the shared memory's first search asks, before Obeya serves: a
 /// word of no one's.
 const PROBE: &str = "obeya";
+/// The shared store's record of what its `vipune` store holds, in the
+/// shared folder beside the store: each item's line, by item.
+const RECORD: &str = "items.json";
+/// Set in the shared folder while the store changes, and cleared once the
+/// record says what the store holds. Found set (a crash, a write that
+/// failed), it makes the store again from the record, so no copy the
+/// record does not know of outlives it.
+const CHANGING: &str = "changing";
+
+/// One item the shared store holds, as its record keeps it: the line
+/// `vipune` was given.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Held {
+    factory: String,
+    cid: String,
+    seq: u64,
+    line: String,
+}
+
+/// An item of the shared store: its factory, cid and seq.
+type Item = (String, String, u64);
+
+/// The shared store's record, by item.
+type Record = BTreeMap<Item, String>;
 
 /// Memory with meaning from `vipune`, of either kind. A person's has a
 /// store of their own under `<state>/people/<key>/vipune`; the shared
@@ -166,9 +195,9 @@ enum Home {
         local: LocalMemory,
         index: Arc<dyn Index>,
     },
-    /// The shared store's folder. No index is held: no person's lines are
-    /// in reach.
-    Shared(PathBuf),
+    /// The shared store's folder, and the lock its writes take one at a
+    /// time. No index is held: no person's lines are in reach.
+    Shared { home: PathBuf, one: Mutex<()> },
 }
 
 impl VipuneMemory {
@@ -195,26 +224,169 @@ impl VipuneMemory {
     /// The shared memory, its store under `home`, once the program has
     /// answered a first search there: a program that is missing or fails
     /// is its outcome, so Obeya can stop before it serves a page (AGENTS
-    /// rule 4). `home` must be no person's folder.
+    /// rule 4). `home` must be no person's folder. A store left changing
+    /// (a crash, a write that failed), or kept with no record, is made
+    /// again from its record first, once the program answers; while it
+    /// does not, the store, its record and the mark stay as they are.
     pub fn shared(
         home: PathBuf,
         bin: PathBuf,
         scrub: fn(&mut std::process::Command) -> &mut std::process::Command,
     ) -> Result<VipuneMemory, Fail> {
+        // A store with no record beside it was kept before the record
+        // was: what it holds is not known, so it is made again.
+        let unrecorded = home.join(Self::PROGRAM).exists() && !home.join(RECORD).exists();
         let shared = VipuneMemory {
-            home: Home::Shared(home),
+            home: Home::Shared {
+                home: home.clone(),
+                one: Mutex::new(()),
+            },
             bin,
             scrub,
         };
+        // Making the store again asks `vipune` first, as the probe does.
+        let (record, whole) = Self::record(&home);
+        if unrecorded || !whole {
+            shared.remake(&home, record, None)?;
+        }
         // The shared root names no login, so the probe names none.
         shared.asked("", PROBE, 1, &[])?;
         Ok(shared)
     }
 
+    /// The shared store's record, and whether the store is known to be
+    /// what it says: no change was left unfinished, and the record reads.
+    /// A record that is not there is empty.
+    fn record(home: &Path) -> (Record, bool) {
+        let changing = home.join(CHANGING).exists();
+        let held: Vec<Held> = match std::fs::read(home.join(RECORD)) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(held) => held,
+                Err(_) => return (Record::new(), false),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(_) => return (Record::new(), false),
+        };
+        let record = held
+            .into_iter()
+            .map(|h| ((h.factory, h.cid, h.seq), h.line))
+            .collect();
+        (record, !changing)
+    }
+
+    /// The record written whole, in place of the old one in one step, and
+    /// on the disk before the step and after it.
+    fn save(home: &Path, record: &Record) -> Result<(), Fail> {
+        let held: Vec<Held> = record
+            .iter()
+            .map(|((factory, cid, seq), line)| Held {
+                factory: factory.clone(),
+                cid: cid.clone(),
+                seq: *seq,
+                line: line.clone(),
+            })
+            .collect();
+        let bytes = serde_json::to_vec(&held).map_err(|_| Fail::Down)?;
+        let next = home.join(format!("{RECORD}.next"));
+        let mut file = std::fs::File::create(&next).map_err(|_| Fail::Down)?;
+        std::io::Write::write_all(&mut file, &bytes).map_err(|_| Fail::Down)?;
+        file.sync_all().map_err(|_| Fail::Down)?;
+        drop(file);
+        std::fs::rename(&next, home.join(RECORD)).map_err(|_| Fail::Down)?;
+        std::fs::File::open(home)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|_| Fail::Down)
+    }
+
+    /// The store marked as changing, until [`VipuneMemory::changed`].
+    fn changing(home: &Path) -> Result<(), Fail> {
+        std::fs::create_dir_all(home).map_err(|_| Fail::Down)?;
+        std::fs::write(home.join(CHANGING), b"").map_err(|_| Fail::Down)
+    }
+
+    fn changed(home: &Path) -> Result<(), Fail> {
+        match std::fs::remove_file(home.join(CHANGING)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Fail::Down),
+            _ => Ok(()),
+        }
+    }
+
+    /// One shared item kept once (`decide::shared::keep`): nothing run
+    /// when the store holds its line already, added when it holds nothing
+    /// of it, and the store made again with it in its place when it holds
+    /// an older line, or a change was left unfinished.
+    fn add_shared(&self, home: &Path, one: &Mutex<()>, doc: &Doc) -> Result<(), Fail> {
+        let _one = one.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut record, whole) = Self::record(home);
+        let item = (doc.factory.clone(), doc.cid.clone(), doc.seq);
+        let line = Self::tagged(doc);
+        match shared::keep(record.get(&item).map(String::as_str), &line, whole) {
+            Keep::Kept => Ok(()),
+            Keep::Add => {
+                // A line `vipune` took, or may have, while the record does
+                // not say so yet leaves the mark set: the next write makes
+                // the store again.
+                Self::changing(home)?;
+                self.run("", ADD, &line)?;
+                record.insert(item, line);
+                Self::save(home, &record)?;
+                Self::changed(home)
+            }
+            Keep::Remake => {
+                record.insert(item.clone(), line);
+                self.remake(home, record, Some(&item))
+            }
+        }
+    }
+
+    /// The shared store dropped and made again from `record`, which then
+    /// says what the store holds. An item other than `asked` that did not
+    /// go back in is out of both, said in the log as a missed add is, and
+    /// is written again only after a restart or when its text changes,
+    /// since the writer holds it as written. The outcome is that of
+    /// `asked`, the item it was made again for. A `vipune` that does not
+    /// answer, or that took none of the lines back, leaves the record as
+    /// it was and the mark set, so nothing the record knows is lost and
+    /// the next write, or the next start, makes the store again.
+    fn remake(&self, home: &Path, record: Record, asked: Option<&Item>) -> Result<(), Fail> {
+        Self::changing(home)?;
+        // Asked before the store is dropped, so a `vipune` that is gone
+        // leaves the store as well as its record.
+        let _answers = self.asked("", PROBE, 1, &[])?;
+        let root = home.join(Self::PROGRAM);
+        if root.exists() {
+            std::fs::remove_dir_all(&root).map_err(|_| Fail::Down)?;
+        }
+        let mut kept = Record::new();
+        let mut missed = None;
+        let mut outcome = Ok(());
+        let tried = record.len();
+        for (item, line) in record {
+            match self.run("", ADD, &line) {
+                Ok(_) => {
+                    kept.insert(item, line);
+                }
+                Err(e) if Some(&item) == asked => outcome = Err(e),
+                Err(e) => {
+                    missed.get_or_insert(e);
+                }
+            }
+        }
+        if tried > 0 && kept.is_empty() {
+            return outcome.and(missed.map_or(Ok(()), Err));
+        }
+        Self::save(home, &kept)?;
+        Self::changed(home)?;
+        if let Some(e) = missed {
+            eprintln!("tehas-obeya: shared memory: making the store again: {e}");
+        }
+        outcome
+    }
+
     fn root(&self, login: &str) -> Result<PathBuf, Fail> {
         match &self.home {
             Home::Person { index, .. } => Ok(index.home(login)?.join(Self::PROGRAM)),
-            Home::Shared(home) => Ok(home.join(Self::PROGRAM)),
+            Home::Shared { home, .. } => Ok(home.join(Self::PROGRAM)),
         }
     }
 
@@ -395,15 +567,15 @@ impl Memory for VipuneMemory {
     fn kind(&self) -> Kind {
         match self.home {
             Home::Person { .. } => Kind::Personal,
-            Home::Shared(_) => Kind::Shared,
+            Home::Shared { .. } => Kind::Shared,
         }
     }
 
     fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
         match &self.home {
             Home::Person { local, .. } => local.add(login, doc)?,
-            Home::Shared(_) if doc.text.trim().is_empty() => return Ok(()),
-            Home::Shared(_) => {}
+            Home::Shared { .. } if doc.text.trim().is_empty() => return Ok(()),
+            Home::Shared { home, one } => return self.add_shared(home, one, doc),
         }
         let text = Self::tagged(doc);
         // Without vipune a person's words are still found, as they went
@@ -418,7 +590,7 @@ impl Memory for VipuneMemory {
     fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
         match &self.home {
             Home::Person { local, .. } => local.search_words(login, words, limit),
-            Home::Shared(_) => Ok(Vec::new()),
+            Home::Shared { .. } => Ok(Vec::new()),
         }
     }
 
@@ -432,7 +604,7 @@ impl Memory for VipuneMemory {
                 .into_iter()
                 .map(|h| (h.cid, h.seq))
                 .collect(),
-            Home::Shared(_) => Vec::new(),
+            Home::Shared { .. } => Vec::new(),
         };
         self.asked(login, words, limit, &exact)
     }
@@ -443,7 +615,7 @@ impl Memory for VipuneMemory {
                 local.remove(login, factory, cid)?;
                 self.refill(login, index.as_ref())
             }
-            Home::Shared(_) => Err(SHARED_FORGETS_NOTHING),
+            Home::Shared { .. } => Err(SHARED_FORGETS_NOTHING),
         }
     }
 
@@ -453,7 +625,7 @@ impl Memory for VipuneMemory {
                 local.clear(login)?;
                 self.refill(login, index.as_ref())
             }
-            Home::Shared(_) => Err(SHARED_FORGETS_NOTHING),
+            Home::Shared { .. } => Err(SHARED_FORGETS_NOTHING),
         }
     }
 }

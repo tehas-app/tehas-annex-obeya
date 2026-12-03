@@ -106,3 +106,32 @@ pub fn board(releases: &Releases) -> Vec<Item> {
     }
     items
 }
+
+/// What the shared store does with an item it is given, by what it holds
+/// of the same item (its factory, cid and seq). The store holds each item
+/// once: an item written again after a restart is not a second copy, and
+/// a changed text takes the older one's place instead of being added
+/// beside it (#272).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    /// The store holds this very line already: nothing is written.
+    Kept,
+    /// The store holds nothing of the item: the line is added.
+    Add,
+    /// The store holds an older line of the item, or may hold what its
+    /// record does not say (a change that did not finish): it is made
+    /// again from the record, with this line in the item's place.
+    Remake,
+}
+
+/// What the shared store does with `line`, given the line it `held` of
+/// the same item, and whether the store is known to be what its record
+/// says (`whole`: no change was left unfinished).
+pub fn keep(held: Option<&str>, line: &str, whole: bool) -> Keep {
+    match held {
+        _ if !whole => Keep::Remake,
+        Some(h) if h == line => Keep::Kept,
+        Some(_) => Keep::Remake,
+        None => Keep::Add,
+    }
+}

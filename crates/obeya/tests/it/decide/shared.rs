@@ -101,3 +101,18 @@ fn the_boards_items_are_its_numbered_releases_with_their_decisions() {
         "Release 0.11 Kirkas Kettu (version 0.11)\n- #440 Footer overlaps the chat on phones (fixed, frozen)\n  #440 Footer overlaps the chat on phones\n- #457 Faster first load of the console\n  #457 Faster first load of the console"
     );
 }
+
+#[test]
+fn the_shared_store_keeps_each_item_once_and_a_change_takes_its_place() {
+    use shared::Keep;
+    // Written again, as after a restart: nothing more is kept.
+    assert_eq!(shared::keep(Some("a"), "a", true), Keep::Kept);
+    // New: added.
+    assert_eq!(shared::keep(None, "a", true), Keep::Add);
+    // Changed: the older line goes, never kept beside the new one.
+    assert_eq!(shared::keep(Some("a"), "b", true), Keep::Remake);
+    // A change left unfinished: the store is made again from its record,
+    // whatever the item is.
+    assert_eq!(shared::keep(Some("a"), "a", false), Keep::Remake);
+    assert_eq!(shared::keep(None, "a", false), Keep::Remake);
+}
