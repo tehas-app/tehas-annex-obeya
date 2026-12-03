@@ -327,11 +327,13 @@ pub struct FakeIndustry {
 
 /// What the armed filing hold says when the test drops it with no filing
 /// ever reaching it: its own cause, not the double-arm one (#468).
-const HOLD_UNREACHED: &str = "hold_file: the armed filing hold was dropped with no filing ever reaching it";
+const HOLD_UNREACHED: &str =
+    "hold_file: the armed filing hold was dropped with no filing ever reaching it";
 
 /// What the armed filing hold says when a second one is armed while one
 /// is armed: its own cause, not the never-reached one (#468).
-const HOLD_DOUBLE_ARMED: &str = "hold_file: a second filing hold was armed while one was still armed";
+const HOLD_DOUBLE_ARMED: &str =
+    "hold_file: a second filing hold was armed while one was still armed";
 
 /// The armed filing hold as the fake keeps it: the semaphore the filing
 /// waits on, and the flag that says a filing reached it.
