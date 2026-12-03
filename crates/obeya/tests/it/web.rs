@@ -477,6 +477,79 @@ async fn tickets_whose_releases_cannot_be_read_say_their_places_are_unread() {
     assert_eq!(r.body["places_unread"], json!(false));
 }
 
+/// A refresh reads, then keeps its snapshot under the lock, whatever the
+/// cache holds: two refreshes of one factory can finish in completion
+/// order, and the read that started first must not replace a newer
+/// snapshot or say its step backwards to the pages (issue #461).
+#[tokio::test]
+async fn a_slow_read_that_started_first_never_steps_the_cache_back() {
+    let (w, c) = signed_in().await;
+    let url = format!("{F}/tickets");
+    let mut news = w.app.hub.listen_factory("acme");
+    while news.try_recv().is_ok() {}
+    // A starts first, and industry holds its read unanswered.
+    w.industry.tickets_in_order([crate::common::tickets()]);
+    w.industry.tickets_hold();
+    let a = w.call(Method::GET, &url, None, Some(&c));
+    tokio::pin!(a);
+    let mut a_early = None;
+    while w.industry.tickets_running() == 0 {
+        tokio::select! {
+            biased;
+            r = a.as_mut() => { a_early = Some(r); break; }
+            _ = tokio::time::sleep(std::time::Duration::from_millis(5)) => {}
+        }
+    }
+    assert!(
+        a_early.is_none(),
+        "the held read finished before it was let go"
+    );
+    // B starts after A and answers first: ticket 431 has moved on.
+    let moved_says = "Waiting on a review";
+    let mut newer = crate::common::tickets();
+    newer["tickets"][3]["state"]["says"] = json!(moved_says);
+    w.industry.set(Ask::Tickets, newer);
+    let b = w.call(Method::GET, &url, None, Some(&c)).await;
+    assert_eq!(b.status, 200, "{}", b.text);
+    assert_eq!(
+        b.body["tickets"][3]["says"],
+        json!(moved_says),
+        "{}",
+        b.text
+    );
+    // B said the change to the pages.
+    let mut said_new = false;
+    while let Ok(n) = news.try_recv() {
+        if let obeya::live::News::TicketsChanged { tickets, .. } = &n {
+            assert!(
+                tickets.iter().any(|t| t.n == 431 && t.says == moved_says),
+                "B said a list that is not the newer one"
+            );
+            said_new = true;
+        }
+    }
+    assert!(said_new, "the refresh that finished said nothing");
+    // A answers at last, with the list it read before B started.
+    w.industry.tickets_answer();
+    let a = a.await;
+    assert_eq!(a.status, 200, "{}", a.text);
+    assert_eq!(
+        a.body["tickets"][3]["says"],
+        json!(moved_says),
+        "the late read must hand back the newer snapshot the cache keeps, not the stale one it read: {}",
+        a.text
+    );
+    // And nothing stepped the pages back.
+    while let Ok(n) = news.try_recv() {
+        if let obeya::live::News::TicketsChanged { tickets, .. } = &n {
+            assert!(
+                tickets.iter().any(|t| t.n == 431 && t.says == moved_says),
+                "a late read republished the older list"
+            );
+        }
+    }
+}
+
 /// The search's ticket hits say when their releases could not be read, so
 /// a hit's null release is never taken for no release (OB-57, hard rule 4).
 #[tokio::test]

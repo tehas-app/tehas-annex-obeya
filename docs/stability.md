@@ -71,12 +71,13 @@ The brief's list also names the `tehas:event` names through the kit's
 Stable.
 
 - The names. N1 is settled in 2.0. Obeya pins the kit at tehas's signed
-  v2.0.0-rc.1 (`vendor/tehas/MANIFEST:5-7`: the tag, commit 3bf8d542
+  v2.0.0 (`vendor/tehas/MANIFEST:5-7`: the tag, its commit
   and the release's hash; pinned at OB-22, #273, landed at 9fb82369, no
   longer an unsigned pull, re-pinned to the signed beta kit v2.0.0-beta.1
   (5f2600fc) by OB-35, to v2.0.0-beta.2 on 2026-11-30 for the release
-  candidate, the same files, and to v2.0.0-rc.1 on 2026-12-02 for obeya
-  rc.2, the same files again; Obeya 1.0.0's kit: D23 (the owner,
+  candidate, the same files, to v2.0.0-rc.1 on 2026-12-02 for obeya
+  rc.2, the same files again, and to v2.0.0 the same day for obeya 1.0.0,
+  the same files; Obeya 1.0.0's kit: D23 (the owner,
   2026-11-29)). The kit at the signed factory v2.0.0-beta.4
   (54e742c76) was the same bytes a third time: each file
   `vendor/tehas/MANIFEST` pins under `host/fun/kit/` hashes there as
