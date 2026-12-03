@@ -21,6 +21,15 @@ pub const KEY_REFUSED: &str = "Obeya's key is missing or wrong";
 pub const NOT_READER: &str = "Your account cannot read this factory's repository.";
 /// Industry's 404 on a factory's releases when it plans none.
 pub const NO_RELEASES: &str = "This factory plans no releases.";
+/// Industry's 409 for a keyed comment whose claim is still fresh, its
+/// `KEY_ON_WAY`: the press posted nothing and may come again.
+pub const KEY_ON_WAY: &str = "The comment with that key is already on its way.";
+
+/// The 409 body that says a keyed press is on its way.
+#[derive(serde::Deserialize)]
+struct OnWaySaid {
+    error: String,
+}
 
 /// Who made the call: nobody (the one call made with no session), a
 /// person, or a person on one of a factory's routes.
@@ -239,10 +248,13 @@ pub fn comment(status: u16, bytes: &[u8]) -> Result<Comment, Fail> {
     match factory::<Commented>(status, bytes) {
         Ok(c) => Ok(Comment::Posted(c)),
         Err(Fail::Refused(r)) if r.why == Why::Conflict => {
-            match Verbatim::parse(bytes)
-                .ok()
-                .and_then(|d| d.read::<AskWaits>())
-            {
+            let said = Verbatim::parse(bytes).ok();
+            if let Some(d) = said.as_ref().and_then(|d| d.read::<OnWaySaid>()) {
+                if d.error == KEY_ON_WAY {
+                    return Ok(Comment::OnWay);
+                }
+            }
+            match said.and_then(|d| d.read::<AskWaits>()) {
                 Some(w) => Ok(Comment::AskWaits(w)),
                 None => Err(Fail::Refused(r)),
             }

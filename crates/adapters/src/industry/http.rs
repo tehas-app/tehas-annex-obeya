@@ -474,7 +474,13 @@ impl Industry for HttpIndustry {
     ) -> Fut<'a, Result<Comment, Fail>> {
         Box::pin(async move {
             let path = at(on, &format!("ticket/{n}/comment"));
-            let body = json!({"text": ask.text, "answers_ask": ask.answers_ask}).to_string();
+            let mut body = json!({"text": ask.text, "answers_ask": ask.answers_ask});
+            if let Some(key) = &ask.key {
+                // Industry's own field name: a repeat with the same key
+                // posts nothing more. Absent, the press presses every time.
+                body["key"] = json!(key);
+            }
+            let body = body.to_string();
             let (s, b) = self.post(&path, on.session, body).await?;
             read::comment(s, &b)
         })
