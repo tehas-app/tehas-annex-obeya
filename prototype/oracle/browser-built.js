@@ -462,17 +462,55 @@ for (const vp of VIEWPORTS) {
     check(`${vp.name}: search on a fresh page keeps focus and what is typed (${JSON.stringify(s)})`, s.at === "obeya-q" && s.q === "wiz" && (vp.width >= 700 || s.open));
     const over = await past(p, vp.width);
     check(`${vp.name}: search open and filled, the bar fits the screen (${over.join("; ")})`, !over.length);
-    if (vp.width >= 1200) {
+    if (vp.width >= 700) {
       // The same bar at a narrower desktop: the search box may not hold the
       // page wider than the window. The fixture's demo bar fits at the
       // full 1280, so this is where the squeeze shows: past about 1158 px
-      // the account control sits beyond the edge with search open.
-      const narrow = { width: 1100, height: vp.height };
+      // the account control sits beyond the edge with search open. #469:
+      // every desktop entry of the list runs it, squeezed below its own
+      // width, so an entry between 700 and 1200 px cannot skip the check;
+      // phone widths keep their checks above.
+      const narrow = { width: Math.min(1100, vp.width - 180), height: vp.height };
       await p.setViewportSize(narrow);
       await p.evaluate(() => document.querySelector("#obeya-q")?.focus());
       const over11 = await past(p, narrow.width);
-      check(`${vp.name}: search open and filled at 1100 px, the bar fits the screen (${over11.join("; ")})`, !over11.length);
+      check(`${vp.name}: search open and filled at ${narrow.width} px, the bar fits the screen (${over11.join("; ")})`, !over11.length);
     }
+  });
+
+  // #469: the bar-fit check with teeth. The #462 overflow came from real
+  // data, a long login or repo name typed into search, so the check types
+  // the fixture's long-name sample, read from the served tickets rather
+  // than copied here, and fits at every desktop width the squeeze gives.
+  if (vp.width >= 700) await part(`${vp.name}: the bar fits the fixture's long names`, async () => {
+    const { p, settle } = await open(vp);
+    const seen = await (await fetch(server + "/api/f/acme-web/tickets")).json();
+    const longs = (Array.isArray(seen.tickets) ? seen.tickets : []).map((t) => String(t.title || ""))
+      .filter((t) => t.split(/\s+/).some((w) => w.length >= 19));
+    check(`${vp.name}: the fixture carries one long-name sample (${JSON.stringify(longs)})`,
+      longs.length === 1 && longs[0].length >= 36);
+    if (longs.length !== 1) return;
+    const title = longs[0];
+    const word = title.split(/\s+/).reduce((a, w) => (w.length > a.length ? w : a), "");
+    const fill = async (/** @type {string} */ text) => {
+      await p.evaluate(() => { const q = /** @type {HTMLInputElement} */ (document.querySelector("#obeya-q")); q.focus(); q.select(); });
+      await p.keyboard.type(text, { delay: 0 });
+      await till(() => p.evaluate(() => { const r = document.getElementById("obeya-results"); return !!r && !r.hidden && !r.querySelector(".obeya-searching"); }));
+      await settle();
+    };
+    await p.goto(base + "/"); await settle();
+    await p.keyboard.press("/");
+    await fill(title);
+    let over = await past(p, vp.width);
+    check(`${vp.name}: search filled with the ${title.length}-character name, the bar fits the screen at ${vp.width} px (${over.join("; ")})`, !over.length);
+    const narrow = { width: Math.min(1100, vp.width - 180), height: vp.height };
+    await p.setViewportSize(narrow);
+    await p.evaluate(() => document.querySelector("#obeya-q")?.focus());
+    over = await past(p, narrow.width);
+    check(`${vp.name}: the ${title.length}-character name at ${narrow.width} px, the bar fits the screen (${over.join("; ")})`, !over.length);
+    await fill(word);
+    over = await past(p, narrow.width);
+    check(`${vp.name}: the ${word.length}-character word at ${narrow.width} px, the bar fits the screen (${over.join("; ")})`, !over.length);
   });
 
   // Focus the first time a part loaded later opens, with its render module
