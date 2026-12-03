@@ -425,6 +425,76 @@ fn a_shared_read_never_reaches_a_persons_lines() {
     );
 }
 
+/// Over the app and a stand-in `vipune`, as `main.rs` composes them: what
+/// a person says in a ticket's chat, the helper's answer there and the
+/// person's login stay out of the shared store, while the ticket's own
+/// record goes in (AGENTS rule 3, #272).
+#[tokio::test]
+async fn the_shared_store_holds_the_tickets_record_and_no_persons_line() {
+    let bins = TestDir::new();
+    let bin = bins.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    let home = bins.path().join("shared");
+    let shared = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    let w = World::with_shared_memory(Arc::new(shared));
+    let c = w.sign_in("alice").await;
+    let mut v = crate::common::view(431, "needs_person", "Stopped", json!([]));
+    v["title"] = json!("Index ticket titles and bodies");
+    v["text"] = json!("Search finds tickets by their bodies.");
+    v["pending"] =
+        json!({"kind": "retry", "choice": null, "by": "carolpresser", "at": 0, "stale": false});
+    w.industry.set(Ask::Ticket(431), v);
+    w.model.says("helperwombat looked at it.");
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let got = w
+        .call(Method::GET, &format!("{F}/chats/{cid}"), None, Some(&c))
+        .await
+        .body;
+    w.model.says("helperwombat again.");
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(json!({"text": "my own zanzibarquokka", "files": [], "version": got["chat"]["version"]})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.text);
+    w.app.settled().await;
+
+    let kept = std::fs::read_to_string(home.join(VipuneMemory::PROGRAM).join("kept")).unwrap();
+    assert!(
+        kept.contains("[obeya acme ticket-431 0 0 factory] #431 Index ticket titles and bodies"),
+        "{kept}"
+    );
+    assert!(
+        kept.contains("Search finds tickets by their bodies."),
+        "{kept}"
+    );
+    for word in [
+        "alice",
+        "zanzibarquokka",
+        "helperwombat",
+        "carolpresser",
+        cid.as_str(),
+    ] {
+        assert!(!kept.contains(word), "{word} in the shared store: {kept}");
+    }
+    // Her line is in her own memory alone.
+    assert_eq!(
+        w.memory
+            .search_words("alice", "zanzibarquokka", 10)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
 /// The shared memory is made only once its program answered a first
 /// search in the shared store: a missing program is `Down`, one that ends
 /// without success `Refused`, one that answers in a shape memory cannot

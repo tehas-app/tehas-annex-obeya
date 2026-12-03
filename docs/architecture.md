@@ -236,9 +236,25 @@ only that way.
   index or folder, so no call to it reaches a person's lines
   (`a_shared_read_never_reaches_a_persons_lines`,
   `tests/it/memory.rs`). `App::new` takes a personal memory alone and
-  `App::with_shared_memory` a shared one alone. Nothing writes shared
-  items yet, and the shared store forgets nothing yet (`remove` and
-  `clear` are refused): both come later under #272.
+  `App::with_shared_memory` a shared one alone. Since #272's second
+  step, `App::with_shared_memory` puts `Sharing`
+  (`crates/obeya/src/web/sharing.rs`) over the watched industry: what a
+  ticket's view (`ticket`, `press`, `close`) and the releases board
+  (`releases`) answer goes to the shared memory as
+  `decide::shared` keeps it: a ticket's head (title, the state's
+  sentence, its text) and the logbook entries the factory writes
+  (opened, closed, reopened, question), and each numbered release with
+  its units, their decisions and tickets. A person's chat lines go to
+  their own memory alone (`App::kept`); a comment, who wrote an entry,
+  who pressed and the millwright's asks are left out, and every item's
+  speaker is `factory`
+  (`a_persons_lines_and_names_never_reach_the_shared_memory`,
+  `tests/it/sharing.rs`). The writes run on one thread of their own,
+  off the answer's way; an item is written again only when its text
+  changed, and a write that fails is said in the server's log and
+  written with the next answer that holds it (R6). The shared store
+  forgets nothing yet (`remove` and `clear` are refused), and nothing
+  reads it yet: both come later under #272.
 - Removing a chat or clearing one's history removes it from the store and
   its search index in the same step.
 - Memory first, then the store, for both (OB-69). `remove` and `clear`
@@ -912,6 +928,7 @@ given its one owner: `limits::BODY_MS`, `limits::UPLOAD_RATE`,
 | `decide/skills.rs` | Plugin skills in a turn | D14 | 10: `SKILL_BYTES`, `FROM_THE_PLUGIN`, `FROM_A_PLUGIN`, `Shaping` (`shaped`, `keep`), `skills_hold`, `shaping`, `SHAPED_STAYS`, `shaped_refused` |
 | `decide/console.rs` | A piece of a ticket's session console, checked and cleaned | | 3: `SESSION_PIECE_MAX`, `Shown`, `session_piece` |
 | `decide/offers.rs` | The helper's offer rules (spec section 8): what one answer may offer, from the ticket and the chat as read: one point, one change and three proposals to an answer; a press as the ticket allows it now; a move, a point, a change and a draft's shape | | 25 at this tip (24 at OB-17, #299): `CHOICE_CHARS`, `ANSWER_THE_PLANNER`, `PLACES_UNREAD`, `No`, `room`, `one_point`, `one_change`, `choices`, `here`, `press_on`, `hold_reason`, `answer_choice`, `reply_words`, `reply_own`, `Pressable`, `press_checked`, `press_label`, `move_of`, `move_label`, `point_on`, `change_on`, `change_of`, `draft_of`, `shape_said`, `takes_parts` |
+| `decide/shared.rs` | What the shared memory keeps of a ticket's view and of the releases board (#272): the factory's record, never a person's words or name | | 3, since #272: `Item`, `ticket`, `board` |
 | `decide/standing.rs` | A person's standing on a factory, from industry's answer on their access: what it lets them do, or why they are not let in | | 4, since OB-17 (#299): `Shut`, `Heard`, `heard`, `gate` |
 | `decide/reach.rs` | When industry's live stream counts as out of reach though it opens: a run of short connections that has gone on for the hang (OB-98) | | 3, since OB-98 (#302): `Drops` (`after`, `due`) |
 | `plain.rs` | Industry's sentences in Obeya's words, the meaning kept. The walkers of a view and an answer are `Verbatim::plain_view` and `plain_answer` in `answers/fields.rs` (in `answers.rs` from O6.11 until OB-16a) | D32 | 3: `sentence`, `unlabelled`, `says` |
@@ -1285,8 +1302,9 @@ vipune build. Lines checked at the commit of #272's first step.
 - Check: the vipune tests (`vipune_keeps_a_store_per_person_and_forgets_by_refilling`,
   `vipune_outcomes_are_named_and_never_read_as_no_hits`,
   `a_shared_read_never_reaches_a_persons_lines`,
-  `the_shared_memory_is_made_only_once_its_program_answers`, all in
-  `tests/it/memory.rs`) and the program's own
+  `the_shared_memory_is_made_only_once_its_program_answers`,
+  `the_shared_store_holds_the_tickets_record_and_no_persons_line`, all
+  in `tests/it/memory.rs`) and the program's own
   (`a_missing_or_failing_vipune_program_is_78`,
   `an_answering_vipune_program_lets_obeya_serve`, `tests/it/serve.rs`)
   run on the stand-ins alone.

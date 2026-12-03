@@ -19,6 +19,7 @@ mod reach;
 mod refs;
 mod releases;
 mod search;
+mod shared;
 mod skills;
 mod standing;
 mod state;

@@ -36,6 +36,7 @@ mod robust;
 mod row_flags;
 mod serve;
 mod shaped;
+mod sharing;
 mod store;
 mod store_parity;
 mod stream_asker;
