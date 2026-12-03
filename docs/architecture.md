@@ -271,15 +271,23 @@ only that way.
   `the_shared_store_keeps_each_item_once_across_a_restart_and_no_persons_line`,
   `tests/it/memory.rs`). The shared store forgets nothing on a person's
   ask (`remove` and `clear` are refused); that comes later under #272.
-  Since #272's fourth step memory is read only by a reader
-  (`crates/obeya/src/web/recall.rs`): `App::reader` makes a `Reader`, a
+  Since #272's fourth step the shared memory is read only by a reader
+  (`crates/obeya/src/web/recall.rs`). A person's own memory is still
+  read by the page search and the helper's memory tool, each under its
+  own route's standing, until the step that moves them to `recall`
+  (#272 item 7). `App::reader` makes a `Reader`, a
   person let read one factory, from their standing there (Obeya serves
-  it and industry lets them read it), and nothing else makes one.
+  it and industry lets them read it), and nothing else makes one. The
+  standing is checked when a reader is made, so a read makes one each
+  time and keeps none.
   `App::recall` answers the reader's own lines in that factory
   (`search_messages`, their login alone) and the shared items of that
   factory alone, each naming the factory as its speaker
   (`decide::shared::readable`): the store holds every factory's items,
-  so the shared search asks for more and keeps the reader's. A read that
+  so the shared search asks for more and keeps the reader's. With many
+  factories in the one store, other factories' hits can fill what it
+  asks for, so a read may come back with fewer shared items than there
+  are; a search that names the factory comes with #272 item 7. A read that
   cannot be done is None, never nothing found. `App::shared_memory` is
   private, so no other path reads the shared store
   (`a_reader_reads_the_shared_items_of_their_factory_alone`,

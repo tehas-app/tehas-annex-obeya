@@ -1,4 +1,7 @@
-//! Reads of memory, scoped to who asks (#272). A read names a [`Reader`]:
+//! Reads of memory, scoped to who asks (#272). The shared memory is read
+//! only here; a person's own memory is still read by the page search and
+//! the helper's memory tool under their own route's standing, until #272
+//! item 7 moves them here. A read names a [`Reader`]:
 //! a person let read one factory, made only from their standing there
 //! (Obeya serves the factory, and industry lets them read it). What it
 //! finds is the reader's own lines in that factory, from their own
@@ -15,10 +18,15 @@ use super::{App, Who};
 
 /// How many hits the shared store is asked for, per hit a read wants: it
 /// holds every factory's items, and only the reader's factory's are kept.
+/// With many factories other factories' hits can fill all of them, so a
+/// read may come back short; a search that names the factory comes with
+/// #272 item 7.
 const SHARED_ASKED: usize = 4;
 
 /// A person let read one factory. Only [`App::reader`] makes one, from
 /// their standing, so a read that takes it reads only what they may see.
+/// The standing is checked when it is made and never again: make one per
+/// read, and keep none.
 #[derive(Clone, Debug)]
 pub struct Reader {
     login: String,
