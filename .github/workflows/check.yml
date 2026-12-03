@@ -1,8 +1,9 @@
 # The gate: the Rust program's formatting, lints as errors and tests; the
-# pages' types and tests; the oracle on the prototype and on the built
-# Obeya; the architecture test; the vendored tehas files against their
-# MANIFEST and their release; and the release's packing and signing with
-# a throwaway key. release.yml runs it again before it builds a release.
+# pages' types and tests; the oracle on the prototype, on the built Obeya
+# and in a real browser under a pinned Chromium; the architecture test;
+# the vendored tehas files against their MANIFEST and their release; and
+# the release's packing and signing with a throwaway key. release.yml
+# runs it again before it builds a release.
 # No secrets are used or needed. Every job runs on the org's own runner,
 # [self-hosted, tehas], as tehas-industry's and tehas's do: rustup, cargo,
 # python3, curl and openssl on its PATH, no sudo.
@@ -84,6 +85,18 @@ jobs:
       - name: The oracle on the built Obeya
         working-directory: prototype/oracle
         run: npm run test:built
+      - name: The built Obeya in a real browser
+        working-directory: prototype/oracle
+        run: |
+          # The browser tier of #462, in CI at last, the way the detached
+          # gates run it: the packages installed first, the Chromium that
+          # playwright-core 1.49.1 names installed at that pinned version,
+          # and the binary named, so a browser that will not start fails
+          # the job instead of skipping the tier.
+          npm ci
+          npx playwright@1.49.1 install chromium
+          export OBEYA_BROWSER="$HOME/.cache/ms-playwright/chromium-1148/chrome-linux/chrome"
+          npm run test:browser
 
   architecture:
     # The architecture method's mechanical checks (architecture.toml); on a
