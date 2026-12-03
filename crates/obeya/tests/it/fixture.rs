@@ -117,7 +117,7 @@ async fn the_sample_person_is_signed_in_with_the_prototypes_store() {
             .iter()
             .filter(|t| t["isEpic"] == false)
             .count(),
-        32
+        33
     );
     let (_, found) = fx
         .call(Method::GET, &format!("{F}/search?q=slow"), None)
