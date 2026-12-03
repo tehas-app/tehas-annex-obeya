@@ -252,9 +252,26 @@ only that way.
   `tests/it/sharing.rs`). The writes run on one thread of their own,
   off the answer's way; an item is written again only when its text
   changed, and a write that fails is said in the server's log and
-  written with the next answer that holds it (R6). The shared store
-  forgets nothing yet (`remove` and `clear` are refused), and nothing
-  reads it yet: both come later under #272.
+  written with the next answer that holds it (R6). The writer writes
+  an item's newest text, read as it writes, so two answers for one item
+  leave the later one's text whatever order they reach it in
+  (`two_answers_racing_a_then_b_leave_b_whatever_order_their_batches_come`,
+  `src/web/sharing/tests.rs`). Since #272's third step the shared store
+  holds each item once, by its factory, cid and seq
+  (`decide::shared::keep`): a record beside it in the shared folder,
+  `items.json`, says what it holds, so an item written again after a
+  restart is not added twice, and a changed text takes the older one's
+  place, the store made again from the record (vipune forgets no single
+  line, as for a person's store). A change left unfinished (a crash, a
+  write that failed) leaves a mark, and the next write or start makes
+  the store again from the record; a store with no record is dropped
+  (`a_shared_item_written_again_after_a_restart_is_kept_once`,
+  `a_changed_shared_item_takes_the_older_ones_place`,
+  `a_change_left_unfinished_makes_the_shared_store_again`,
+  `the_shared_store_keeps_each_item_once_across_a_restart_and_no_persons_line`,
+  `tests/it/memory.rs`). The shared store forgets nothing on a person's
+  ask (`remove` and `clear` are refused), and nothing reads it yet: both
+  come later under #272.
 - Removing a chat or clearing one's history removes it from the store and
   its search index in the same step.
 - Memory first, then the store, for both (OB-69). `remove` and `clear`
@@ -928,7 +945,7 @@ given its one owner: `limits::BODY_MS`, `limits::UPLOAD_RATE`,
 | `decide/skills.rs` | Plugin skills in a turn | D14 | 10: `SKILL_BYTES`, `FROM_THE_PLUGIN`, `FROM_A_PLUGIN`, `Shaping` (`shaped`, `keep`), `skills_hold`, `shaping`, `SHAPED_STAYS`, `shaped_refused` |
 | `decide/console.rs` | A piece of a ticket's session console, checked and cleaned | | 3: `SESSION_PIECE_MAX`, `Shown`, `session_piece` |
 | `decide/offers.rs` | The helper's offer rules (spec section 8): what one answer may offer, from the ticket and the chat as read: one point, one change and three proposals to an answer; a press as the ticket allows it now; a move, a point, a change and a draft's shape | | 25 at this tip (24 at OB-17, #299): `CHOICE_CHARS`, `ANSWER_THE_PLANNER`, `PLACES_UNREAD`, `No`, `room`, `one_point`, `one_change`, `choices`, `here`, `press_on`, `hold_reason`, `answer_choice`, `reply_words`, `reply_own`, `Pressable`, `press_checked`, `press_label`, `move_of`, `move_label`, `point_on`, `change_on`, `change_of`, `draft_of`, `shape_said`, `takes_parts` |
-| `decide/shared.rs` | What the shared memory keeps of a ticket's view and of the releases board (#272): the factory's record, never a person's words or name | | 3, since #272: `Item`, `ticket`, `board` |
+| `decide/shared.rs` | What the shared memory keeps of a ticket's view and of the releases board (#272): the factory's record, never a person's words or name | | 5, since #272: `Item`, `ticket`, `board`, `Keep`, `keep` |
 | `decide/standing.rs` | A person's standing on a factory, from industry's answer on their access: what it lets them do, or why they are not let in | | 4, since OB-17 (#299): `Shut`, `Heard`, `heard`, `gate` |
 | `decide/reach.rs` | When industry's live stream counts as out of reach though it opens: a run of short connections that has gone on for the hang (OB-98) | | 3, since OB-98 (#302): `Drops` (`after`, `due`) |
 | `plain.rs` | Industry's sentences in Obeya's words, the meaning kept. The walkers of a view and an answer are `Verbatim::plain_view` and `plain_answer` in `answers/fields.rs` (in `answers.rs` from O6.11 until OB-16a) | D32 | 3: `sentence`, `unlabelled`, `says` |

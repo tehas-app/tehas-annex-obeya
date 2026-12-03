@@ -527,6 +527,227 @@ fn the_shared_memory_is_made_only_once_its_program_answers() {
     );
 }
 
+/// A shared item as the shared memory's writer gives it: the factory's
+/// record, at 0, in no one's name.
+fn item(cid: &str, text: &str) -> Doc {
+    Doc {
+        factory: "acme".into(),
+        cid: cid.into(),
+        seq: 0,
+        at: 0,
+        who: "factory".into(),
+        text: text.into(),
+    }
+}
+
+/// The lines the shared store under `home` holds.
+fn shared_kept(home: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(home.join(VipuneMemory::PROGRAM).join("kept"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// How many lines of `lines` hold `word`.
+fn holding(lines: &[String], word: &str) -> usize {
+    lines.iter().filter(|l| l.contains(word)).count()
+}
+
+/// The shared store holds each item once (#272): an item written again,
+/// in the same run or after a restart (the memory made again over the
+/// same folder), is not a second copy, and `vipune` is not asked to add
+/// it again.
+#[test]
+fn a_shared_item_written_again_after_a_restart_is_kept_once() {
+    let dir = TestDir::new();
+    let bin = dir.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    let home = dir.path().join("shared");
+    let head = item("ticket-12", "#12 the release ships the console fix");
+    let release = item("release-5", "Release 0.9 (version 0.9.0)");
+    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    m.add("", &head).unwrap();
+    m.add("", &release).unwrap();
+    m.add("", &head).unwrap();
+    drop(m);
+    let m = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    m.add("", &head).unwrap();
+    m.add("", &release).unwrap();
+    let kept = shared_kept(&home);
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert_eq!(holding(&kept, "console fix"), 1, "{kept:?}");
+    assert_eq!(holding(&kept, "Release 0.9"), 1, "{kept:?}");
+    let args = std::fs::read_to_string(home.join(VipuneMemory::PROGRAM).join("args")).unwrap();
+    assert_eq!(
+        args.lines().filter(|l| l.starts_with("add ")).count(),
+        2,
+        "{args}"
+    );
+}
+
+/// A changed text takes the older one's place (#272): the store holds
+/// the newer line of the item alone, and every other item still once.
+#[test]
+fn a_changed_shared_item_takes_the_older_ones_place() {
+    let dir = TestDir::new();
+    let bin = dir.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    let home = dir.path().join("shared");
+    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    m.add("", &item("ticket-12", "#12 Stopped, needs a person"))
+        .unwrap();
+    m.add("", &item("release-5", "Release 0.9")).unwrap();
+    m.add("", &item("ticket-12", "#12 Done")).unwrap();
+    let kept = shared_kept(&home);
+    assert_eq!(holding(&kept, "ticket-12"), 1, "{kept:?}");
+    assert_eq!(holding(&kept, "#12 Done"), 1, "{kept:?}");
+    assert_eq!(holding(&kept, "Stopped"), 0, "{kept:?}");
+    assert_eq!(holding(&kept, "Release 0.9"), 1, "{kept:?}");
+    // And it stays so after a restart.
+    drop(m);
+    let m = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    m.add("", &item("ticket-12", "#12 Done")).unwrap();
+    assert_eq!(shared_kept(&home), kept);
+}
+
+/// A write that did not finish leaves no copy the store's record does not
+/// know of (#272): a `vipune` that kept the line and then failed, a crash
+/// between the store and its record, or a store kept before its record
+/// was, is made again from the record, so the item is still held once.
+#[test]
+fn a_change_left_unfinished_makes_the_shared_store_again() {
+    let dir = TestDir::new();
+    let bin = dir.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    // Keeps the line it is given, then ends without success.
+    let fails = dir.path().join("fails");
+    let keeps_then_fails = VIPUNE.replace(
+        r#"add) printf '%s\n' "$words" >> "$store" ;;"#,
+        r#"add) printf '%s\n' "$words" >> "$store"; exit 1 ;;"#,
+    );
+    assert_ne!(keeps_then_fails, VIPUNE);
+    write_exe(&fails, &keeps_then_fails);
+    let home = dir.path().join("shared");
+    let head = item("ticket-12", "#12 the console fix");
+
+    let m = VipuneMemory::shared(home.clone(), fails, obeya::secrets::scrubbed).unwrap();
+    assert_eq!(m.add("", &head), Err(Fail::Refused));
+    assert_eq!(holding(&shared_kept(&home), "console fix"), 1);
+    drop(m);
+    // Written again, by a `vipune` that answers: once.
+    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    m.add("", &head).unwrap();
+    assert_eq!(holding(&shared_kept(&home), "console fix"), 1);
+    drop(m);
+
+    // A crash after `vipune` kept a line and before the record said so:
+    // the mark is left, and the line the record does not know is gone at
+    // the next start.
+    let root = home.join(VipuneMemory::PROGRAM);
+    std::fs::write(home.join("changing"), b"").unwrap();
+    let mut kept = std::fs::read_to_string(root.join("kept")).unwrap();
+    kept.push_str("[obeya acme ticket-13 0 0 factory] #13 a line half written\n");
+    std::fs::write(root.join("kept"), kept).unwrap();
+    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    let kept = shared_kept(&home);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(holding(&kept, "console fix"), 1, "{kept:?}");
+    assert!(!home.join("changing").exists());
+    drop(m);
+
+    // A store with no record beside it: what it holds is not known, so it
+    // is dropped, and the item written again is held once.
+    std::fs::remove_file(home.join("items.json")).unwrap();
+    let m = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    assert!(shared_kept(&home).is_empty());
+    m.add("", &head).unwrap();
+    assert_eq!(holding(&shared_kept(&home), "console fix"), 1);
+}
+
+/// Over the app, as `main.rs` composes it, across a restart and a change
+/// (#272): a ticket read in one run and again in the next is held once,
+/// its changed head takes the older one's place, and no person's line,
+/// login or comment reaches the shared store or its record, before or
+/// after (AGENTS rule 3).
+#[tokio::test]
+async fn the_shared_store_keeps_each_item_once_across_a_restart_and_no_persons_line() {
+    let bins = TestDir::new();
+    let bin = bins.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    let home = bins.path().join("shared");
+    let view = |says: &str| {
+        let mut v = crate::common::view(431, "needs_person", says, json!([]));
+        v["title"] = json!("Index ticket titles and bodies");
+        v["logbook"] = json!([
+            {"who": "beatracker", "kind": "opened", "text": "Filed for the index work."},
+            {"who": "alice", "kind": "comment",
+             "text": "A chat about this ticket, added by @alice: commentmarmot"},
+        ]);
+        v["pending"] =
+            json!({"kind": "retry", "choice": null, "by": "carolpresser", "at": 0, "stale": false});
+        v
+    };
+    let private = [
+        "alice",
+        "zanzibarquokka",
+        "helperwombat",
+        "commentmarmot",
+        "carolpresser",
+        "beatracker",
+    ];
+    let run = |says: &'static str| {
+        let home = home.clone();
+        let bin = bin.clone();
+        async move {
+            let shared = VipuneMemory::shared(home, bin, obeya::secrets::scrubbed).unwrap();
+            let w = World::with_shared_memory(Arc::new(shared));
+            let c = w.sign_in("alice").await;
+            w.industry.set(Ask::Ticket(431), view(says));
+            let cid = said(&w, &c, "my own zanzibarquokka").await;
+            w.model.says("helperwombat looked at it.");
+            let r = w
+                .call(Method::GET, &format!("{F}/t/431/view"), None, Some(&c))
+                .await;
+            assert_eq!(r.status, 200, "{}", r.text);
+            w.app.settled().await;
+            // Her line is in her own memory alone.
+            assert_eq!(
+                w.memory
+                    .search_words("alice", "zanzibarquokka", 10)
+                    .unwrap()
+                    .len(),
+                1
+            );
+            cid
+        }
+    };
+    let first = run("Stopped, needs a person").await;
+    let once = shared_kept(&home);
+    assert_eq!(holding(&once, "ticket-431 0 "), 1, "{once:?}");
+    assert_eq!(holding(&once, "ticket-431 1 "), 1, "{once:?}");
+    // The next run, the same ticket: nothing more.
+    let second = run("Stopped, needs a person").await;
+    assert_eq!(shared_kept(&home), once);
+    // The run after, the ticket changed: its head takes the older one's
+    // place, and its entry is still held once.
+    let third = run("Done").await;
+    let after = shared_kept(&home);
+    assert_eq!(holding(&after, "ticket-431 0 "), 1, "{after:?}");
+    assert_eq!(holding(&after, "Done"), 1, "{after:?}");
+    assert_eq!(holding(&after, "Stopped"), 0, "{after:?}");
+    assert_eq!(holding(&after, "ticket-431 1 "), 1, "{after:?}");
+    let record = std::fs::read_to_string(home.join("items.json")).unwrap();
+    let all = format!("{}\n{record}", after.join("\n"));
+    for word in private
+        .iter()
+        .copied()
+        .chain([first.as_str(), second.as_str(), third.as_str()])
+    {
+        assert!(!all.contains(word), "{word} in the shared store:\n{all}");
+    }
+}
+
 /// Alice's chat with one line of hers and the helper's answer; its id.
 async fn said(w: &World, cookie: &str, text: &str) -> String {
     let r = w
