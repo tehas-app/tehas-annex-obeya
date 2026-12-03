@@ -1,4 +1,7 @@
+use bytes::Bytes;
+use http_body_util::{BodyExt as _, Full};
 use hyper::Method;
+use hyper::Request;
 use obeya_core::asks::{
     ApplyAsk, AsCame, Close, CloseReason, CommentAsk, MoveAsk, Place, PressKind,
 };
@@ -6,6 +9,7 @@ use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Refusal, Why};
 use obeya_port::store::{Fail as StoreFail, Ledger, Line, LineData, Lines, Speaker};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
 
@@ -1190,6 +1194,143 @@ async fn a_draft_filed_whose_mark_cannot_be_kept_is_answered_as_filed() {
         })
         .collect();
     assert_eq!(drafts[0], drafts[1], "the same draft id, filed once");
+}
+
+/// Presses file and keeps the caller: the request is on its way and the
+/// test may cut it off, as a closed connection would.
+fn press_file(w: &World, c: &str, cid: &str, version: u64) -> tokio::task::JoinHandle<u16> {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("{F}/chats/{cid}/draft/file"))
+        .header("host", "obeya.example.org")
+        .header("origin", crate::common::URL)
+        .header("content-type", "application/json")
+        .header("cookie", c)
+        .body(Full::new(Bytes::from(
+            json!({"version": version}).to_string(),
+        )))
+        .unwrap();
+    let app = Arc::clone(&w.app);
+    tokio::spawn(async move {
+        let r = app.handle(req).await;
+        let status = r.status().as_u16();
+        let _ = r.into_body().collect().await;
+        status
+    })
+}
+
+/// A draft, open, and Industry set to file it as #442: the shared start of
+/// the two #460 tests.
+async fn draft_to_file() -> (World, String, String, u64) {
+    let (w, c) = signed_in_real().await;
+    let (cid, v) = new_chat(&w, &c).await;
+    w.model.push(calls(
+        "Here is the draft.",
+        &[(
+            "draft_ticket",
+            json!({"kind": "idea", "title": "Search box", "body": "Find tickets."}),
+        )],
+    ));
+    w.model.says("Here is the draft.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "A search box", "files": [], "version": v})),
+        Some(&c),
+    )
+    .await;
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["chat"]["draft"], "open");
+    w.industry.set(
+        Ask::File,
+        json!({"number": 442, "url": "u", "subs": [], "epic": null,
+               "release": {"slot": "backlog", "title": "0.11 Kirkas Kettu"}}),
+    );
+    let version = version(&got);
+    (w, c, cid, version)
+}
+
+/// #460: the client goes away after Industry answered. The filing ends
+/// whole: the draft reads as filed, and a second press files nothing.
+#[tokio::test]
+async fn a_filing_cut_off_after_industry_answered_files_the_draft_whole() {
+    let (w, c, cid, ver) = draft_to_file().await;
+    let held = w.industry.hold_file();
+    let press = press_file(&w, &c, &cid, ver);
+    crate::gate::until("industry heard the filing", || {
+        !w.industry.calls(&Ask::File).is_empty()
+    })
+    .await;
+    press.abort();
+    assert!(
+        press.await.unwrap_err().is_cancelled(),
+        "cut off, not answered"
+    );
+    held.add_permits(1);
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["chat"]["draft"], "filed", "the filing ended whole");
+    assert_eq!(got["chat"]["filed"], 442);
+    let again = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(again.status, 409, "{}", again.text);
+    assert!(again.text.contains("nothing to file"), "{}", again.text);
+    assert_eq!(w.industry.calls(&Ask::File).len(), 1, "industry filed once");
+}
+
+/// #460: the key is held while a filing runs, with its words, and released
+/// when the filing ends, even when the caller went away.
+#[tokio::test]
+async fn a_filing_key_is_released_when_its_caller_goes_away() {
+    let (w, c, cid, ver) = draft_to_file().await;
+    let held = w.industry.hold_file();
+    let press = press_file(&w, &c, &cid, ver);
+    crate::gate::until("industry heard the filing", || {
+        !w.industry.calls(&Ask::File).is_empty()
+    })
+    .await;
+    let second = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": ver})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(second.status, 409, "{}", second.text);
+    assert!(
+        second.text.contains("This draft is being filed."),
+        "the words of a filing in flight: {}",
+        second.text
+    );
+    press.abort();
+    assert!(
+        press.await.unwrap_err().is_cancelled(),
+        "cut off, not answered"
+    );
+    held.add_permits(1);
+    w.app.settled().await;
+    let third = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": version(&chat(&w, &c, &cid).await)})),
+            Some(&c),
+        )
+        .await;
+    assert!(
+        !third.text.contains("being filed"),
+        "the key was released: {}",
+        third.text
+    );
+    assert_eq!(w.industry.calls(&Ask::File).len(), 1, "industry filed once");
 }
 
 /// A command is said to be shared only once it is: a team's file that

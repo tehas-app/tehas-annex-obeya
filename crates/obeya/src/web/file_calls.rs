@@ -6,12 +6,13 @@
 //! gateway look names up on them. So only so many file calls use one at
 //! once, and the rest wait without a thread.
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
 
-use super::{App, Out, Response, store_failed};
+use super::{App, FilingKey, Out, Response, store_failed};
 
 /// How many file calls use a blocking thread at once, across all of Obeya.
 /// tokio allows 512 such threads by default, so the rest are never theirs.
@@ -45,6 +46,33 @@ impl App {
             let _ = say.send(blocking(place, move || work(&app)).await);
         });
         said.await.ok().flatten().unwrap_or_else(store_failed)
+    }
+
+    /// Runs `work` whole as one background task ([`App::spawn`]), as
+    /// [`App::file_task`] does, for the filing of a draft: once this has
+    /// been polled, the filing goes on when its caller goes away. The
+    /// task owns `key` and releases it when the task ends, on every
+    /// path. None when the task died before it answered. It takes no
+    /// blocking place: its wait is on Industry's answer, which needs no
+    /// blocking thread, so a place would only make filings wait behind
+    /// the file calls.
+    pub(super) async fn filing_task<F, R>(
+        self: &Arc<Self>,
+        key: FilingKey,
+        work: impl FnOnce(Arc<App>) -> F + Send + 'static,
+    ) -> Option<R>
+    where
+        F: Future<Output = R> + Send + 'static,
+        R: Send + 'static,
+    {
+        let (say, said) = oneshot::channel();
+        let app = Arc::clone(self);
+        self.spawn(async move {
+            let _key = key;
+            let r = work(app).await;
+            let _ = say.send(r);
+        });
+        said.await.ok()
     }
 }
 

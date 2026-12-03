@@ -2133,8 +2133,31 @@ impl App {
             .remove(key);
     }
 
+    /// The filing key for `key`, or None when a filing already holds it.
+    /// Keep the guard alive for the whole filing: it releases the key
+    /// when its holder ends, on every path.
+    fn filing_take(self: &Arc<Self>, key: String) -> Option<FilingKey> {
+        self.filing_start(&key).then(|| FilingKey {
+            app: Arc::clone(self),
+            key,
+        })
+    }
+
     fn delay(&self) -> Duration {
         self.delay
+    }
+}
+
+/// The holder of one filing key: it releases the key when it ends, on
+/// every path, so a filing that dies with its caller cannot hold it.
+struct FilingKey {
+    app: Arc<App>,
+    key: String,
+}
+
+impl Drop for FilingKey {
+    fn drop(&mut self) {
+        self.app.filing_end(&self.key);
     }
 }
 

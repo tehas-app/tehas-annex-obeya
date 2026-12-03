@@ -1204,106 +1204,111 @@ async fn file(
     if c.version != version {
         return stale(c.version);
     }
-    let key = format!("{}/{cid}", who.login);
-    if !app.filing_start(&key) {
+    let Some(key) = app.filing_take(format!("{}/{cid}", who.login)) else {
         return error(StatusCode::CONFLICT, "This draft is being filed.");
-    }
-    let ask = file_ask(
-        &d,
-        format!("o{}{}", &obeya_store::key_of(&who.login)[..8], cid),
-    );
-    let task = {
-        let app = Arc::clone(app);
-        let (session, f) = (who.industry.clone(), f.to_owned());
-        tokio::spawn(async move {
+    };
+    // The whole filing is one detached task: a caller that goes away
+    // mid-call must not leave the draft half-filed or the key held. The
+    // task owns the filing and its key, and the person is answered as
+    // soon as the task answers.
+    let who = who.clone();
+    let f = f.to_owned();
+    let cid = cid.to_owned();
+    let answer = app
+        .filing_task(key, move |app| async move {
+            let ask = file_ask(
+                &d,
+                format!("o{}{}", &obeya_store::key_of(&who.login)[..8], cid),
+            );
             let on = On {
-                session: &session,
+                session: &who.industry,
                 factory: &f,
             };
-            app.industry.file(on, &ask).await
-        })
-    };
-    let answer = task.await;
-    app.filing_end(&key);
-    let filed = match answer {
-        Ok(Ok(filed)) => filed,
-        Ok(Err(Fail::Refused(r))) => {
-            let status = match r.why {
-                Why::Conflict | Why::Invalid | Why::Forbidden => StatusCode::CONFLICT,
-                _ => StatusCode::BAD_GATEWAY,
+            let filed = match app.industry.file(on, &ask).await {
+                Ok(filed) => filed,
+                Err(Fail::Refused(r)) => {
+                    let status = match r.why {
+                        Why::Conflict | Why::Invalid | Why::Forbidden => StatusCode::CONFLICT,
+                        _ => StatusCode::BAD_GATEWAY,
+                    };
+                    let mut said = super::Said::why(r.sentence_or(super::DOWN));
+                    said.version = Some(version);
+                    return json_reply(status, &said);
+                }
+                Err(Fail::Unreadable) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
+                Err(Fail::Down(down)) => return app.down(&who, down),
             };
-            let mut said = super::Said::why(r.sentence_or(super::DOWN));
-            said.version = Some(c.version);
-            return json_reply(status, &said);
-        }
-        Ok(Err(Fail::Unreadable)) | Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
-        Ok(Err(Fail::Down(d))) => return app.down(who, d),
-    };
-    let n = filed.number;
-    let sub_ns: Vec<u64> = filed.subs.iter().map(|s| s.number).collect();
-    let slot = filed.release.slot.as_ref().and_then(SlotWord::plan);
-    let release = filed.release.title.clone();
-    let filing = decide::filing::Filing {
-        number: n,
-        subs: &sub_ns,
-        epic: filed.epic,
-    };
-    let mut d = d;
-    d.filed = Some(Filed {
-        number: n,
-        subs: sub_ns.clone(),
-    });
-    // Industry filed it, so the person is answered as filed whatever these
-    // writes do. Each one that fails is said, and none is sent again: a
-    // second press files nothing twice (the draft id above).
-    app.unkept(
-        cid,
-        "filed, but the filed mark",
-        app.stores.set_draft(&who.login, cid, Some(&d)),
-    );
-    app.unkept(
-        cid,
-        "filed, but the ticket's number",
-        app.stores.set_filed(&who.login, cid, n),
-    );
-    for t in std::iter::once(n).chain(sub_ns.iter().copied()) {
-        app.unkept(
-            cid,
-            &format!("filed, but the watch on #{t}"),
-            app.stores.watch(&who.login, f, t, cid),
-        );
+            let n = filed.number;
+            let sub_ns: Vec<u64> = filed.subs.iter().map(|s| s.number).collect();
+            let slot = filed.release.slot.as_ref().and_then(SlotWord::plan);
+            let release = filed.release.title.clone();
+            let filing = decide::filing::Filing {
+                number: n,
+                subs: &sub_ns,
+                epic: filed.epic,
+            };
+            let mut d = d;
+            d.filed = Some(Filed {
+                number: n,
+                subs: sub_ns.clone(),
+            });
+            // Industry filed it, so the person is answered as filed whatever these
+            // writes do. Each one that fails is said, and none is sent again: a
+            // second press files nothing twice (the draft id above).
+            app.unkept(
+                &cid,
+                "filed, but the filed mark",
+                app.stores.set_draft(&who.login, &cid, Some(&d)),
+            );
+            app.unkept(
+                &cid,
+                "filed, but the ticket's number",
+                app.stores.set_filed(&who.login, &cid, n),
+            );
+            for t in std::iter::once(n).chain(sub_ns.iter().copied()) {
+                app.unkept(
+                    &cid,
+                    &format!("filed, but the watch on #{t}"),
+                    app.stores.watch(&who.login, &f, t, &cid),
+                );
+            }
+            if let Some(mut l) = draft_line(&app, &who.login, &cid) {
+                l.data.draft = Some(d);
+                app.update_line(&who.login, &f, &cid, &l);
+            }
+            let said = app.append(
+                &who.login,
+                &f,
+                &cid,
+                Speaker::Note,
+                &filing.note(&who.login),
+                LineData::default(),
+            );
+            app.unkept(&cid, "filed, but the note that says so", said);
+            let refresh = {
+                let app2 = Arc::clone(&app);
+                let (session, f2) = (who.industry.clone(), f.clone());
+                async move {
+                    let _ = app2.refresh(&f2, &session).await;
+                }
+            };
+            app.spawn(refresh);
+            chat::filed(&app, &who.login, &f, &cid, filing, slot, &release);
+            let version = app
+                .stores
+                .chat(&who.login, &f, &cid)
+                .ok()
+                .flatten()
+                .map_or(version, |c| c.version);
+            ok(
+                &json!({"number": n, "url": filed.url, "subs": sub_ns, "epic": filed.epic, "release": release, "version": version}),
+            )
+        })
+        .await;
+    match answer {
+        Some(r) => r,
+        None => error(StatusCode::BAD_GATEWAY, super::DOWN),
     }
-    if let Some(mut l) = draft_line(app, &who.login, cid) {
-        l.data.draft = Some(d);
-        app.update_line(&who.login, f, cid, &l);
-    }
-    let said = app.append(
-        &who.login,
-        f,
-        cid,
-        Speaker::Note,
-        &filing.note(&who.login),
-        LineData::default(),
-    );
-    app.unkept(cid, "filed, but the note that says so", said);
-    let refresh = {
-        let app2 = Arc::clone(app);
-        let (session, f2) = (who.industry.clone(), f.to_owned());
-        async move {
-            let _ = app2.refresh(&f2, &session).await;
-        }
-    };
-    app.spawn(refresh);
-    chat::filed(app, &who.login, f, cid, filing, slot, &release);
-    let version = app
-        .stores
-        .chat(&who.login, f, cid)
-        .ok()
-        .flatten()
-        .map_or(version, |c| c.version);
-    ok(
-        &json!({"number": n, "url": filed.url, "subs": sub_ns, "epic": filed.epic, "release": release, "version": version}),
-    )
 }
 
 fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
