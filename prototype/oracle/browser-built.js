@@ -211,7 +211,9 @@ const past = (p, w) => p.evaluate((w) => {
 /** How many elements match `sel` now. @param {any} p @param {string} sel */
 const count = (p, sel) => p.locator(sel).count();
 
-const VIEWPORTS = [{ name: "phone", width: 390, height: 844 }, { name: "wide", width: 1280, height: 800 }];
+// #482: each entry declares what it is. The bar-fit checks read the kind,
+// so a future desktop entry below any width still runs them with teeth.
+const VIEWPORTS = [{ name: "phone", kind: "phone", width: 390, height: 844 }, { name: "wide", kind: "desktop", width: 1280, height: 800 }];
 const CID = "sb9x4tk3q"; // the fixture's "Search box for tickets"
 const ROUTES = [
   ["new chat", "/"], ["a chat", "/c/" + CID], ["a ticket's chat", "/t/431"], ["the ticket view", "/t/431?view=ticket"],
@@ -459,10 +461,10 @@ for (const vp of VIEWPORTS) {
     await settle();
     const s = await p.evaluate(() => ({ at: document.activeElement?.id, open: document.body.classList.contains("obeya-search-open"),
       q: /** @type {HTMLInputElement} */ (document.querySelector("#obeya-q")).value }));
-    check(`${vp.name}: search on a fresh page keeps focus and what is typed (${JSON.stringify(s)})`, s.at === "obeya-q" && s.q === "wiz" && (vp.width >= 700 || s.open));
+    check(`${vp.name}: search on a fresh page keeps focus and what is typed (${JSON.stringify(s)})`, s.at === "obeya-q" && s.q === "wiz" && (vp.kind === "desktop" || s.open));
     const over = await past(p, vp.width);
     check(`${vp.name}: search open and filled, the bar fits the screen (${over.join("; ")})`, !over.length);
-    if (vp.width >= 700) {
+    if (vp.kind === "desktop") {
       // The same bar at a narrower desktop: the search box may not hold the
       // page wider than the window. The fixture's demo bar fits at the
       // full 1280, so this is where the squeeze shows: past about 1158 px
@@ -482,16 +484,18 @@ for (const vp of VIEWPORTS) {
   // data, a long login or repo name typed into search, so the check types
   // the fixture's long-name sample, read from the served tickets rather
   // than copied here, and fits at every desktop width the squeeze gives.
-  if (vp.width >= 700) await part(`${vp.name}: the bar fits the fixture's long names`, async () => {
+  if (vp.kind === "desktop") await part(`${vp.name}: the bar fits the fixture's long names`, async () => {
     const { p, settle } = await open(vp);
     const seen = await (await fetch(server + "/api/f/acme-web/tickets")).json();
     const longs = (Array.isArray(seen.tickets) ? seen.tickets : []).map((t) => String(t.title || ""))
       .filter((t) => t.split(/\s+/).some((w) => w.length >= 19));
     check(`${vp.name}: the fixture carries one long-name sample (${JSON.stringify(longs)})`,
-      longs.length === 1 && longs[0].length >= 36);
+      longs.length === 1 && longs[0].length === 43);
     if (longs.length !== 1) return;
     const title = longs[0];
     const word = title.split(/\s+/).reduce((a, w) => (w.length > a.length ? w : a), "");
+    check(`${vp.name}: the sample's longest word is the documented nineteen characters (${word})`,
+      word.length === 19);
     const fill = async (/** @type {string} */ text) => {
       await p.evaluate(() => { const q = /** @type {HTMLInputElement} */ (document.querySelector("#obeya-q")); q.focus(); q.select(); });
       await p.keyboard.type(text, { delay: 0 });
