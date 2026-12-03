@@ -300,7 +300,7 @@ pub struct FakeIndustry {
     tickets_wait: Mutex<std::time::Duration>,
     /// Set, the next filing computes its answer, waits here, and then
     /// answers: for a test that acts while the answer is on its way.
-    file_held: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
+    file_held: Mutex<Option<ArmedHold>>,
     /// Each of the next ordered reads of the tickets answers the next of
     /// these documents, taken as the ask arrives and not as it finishes.
     tickets_next: Mutex<VecDeque<Value>>,
@@ -320,14 +320,60 @@ pub struct FakeIndustry {
     filed_once: Mutex<HashMap<String, Filed>>,
 }
 
+/// The sentence the armed filing hold says when it is misused: armed a
+/// second time, or dropped with no filing ever reaching it (#468).
+const HOLD_WORDS: &str = "hold_file: the armed filing hold was never reached by a filing";
+
+/// The armed filing hold as the fake keeps it: the semaphore the filing
+/// waits on, and the flag that says a filing reached it.
+#[derive(Clone)]
+struct ArmedHold {
+    sem: Arc<tokio::sync::Semaphore>,
+    reached: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// The armed filing hold as the test holds it. Dropped while still
+/// armed, with no filing reached, it names itself at drop with the
+/// fake's own sentence, rather than stall until the test's own gate
+/// fails (#468).
+pub struct FileHold {
+    sem: Arc<tokio::sync::Semaphore>,
+    reached: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl std::ops::Deref for FileHold {
+    type Target = tokio::sync::Semaphore;
+    fn deref(&self) -> &Self::Target {
+        &self.sem
+    }
+}
+
+impl Drop for FileHold {
+    fn drop(&mut self) {
+        if !self.reached.load(Ordering::SeqCst) {
+            panic!("{HOLD_WORDS}");
+        }
+    }
+}
+
 impl FakeIndustry {
     /// Arm the filing hold: the next filing waits after its answer is
     /// ready, until the test adds a permit. The answer, the ticket number
-    /// among it, exists while it waits.
-    pub fn hold_file(&self) -> Arc<tokio::sync::Semaphore> {
-        let held = Arc::new(tokio::sync::Semaphore::new(0));
-        *self.file_held.lock().unwrap() = Some(Arc::clone(&held));
-        held
+    /// among it, exists while it waits. Arming a second hold while one
+    /// is armed is a test bug, and the fake says so (#468).
+    pub fn hold_file(&self) -> FileHold {
+        let armed = ArmedHold {
+            sem: Arc::new(tokio::sync::Semaphore::new(0)),
+            reached: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+        let mut slot = self.file_held.lock().unwrap();
+        debug_assert!(slot.is_none(), "{HOLD_WORDS}");
+        *slot = Some(armed.clone());
+        drop(slot);
+        FileHold {
+            sem: armed.sem,
+            reached: armed.reached,
+        }
     }
 
     /// Set, the next filing dies after its answer and before the local
@@ -761,7 +807,8 @@ impl Industry for FakeIndustry {
             let a = kept.map_or(a, Ok);
             let held = self.file_held.lock().unwrap().take();
             if let Some(held) = held {
-                let _ = held.acquire().await;
+                let _ = held.sem.acquire().await;
+                held.reached.store(true, Ordering::SeqCst);
             }
             if self.file_panic.swap(false, Ordering::SeqCst) {
                 panic!(
