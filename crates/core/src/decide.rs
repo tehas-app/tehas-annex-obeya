@@ -23,6 +23,7 @@ pub mod reach;
 pub mod refs;
 pub mod releases;
 pub mod search;
+pub mod shared;
 pub mod skills;
 pub mod standing;
 pub mod state;

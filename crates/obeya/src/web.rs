@@ -7,13 +7,14 @@ mod api;
 mod chat;
 mod file_calls;
 mod requests;
+mod sharing;
 
 pub(crate) use chat::newest_press;
 
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -361,8 +362,9 @@ pub struct App {
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
     /// The secure source of session, chat and file ids.
     random: Arc<dyn Random>,
-    /// Where the server's log lines go: stderr, or a test's list.
-    log: Box<dyn Fn(std::fmt::Arguments<'_>) + Send + Sync>,
+    /// Where the server's log lines go: stderr, or a test's list. Shared
+    /// with the shared memory's writer, which says its failures there.
+    log: Arc<Log>,
     tickets: Mutex<HashMap<String, Cache>>,
     pending: Mutex<HashMap<String, usize>>,
     turn_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -599,6 +601,19 @@ struct Running(Arc<AtomicUsize>);
 impl Drop for Running {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Where the server's log lines go, set by `App::with_log` whenever it
+/// comes: the parts that write beside the app hold the same.
+struct Log(RwLock<Say>);
+
+/// What writes one line of the server's log.
+type Say = Box<dyn Fn(std::fmt::Arguments<'_>) + Send + Sync>;
+
+impl Log {
+    fn say(&self, said: std::fmt::Arguments<'_>) {
+        (self.0.read().unwrap_or_else(|e| e.into_inner()))(said);
     }
 }
 
@@ -874,7 +889,7 @@ impl App {
             hub: Hub::default(),
             clock: Box::new(crate::clock::now_ms),
             random: Arc::new(crate::random::System),
-            log: Box::new(|said| eprintln!("{said}")),
+            log: Arc::new(Log(RwLock::new(Box::new(|said| eprintln!("{said}"))))),
             tickets: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             turn_locks: Mutex::new(HashMap::new()),
@@ -908,14 +923,14 @@ impl App {
     }
 
     /// The same with its log lines written to `f`, not stderr. For tests.
-    pub fn with_log(mut self, f: impl Fn(std::fmt::Arguments<'_>) + Send + Sync + 'static) -> App {
-        self.log = Box::new(f);
+    pub fn with_log(self, f: impl Fn(std::fmt::Arguments<'_>) + Send + Sync + 'static) -> App {
+        *self.log.0.write().unwrap_or_else(|e| e.into_inner()) = Box::new(f);
         self
     }
 
     /// A line in the server's log.
     fn warn(&self, said: std::fmt::Arguments<'_>) {
-        (self.log)(said);
+        self.log.say(said);
     }
 
     /// A write to chat `cid` beside the answer, which its caller does not
@@ -929,20 +944,28 @@ impl App {
         }
     }
 
-    /// The header the bridge reads the key from, named by the composer so
-    /// the program does not know industry's wire.
     /// The same with the shared memory, which must be of the shared kind:
-    /// a person's memory is never handed out as the shared one.
+    /// a person's memory is never handed out as the shared one. What a
+    /// ticket's view and the releases board answer is written there from
+    /// now on (`sharing`), and nothing of a person's.
     pub fn with_shared_memory(mut self, shared: Arc<dyn Memory>) -> App {
         assert_eq!(
             shared.kind(),
             Kind::Shared,
             "the shared memory must be of the shared kind"
         );
+        self.industry = Arc::new(sharing::Sharing::new(
+            Arc::clone(&self.industry),
+            Arc::clone(&shared),
+            Arc::clone(&self.log),
+            Arc::clone(&self.tasks),
+        ));
         self.shared_memory = Some(shared);
         self
     }
 
+    /// The header the bridge reads the key from, named by the composer so
+    /// the program does not know industry's wire.
     pub fn with_bridge_header(mut self, name: &'static str) -> App {
         self.bridge_header = Some(name);
         self

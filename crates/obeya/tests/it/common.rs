@@ -2711,7 +2711,16 @@ impl World {
         let dir = TestDir::new();
         let store = Arc::new(FakeStore::new(&dir.path().join("state")));
         let stores: Arc<dyn Store> = store.clone();
-        World::build(dir, store, stores, None, site)
+        World::build(dir, store, stores, None, site, None)
+    }
+
+    /// An Obeya with the shared memory on (`obeya.memory = "vipune"`),
+    /// which is `shared`, of the shared kind.
+    pub fn with_shared_memory(shared: Arc<dyn Memory>) -> World {
+        let dir = TestDir::new();
+        let store = Arc::new(FakeStore::new(&dir.path().join("state")));
+        let stores: Arc<dyn Store> = store.clone();
+        World::build(dir, store, stores, None, site(), Some(shared))
     }
 
     /// An Obeya that asks the real store under its folder (OB-77f): the
@@ -2735,6 +2744,7 @@ impl World {
             stores,
             Some(real),
             site,
+            None,
         )
     }
 
@@ -2749,6 +2759,7 @@ impl World {
         stores: Arc<dyn Store>,
         real: Option<Arc<SqliteStore>>,
         site: Config,
+        shared: Option<Arc<dyn Memory>>,
     ) -> World {
         let industry = signed_in_industry();
         let model = Arc::new(Script::default());
@@ -2774,6 +2785,10 @@ impl World {
             eprintln!("{said}");
             into.lock().unwrap().push(said.to_string());
         });
+        let app = match shared {
+            Some(m) => app.with_shared_memory(m),
+            None => app,
+        };
         World {
             app: Arc::new(app),
             industry,
