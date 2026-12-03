@@ -1410,6 +1410,7 @@ fn commented(c: &Comment) -> &'static str {
     match c {
         Comment::Posted(_) => "posted",
         Comment::AskWaits(_) => "ask waits",
+        Comment::OnWay => "on way",
     }
 }
 
@@ -1468,10 +1469,12 @@ async fn the_fixture_answers_in_industrys_shapes() {
         basis: AsCame::of(json!("0000")),
     };
     let merge = CommentAsk {
+        key: None,
         text: "Merge it.".into(),
         answers_ask: false,
     };
     let fine = CommentAsk {
+        key: None,
         text: "Fine.".into(),
         answers_ask: false,
     };
@@ -2167,6 +2170,7 @@ async fn each_named_method_reads_industrys_samples() {
     );
 
     let ask = CommentAsk {
+        key: None,
         text: "A comment.".to_owned(),
         answers_ask: false,
     };
@@ -2523,6 +2527,7 @@ async fn each_named_method_sends_todays_bytes() {
     ] {
         let text = "A comment.";
         let ask = CommentAsk {
+            key: None,
             text: text.to_owned(),
             answers_ask: body["answers_ask"] == json!(true),
         };

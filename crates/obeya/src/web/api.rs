@@ -1532,13 +1532,29 @@ async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R
         let text = as_comment(&who.login, &c, &lines);
         // Where the millwright asks, the logbook entry is its answer only
         // when the person has said so (A15).
-        let ask = CommentAsk { text, answers_ask };
+        let ask = CommentAsk {
+            text,
+            answers_ask,
+            // One key per removal intent, fixed by the chat's own id at
+            // the first press: a retry sends the same key, and industry
+            // answers the first press's url and posts nothing more (#463).
+            key: Some(format!("chat-removal {cid}")),
+        };
         let on = On {
             session: &who.industry,
             factory: f,
         };
         match app.industry.comment(on, n, &ask).await {
             Ok(Comment::Posted(c)) => logged = Some(c.url),
+            Ok(Comment::OnWay) => {
+                // Not posted, and nothing of the chat is touched yet: the
+                // removal stays pending, and the person may press again
+                // once industry's claim is no longer fresh.
+                return error(
+                    StatusCode::CONFLICT,
+                    "The logbook entry is already on its way to the ticket. Try removing the chat again in a moment.",
+                );
+            }
             Ok(Comment::AskWaits(w)) => {
                 let mut said = super::Said::why(
                     "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
@@ -1612,6 +1628,8 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
     let ask = CommentAsk {
         text: text.to_owned(),
         answers_ask,
+        // A pressing comment: no key, so it presses every time, as before.
+        key: None,
     };
     let on = On {
         session: &who.industry,
@@ -1647,6 +1665,12 @@ async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
             });
             json_reply(StatusCode::CONFLICT, &said)
         }
+        // A pressing comment carries no key, so industry never says this
+        // for it; the arm keeps the match honest and says the same no.
+        Ok(Comment::OnWay) => json_reply(
+            StatusCode::CONFLICT,
+            &super::Said::why("That comment is already on its way. Try again in a moment."),
+        ),
         // Refused for another reason, as work under way takes no comment.
         Err(f) => app.failed(who, f, "That is not allowed now."),
     }

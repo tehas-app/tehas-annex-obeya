@@ -153,6 +153,8 @@ enum Given {
     Hidden,
     /// A comment's answer: the millwright waits on this ask.
     AskWaits(AskWaits),
+    /// A keyed press whose claim industry still holds: nothing posted.
+    OnWay,
 }
 
 /// The fake's answer to an ask no test set: industry's no for a route it
@@ -318,6 +320,9 @@ pub struct FakeIndustry {
     /// What the fake filed, by draft id: industry files one item per draft
     /// id, however often it is asked for one it knows.
     filed_once: Mutex<HashMap<String, Filed>>,
+    /// A keyed comment industry has posted: the same ticket, factory and
+    /// key answer the first press's url, and nothing posts again.
+    key_posts: Mutex<HashMap<String, Commented>>,
 }
 
 /// The sentence the armed filing hold says when it is misused: armed a
@@ -432,6 +437,22 @@ impl FakeIndustry {
     pub fn ask_waits(&self, n: u64, doc: Value) {
         let w = serde_json::from_value(doc).expect("an ask that waits");
         self.give(None, Ask::Comment(n), Given::AskWaits(w));
+    }
+
+    /// A keyed comment on ticket `n` is on its way: industry posts nothing
+    /// and answers 409 with its own sentence.
+    pub fn comment_on_way(&self, n: u64) {
+        self.give(None, Ask::Comment(n), Given::OnWay);
+    }
+
+    /// The keyed comments on ticket `n` industry actually posted.
+    pub fn comment_posts(&self, n: u64) -> usize {
+        self.key_posts
+            .lock()
+            .unwrap()
+            .keys()
+            .filter(|k| k.starts_with(&format!("{n} ")))
+            .count()
     }
 
     /// Each time `ask` was asked, on any factory.
@@ -778,10 +799,26 @@ impl Industry for FakeIndustry {
         ask: &'a CommentAsk,
     ) -> Fut<'a, Result<Comment, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Comment(n), on, Sent::Comment(ask.clone())) {
+            let a = match self.hear_on(Ask::Comment(n), on, Sent::Comment(ask.clone())) {
                 Some(Given::AskWaits(w)) => Ok(Comment::AskWaits(w)),
+                Some(Given::OnWay) => Ok(Comment::OnWay),
                 g => answer(g, posted),
+            };
+            // Industry keeps a keyed press: a repeat answers the first
+            // press's url and posts nothing more. The fake scopes by the
+            // ticket, factory and key; industry scopes by the login too,
+            // which the fake does not resolve from a session.
+            if let Some(key) = &ask.key {
+                let held = format!("{n} {} {key}", on.factory);
+                let mut once = self.key_posts.lock().unwrap();
+                if let Some(done) = once.get(&held) {
+                    return Ok(Comment::Posted(done.clone()));
+                }
+                if let Ok(Comment::Posted(c)) = &a {
+                    once.insert(held, c.clone());
+                }
             }
+            a
         })
     }
 

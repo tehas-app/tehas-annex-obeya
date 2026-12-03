@@ -129,6 +129,7 @@ async fn ask(i: &dyn Industry, name: &str, session: &str) -> Option<Down> {
                 on,
                 431,
                 &CommentAsk {
+                    key: None,
                     text: text("A comment."),
                     answers_ask: false,
                 },

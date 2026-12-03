@@ -1097,33 +1097,38 @@ will in 1.0:
   that failed is read anew without a retry; a failed read is shown
   unreadable, never guessed; and a write is never sent twice.
 
-R6's writes-once rule has one gap, a removal with a logbook entry
-(`remove`, `crates/obeya/src/web/api.rs`, OB-82):
+R6's writes-once rule had one gap, a removal with a logbook entry
+(`remove`, `crates/obeya/src/web/api.rs`, OB-82); #463 retired it:
 
-- Cause: the entry is posted to the ticket before memory and the store
-  remove the chat, and industry's `POST .../ticket/<n>/comment` takes no
-  entry id, so it cannot dedup. A removal retried after the post went
-  through and memory or the store then failed posts one more logbook
-  entry. That is a visible duplicate comment, not a privacy leak or a
-  wrong state: hard rule 3 holds, as memory forgets before the store
-  removes (OB-69).
-- Why the order stays: posting first keeps A15's choice. Industry's 409
-  for an open millwright ask posts nothing and comes back while the chat
-  is still there, so the person can choose and press again
+- Cause, then: the entry was posted to the ticket before memory and the
+  store remove the chat, and industry's `POST .../ticket/<n>/comment`
+  took no entry id, so it could not dedup. A removal retried after the
+  post went through and memory or the store then failed posted one more
+  logbook entry. That was a visible duplicate comment, not a privacy
+  leak or a wrong state: hard rule 3 held, as memory forgets before the
+  store removes (OB-69).
+- The order still posts first: posting first keeps A15's choice.
+  Industry's 409 for an open millwright ask posts nothing and comes back
+  while the chat is still there, so the person can choose and press
+  again
   (`the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer`,
   `tests/it/fixture.rs`: "Still there: nothing is removed while the
-  person chooses"). It also leaves everything as it was
-  when industry is down or refuses, so a retry is clean. Posting last
-  would remove the chat before either answer, and lose the entry.
-  `a_logged_removal_retried_after_the_store_failed_posts_the_entry_twice`
-  (`tests/it/memory.rs`) holds today's order, so that changing it is
-  deliberate. Ruled by tehas-obeya-02, 2026-11-25: no memory of posted
-  entries in the process.
-- End: industry's optional client entry id on the comment route,
-  industry proposal IND-P1 (tehas-5b, 2026-11-25), reserved in industry's
-  contract with IND-B77 for a 2.x release of industry. Obeya 1.0 does
-  not send it, since a 2.0 that refuses unknown keys would break; it
-  comes in with the industry version that lists it.
+  person chooses"). It also leaves everything as it was when industry is
+  down or refuses, so a retry is clean. Posting last would remove the
+  chat before either answer, and lose the entry. Ruled by
+  tehas-obeya-02, 2026-11-25: no memory of posted entries in the
+  process. The key now holds that memory in industry instead.
+- Retired by #463: `remove` sends industry's `key` with the logbook
+  entry, one id per removal intent fixed by the chat's own id at the
+  first press. A repeat of a posted key answers the first press's url
+  and posts nothing more; a fresh claim answers 409 with industry's
+  on-its-way sentence, which Obeya never counts as posted
+  (`KEY_ON_WAY`, `crates/adapters/src/industry/read.rs`;
+  `Comment::OnWay`). The end this note waited for, the optional client
+  entry id of IND-P1 (tehas-5b, 2026-11-25) reserved as IND-B77,
+  landed on industry's v2.1 (`crates/workshop/src/web/obeya.rs`).
+  `a_logged_removal_retried_with_one_key_posts_the_entry_once`
+  (`tests/it/memory.rs`) holds the one post.
 
 #### Departures (R4, in obeya-core)
 

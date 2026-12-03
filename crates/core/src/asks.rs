@@ -226,6 +226,11 @@ pub struct ChangeAsk {
 pub struct CommentAsk {
     pub text: String,
     pub answers_ask: bool,
+    /// Obeya's own id for a press that may be retried, industry's `key`:
+    /// a repeat with the same key posts nothing more, while a comment
+    /// with no key presses every time, as before. Only the removal sends
+    /// one today (#463).
+    pub key: Option<String>,
 }
 
 /// What a draft is: an idea to build, or a problem to fix. The two words
