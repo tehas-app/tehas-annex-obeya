@@ -1,5 +1,7 @@
-#!/bin/sh
-# The detached gate of this repository, #479.
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# The detached gate of this repository, #479. bash, not sh: the version
+# step sources scripts/release-version.sh, which is bash by its own header.
 #
 # There is no scripts/verify.sh here: this mirrors the gate job of
 # .github/workflows/check.yml (format, lints, tests, the release's build
