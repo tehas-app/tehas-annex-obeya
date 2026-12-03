@@ -540,8 +540,14 @@ library solid 123689
 # Raised again: NEVER_PULLED has one owner in obeya-text.js, shared by
 # four readers. The first view by 90 bytes of script, the total by 61,
 # gz unchanged.
-page obeya 220666 59699
-total obeya 413686 111751
+# Raised for #462, as the PM's ruling of 2026-12-03, made by name: the
+# top bar stops holding the page wider than the window. The search box
+# shares the squeeze (flex 0 1 170px with a 140 px floor) and the bar
+# takes min-width 0, both in obeya.css. The first view's style is
+# raised by its measured 32 bytes, the total's by the same 32; every
+# script byte holds.
+page obeya 220666 59731
+total obeya 413686 111783
 # Raised for OB-88, a correctness fix under the owner's ruling of
 # 2026-11-26 (hard rule 1; the owner, 2026-11-26): a press made, a reply
 # sent or a close made in a filed draft's chat keeps the person in the

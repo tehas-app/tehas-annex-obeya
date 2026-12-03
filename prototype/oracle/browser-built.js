@@ -460,6 +460,19 @@ for (const vp of VIEWPORTS) {
     const s = await p.evaluate(() => ({ at: document.activeElement?.id, open: document.body.classList.contains("obeya-search-open"),
       q: /** @type {HTMLInputElement} */ (document.querySelector("#obeya-q")).value }));
     check(`${vp.name}: search on a fresh page keeps focus and what is typed (${JSON.stringify(s)})`, s.at === "obeya-q" && s.q === "wiz" && (vp.width >= 700 || s.open));
+    const over = await past(p, vp.width);
+    check(`${vp.name}: search open and filled, the bar fits the screen (${over.join("; ")})`, !over.length);
+    if (vp.width >= 1200) {
+      // The same bar at a narrower desktop: the search box may not hold the
+      // page wider than the window. The fixture's demo bar fits at the
+      // full 1280, so this is where the squeeze shows: past about 1158 px
+      // the account control sits beyond the edge with search open.
+      const narrow = { width: 1100, height: vp.height };
+      await p.setViewportSize(narrow);
+      await p.evaluate(() => document.querySelector("#obeya-q")?.focus());
+      const over11 = await past(p, narrow.width);
+      check(`${vp.name}: search open and filled at 1100 px, the bar fits the screen (${over11.join("; ")})`, !over11.length);
+    }
   });
 
   // Focus the first time a part loaded later opens, with its render module
