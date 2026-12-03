@@ -51,7 +51,7 @@ pub(super) const NEWS: [(u64, u64, &str); 5] = [
     (48000, 427, "ship"),
 ];
 
-pub(super) const TICKETS: [(u64, &str, &str); 32] = [
+pub(super) const TICKETS: [(u64, &str, &str); 33] = [
     (406, "Copy keeps the line breaks", "ship"),
     (407, "Newer browser for the checks", "ship"),
     (409, "Wizard reads the repository's labels", "ship"),
@@ -70,6 +70,11 @@ pub(super) const TICKETS: [(u64, &str, &str); 32] = [
     (431, "Index ticket titles and bodies", "stop"),
     (432, "Search box in the top bar", "queue"),
     (437, "Collect the week's merged work", "queue"),
+    // The long-name sample of the bar-fit check (#469): one name of about
+    // forty characters whose long word stands as a login or a repo name
+    // would. The oracle reads it from the served tickets, so it must keep
+    // its shape: the longest word at least nineteen letters.
+    (438, "Retry gantrycommissioning after the timeout", "queue"),
     (440, "Footer overlaps the chat on phones", "build"),
     (425, "Remove the old wizard route", "approve"),
     (435, "Theme switch keeps scroll place", "review"),
