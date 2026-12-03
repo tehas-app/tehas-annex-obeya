@@ -325,9 +325,13 @@ pub struct FakeIndustry {
     key_posts: Mutex<HashMap<String, Commented>>,
 }
 
-/// The sentence the armed filing hold says when it is misused: armed a
-/// second time, or dropped with no filing ever reaching it (#468).
-const HOLD_WORDS: &str = "hold_file: the armed filing hold was never reached by a filing";
+/// What the armed filing hold says when the test drops it with no filing
+/// ever reaching it: its own cause, not the double-arm one (#468).
+const HOLD_UNREACHED: &str = "hold_file: the armed filing hold was dropped with no filing ever reaching it";
+
+/// What the armed filing hold says when a second one is armed while one
+/// is armed: its own cause, not the never-reached one (#468).
+const HOLD_DOUBLE_ARMED: &str = "hold_file: a second filing hold was armed while one was still armed";
 
 /// The armed filing hold as the fake keeps it: the semaphore the filing
 /// waits on, and the flag that says a filing reached it.
@@ -356,7 +360,7 @@ impl std::ops::Deref for FileHold {
 impl Drop for FileHold {
     fn drop(&mut self) {
         if !self.reached.load(Ordering::SeqCst) {
-            panic!("{HOLD_WORDS}");
+            panic!("{HOLD_UNREACHED}");
         }
     }
 }
@@ -372,7 +376,7 @@ impl FakeIndustry {
             reached: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let mut slot = self.file_held.lock().unwrap();
-        debug_assert!(slot.is_none(), "{HOLD_WORDS}");
+        debug_assert!(slot.is_none(), "{HOLD_DOUBLE_ARMED}");
         *slot = Some(armed.clone());
         drop(slot);
         FileHold {
