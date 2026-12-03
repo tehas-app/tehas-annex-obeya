@@ -1333,6 +1333,63 @@ async fn a_filing_key_is_released_when_its_caller_goes_away() {
     assert_eq!(w.industry.calls(&Ask::File).len(), 1, "industry filed once");
 }
 
+/// #468: the window between Industry's answer and the writes. A filing
+/// that dies there leaves the draft unfilled and the key guard released:
+/// the next press asks Industry again with the same draft id, and the
+/// dedup by draft id keeps one filed item. The test drives the fake's
+/// semaphore and its window knob: it blocks on neither a clock nor a
+/// sleep.
+#[tokio::test]
+async fn a_filing_that_dies_after_industrys_answer_leaves_the_draft_unfiled() {
+    let (w, c, cid, ver) = draft_to_file().await;
+    let held = w.industry.hold_file();
+    w.industry.file_dies_in_the_window();
+    let press = press_file(&w, &c, &cid, ver);
+    crate::gate::until("industry heard the filing", || {
+        !w.industry.calls(&Ask::File).is_empty()
+    })
+    .await;
+    held.add_permits(1);
+    let status = press.await.unwrap();
+    assert_eq!(status, 502, "the caller reads the dead filing as down");
+    w.app.settled().await;
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["chat"]["draft"], "open", "the draft reads unfilled");
+    let again = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/draft/file"),
+            Some(json!({"version": version(&got)})),
+            Some(&c),
+        )
+        .await;
+    assert!(
+        !again.text.contains("being filed"),
+        "the key guard was released: {}",
+        again.text
+    );
+    assert_eq!(again.status, 200, "{}", again.text);
+    w.app.settled().await;
+    let filed = w.industry.calls(&Ask::File);
+    assert_eq!(filed.len(), 2, "the next press asked industry again");
+    let drafts: Vec<&str> = filed
+        .iter()
+        .map(|f| match &f.sent {
+            Sent::File(f) => f.draft.as_str(),
+            other => panic!("not a filing: {other:?}"),
+        })
+        .collect();
+    assert_eq!(drafts[0], drafts[1], "the same draft id, filed once");
+    assert_eq!(
+        w.industry.filed_drafts().len(),
+        1,
+        "the dedup by draft id kept one filed item"
+    );
+    let got = chat(&w, &c, &cid).await;
+    assert_eq!(got["chat"]["draft"], "filed", "the next press filed it");
+    assert_eq!(got["chat"]["filed"], 442);
+}
+
 /// A command is said to be shared only once it is: a team's file that
 /// takes no command answers the press as failed, with no note.
 #[tokio::test]
