@@ -63,6 +63,10 @@ impl App {
     /// so the blast radius is one filed item. The test
     /// `a_filing_that_dies_after_industrys_answer_leaves_the_draft_unfiled`
     /// in `tests/it/web.rs` shows the window.
+    ///
+    /// One call site today, as `file_task` had. The trigger that would
+    /// collapse this to the one reply type: a second caller with a
+    /// different reply type appears (#468).
     pub(super) async fn filing_task<F, R>(
         self: &Arc<Self>,
         key: FilingKey,
