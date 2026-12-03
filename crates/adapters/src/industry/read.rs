@@ -249,10 +249,12 @@ pub fn comment(status: u16, bytes: &[u8]) -> Result<Comment, Fail> {
         Ok(c) => Ok(Comment::Posted(c)),
         Err(Fail::Refused(r)) if r.why == Why::Conflict => {
             let said = Verbatim::parse(bytes).ok();
-            if let Some(d) = said.as_ref().and_then(|d| d.read::<OnWaySaid>()) {
-                if d.error == KEY_ON_WAY {
-                    return Ok(Comment::OnWay);
-                }
+            if said
+                .as_ref()
+                .and_then(|d| d.read::<OnWaySaid>())
+                .is_some_and(|d| d.error == KEY_ON_WAY)
+            {
+                return Ok(Comment::OnWay);
             }
             match said.and_then(|d| d.read::<AskWaits>()) {
                 Some(w) => Ok(Comment::AskWaits(w)),
