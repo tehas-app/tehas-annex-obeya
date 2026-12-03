@@ -1107,6 +1107,10 @@ impl FakeMemory {
 }
 
 impl Memory for FakeMemory {
+    fn kind(&self) -> memory::Kind {
+        memory::Kind::Personal
+    }
+
     fn add(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
         self.hear()?;
         self.local.add(login, doc)

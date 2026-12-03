@@ -1,11 +1,14 @@
-//! A person's memory: what was said in their own chats, found again by words
-//! and by meaning. Every call names the login, and no call reads across
-//! logins. Removing a chat or clearing a history removes it here in the
-//! same step (AGENTS rule 3).
+//! Obeya's memory, of both kinds the port names. A person's memory: what
+//! was said in their own chats, found again by words and by meaning. Every
+//! call names the login, and no call reads across logins. Removing a chat
+//! or clearing a history removes it here in the same step (AGENTS rule 3).
+//! The shared memory: shared, non-personal items, in a store that is no
+//! person's, with no person's index in its reach.
 //!
 //! The local adapter keeps an FTS5 index in the person's own database. The
-//! vipune adapter keeps the same index for words and asks `vipune` for
-//! meaning, with a store root of the person's own, passed on every call.
+//! vipune adapter, for a person, keeps the same index for words and asks
+//! `vipune` for meaning, with a store root of the person's own, passed on
+//! every call; shared, it asks `vipune` alone, in the shared store's root.
 //! The words go to `vipune` on standard input, named by `-`, never as
 //! arguments, which other local users could read.
 
@@ -17,7 +20,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use obeya_core::related;
-use obeya_port::memory::{Doc, Fail, Find, Hit, Index, Memory};
+use obeya_port::memory::{Doc, Fail, Find, Hit, Index, Kind, Memory};
 
 /// The words of a query the index takes: letters and digits only, at most
 /// twelve, so what a person types is only words.
@@ -83,6 +86,10 @@ impl LocalMemory {
 }
 
 impl Memory for LocalMemory {
+    fn kind(&self) -> Kind {
+        Kind::Personal
+    }
+
     fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
         if doc.text.trim().is_empty() {
             return Ok(());
@@ -131,49 +138,91 @@ const VIPUNE_TIMEOUT: Duration = Duration::from_secs(5);
 const VIPUNE_OUT_MAX: usize = 1 << 20;
 /// Keeps one line, read from standard input.
 const ADD: &[&str] = &["add", "--memory-type", "fact", "-"];
+/// What the shared memory's first search asks, before Obeya serves: a
+/// word of no one's.
+const PROBE: &str = "obeya";
 
-/// Memory with meaning from `vipune`. Each person has a store of their own
-/// under `<state>/people/<key>/vipune`, set as the program's home on every
-/// call, so it never opens the team's store, `mw-mem` or yokoten. Words
-/// are searched in the local index, which is also what the store is made
-/// again from after a removal: `vipune` is never asked to forget one line,
-/// its whole store for the person is dropped and refilled.
+/// Memory with meaning from `vipune`, of either kind. A person's has a
+/// store of their own under `<state>/people/<key>/vipune`; the shared
+/// one has one store, under the folder it is made with
+/// (`<state>/shared/vipune`). The store is set as the program's home on
+/// every call, so it never opens the team's store, `mw-mem` or yokoten.
+/// A person's words are searched in the local index, which is also what
+/// their store is made again from after a removal: `vipune` is never
+/// asked to forget one line, the whole store for the person is dropped
+/// and refilled.
 pub struct VipuneMemory {
-    local: LocalMemory,
-    index: Arc<dyn Index>,
+    home: Home,
     bin: PathBuf,
     /// Clears the child's environment of industry's keys: the program's
     /// own scrub, handed in.
     scrub: fn(&mut std::process::Command) -> &mut std::process::Command,
 }
 
+/// Whose store a [`VipuneMemory`] keeps, and so what is in its reach.
+enum Home {
+    /// Each person's own, beside their index, which words are searched in.
+    Person {
+        local: LocalMemory,
+        index: Arc<dyn Index>,
+    },
+    /// The shared store's folder. No index is held: no person's lines are
+    /// in reach.
+    Shared(PathBuf),
+}
+
 impl VipuneMemory {
     /// The program's name: the binary the composition root runs, and the
-    /// folder of each person's own store.
+    /// folder of each store, a person's or the shared one.
     pub const PROGRAM: &'static str = "vipune";
 
+    /// A person's memory, over their index.
     pub fn new(
         index: Arc<dyn Index>,
         bin: PathBuf,
         scrub: fn(&mut std::process::Command) -> &mut std::process::Command,
     ) -> VipuneMemory {
         VipuneMemory {
-            local: LocalMemory::new(Arc::clone(&index)),
-            index,
+            home: Home::Person {
+                local: LocalMemory::new(Arc::clone(&index)),
+                index,
+            },
             bin,
             scrub,
         }
     }
 
+    /// The shared memory, its store under `home`, once the program has
+    /// answered a first search there: a program that is missing or fails
+    /// is its outcome, so Obeya can stop before it serves a page (AGENTS
+    /// rule 4). `home` must be no person's folder.
+    pub fn shared(
+        home: PathBuf,
+        bin: PathBuf,
+        scrub: fn(&mut std::process::Command) -> &mut std::process::Command,
+    ) -> Result<VipuneMemory, Fail> {
+        let shared = VipuneMemory {
+            home: Home::Shared(home),
+            bin,
+            scrub,
+        };
+        // The shared root names no login, so the probe names none.
+        shared.asked("", PROBE, 1, &[])?;
+        Ok(shared)
+    }
+
     fn root(&self, login: &str) -> Result<PathBuf, Fail> {
-        Ok(self.index.home(login)?.join(Self::PROGRAM))
+        match &self.home {
+            Home::Person { index, .. } => Ok(index.home(login)?.join(Self::PROGRAM)),
+            Home::Shared(home) => Ok(home.join(Self::PROGRAM)),
+        }
     }
 
     /// Runs `vipune` with `args`, which name no words of the person's, and
     /// gives it `input` on standard input. What it printed, if it ended well
     /// in time: `Down` when it did not start or answer in time, `Refused`
     /// when it ended without success, `Unreadable` when it printed more
-    /// than memory reads.
+    /// than memory reads. The shared store's root names no login.
     fn run(&self, login: &str, args: &[&str], input: &str) -> Result<Vec<u8>, Fail> {
         let root = self.root(login)?;
         std::fs::create_dir_all(&root).map_err(|_| Fail::Down)?;
@@ -265,12 +314,12 @@ impl VipuneMemory {
     /// it (AGENTS rule 3). A line that did not go back in misses only
     /// meaning, as a missed add does, and is logged, not made the
     /// removal's failure.
-    fn refill(&self, login: &str) -> Result<(), Fail> {
+    fn refill(&self, login: &str, index: &dyn Index) -> Result<(), Fail> {
         let root = self.root(login)?;
         if root.exists() {
             std::fs::remove_dir_all(&root).map_err(|_| Fail::Down)?;
         }
-        let rows = self.index.kept(login)?;
+        let rows = index.kept(login)?;
         let mut missed = None;
         for r in &rows {
             let text = Self::tagged(r);
@@ -283,31 +332,16 @@ impl VipuneMemory {
         }
         Ok(())
     }
-}
 
-impl Memory for VipuneMemory {
-    fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
-        self.local.add(login, doc)?;
-        let text = Self::tagged(doc);
-        // Without vipune the words are still found, as they went into the
-        // local index first; the outcome says meaning missed the line.
-        self.run(login, ADD, &text).map(drop)
-    }
-
-    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
-        self.local.search_words(login, words, limit)
-    }
-
-    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
-        if obeya_core::decide::refs::exact_only(words) || words.trim().is_empty() {
-            return Ok(Vec::new());
-        }
-        let exact: Vec<(String, u64)> = self
-            .local
-            .search_words(login, words, limit * 4)?
-            .into_iter()
-            .map(|h| (h.cid, h.seq))
-            .collect();
+    /// What `vipune` finds for `words` in the store of `login`, at most
+    /// `limit`, leaving out the lines `exact` already found by words.
+    fn asked(
+        &self,
+        login: &str,
+        words: &str,
+        limit: usize,
+        exact: &[(String, u64)],
+    ) -> Result<Vec<Hit>, Fail> {
         let n = limit.to_string();
         let out = self.run(
             login,
@@ -350,14 +384,76 @@ impl Memory for VipuneMemory {
         hits.truncate(limit);
         Ok(hits)
     }
+}
+
+/// The shared store does not forget one item yet: a later change of #272
+/// builds it. Refused, never done in silence. A person's removal or
+/// clearing never needs it, as it holds no person's lines.
+const SHARED_FORGETS_NOTHING: Fail = Fail::Refused;
+
+impl Memory for VipuneMemory {
+    fn kind(&self) -> Kind {
+        match self.home {
+            Home::Person { .. } => Kind::Personal,
+            Home::Shared(_) => Kind::Shared,
+        }
+    }
+
+    fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
+        match &self.home {
+            Home::Person { local, .. } => local.add(login, doc)?,
+            Home::Shared(_) if doc.text.trim().is_empty() => return Ok(()),
+            Home::Shared(_) => {}
+        }
+        let text = Self::tagged(doc);
+        // Without vipune a person's words are still found, as they went
+        // into the local index first; the outcome says meaning missed the
+        // line.
+        self.run(login, ADD, &text).map(drop)
+    }
+
+    /// A person's words, in their index. The shared store has no index of
+    /// words: it is found by meaning alone, so a search by words finds
+    /// nothing there, by design and not by a failure.
+    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
+        match &self.home {
+            Home::Person { local, .. } => local.search_words(login, words, limit),
+            Home::Shared(_) => Ok(Vec::new()),
+        }
+    }
+
+    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
+        if obeya_core::decide::refs::exact_only(words) || words.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let exact: Vec<(String, u64)> = match &self.home {
+            Home::Person { local, .. } => local
+                .search_words(login, words, limit * 4)?
+                .into_iter()
+                .map(|h| (h.cid, h.seq))
+                .collect(),
+            Home::Shared(_) => Vec::new(),
+        };
+        self.asked(login, words, limit, &exact)
+    }
 
     fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail> {
-        self.local.remove(login, factory, cid)?;
-        self.refill(login)
+        match &self.home {
+            Home::Person { local, index } => {
+                local.remove(login, factory, cid)?;
+                self.refill(login, index.as_ref())
+            }
+            Home::Shared(_) => Err(SHARED_FORGETS_NOTHING),
+        }
     }
 
     fn clear(&self, login: &str) -> Result<(), Fail> {
-        self.local.clear(login)?;
-        self.refill(login)
+        match &self.home {
+            Home::Person { local, index } => {
+                local.clear(login)?;
+                self.refill(login, index.as_ref())
+            }
+            Home::Shared(_) => Err(SHARED_FORGETS_NOTHING),
+        }
     }
 }

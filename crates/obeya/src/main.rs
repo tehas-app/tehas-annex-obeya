@@ -60,6 +60,9 @@ const STOP_GRACE: Duration = Duration::from_secs(9);
 /// ends by itself. The rest of the 10 s is for the watch to see SIGTERM and
 /// for the process to end.
 const STOP_LIMIT: Duration = Duration::from_millis(9500);
+/// The shared memory's folder in the state: no person's folder, beside
+/// `people/`. Its store is `shared/vipune` (`VipuneMemory::shared`).
+const SHARED_MEMORY_HOME: &str = "shared";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Serve {
@@ -340,27 +343,43 @@ async fn serve_real(
         Ok(s) => s,
         Err(code) => return code,
     };
-    let memory: Arc<dyn Memory> = match o.memory {
-        MemoryKind::Local => Arc::new(LocalMemory::new(stores.clone())),
-        MemoryKind::Vipune => Arc::new(VipuneMemory::new(
-            stores.clone(),
+    // A person's memory is their own index with either setting. vipune
+    // turns on the shared memory beside it, in a store of no person's,
+    // and a program that is missing or fails stops Obeya here, before a
+    // page is served (AGENTS rule 4).
+    let shared: Option<Arc<dyn Memory>> = match o.memory {
+        MemoryKind::Local => None,
+        MemoryKind::Vipune => match VipuneMemory::shared(
+            state.join(SHARED_MEMORY_HOME),
             PathBuf::from(VipuneMemory::PROGRAM),
             obeya::secrets::scrubbed,
-        )),
+        ) {
+            Ok(m) => Some(Arc::new(m)),
+            Err(e) => {
+                eprintln!(
+                    "tehas-obeya: obeya memory is vipune, and the {} program did not answer: {e}",
+                    VipuneMemory::PROGRAM
+                );
+                return ExitCode::from(78);
+            }
+        },
     };
+    let memory: Arc<dyn Memory> = Arc::new(LocalMemory::new(stores.clone()));
     let listen = o.listen;
-    let app = Arc::new(
-        App::new(
-            r.config,
-            Arc::new(industry),
-            |i| Arc::new(Keeper::new(i)),
-            Arc::new(model),
-            memory,
-            stores,
-            Some(Secret::new(r.obeya_key)),
-        )
-        .with_bridge_header(obeya_adapters::industry::http::KEY_HEADER),
-    );
+    let app = App::new(
+        r.config,
+        Arc::new(industry),
+        |i| Arc::new(Keeper::new(i)),
+        Arc::new(model),
+        memory,
+        stores,
+        Some(Secret::new(r.obeya_key)),
+    )
+    .with_bridge_header(obeya_adapters::industry::http::KEY_HEADER);
+    let app = Arc::new(match shared {
+        Some(m) => app.with_shared_memory(m),
+        None => app,
+    });
     let listener = match bind(&listen.to_string()).await {
         Ok(l) => l,
         Err(code) => return code,

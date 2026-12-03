@@ -1,15 +1,43 @@
-//! A person's memory, as Obeya asks it: what was said in their own chats,
-//! found again by words and by meaning. Every call names the login, and no
-//! call reads across logins. The adapters (a local index, and `vipune` for
-//! meaning) are obeya-adapters'.
+//! Obeya's memory, as Obeya asks it: what was said, found again by words
+//! and by meaning. The port has two kinds, and each implementation says
+//! which it is ([`Kind`]), so one port tells one privacy story:
 //!
-//! Memory's adapters keep their index through [`Index`], the narrow store
-//! port: the lines a person's memory holds and the folder of their own,
-//! in memory's terms. The store answers it; the adapters name no store.
+//! - A person's memory ([`Kind::Personal`]) holds what was said in their
+//!   own chats. Every call names the login, and no call reads across
+//!   logins (AGENTS rule 3). This is the sentence that pins the personal
+//!   kind.
+//! - The shared memory ([`Kind::Shared`]) holds shared, non-personal
+//!   items alone (tickets, releases), in a store of its own that is no
+//!   person's. No person's chats or private memory are ever in its reach:
+//!   it is not handed a person's index, and it reads no person's folder,
+//!   so no call to it can return a person's lines, whatever login it
+//!   names.
+//!
+//! The adapters (a local index, and `vipune` for meaning) are
+//! obeya-adapters'.
+//!
+//! Memory's adapters keep a person's index through [`Index`], the narrow
+//! store port: the lines a person's memory holds and the folder of their
+//! own, in memory's terms. The store answers it; the adapters name no
+//! store.
 
 use std::path::PathBuf;
 
+/// Which memory an implementation is: what its calls may reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A person's own: each call reads the lines of the login it names,
+    /// never another's.
+    Personal,
+    /// The shared memory: shared, non-personal items only, and never a
+    /// person's lines.
+    Shared,
+}
+
 pub trait Memory: Send + Sync {
+    /// Which memory this is. The composition root holds each memory to
+    /// the kind it is used as.
+    fn kind(&self) -> Kind;
     fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
     fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
     fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;

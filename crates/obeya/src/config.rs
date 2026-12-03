@@ -205,10 +205,6 @@ pub fn problems(c: &Config) -> Vec<String> {
         "an obeya limit of 0 lets no one in",
     );
     check(
-        o.memory == MemoryKind::Local,
-        "the vipune memory is not built yet",
-    );
-    check(
         is_server_url(&c.workshop.url),
         "workshop url is not an http(s) URL without a user or a query",
     );

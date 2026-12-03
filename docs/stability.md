@@ -256,8 +256,8 @@ memory for all of Obeya's agents, holding shared, non-personal knowledge
 only (tickets, releases, rooms). A person's own memory stays private,
 and hard rule 3 is unchanged. In 1.0 the setting is refused:
 `obeya.memory = "vipune"` stops the program with 78 before it builds a
-memory (`crates/obeya/src/config.rs:218-221`, the departure under R7 in
-`docs/architecture.md`). The 1.1 work is issue #272, milestone 1.1,
+memory (`problems` in `crates/obeya/src/config.rs` in 1.0, the departure
+under R7 in `docs/architecture.md`; since #272 the setting is taken). The 1.1 work is issue #272, milestone 1.1,
 open at this head; OB-55's vipune part moves there.
 
 ## 10. Industry's settled items

@@ -215,17 +215,23 @@ fn ended(mut child: Child) -> (ExitStatus, String) {
 /// config takes no port 0, and the cases that keep it stop before they
 /// bind.
 fn serve_real(dir: &Path, state: &Path, listen: Option<&str>) -> Child {
-    let cfg = dir.join("config.json");
     let mut v = good_config();
     if let Some(at) = listen {
         v["obeya"]["listen"] = serde_json::json!(at);
     }
+    serve_config(dir, state, &v).spawn().unwrap()
+}
+
+/// `serve` as industry starts it, on config `v` and good secrets, its
+/// stderr piped: the command, to be spawned.
+fn serve_config(dir: &Path, state: &Path, v: &serde_json::Value) -> Command {
+    let cfg = dir.join("config.json");
     std::fs::write(&cfg, v.to_string()).unwrap();
     let key = dir.join("INDUSTRY_GATEWAY_KEY_MILLWRIGHT");
     std::fs::write(&key, "gateway-key").unwrap();
     std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
-    Command::new(BIN)
-        .args(["serve", "--config"])
+    let mut cmd = Command::new(BIN);
+    cmd.args(["serve", "--config"])
         .arg(&cfg)
         .arg("--state")
         .arg(state)
@@ -233,9 +239,8 @@ fn serve_real(dir: &Path, state: &Path, listen: Option<&str>) -> Child {
         .arg(dir)
         .env("INDUSTRY_OBEYA_KEY", KEY)
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap()
+        .stderr(Stdio::piped());
+    cmd
 }
 
 /// `serve --fixture` on `state`, listening at `listen`.
@@ -280,6 +285,89 @@ fn a_store_a_newer_obeya_wrote_is_78() {
             );
         }
     }
+}
+
+/// With `obeya.memory = "vipune"`, a `vipune` program that is missing or
+/// fails stops Obeya before it serves a page, with 78 and one line that
+/// says so (AGENTS rule 4, #272). The program is looked for on the PATH
+/// Obeya is given: here a folder with no `vipune` in it, or one whose
+/// `vipune` ends without success.
+#[test]
+fn a_missing_or_failing_vipune_program_is_78() {
+    for failing in [false, true] {
+        let dir = TestDir::new();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        if failing {
+            let vipune = bin.join("vipune");
+            std::fs::write(&vipune, "#!/bin/sh\nexit 1\n").unwrap();
+            std::fs::set_permissions(&vipune, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut v = good_config();
+        v["obeya"]["memory"] = serde_json::json!("vipune");
+        let state = dir.path().join("state");
+        let child = serve_config(dir.path(), &state, &v)
+            .env("PATH", &bin)
+            .spawn()
+            .unwrap();
+        let (status, err) = ended(child);
+        let case = format!("failing {failing}");
+        assert_eq!(status.code(), Some(78), "{case}: {err}");
+        let said: Vec<&str> = err.lines().filter(|l| l.contains("vipune")).collect();
+        assert_eq!(said.len(), 1, "{case}: {err}");
+        assert!(said[0].contains("did not answer"), "{case}: {err}");
+        assert!(
+            err.lines().all(|l| l.starts_with("tehas-obeya: ")),
+            "{case}: {err}"
+        );
+        // Its store was looked for in the shared folder, no person's.
+        assert!(state.join("shared").join("vipune").is_dir(), "{case}");
+    }
+}
+
+/// With `obeya.memory = "vipune"` and a program that answers, Obeya goes
+/// past the check and serves; the program's first search ran in the
+/// shared store, `<state>/shared/vipune`, beside the people's folders.
+#[test]
+fn an_answering_vipune_program_lets_obeya_serve() {
+    let dir = TestDir::new();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let vipune = bin.join("vipune");
+    std::fs::write(
+        &vipune,
+        "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' \"$*\" >> \"$HOME/args\"\nprintf '{\"results\":[]}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&vipune, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = free.local_addr().unwrap().to_string();
+    drop(free);
+    let mut v = good_config();
+    v["obeya"]["memory"] = serde_json::json!("vipune");
+    v["obeya"]["listen"] = serde_json::json!(at);
+    let state = dir.path().join("state");
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let mut child = Killed(
+        serve_config(dir.path(), &state, &v)
+            .env("PATH", path)
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while TcpStream::connect(&at).is_err() {
+        let ended = child.0.try_wait().unwrap();
+        assert!(
+            ended.is_none(),
+            "it stopped where it should serve: {ended:?}"
+        );
+        assert!(Instant::now() < deadline, "it did not serve in 20 s");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    terminate(&child);
+    let args = std::fs::read_to_string(state.join("shared").join("vipune").join("args")).unwrap();
+    assert!(args.starts_with("search "), "{args}");
 }
 
 /// Exit 1 for a failure that is not a setting: a store that cannot be
