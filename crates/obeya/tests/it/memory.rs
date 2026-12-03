@@ -663,6 +663,20 @@ fn a_change_left_unfinished_makes_the_shared_store_again() {
     assert!(shared_kept(&home).is_empty());
     m.add("", &head).unwrap();
     assert_eq!(holding(&shared_kept(&home), "console fix"), 1);
+
+    // The same while it runs, with no restart between: a write that left
+    // the mark and a line the record does not know of, then the next
+    // write, even of an item the store holds as it is, makes the store
+    // again from the record.
+    std::fs::write(home.join("changing"), b"").unwrap();
+    let mut kept = std::fs::read_to_string(root.join("kept")).unwrap();
+    kept.push_str("[obeya acme ticket-14 0 0 factory] #14 a line the record never had\n");
+    std::fs::write(root.join("kept"), kept).unwrap();
+    m.add("", &head).unwrap();
+    let kept = shared_kept(&home);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(holding(&kept, "console fix"), 1, "{kept:?}");
+    assert!(!home.join("changing").exists());
 }
 
 /// Over the app, as `main.rs` composes it, across a restart and a change
