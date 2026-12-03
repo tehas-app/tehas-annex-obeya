@@ -71,7 +71,7 @@ body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .foot.slim { margin: 0 clamp(16px, 2.4vw, 32px); padding-block: 0; height: var(--obeya-foot-slim); line-height: calc(var(--obeya-foot-slim) - var(--edge)); }
 
 /* Top bar */
-.topbar { display: flex; align-items: center; gap: 36px; min-height: 64px; padding: 0 28px; background: var(--bar); color: var(--bar-text); box-shadow: var(--stripe); }
+.topbar { display: flex; align-items: center; gap: 36px; min-height: 64px; padding: 0 28px; min-width: 0; background: var(--bar); color: var(--bar-text); box-shadow: var(--stripe); }
 .mark { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 /* Sizes from the theme (theme-beesknees26.css, .brand): a square logo, the
    wordmark 28px tall, the product tag in small capitals. */
@@ -542,7 +542,7 @@ dialog.obeya-sheet::backdrop { background: rgb(15 21 18 / 0.35); }
 .obeya-sheet-foot .obeya-off { margin-right: auto; font-size: 13px; color: var(--text-faint); }
 /* Search: the person's own chats and the factory's epics. */
 /* Small at rest; wider while it is being used. */
-.obeya-search { position: relative; flex: 0 0 170px; }
+.obeya-search { position: relative; flex: 0 1 170px; min-width: 140px; }
 .obeya-search:focus-within, .obeya-search:has(input:not(:placeholder-shown)) { flex-basis: 320px; }
 .obeya-search svg { position: absolute; left: 14px; top: 50%; translate: 0 -50%; width: 16px; height: 16px; color: var(--text-faint); pointer-events: none; }
 .obeya-search input { width: 100%; font: inherit; font-size: 13px; padding: 9px 36px 9px 38px; border: var(--frame); border-radius: 99px; background: var(--field); color: var(--text); }
