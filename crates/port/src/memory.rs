@@ -11,7 +11,9 @@
 //!   person's. No person's chats or private memory are ever in its reach:
 //!   it is not handed a person's index, and it reads no person's folder,
 //!   so no call to it can return a person's lines, whatever login it
-//!   names.
+//!   names. It holds the items of every factory any reader opened: the
+//!   program reads it only for a reader of one factory, and keeps that
+//!   factory's items alone.
 //!
 //! The adapters (a local index, and `vipune` for meaning) are
 //! obeya-adapters'.

@@ -6,6 +6,10 @@
 
 use crate::answers::{EntryKind, Pin, Releases, View};
 
+/// The speaker every shared item names: the factory's record, never a
+/// person.
+pub const SPEAKER: &str = "factory";
+
 /// One item for the shared memory: where it comes from in the factory's
 /// record, and its text. The same `cid` and `seq` name the same item
 /// again, so a text that changed is the same item, newer.
@@ -134,4 +138,12 @@ pub fn keep(held: Option<&str>, line: &str, whole: bool) -> Keep {
         Some(_) => Keep::Remake,
         None => Keep::Add,
     }
+}
+
+/// Whether a hit of the shared store is the reader's to see: it is of the
+/// factory they were let read (`asked`), and it names the factory as its
+/// speaker, never a person. The store holds the items of every factory
+/// any reader opened, so the factory decides, not the store.
+pub fn readable(asked: &str, factory: &str, who: &str) -> bool {
+    factory == asked && who == SPEAKER
 }

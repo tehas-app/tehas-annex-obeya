@@ -6,8 +6,11 @@
 mod api;
 mod chat;
 mod file_calls;
+mod recall;
 mod requests;
 mod sharing;
+
+pub use recall::{Reader, Recalled};
 
 pub(crate) use chat::newest_press;
 
@@ -354,8 +357,9 @@ pub struct App {
     /// logins.
     pub memory: Arc<dyn Memory>,
     /// The shared memory, of the shared kind, when the config turns it on
-    /// (`obeya.memory = "vipune"`): shared, non-personal items alone.
-    pub shared_memory: Option<Arc<dyn Memory>>,
+    /// (`obeya.memory = "vipune"`): shared, non-personal items alone. It
+    /// is read only through `recall`, by a reader of one factory.
+    shared_memory: Option<Arc<dyn Memory>>,
     pub stores: Arc<dyn Store>,
     pub sessions: Arc<Sessions>,
     pub hub: Hub,

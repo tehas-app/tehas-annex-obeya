@@ -39,10 +39,6 @@ use tokio::sync::mpsc as tokio_mpsc;
 
 use super::{Log, Running};
 
-/// The speaker every shared item names: the factory's record, never a
-/// person.
-const FROM: &str = "factory";
-
 /// Which item, of which factory: its factory, cid and seq.
 type Key = (String, String, u64);
 
@@ -176,7 +172,7 @@ fn write(memory: &dyn Memory, log: &Log, handed: &Handed, b: &Batch) {
             cid: i.cid.clone(),
             seq: i.seq,
             at: 0,
-            who: FROM.to_owned(),
+            who: shared::SPEAKER.to_owned(),
             text,
         };
         // The shared memory names no login: its store is no person's.
