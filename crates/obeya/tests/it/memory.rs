@@ -8,12 +8,13 @@ use hyper::Method;
 use serde_json::json;
 
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
+use obeya_core::outcomes::Down;
 use obeya_port::memory::{Doc, Fail, Index, Memory};
 use obeya_port::store::{Chat, ChatKind, Chats, Fail as StoreFail, Shared};
 use obeya_store::SqliteStore;
 
 use crate::common::{
-    Ask, FakeIndex, FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results,
+    Ask, FakeIndex, FakeStore, MemoryPlay, Sent, StorePlay, TestDir, World, calls, results,
 };
 
 const F: &str = "/api/f/acme";
@@ -659,12 +660,12 @@ async fn a_store_that_fails_a_removal_after_memory_says_the_lines_are_gone() {
     assert!(heard_gone(&mut live, &cid).await);
 }
 
-/// Today's order, a departure (R6, OB-82): the logbook entry is posted
-/// before memory and the store remove the chat, so a removal retried after
-/// the store failed posts it again. Industry's comment takes no entry id
-/// to dedup on yet; this pins the order so that changing it is deliberate.
+/// One key per removal intent (#463, the retired OB-82 gap): the logbook
+/// entry is posted before memory and the store remove the chat, and a
+/// retried removal sends the same key, so industry answers the first
+/// press's url and posts the entry once.
 #[tokio::test]
-async fn a_logged_removal_retried_after_the_store_failed_posts_the_entry_twice() {
+async fn a_logged_removal_retried_with_one_key_posts_the_entry_once() {
     let w = World::new();
     let alice = w.sign_in("alice").await;
     let r = w
@@ -683,7 +684,87 @@ async fn a_logged_removal_retried_after_the_store_failed_posts_the_entry_twice()
     let r = w.remove_chat(&alice, &cid, true).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["logged"], "https://t/431#c");
+    let calls = w.industry.calls(&Ask::Comment(431));
+    assert_eq!(calls.len(), 2, "the first press and the retry");
+    let key = |i: usize| match &calls[i].sent {
+        Sent::Comment(a) => a.key.clone(),
+        _ => panic!("a comment call"),
+    };
+    assert!(
+        key(0).is_some() && key(0) == key(1),
+        "a retry reuses one key"
+    );
+    assert_eq!(w.industry.comment_posts(431), 1, "one logbook entry");
+}
+
+/// The 409 whose sentence says the key is on its way is never counted as
+/// posted: the chat stays, nothing is removed, and a later retry with the
+/// same key posts the entry once.
+#[tokio::test]
+async fn a_removal_whose_key_is_on_its_way_stays_pending_until_the_retry_posts() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&alice))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.model.says("It is on track for 0.9.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "files": [], "version": v})),
+        Some(&alice),
+    )
+    .await;
+    w.app.settled().await;
+    w.industry.comment_on_way(431);
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_eq!(r.status, 409, "{}", r.body);
+    assert!(!r.body.get("logged").is_some_and(|v| !v.is_null()));
+    assert!(still_reads(&w, &alice, &cid).await, "the chat stays");
+    w.industry
+        .set(Ask::Comment(431), json!({"url": "https://t/431#c"}));
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["logged"], "https://t/431#c");
     assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), 2);
+    assert_eq!(w.industry.comment_posts(431), 1, "one logbook entry");
+}
+
+/// A server error is never treated as posted: the removal stops, the
+/// person is told nothing was logged, and the retry presses again and
+/// posts once.
+#[tokio::test]
+async fn a_removal_whose_logbook_post_hits_a_server_error_is_not_told_it_was_logged() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&alice))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.model.says("It is on track for 0.9.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "files": [], "version": v})),
+        Some(&alice),
+    )
+    .await;
+    w.app.settled().await;
+    w.industry.fail(Ask::Comment(431), Down::Unreachable);
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_eq!(r.status, 502, "{}", r.body);
+    assert!(!r.body.get("logged").is_some_and(|v| !v.is_null()));
+    assert!(still_reads(&w, &alice, &cid).await, "the chat stays");
+    w.industry
+        .set(Ask::Comment(431), json!({"url": "https://t/431#c"}));
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["logged"], "https://t/431#c");
+    assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), 2);
+    assert_eq!(w.industry.comment_posts(431), 1, "one logbook entry");
 }
 
 #[tokio::test]

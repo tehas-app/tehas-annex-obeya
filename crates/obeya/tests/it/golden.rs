@@ -436,6 +436,7 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
         }
         "comment" => {
             let fine = CommentAsk {
+                key: None,
                 text: "Fine.".into(),
                 answers_ask: false,
             };
@@ -443,6 +444,7 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
         }
         "comment.ask" => {
             let merge = CommentAsk {
+                key: None,
                 text: "Merge it.".into(),
                 answers_ask: false,
             };
