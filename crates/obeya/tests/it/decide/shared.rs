@@ -116,3 +116,15 @@ fn the_shared_store_keeps_each_item_once_and_a_change_takes_its_place() {
     assert_eq!(shared::keep(Some("a"), "a", false), Keep::Remake);
     assert_eq!(shared::keep(None, "a", false), Keep::Remake);
 }
+
+#[test]
+fn a_shared_hit_is_the_readers_only_of_their_factory_and_its_record() {
+    assert_eq!(shared::SPEAKER, "factory");
+    assert!(shared::readable("acme", "acme", shared::SPEAKER));
+    // Another factory's item, though the store holds it.
+    assert!(!shared::readable("acme", "beta", shared::SPEAKER));
+    // A line that names a person is never the factory's record.
+    assert!(!shared::readable("acme", "acme", "alice"));
+    assert!(!shared::readable("acme", "acme", ""));
+    assert!(!shared::readable("", "acme", shared::SPEAKER));
+}

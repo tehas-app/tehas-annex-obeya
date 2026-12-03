@@ -268,7 +268,7 @@ async fn a_failed_shared_write_is_said_and_the_next_answer_writes_it() {
 #[tokio::test]
 async fn with_the_local_setting_nothing_is_shared() {
     let w = World::new();
-    assert!(w.app.shared_memory.is_none());
+    assert!(!w.app.shares());
     let c = w.sign_in("alice").await;
     w.industry.set(Ask::Ticket(431), view_431());
     let r = w

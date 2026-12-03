@@ -270,8 +270,23 @@ only that way.
   `a_change_left_unfinished_makes_the_shared_store_again`,
   `the_shared_store_keeps_each_item_once_across_a_restart_and_no_persons_line`,
   `tests/it/memory.rs`). The shared store forgets nothing on a person's
-  ask (`remove` and `clear` are refused), and nothing reads it yet: both
-  come later under #272.
+  ask (`remove` and `clear` are refused); that comes later under #272.
+  Since #272's fourth step memory is read only by a reader
+  (`crates/obeya/src/web/recall.rs`): `App::reader` makes a `Reader`, a
+  person let read one factory, from their standing there (Obeya serves
+  it and industry lets them read it), and nothing else makes one.
+  `App::recall` answers the reader's own lines in that factory
+  (`search_messages`, their login alone) and the shared items of that
+  factory alone, each naming the factory as its speaker
+  (`decide::shared::readable`): the store holds every factory's items,
+  so the shared search asks for more and keeps the reader's. A read that
+  cannot be done is None, never nothing found. `App::shared_memory` is
+  private, so no other path reads the shared store
+  (`a_reader_reads_the_shared_items_of_their_factory_alone`,
+  `a_reader_never_reads_another_persons_lines`, `tests/it/recall.rs`;
+  `a_reader_recalls_from_the_shared_store_only_the_factory_they_read`,
+  `tests/it/memory.rs`). No page or helper reads `recall` yet: what a
+  person sees of it is designed in the prototype first (#272).
 - Removing a chat or clearing one's history removes it from the store and
   its search index in the same step.
 - Memory first, then the store, for both (OB-69). `remove` and `clear`
@@ -945,7 +960,7 @@ given its one owner: `limits::BODY_MS`, `limits::UPLOAD_RATE`,
 | `decide/skills.rs` | Plugin skills in a turn | D14 | 10: `SKILL_BYTES`, `FROM_THE_PLUGIN`, `FROM_A_PLUGIN`, `Shaping` (`shaped`, `keep`), `skills_hold`, `shaping`, `SHAPED_STAYS`, `shaped_refused` |
 | `decide/console.rs` | A piece of a ticket's session console, checked and cleaned | | 3: `SESSION_PIECE_MAX`, `Shown`, `session_piece` |
 | `decide/offers.rs` | The helper's offer rules (spec section 8): what one answer may offer, from the ticket and the chat as read: one point, one change and three proposals to an answer; a press as the ticket allows it now; a move, a point, a change and a draft's shape | | 25 at this tip (24 at OB-17, #299): `CHOICE_CHARS`, `ANSWER_THE_PLANNER`, `PLACES_UNREAD`, `No`, `room`, `one_point`, `one_change`, `choices`, `here`, `press_on`, `hold_reason`, `answer_choice`, `reply_words`, `reply_own`, `Pressable`, `press_checked`, `press_label`, `move_of`, `move_label`, `point_on`, `change_on`, `change_of`, `draft_of`, `shape_said`, `takes_parts` |
-| `decide/shared.rs` | What the shared memory keeps of a ticket's view and of the releases board (#272): the factory's record, never a person's words or name | | 5, since #272: `Item`, `ticket`, `board`, `Keep`, `keep` |
+| `decide/shared.rs` | What the shared memory keeps of a ticket's view and of the releases board (#272): the factory's record, never a person's words or name; and which shared hit a reader of a factory may see | | 7, since #272: `Item`, `ticket`, `board`, `Keep`, `keep`, `SPEAKER`, `readable` |
 | `decide/standing.rs` | A person's standing on a factory, from industry's answer on their access: what it lets them do, or why they are not let in | | 4, since OB-17 (#299): `Shut`, `Heard`, `heard`, `gate` |
 | `decide/reach.rs` | When industry's live stream counts as out of reach though it opens: a run of short connections that has gone on for the hang (OB-98) | | 3, since OB-98 (#302): `Drops` (`after`, `due`) |
 | `plain.rs` | Industry's sentences in Obeya's words, the meaning kept. The walkers of a view and an answer are `Verbatim::plain_view` and `plain_answer` in `answers/fields.rs` (in `answers.rs` from O6.11 until OB-16a) | D32 | 3: `sentence`, `unlabelled`, `says` |

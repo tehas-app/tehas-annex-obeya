@@ -495,6 +495,65 @@ async fn the_shared_store_holds_the_tickets_record_and_no_persons_line() {
     );
 }
 
+/// Over the app and a stand-in `vipune` that answers a search with all it
+/// holds, as `main.rs` composes them: tickets read in acme and in beta go
+/// into the one shared store, and a reader of acme recalls acme's ticket
+/// alone, as the factory's record; a person the tracker hides acme from is
+/// no reader of it (#272).
+#[tokio::test]
+async fn a_reader_recalls_from_the_shared_store_only_the_factory_they_read() {
+    let bins = TestDir::new();
+    let bin = bins.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    let home = bins.path().join("shared");
+    let shared = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    let w = World::with_shared_memory(Arc::new(shared));
+    let c = w.sign_in("alice").await;
+    let mut v = crate::common::view(431, "needs_person", "Stopped", json!([]));
+    v["title"] = json!("Index ticket titles and bodies");
+    w.industry.set_on("acme", Ask::Ticket(431), v);
+    let mut v = crate::common::view(77, "needs_person", "Stopped", json!([]));
+    v["title"] = json!("Beta's own secret plan");
+    v["factory"] = json!("beta");
+    w.industry.set_on("beta", Ask::Ticket(77), v);
+    for (f, n) in [("acme", 431), ("beta", 77)] {
+        let r = w
+            .call(
+                Method::GET,
+                &format!("/api/f/{f}/t/{n}/view"),
+                None,
+                Some(&c),
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text);
+    }
+    w.app.settled().await;
+    let kept = std::fs::read_to_string(home.join(VipuneMemory::PROGRAM).join("kept")).unwrap();
+    assert!(kept.contains("Beta's own secret plan"), "{kept}");
+
+    let who = obeya::web::Who {
+        login: "alice".to_owned(),
+        id: "cookie-alice".to_owned(),
+        industry: "frame-alice".to_owned(),
+    };
+    let acme = w.app.reader(&who, "acme").await.unwrap();
+    let got = w.app.recall(&acme, "index titles", 10).unwrap();
+    assert!(!got.shared.is_empty(), "{got:?}");
+    for h in &got.shared {
+        assert_eq!((h.factory.as_str(), h.cid.as_str()), ("acme", "ticket-431"));
+        assert_eq!(h.who, "factory");
+        assert!(!h.snippet.contains("Beta"), "{h:?}");
+    }
+
+    w.industry.hidden("beta");
+    let bob = obeya::web::Who {
+        login: "bob".to_owned(),
+        id: "cookie-bob".to_owned(),
+        industry: "frame-bob".to_owned(),
+    };
+    assert!(w.app.reader(&bob, "beta").await.is_err());
+}
+
 /// The shared memory is made only once its program answered a first
 /// search in the shared store: a missing program is `Down`, one that ends
 /// without success `Refused`, one that answers in a shape memory cannot

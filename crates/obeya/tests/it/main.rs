@@ -30,6 +30,7 @@ mod plain;
 mod plugin_answer;
 mod privacy;
 mod random;
+mod recall;
 mod related;
 mod requests;
 mod robust;
