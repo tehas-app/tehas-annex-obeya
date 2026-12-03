@@ -18,7 +18,8 @@
 // is set, else playwright's own Chromium if it is installed
 // (npx playwright@1.49.1 install chromium). With neither, or with no
 // playwright-core, or when playwright's own will not start, the run says
-// SKIPPED and exits 0; OBEYA_BROWSER that will not start fails.
+// SKIPPED and exits 0; an OBEYA_BROWSER that is missing, not executable
+// or will not start fails.
 // OBEYA_SHOTS names a folder for a screenshot of each view. OBEYA_BIN names
 // a binary to use instead of building one. Exits 1 on any failure.
 
@@ -42,7 +43,17 @@ const skip = (why) => { console.log("SKIPPED the browser check: " + why); proces
 let chromium;
 try { ({ chromium } = await import("playwright-core")); } catch (_) { skip("playwright-core is not installed"); }
 const exe = process.env.OBEYA_BROWSER || chromium.executablePath();
-if (!exe || !fs.existsSync(exe)) skip("no Chromium at " + (exe || "playwright's path") + "; set OBEYA_BROWSER or install one");
+// The test -x shape: a file that is there but not runnable is no browser.
+const runnable = (p) => {
+  if (!p || !fs.existsSync(p)) return false;
+  try { fs.accessSync(p, fs.constants.X_OK); return true; } catch (_) { return false; }
+};
+if (!runnable(exe)) {
+  // A browser named on purpose must run: a missing or unrunnable one
+  // fails the way a dead one does, naming the path it was given.
+  if (process.env.OBEYA_BROWSER) { console.log("FAIL the browser named in OBEYA_BROWSER is not an executable file at " + exe); process.exit(1); }
+  skip("no Chromium at " + (exe || "playwright's path") + "; set OBEYA_BROWSER or install one");
+}
 let browser;
 try { browser = await chromium.launch({ executablePath: exe }); } catch (e) {
   const why = "the browser would not start: " + String(e.message).split("\n")[0];
