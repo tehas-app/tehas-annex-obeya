@@ -33,6 +33,7 @@ echo "head=$HEAD $(date -u +%FT%TZ)"
 echo "no scripts/verify.sh in this repo: mirror of check.yml gate job (fmt, lints, tests, release build line) plus architecture.py --force --base $BASE"
 echo "branch=$BRANCH base=$BASE"
 echo "start=$(date -u +%FT%TZ)"
+declare EXIT_fmt EXIT_clippy EXIT_tests EXIT_build EXIT_arch
 
 run() {
     # name, then the call: the log shows what ran, not only what it cost.
@@ -42,7 +43,9 @@ run() {
     "$@"
     CODE=$?
     echo "EXIT_$NAME=$CODE"
-    eval "EXIT_$NAME=\$CODE"
+    # printf -v assigns the same variable a name at run time, without the
+    # eval that makes shellcheck read every EXIT_ name as never assigned.
+    printf -v "EXIT_$NAME" '%s' "$CODE"
 }
 
 run fmt cargo fmt --all --check
