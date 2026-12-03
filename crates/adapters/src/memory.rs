@@ -226,7 +226,8 @@ impl VipuneMemory {
     /// is its outcome, so Obeya can stop before it serves a page (AGENTS
     /// rule 4). `home` must be no person's folder. A store left changing
     /// (a crash, a write that failed), or kept with no record, is made
-    /// again from its record first.
+    /// again from its record first, once the program answers; while it
+    /// does not, the store, its record and the mark stay as they are.
     pub fn shared(
         home: PathBuf,
         bin: PathBuf,
@@ -243,6 +244,7 @@ impl VipuneMemory {
             bin,
             scrub,
         };
+        // Making the store again asks `vipune` first, as the probe does.
         let (record, whole) = Self::record(&home);
         if unrecorded || !whole {
             shared.remake(&home, record, None)?;
@@ -272,7 +274,8 @@ impl VipuneMemory {
         (record, !changing)
     }
 
-    /// The record written whole, in place of the old one in one step.
+    /// The record written whole, in place of the old one in one step, and
+    /// on the disk before the step and after it.
     fn save(home: &Path, record: &Record) -> Result<(), Fail> {
         let held: Vec<Held> = record
             .iter()
@@ -285,8 +288,14 @@ impl VipuneMemory {
             .collect();
         let bytes = serde_json::to_vec(&held).map_err(|_| Fail::Down)?;
         let next = home.join(format!("{RECORD}.next"));
-        std::fs::write(&next, bytes).map_err(|_| Fail::Down)?;
-        std::fs::rename(&next, home.join(RECORD)).map_err(|_| Fail::Down)
+        let mut file = std::fs::File::create(&next).map_err(|_| Fail::Down)?;
+        std::io::Write::write_all(&mut file, &bytes).map_err(|_| Fail::Down)?;
+        file.sync_all().map_err(|_| Fail::Down)?;
+        drop(file);
+        std::fs::rename(&next, home.join(RECORD)).map_err(|_| Fail::Down)?;
+        std::fs::File::open(home)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|_| Fail::Down)
     }
 
     /// The store marked as changing, until [`VipuneMemory::changed`].
@@ -331,12 +340,19 @@ impl VipuneMemory {
     }
 
     /// The shared store dropped and made again from `record`, which then
-    /// says what the store holds: an item that did not go back in is out
-    /// of both, said in the log as a missed add is, and its next answer
-    /// writes it. The outcome is that of `asked`, the item it was made
-    /// again for.
+    /// says what the store holds. An item other than `asked` that did not
+    /// go back in is out of both, said in the log as a missed add is, and
+    /// is written again only after a restart or when its text changes,
+    /// since the writer holds it as written. The outcome is that of
+    /// `asked`, the item it was made again for. A `vipune` that does not
+    /// answer, or that took none of the lines back, leaves the record as
+    /// it was and the mark set, so nothing the record knows is lost and
+    /// the next write, or the next start, makes the store again.
     fn remake(&self, home: &Path, record: Record, asked: Option<&Item>) -> Result<(), Fail> {
         Self::changing(home)?;
+        // Asked before the store is dropped, so a `vipune` that is gone
+        // leaves the store as well as its record.
+        let _answers = self.asked("", PROBE, 1, &[])?;
         let root = home.join(Self::PROGRAM);
         if root.exists() {
             std::fs::remove_dir_all(&root).map_err(|_| Fail::Down)?;
@@ -344,6 +360,7 @@ impl VipuneMemory {
         let mut kept = Record::new();
         let mut missed = None;
         let mut outcome = Ok(());
+        let tried = record.len();
         for (item, line) in record {
             match self.run("", ADD, &line) {
                 Ok(_) => {
@@ -354,6 +371,9 @@ impl VipuneMemory {
                     missed.get_or_insert(e);
                 }
             }
+        }
+        if tried > 0 && kept.is_empty() {
+            return outcome.and(missed.map_or(Ok(()), Err));
         }
         Self::save(home, &kept)?;
         Self::changed(home)?;

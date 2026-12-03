@@ -679,6 +679,108 @@ fn a_change_left_unfinished_makes_the_shared_store_again() {
     assert!(!home.join("changing").exists());
 }
 
+/// A `vipune` that is gone, or that answers but takes no line, loses
+/// nothing the shared store's record knows (#272): across two writes and
+/// a start each, the record and the mark stay as they were, a `vipune`
+/// that is gone leaves the store too, and once it answers again the store
+/// is made again from the record, each item once.
+#[test]
+fn the_shared_record_outlives_a_vipune_that_is_down_across_two_writes() {
+    let dir = TestDir::new();
+    let bin = dir.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    let home = dir.path().join("shared");
+    let head = item("ticket-12", "#12 the console fix");
+    let release = item("release-5", "Release 0.9");
+    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    m.add("", &head).unwrap();
+    m.add("", &release).unwrap();
+    let record = std::fs::read(home.join("items.json")).unwrap();
+    let kept = shared_kept(&home);
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    let same = |what: &str| {
+        assert_eq!(
+            std::fs::read(home.join("items.json")).unwrap(),
+            record,
+            "the record after {what}"
+        );
+        assert!(home.join("changing").exists(), "the mark after {what}");
+    };
+
+    // Gone: a new item, then a changed one, which makes the store again.
+    std::fs::remove_file(&bin).unwrap();
+    assert_eq!(m.add("", &item("ticket-13", "#13 new")), Err(Fail::Down));
+    assert_eq!(m.add("", &item("ticket-12", "#12 Done")), Err(Fail::Down));
+    same("two writes while it is gone");
+    assert_eq!(shared_kept(&home), kept);
+    drop(m);
+    assert_eq!(
+        VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).err(),
+        Some(Fail::Down)
+    );
+    same("a start while it is gone");
+    assert_eq!(shared_kept(&home), kept);
+
+    // It answers a search and takes no line: the store is made again
+    // with nothing in it, and the record still says what it should hold.
+    let takes_none = VIPUNE.replace(
+        r#"add) printf '%s\n' "$words" >> "$store" ;;"#,
+        "add) exit 1 ;;",
+    );
+    assert_ne!(takes_none, VIPUNE);
+    write_exe(&bin, &takes_none);
+    assert_eq!(
+        VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).err(),
+        Some(Fail::Refused)
+    );
+    same("a start that took no line");
+
+    // Back: made again from the record, each item once, the mark gone.
+    write_exe(&bin, VIPUNE);
+    let m = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    let back = shared_kept(&home);
+    assert_eq!(back.len(), 2, "{back:?}");
+    assert_eq!(holding(&back, "console fix"), 1, "{back:?}");
+    assert_eq!(holding(&back, "Release 0.9"), 1, "{back:?}");
+    assert!(!home.join("changing").exists());
+    m.add("", &release).unwrap();
+    assert_eq!(shared_kept(&home), back);
+}
+
+/// A `vipune` that answers a search and takes no line, met while Obeya
+/// runs: two writes, each making the store again, keep the record and
+/// the mark (#272).
+#[test]
+fn the_shared_record_outlives_a_vipune_that_takes_no_line_across_two_writes() {
+    let dir = TestDir::new();
+    let bin = dir.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    let home = dir.path().join("shared");
+    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    m.add("", &item("ticket-12", "#12 the console fix"))
+        .unwrap();
+    m.add("", &item("release-5", "Release 0.9")).unwrap();
+    let record = std::fs::read(home.join("items.json")).unwrap();
+    write_exe(
+        &bin,
+        &VIPUNE.replace(
+            r#"add) printf '%s\n' "$words" >> "$store" ;;"#,
+            "add) exit 1 ;;",
+        ),
+    );
+    // A changed item, then the mark left by it makes the next write remake.
+    assert_eq!(
+        m.add("", &item("ticket-12", "#12 Done")),
+        Err(Fail::Refused)
+    );
+    assert_eq!(
+        m.add("", &item("release-5", "Release 0.9")),
+        Err(Fail::Refused)
+    );
+    assert_eq!(std::fs::read(home.join("items.json")).unwrap(), record);
+    assert!(home.join("changing").exists());
+}
+
 /// Over the app, as `main.rs` composes it, across a restart and a change
 /// (#272): a ticket read in one run and again in the next is held once,
 /// its changed head takes the older one's place, and no person's line,
