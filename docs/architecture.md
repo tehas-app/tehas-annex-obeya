@@ -98,9 +98,9 @@ url = "http://obeya.tehas"     # an origin, not on any dashboard's host
 model = "…"                    # a model of industry's models.json
 pool = "main"                  # the millwright's pool: Obeya shares its gateway key
 attachments = true             # optional, false by default
-memory = "local"               # optional; "vipune" once its adapter is built (Obeya
-                               # refuses it until then; industry can already write it:
-                               # tehas-industry #1936)
+memory = "local"               # optional; "vipune" turns on the shared memory beside
+                               # each person's own (#272); industry can already write
+                               # it: tehas-industry #1936
 # experimental: the debug output (D17). Obeya reads it from its
 # config.json, but industry cannot write it yet: its [obeya]
 # section refuses the key (tehas-industry #1936)
@@ -124,8 +124,9 @@ industry's, as `[workshop] wizard` works today. Industry has no
 A malformed value is refused and stops the command before it touches a
 factory. Obeya needs a host of its own: industry refuses an `[obeya] url`
 on the landing site's host, a dashboard's or the wizard's, as cookies go
-by host. `memory = "vipune"` passes industry's check, but Obeya refuses it
-until its adapter is finished.
+by host. `memory = "vipune"` passes industry's check, and Obeya takes it
+since #272: it turns on the shared memory, and a `vipune` program that is
+missing or fails stops Obeya with 78 before it serves a page.
 
 ### 3. Views it pushes to tehas
 
@@ -224,8 +225,20 @@ only that way.
   by meaning, remove, clear).
 - The first adapter is a SQLite store of Obeya's own per person, with
   search by words and a pure expansion for search by meaning (A7). A
-  `vipune` adapter with a store per person comes later, behind a setting.
-  Never the team's store, never yokoten.
+  person's memory stays this local one with either setting. Never the
+  team's store, never yokoten.
+- The shared memory (#272): with `obeya.memory = "vipune"`, a `vipune`
+  store of no person's, `<state>/shared/vipune`, beside each person's
+  own, for shared, non-personal items alone (tickets, releases). The
+  `Memory` port says which kind each memory is (`Kind::Personal` or
+  `Kind::Shared`, `crates/port/src/memory.rs`): a personal memory reads
+  the login it is asked for alone; the shared one holds no person's
+  index or folder, so no call to it reaches a person's lines
+  (`a_shared_read_never_reaches_a_persons_lines`,
+  `tests/it/memory.rs`). `App::new` takes a personal memory alone and
+  `App::with_shared_memory` a shared one alone. Nothing writes shared
+  items yet, and the shared store forgets nothing yet (`remove` and
+  `clear` are refused): both come later under #272.
 - Removing a chat or clearing one's history removes it from the store and
   its search index in the same step.
 - Memory first, then the store, for both (OB-69). `remove` and `clear`
@@ -252,9 +265,9 @@ only that way.
   first, so the pages can be told, and chats that cannot be read stop it
   before anything is removed. Decided by work-69 as chief, 2026-11-25,
   for the owner's review.
-- With `vipune` memory, which the config refuses until its adapter is
-  finished (`crates/obeya/src/config.rs`), a removal and a clearing have a
-  window: memory has forgotten (`removed` and `cleared`,
+- With `VipuneMemory` as a person's memory, which the program does not
+  compose (a person's memory is `LocalMemory` with either setting, since
+  #272), a removal and a clearing would have a window: memory has forgotten (`removed` and `cleared`,
   `crates/obeya/src/web/api.rs`) and the store has not yet committed. A
   line kept in that window, in the chat being removed or, for a
   clearing, in any of the person's chats, is still remembered (`kept`,
@@ -652,7 +665,7 @@ move, the frozen list, is written out under "Contract" below.
 | `config.json` keys | industry writes it | `src/config.rs`, the one owner since O6.14b, tested on industry's sample: `Config` and its tables, and `Limits::MESSAGES` and `Limits::TOKENS`, the two limit keys' names, held equal to serde's by a test | none since O6.14b: `App` holds the parsed `config::Config` (`App::config`), `main.rs` hands the loaded one over, the fixture builds its own in `fixture::site` (`src/fixture/model.rs`), and main.rs's `fixture_config` sets only the `--gateway` model on it (O7.2h), and `web/api.rs` `limit_word` reads `Limits::MESSAGES` and `TOKENS`. Before O6.14b `web::Site` restated the fields (`src/web.rs:57-69`), copied field by field at `src/main.rs:274-286`, and `limit_word` wrote two key names again; the check counted 6 then | `config-keys` | done (O6.14b) |
 | The `serve` command line and exit codes | industry's unit | `src/main.rs` | none | `cli-flags`, `exit-codes` | none |
 | Environment and secrets: `INDUSTRY_OBEYA_KEY`, the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT`, the `INDUSTRY_*KEY*` scrub | industry's install | `src/secrets.rs` since O7.2f: the three names, `KEY_MIN`, `scrubbed`, `group_secret` and the key's rule `obeya_key`, named by `obeya::secrets` since OB-62a (re-exported from lib.rs before it); before it split, names in `src/lib.rs:42-61`, rules in `src/main.rs:179-192` | none since O7.2f: `VipuneMemory::new` takes the scrub, handed in by main.rs; before it `src/memory.rs` called `lib::scrubbed` | none | done (O7.2f) |
-| State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>.files-lock`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/shared.rs` (`SqliteStore::person` names the person's database, its `files` folder and `files-lock` beside it; `SqliteStore::open` the shared `obeya.db`; the crate root only says this in its own text) | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself); `src/web/api.rs:1000` leans on the key's form for a draft id (checked at 532f53f1) | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
+| State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>.files-lock`, `people/<key>/files/<id>`, `people/<key>/vipune/`, `shared/vipune/` | filesystem | `crates/store/src/shared.rs` (`SqliteStore::person` names the person's database, its `files` folder and `files-lock` beside it; `SqliteStore::open` the shared `obeya.db`; the crate root only says this in its own text) | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself), and the shared one from the folder `VipuneMemory::shared` is made with, which main.rs names (`SHARED_MEMORY_HOME`, since #272); `src/web/api.rs:1000` leans on the key's form for a draft id (checked at 532f53f1) | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
 | The SQLite stores' tables | SQLite | `crates/store/src/lib.rs` | none since O6.12: memory asks the store by method (`Person::remember`, `recall`, `remembered`, `forget`, `forget_all`), and since OB-15 through memory's port, `Index` (`keep`, `find`, `kept`, `forget`, `forget_all`, `home`), which `SqliteStore` answers with those methods; at the fork 7 in `src/memory.rs` (rusqlite, the memory index, a read of `chats`) through `Person::with`, private to the store since O6.13; the tests' SQL lives in the store's contract test alone (`tests/it/store.rs`), which other tests ask by name for a failure play or an old file | `store-sql`, `tests-store-sql` | done (O6.12, O6.13; obeya-store since O7.6) |
 | The memory store: the FTS5 index; vipune's command line and environment | vipune | `crates/adapters/src/memory.rs`, behind the port in `crates/port/src/memory.rs`; since OB-15 the FTS5 expression is the store's (`fts_of`, `crates/store/src/index.rs` since OB-16b), built from the port's `Find`, words alone | the index is created in obeya-store (`crates/store/src/lib.rs`) and its rows removed twice: `Memory::remove` and `clear`, then `SqliteStore`'s `Store::remove_chat` and `clear` (memory first since OB-69); the program name is the adapter's since OB-7G (`VipuneMemory::PROGRAM`, read by main.rs to name the binary and by `root` to name each person's folder) | `store-sql` | done (O7.5, O7.6, O7.7: port, store and adapter in their crates) |
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `crates/core/src/bridge.rs` (fields), `src/web.rs:638,697-729` (route, key) | the note sentences written once since O6.3, in `decide::state::Wait::text` (`crates/core/src/decide/state.rs:312-313`), at the fork again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and the fixture (`src/fixture/state.rs`, `src/fixture/world.rs`) | `bridge-fragment` | O6 |
@@ -701,7 +714,7 @@ move, the frozen list, is written out under "Contract" below.
 | `Model` (`crates/port/src/model.rs`, obeya-port since O7.5) | `ask(&[Message], &[ToolSpec]) -> Result<Answer{text, calls: Vec<ToolCall>, tokens, cut}, Failure>`; `Failure` is `Busy`, `Unreadable { tokens }` (since F3: a 200 that cannot be read, counted against the day's tokens: its usage, or with none the request's max_tokens) or `Other`; a call's arguments are `Args`, a result `Shown`. Outside the adapter only `main.rs` names `obeya_adapters::gateway` (to build it), and the contract tests (`gateway-imports`) | `Gateway` (`crates/adapters/src/gateway.rs`) | `FixtureModel` (`src/fixture/model.rs`, reads the port's `Message` and the prompt's consts); `Script` (`tests/it/common.rs`, keeps each round's `Message`s and `ToolSpec`s, and since F3 plays a failure per ask, `ModelPlay`: `Busy`, `TimedOut`, `Unreadable`); a stand-in gateway on Obeya's own recorded requests (`tests/it/gateway_samples.rs`, `tests/gateway-samples/`), the same samples read back as the port's types (`tests/it/gateway_port.rs`), the gateway's answers recorded by industry (`tests/gateway-answers/`) read through `Gateway` (`each_recorded_answer_reads_through_the_gateway_as_the_port_says`), and `gateway::read` on hand-written answers for the edges no recording holds (bytes that do not read; a count of zero, text or below zero; a `content_filter` or unknown finish; the limits on calls, ids, names and arguments) | yes; does not retry (Departures (R6)) | gateway.rs 1 signature, `call` (the floor below); none across the port | done (O5) |
 | Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Outcome`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | no signature since OB-10b: a result is `tools::Outcome`, the answers each tool gives as types that write the JSON the model read before (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields; 17 signatures at O7.8). Three private fields hold industry's parts as they came, as `Fields` (a `Value` until #316): `Viewed.actions`, `Viewed.millwright` and `Viewed.waits`, on the R4 pass-through list below, which the PM's one yes covers (below); `ProgressRead.says` and `Blueprint.drafted` are read as types since #316 (`Option<String>`: what does not read is null, never a default) | signatures done (OB-10b); the three fields are on the pass-through list, which the yes covers |
 | `Index` (`crates/port/src/memory.rs`, since OB-15), memory's narrow store port | `keep`, `find(&Find)`, `kept`, `forget`, `forget_all`, `home`; `Find` is `Prefixes` or `AnyWord`, words, never a query language | `SqliteStore` (`crates/store/src/index.rs` since OB-16b), in each person's own file, the FTS5 expression its own; the program hands memory's adapters the `Store`, of which `Index` is a supertrait | `FakeIndex` (`tests/it/common.rs`), each person's lines in a list with no store under it, and a failure every call plays once set; `FakeStore` answers it too, behind its `StorePlay::Person` play (`tests/it/memory.rs`) | yes; `memory::Fail::Down` for any failure of the store, which does not retry (Departures (R6)) | none | done (OB-15) |
-| `Memory` (`crates/port/src/memory.rs`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` (`crates/adapters/src/memory.rs`) | `FakeMemory` (`tests/it/common.rs`, O6.12): the local index, or a failure play (`Never`, `Late`, `Unreadable`, since OB-63 `Refused`) on every call, or `MeaningDown` on the search by meaning alone; `LocalMemory` on a temporary store, and since OB-15 on `FakeIndex`, the narrow port's fake; fake vipune programs that keep, refuse or garble (`tests/it/memory.rs`) | yes; neither adapter retries (Departures (R6)) | none; since O6.12 the outcomes are `memory::Fail` (`Down`, `Refused`, `Unreadable`), at the fork `String` | done (O6.12; port and adapters in their crates, O7.5, O7.7) |
+| `Memory` (`crates/port/src/memory.rs`) | `kind` (since #272: `Kind::Personal` or `Kind::Shared`), `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` for a person (`new`) or shared (`shared`) (`crates/adapters/src/memory.rs`) | `FakeMemory` (`tests/it/common.rs`, O6.12): the local index, or a failure play (`Never`, `Late`, `Unreadable`, since OB-63 `Refused`) on every call, or `MeaningDown` on the search by meaning alone; `LocalMemory` on a temporary store, and since OB-15 on `FakeIndex`, the narrow port's fake; fake vipune programs that keep, refuse or garble (`tests/it/memory.rs`), for a person's store and the shared one | yes; neither adapter retries (Departures (R6)) | none; since O6.12 the outcomes are `memory::Fail` (`Down`, `Refused`, `Unreadable`), at the fork `String` | done (O6.12; port and adapters in their crates, O7.5, O7.7) |
 | `Store` (`crates/port/src/store.rs`, since OB-77a; answered whole by `obeya-store` since OB-77f), the adapter keeping `Person` | the one store trait since OB-77f, in Obeya's terms: the five parts `Chats`, `Lines`, `Records`, `Ledger` and `Shared` as supertraits, and `own` beside them, the gate the shell and a turn ask before a call that must not be answered from a store it cannot read (hard rule 4); what the shell, a turn and memory ask of the store, each call naming the login (since OB-15 memory asks through `Index`, the `Store`'s supertrait, alone); the old `person`, answering `Arc<Person>`, is the adapter's own, named by `SqliteStore` alone, and its opening answers through the port as `own`; the answer types belong to the port (OB-77a) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a full fake of the port since OB-77f (R7, the tehas-8d ruling of 2026-11-28): each person's chats, lines, files, own commands, anchors, recents, uses, tour mark and memory rows, and the shared file's people, watch and command rows, all in the fake's own maps, answering the adapter's observable semantics (the newest-first list, the version a line moves, a missing chats row as `Unwritable`); no `SqliteStore` under it; it plays `StorePlay::Shared(StoreFail)` on the shared file's reads and the sharing of a command, `StorePlay::Person(StoreFail)` on the opening `own` counts and the person's own calls answer, `StorePlay::AfterRemoval(StoreFail)` on what a removal does after its commit, and `StorePlay::Records` (since OB-69 `StorePlay::Removal`), with one test per play through the app; the corruption and contract tests over the real file (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table) ask the adapter directly, the world they run on being `World::over_real_store`, the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat.rs, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above); since OB-10d + OB-13c none: `Record` is a type, its kind `RecordKind` and its data `RecordData`, `Rest` passes through (the R4 pass-through list), and `Sent`'s `refused` keeps the refusal's JSON as text since OB-77g, the way `Args` keeps a call's arguments, its states named (not carried, carried null, the text); the per-item floor item #271's refusal was goes with it | O3; done in O7 (obeya-store, O7.6) |
 | The live hub (`live::Hub`, `src/live.rs`) | `to_person`, `to_factory`, `listen_person`, `listen_factory`, `watching`, `listening` | tokio broadcast; `ChannelBody` | none; tests read the stream through `App::handle` | yes | none since O8.7: `Event` carries `News`; at the fork every event, live.rs 4 signatures, 1 field | done (O8.7) |
 | The page API, inbound (`App::handle`, `src/web.rs:616`; `api::route`, `src/web/api.rs:78`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | none since OB-10a: each route reads its body into its own type (`src/web/requests.rs`) and refuses one that does not read with a 400; at O7.8 the bodies were read by key, web/api.rs 19 signatures, web/chat.rs 5, web.rs 0 | O3, O4 |
@@ -1253,28 +1266,33 @@ enough for R7's gateway half (the chief's ruling R7g, 2026-11-25):
 Obeya's contract is the gateway's wire, and the gateway passes the model
 server's answer on as it came. No live key is asked for.
 
-vipune has no recorded samples, and in 1.0 that stays (the chief's
-ruling Q6, 2026-11-25). `VipuneMemory`'s tests run on stand-in `vipune`
-programs written in the test (`tests/it/memory.rs:226-334`), not on
-recorded output of a vipune build. No 1.0 install runs `VipuneMemory`,
-so there is no 1.0 output of it to record. The config refuses
-`obeya.memory = "vipune"` (`src/config.rs:214-217`, in `problems`,
-which `config::load` runs at `src/config.rs:97`). `serve_real` stops
-with exit 78 on any problem (`src/main.rs:261-269`) before it opens the
-stores or builds a memory (`src/main.rs:295-306`). The fixture builds
-`LocalMemory` alone (`src/main.rs:378`). Lines checked at dbdb3d3.
+vipune has no recorded samples yet (the chief's ruling Q6, 2026-11-25,
+for 1.0). Since #272 the setting is on: `obeya.memory = "vipune"` is
+accepted (`problems`, `src/config.rs`, no longer refuses it), and
+`serve_real` makes the shared memory, `VipuneMemory::shared`, in
+`<state>/shared/vipune` (`src/main.rs:346-366`). Its program answers a
+first search before Obeya serves a page, or Obeya stops with 78 (hard
+rule 4), as it does for the other settings (`src/main.rs:308-315`). A
+person's memory stays `LocalMemory` (`src/main.rs:367`; the fixture's at
+`src/main.rs:442`). What still departs is the recorded output:
+`VipuneMemory`'s contract tests run on stand-in `vipune` programs written
+in the test (`tests/it/memory.rs:217-296`), not on recorded output of a
+vipune build. Lines checked at the commit of #272's first step.
 
-- Cause: the config refuses vipune in 1.0, so the adapter cannot run
-  in a 1.0 install, and the checks have no vipune build to record
-  from.
-- Check: `every_problem_is_listed_at_once` (`tests/it/config.rs:52-89`)
-  sets `obeya.memory = "vipune"` (line 60) and fails unless the config
-  refuses it (line 75). While it passes, `VipuneMemory` cannot run in a
-  1.0 install.
-- End: the step that turns the setting on, the vipune memory adapter
-  behind a setting (backlog, OB-55). That step lifts the refusal, and
-  its tests then run on vipune's recorded output. It has no date. The
-  gateway's half is ended by the recorded answers above.
+- Cause: no vipune build is recorded yet. Which build industry installs
+  beside Obeya, and how it is pinned, is settled outside this
+  repository, and the checks have no output of it to read.
+- Check: the vipune tests (`vipune_keeps_a_store_per_person_and_forgets_by_refilling`,
+  `vipune_outcomes_are_named_and_never_read_as_no_hits`,
+  `a_shared_read_never_reaches_a_persons_lines`,
+  `the_shared_memory_is_made_only_once_its_program_answers`, all in
+  `tests/it/memory.rs`) and the program's own
+  (`a_missing_or_failing_vipune_program_is_78`,
+  `an_answering_vipune_program_lets_obeya_serve`, `tests/it/serve.rs`)
+  run on the stand-ins alone.
+- End: the step of #272 that records a vipune build's output and runs
+  these tests on it. It has no date. The gateway's half is ended by the
+  recorded answers above.
 
 #### Departures (R1: words with no owner yet)
 
@@ -2194,7 +2212,7 @@ Written by industry; every table refuses unknown keys (the `deny_unknown_fields`
 | `obeya.model`, `obeya.pool` | names | v0.1.0 |
 | `obeya.limits.messages_per_10_minutes`, `obeya.limits.tokens_per_person_per_day` | numbers above 0 | v0.1.0 |
 | `obeya.attachments` | bool, default false | v0.1.0 |
-| `obeya.memory` | `local` (`vipune` refused in 1.0: Departures (R7); industry can already write it: tehas-industry #1936), default `local` | v0.1.0 |
+| `obeya.memory` | `local` or `vipune` (`vipune` refused in 1.0; since #272 it turns on the shared memory, and a missing or failing program is 78; its recorded output is still a departure: Departures (R7); industry can already write it: tehas-industry #1936), default `local` | v0.1.0 |
 | `obeya.experimental` | bool, default false; industry cannot set it yet, its `[obeya]` section refuses the key (tehas-industry #1936) | v0.6.2 |
 | `gateway_url` | http(s) URL | v0.1.0 |
 | `workshop.url` | http URL with a host, and no user, query or fragment; an https URL is refused with 78 since v1.0.0-beta.5 (#362), as the industry client speaks no TLS (`problems`, `src/config.rs`; `an_https_workshop_url_is_refused`, `tests/it/config.rs`), a narrowing of the frozen term, accepted for 1.0.0 by tehas-a6's ruling of 2026-11-29T21:10Z | v0.1.0 |

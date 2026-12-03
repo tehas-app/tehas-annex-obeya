@@ -57,6 +57,8 @@ fn every_problem_is_listed_at_once() {
     v["obeya"]["model"] = json!("a model");
     v["obeya"]["pool"] = json!("Main");
     v["obeya"]["limits"]["messages_per_10_minutes"] = json!(0);
+    // The shared memory is a setting like the others now: no problem of
+    // its own among the rest (#272).
     v["obeya"]["memory"] = json!("vipune");
     v["workshop"]["url"] = json!("http://user@host");
     v["workshop"]["landing"] = json!("http://industry.tehas/path");
@@ -72,7 +74,6 @@ fn every_problem_is_listed_at_once() {
         "obeya model",
         "obeya pool",
         "limit of 0",
-        "vipune memory is not built yet",
         "workshop url",
         "workshop landing",
         "industry_version",
@@ -85,7 +86,20 @@ fn every_problem_is_listed_at_once() {
             "missing {want:?} in {p:?}"
         );
     }
-    assert_eq!(p.len(), 13, "{p:?}");
+    assert_eq!(p.len(), 12, "{p:?}");
+    assert!(!p.iter().any(|x| x.contains("vipune")), "{p:?}");
+}
+
+/// `obeya.memory = "vipune"` is accepted: it turns on the shared memory
+/// beside each person's own (#272). Whether the program answers is asked
+/// when Obeya starts, not here (`serve.rs`).
+#[test]
+fn the_vipune_memory_is_accepted() {
+    let mut v = good_config();
+    v["obeya"]["memory"] = json!("vipune");
+    let c = parse(&v).unwrap();
+    assert_eq!(c.obeya.memory, config::MemoryKind::Vipune);
+    assert_eq!(config::problems(&c), Vec::<String>::new());
 }
 
 /// The industry client speaks http only: an https workshop address would

@@ -1085,6 +1085,10 @@ pub struct FixtureMemory {
 }
 
 impl Memory for FixtureMemory {
+    fn kind(&self) -> obeya_port::memory::Kind {
+        obeya_port::memory::Kind::Personal
+    }
+
     fn add(
         &self,
         login: &str,

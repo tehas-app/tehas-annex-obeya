@@ -103,6 +103,9 @@ impl Heard {
 }
 
 impl Memory for Heard {
+    fn kind(&self) -> memory::Kind {
+        memory::Kind::Personal
+    }
     fn add(&self, _: &str, _: &Doc) -> Result<(), memory::Fail> {
         self.hear()
     }

@@ -44,7 +44,7 @@ use obeya_core::decide::standing::{Heard, Shut};
 use obeya_core::decide::{self, tickets::Ticket};
 use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::{Industry, On, Stream};
-use obeya_port::memory::{Hit, Memory};
+use obeya_port::memory::{Hit, Kind, Memory};
 use obeya_port::model::Model;
 use obeya_port::random::Random;
 use obeya_port::store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
@@ -349,7 +349,12 @@ pub struct App {
     /// its own retries and waits (R6, OB-77g).
     pub stream: Arc<dyn Stream>,
     pub model: Arc<dyn Model>,
+    /// The person's memory, of the personal kind: no call reads across
+    /// logins.
     pub memory: Arc<dyn Memory>,
+    /// The shared memory, of the shared kind, when the config turns it on
+    /// (`obeya.memory = "vipune"`): shared, non-personal items alone.
+    pub shared_memory: Option<Arc<dyn Memory>>,
     pub stores: Arc<dyn Store>,
     pub sessions: Arc<Sessions>,
     pub hub: Hub,
@@ -843,6 +848,12 @@ impl App {
         stores: Arc<dyn Store>,
         key: Option<Secret>,
     ) -> App {
+        // One port, two kinds: the person's memory is never a shared one.
+        assert_eq!(
+            memory.kind(),
+            Kind::Personal,
+            "a person's memory must be of the personal kind"
+        );
         let sessions = Arc::new(Sessions::default());
         let ending: Arc<dyn Industry> = Arc::new(Ending {
             inner: industry,
@@ -857,6 +868,7 @@ impl App {
             stream,
             model,
             memory,
+            shared_memory: None,
             stores,
             sessions,
             hub: Hub::default(),
@@ -919,6 +931,18 @@ impl App {
 
     /// The header the bridge reads the key from, named by the composer so
     /// the program does not know industry's wire.
+    /// The same with the shared memory, which must be of the shared kind:
+    /// a person's memory is never handed out as the shared one.
+    pub fn with_shared_memory(mut self, shared: Arc<dyn Memory>) -> App {
+        assert_eq!(
+            shared.kind(),
+            Kind::Shared,
+            "the shared memory must be of the shared kind"
+        );
+        self.shared_memory = Some(shared);
+        self
+    }
+
     pub fn with_bridge_header(mut self, name: &'static str) -> App {
         self.bridge_header = Some(name);
         self

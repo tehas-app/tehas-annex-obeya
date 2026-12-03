@@ -9,7 +9,7 @@ use serde_json::json;
 
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
 use obeya_core::outcomes::Down;
-use obeya_port::memory::{Doc, Fail, Index, Memory};
+use obeya_port::memory::{Doc, Fail, Index, Kind, Memory};
 use obeya_port::store::{Chat, ChatKind, Chats, Fail as StoreFail, Shared};
 use obeya_store::SqliteStore;
 
@@ -326,6 +326,135 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     let m = VipuneMemory::new(s.clone(), garbles, obeya::secrets::scrubbed);
     assert_eq!(m.add("alice", &line), Ok(()));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Unreadable));
+}
+
+/// One port, two kinds (#272): a person's lines, kept in their own memory
+/// and in their own vipune store, are never what a search of the shared
+/// memory returns, whoever asks; shared items are kept in the shared
+/// store alone, which is no person's folder. Each memory says its kind.
+#[test]
+fn a_shared_read_never_reaches_a_persons_lines() {
+    let dir = TestDir::new();
+    let bin = dir.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    let s = stores(&dir);
+    let local = LocalMemory::new(s.clone());
+    let personal = VipuneMemory::new(s.clone(), bin.clone(), obeya::secrets::scrubbed);
+    let home = dir.path().join("state").join("shared");
+    let shared = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    assert_eq!(local.kind(), Kind::Personal);
+    assert_eq!(personal.kind(), Kind::Personal);
+    assert_eq!(shared.kind(), Kind::Shared);
+
+    let private = "alice's own console is sluggish";
+    local.add("alice", &doc("aaaaaaaa1", 1, private)).unwrap();
+    personal
+        .add("alice", &doc("aaaaaaaa2", 1, private))
+        .unwrap();
+    let item = Doc {
+        factory: "acme".into(),
+        cid: "ticket-12".into(),
+        seq: 1,
+        at: 1,
+        who: "industry".into(),
+        text: "the release ships the console fix".into(),
+    };
+    shared.add("alice", &item).unwrap();
+
+    for login in ["alice", "bob"] {
+        let hits = shared.search_meaning(login, "console", 10).unwrap();
+        assert_eq!(hits.len(), 1, "{login}: {hits:?}");
+        assert_eq!(hits[0].cid, "ticket-12", "{login}: {hits:?}");
+        assert!(
+            hits.iter().all(|h| !h.snippet.contains("sluggish")),
+            "{login}: {hits:?}"
+        );
+        // The shared store has no index of words, so none of a person's.
+        assert!(
+            shared
+                .search_words(login, "sluggish", 10)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    // The shared item is in the shared store alone, and the shared store
+    // holds no person's line.
+    let shared_kept =
+        std::fs::read_to_string(home.join(VipuneMemory::PROGRAM).join("kept")).unwrap();
+    assert!(shared_kept.contains("console fix"), "{shared_kept}");
+    assert!(!shared_kept.contains("sluggish"), "{shared_kept}");
+    let alices = s
+        .person("alice")
+        .unwrap()
+        .root()
+        .join(VipuneMemory::PROGRAM);
+    assert!(!alices.starts_with(&home));
+    let alice_kept = std::fs::read_to_string(alices.join("kept")).unwrap();
+    assert!(alice_kept.contains("sluggish"), "{alice_kept}");
+    assert!(!alice_kept.contains("console fix"), "{alice_kept}");
+    assert!(
+        local
+            .search_words("alice", "release", 10)
+            .unwrap()
+            .is_empty()
+    );
+    // The person's own memory is still theirs alone: her two lines, one
+    // through each personal memory, in her own index.
+    assert_eq!(
+        local.search_words("alice", "sluggish", 10).unwrap().len(),
+        2
+    );
+    assert!(
+        local
+            .search_words("bob", "sluggish", 10)
+            .unwrap()
+            .is_empty()
+    );
+
+    // Forgetting one shared item is not built yet: refused, never done in
+    // silence, and the shared store is left as it was.
+    assert_eq!(
+        shared.remove("alice", "acme", "ticket-12"),
+        Err(Fail::Refused)
+    );
+    assert_eq!(shared.clear("alice"), Err(Fail::Refused));
+    assert_eq!(
+        std::fs::read_to_string(home.join(VipuneMemory::PROGRAM).join("kept")).unwrap(),
+        shared_kept
+    );
+}
+
+/// The shared memory is made only once its program answered a first
+/// search in the shared store: a missing program is `Down`, one that ends
+/// without success `Refused`, one that answers in a shape memory cannot
+/// read `Unreadable`, so Obeya stops before it serves (AGENTS rule 4).
+#[test]
+fn the_shared_memory_is_made_only_once_its_program_answers() {
+    let dir = TestDir::new();
+    let home = dir.path().join("shared");
+    let refuses = dir.path().join("refuses");
+    write_exe(&refuses, VIPUNE_REFUSES);
+    let garbles = dir.path().join("garbles");
+    write_exe(&garbles, VIPUNE_GARBLES);
+    let made = |bin: std::path::PathBuf| {
+        VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).map(|m| m.kind())
+    };
+    assert_eq!(made(dir.path().join("missing")), Err(Fail::Down));
+    assert_eq!(made(refuses), Err(Fail::Refused));
+    assert_eq!(made(garbles), Err(Fail::Unreadable));
+    let bin = dir.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    assert_eq!(made(bin), Ok(Kind::Shared));
+    // The first search was read-only and named no words among the
+    // arguments.
+    let root = home.join(VipuneMemory::PROGRAM);
+    assert!(!root.join("kept").exists());
+    let args = std::fs::read_to_string(root.join("args")).unwrap();
+    assert!(
+        args.starts_with("search ") && args.contains("--no-touch"),
+        "{args}"
+    );
 }
 
 /// Alice's chat with one line of hers and the helper's answer; its id.
