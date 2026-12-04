@@ -335,6 +335,7 @@ fn cleared(app: &App, who: &Who) -> R {
         }
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::HISTORY_FORGOTTEN),
     };
+    forget_again(app, "a history", app.memory.clear(&who.login));
     for (f, cid) in &gone {
         chat_gone(app, who, f, cid);
     }
@@ -1595,9 +1596,27 @@ fn removed(app: &App, who: &Who, f: &str, cid: &str, logged: Option<String>) -> 
         Ok(_) => return not_here(),
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::CHAT_FORGOTTEN),
     }
+    forget_again(
+        app,
+        &format!("chat {cid}"),
+        app.memory.remove(&who.login, f, cid),
+    );
     chat_gone(app, who, f, cid);
     app.send_needs(&who.login, f);
     ok(&json!({"removed": true, "logged": logged}))
+}
+
+/// Memory's second forgetting, once the store has removed (the refill
+/// race of #262's review): a line kept between memory's first forgetting
+/// and the store's commit, in memory as the store took it out, is
+/// forgotten too. A failure is said in the log (R6); what was removed
+/// stays removed, as the store has committed.
+fn forget_again(app: &App, what: &str, forgot: Result<(), obeya_port::memory::Fail>) {
+    if let Err(e) = forgot {
+        app.warn(format_args!(
+            "tehas-obeya: {what}: removed; forgetting it again, memory {e}"
+        ));
+    }
 }
 
 /// Tells the person's pages that a chat is gone; only once the store has

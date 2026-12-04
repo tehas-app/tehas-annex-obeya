@@ -99,7 +99,7 @@ impl Memory for LocalMemory {
         if doc.text.trim().is_empty() {
             return Ok(());
         }
-        self.index.keep(login, doc)
+        self.index.keep(login, doc).map(drop)
     }
 
     fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
@@ -168,6 +168,20 @@ struct Held {
 /// An item of the shared store: its factory, cid and seq.
 type Item = (String, String, u64);
 
+/// One turn a person: a line's keeping and its write to `vipune` are one
+/// step, and so is a removal's forgetting and refill, so no write lands
+/// in a store a refill has just made again without it.
+#[derive(Default)]
+struct Turns(Mutex<BTreeMap<String, Arc<Mutex<()>>>>);
+
+impl Turns {
+    /// The turn of `login`, held until the guard it gives is dropped.
+    fn take(&self, login: &str) -> Arc<Mutex<()>> {
+        let mut turns = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(turns.entry(login.to_lowercase()).or_default())
+    }
+}
+
 /// The shared store's record, by item.
 type Record = BTreeMap<Item, String>;
 
@@ -179,7 +193,9 @@ type Record = BTreeMap<Item, String>;
 /// A person's words are searched in the local index, which is also what
 /// their store is made again from after a removal: `vipune` is never
 /// asked to forget one line, the whole store for the person is dropped
-/// and refilled.
+/// and refilled. A line goes to `vipune` only once the index kept it,
+/// and a person's write and refill take turns (the refill race of #262's
+/// review): a line under way when a removal refills is dropped with it.
 pub struct VipuneMemory {
     home: Home,
     bin: PathBuf,
@@ -190,10 +206,12 @@ pub struct VipuneMemory {
 
 /// Whose store a [`VipuneMemory`] keeps, and so what is in its reach.
 enum Home {
-    /// Each person's own, beside their index, which words are searched in.
+    /// Each person's own, beside their index, which words are searched in,
+    /// and the turn each person's writes and refills take, by login.
     Person {
         local: LocalMemory,
         index: Arc<dyn Index>,
+        turns: Turns,
     },
     /// The shared store's folder, and the lock its writes take one at a
     /// time. No index is held: no person's lines are in reach.
@@ -215,6 +233,7 @@ impl VipuneMemory {
             home: Home::Person {
                 local: LocalMemory::new(Arc::clone(&index)),
                 index,
+                turns: Turns::default(),
             },
             bin,
             scrub,
@@ -572,16 +591,27 @@ impl Memory for VipuneMemory {
     }
 
     fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
-        match &self.home {
-            Home::Person { local, .. } => local.add(login, doc)?,
-            Home::Shared { .. } if doc.text.trim().is_empty() => return Ok(()),
-            Home::Shared { home, one } => return self.add_shared(home, one, doc),
+        let (index, turns) = match &self.home {
+            Home::Person { index, turns, .. } => (index, turns),
+            Home::Shared { home, one } if !doc.text.trim().is_empty() => {
+                return self.add_shared(home, one, doc);
+            }
+            Home::Shared { .. } => return Ok(()),
+        };
+        if doc.text.trim().is_empty() {
+            return Ok(());
         }
-        let text = Self::tagged(doc);
+        let turn = turns.take(login);
+        let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
+        // A line the index did not keep, as its chat is gone, is not
+        // given to `vipune` either.
+        if !index.keep(login, doc)? {
+            return Ok(());
+        }
         // Without vipune a person's words are still found, as they went
         // into the local index first; the outcome says meaning missed the
         // line.
-        self.run(login, ADD, &text).map(drop)
+        self.run(login, ADD, &Self::tagged(doc)).map(drop)
     }
 
     /// A person's words, in their index. The shared store has no index of
@@ -611,7 +641,13 @@ impl Memory for VipuneMemory {
 
     fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail> {
         match &self.home {
-            Home::Person { local, index } => {
+            Home::Person {
+                local,
+                index,
+                turns,
+            } => {
+                let turn = turns.take(login);
+                let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
                 local.remove(login, factory, cid)?;
                 self.refill(login, index.as_ref())
             }
@@ -621,7 +657,13 @@ impl Memory for VipuneMemory {
 
     fn clear(&self, login: &str) -> Result<(), Fail> {
         match &self.home {
-            Home::Person { local, index } => {
+            Home::Person {
+                local,
+                index,
+                turns,
+            } => {
+                let turn = turns.take(login);
+                let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
                 local.clear(login)?;
                 self.refill(login, index.as_ref())
             }

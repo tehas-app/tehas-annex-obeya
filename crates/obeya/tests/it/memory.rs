@@ -1,7 +1,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use hyper::Method;
@@ -326,6 +326,82 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     let m = VipuneMemory::new(s.clone(), garbles, obeya::secrets::scrubbed);
     assert_eq!(m.add("alice", &line), Ok(()));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Unreadable));
+}
+
+/// A line kept after its chat is gone is not kept in the index, and so
+/// never reaches `vipune` either: a turn that ends after its chat was
+/// removed leaves no words in the person's store (#272, AGENTS rule 3).
+#[test]
+fn vipune_never_takes_a_line_its_chat_no_longer_has() {
+    let dir = TestDir::new();
+    let bin = dir.path().join("vipune");
+    write_exe(&bin, VIPUNE);
+    let s = stores(&dir);
+    let m = VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed);
+    m.add("alice", &doc("aaaaaaaa2", 1, "dark colours"))
+        .unwrap();
+    assert!(s.remove_chat("alice", "acme", "aaaaaaaa1").unwrap().done);
+    m.add("alice", &doc("aaaaaaaa1", 3, "kept as it went"))
+        .unwrap();
+    let root = s
+        .person("alice")
+        .unwrap()
+        .root()
+        .join(VipuneMemory::PROGRAM);
+    let kept = std::fs::read_to_string(root.join("kept")).unwrap();
+    assert!(kept.contains("dark colours"), "{kept}");
+    assert!(!kept.contains("kept as it went"), "{kept}");
+}
+
+/// A stand-in `vipune` as [`VIPUNE`], whose add of a line with the word
+/// `late` marks that it has started, beside the store, and then takes two
+/// seconds before it keeps the line: a turn's write that is under way
+/// when a removal refills the store.
+const VIPUNE_LATE: &str = r#"#!/bin/sh
+store="$HOME/kept"
+for last; do :; done
+[ "$last" = "-" ] || exit 9
+words=$(cat)
+case "$1" in
+  add)
+    case "$words" in *late*) : > "$HOME/../adding"; sleep 2 ;; esac
+    printf '%s\n' "$words" >> "$store" ;;
+  search) printf '{"results":[]}' ;;
+esac
+"#;
+
+/// The refill race of #262's review: a line whose write to `vipune` is
+/// under way when its chat's removal refills the store is not left in
+/// the store made again. A write and a refill of one person's store take
+/// turns, so the refill drops the line or the line was never kept.
+#[test]
+fn a_line_vipune_takes_while_its_chat_is_removed_is_not_left_in_the_store() {
+    let dir = TestDir::new();
+    let bin = dir.path().join("vipune");
+    write_exe(&bin, VIPUNE_LATE);
+    let s = stores(&dir);
+    let m = Arc::new(VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed));
+    m.add("alice", &doc("aaaaaaaa2", 1, "dark colours"))
+        .unwrap();
+    let person = s.person("alice").unwrap().root().to_owned();
+    let writer = {
+        let m = Arc::clone(&m);
+        std::thread::spawn(move || m.add("alice", &doc("aaaaaaaa1", 2, "a late answer")))
+    };
+    let started = std::time::Instant::now();
+    while !person.join("adding").exists() {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the write started"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    m.remove("alice", "acme", "aaaaaaaa1").unwrap();
+    assert!(s.remove_chat("alice", "acme", "aaaaaaaa1").unwrap().done);
+    let _ = writer.join().unwrap();
+    let kept = std::fs::read_to_string(person.join(VipuneMemory::PROGRAM).join("kept")).unwrap();
+    assert!(kept.contains("dark colours"), "{kept}");
+    assert!(!kept.contains("a late answer"), "{kept}");
 }
 
 /// One port, two kinds (#272): a person's lines, kept in their own memory
@@ -1253,6 +1329,75 @@ async fn a_store_that_fails_a_removal_after_memory_says_the_lines_are_gone() {
     let r = w.remove_chat(&alice, &cid, false).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(heard_gone(&mut live, &cid).await);
+}
+
+/// Memory forgets again once the store has removed (the refill race of
+/// #262's review): a line kept between memory's forgetting and the
+/// store's commit is out of memory too. Each forgetting says whether the
+/// chat was still in the store when memory heard it.
+#[tokio::test]
+async fn a_removal_and_a_clearing_forget_again_once_the_store_has_removed() {
+    for clearing in [false, true] {
+        let w = World::new();
+        let alice = w.sign_in("alice").await;
+        let cid = said(&w, &alice, "Is dark mode on track").await;
+        let heard: Arc<std::sync::Mutex<Vec<bool>>> = Arc::default();
+        let (store, seen, at) = (Arc::clone(&w.store), Arc::clone(&heard), cid.clone());
+        *w.memory.at_forget.lock().unwrap() = Some(Arc::new(move || {
+            let there = store
+                .chats("alice", "acme")
+                .unwrap()
+                .iter()
+                .any(|c| c.cid == at);
+            seen.lock().unwrap().push(there);
+        }));
+        let r = if clearing {
+            w.clear_history(&alice).await
+        } else {
+            w.remove_chat(&alice, &cid, false).await
+        };
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert_eq!(
+            *heard.lock().unwrap(),
+            vec![true, false],
+            "clearing {clearing}: first before the store removes, then after"
+        );
+    }
+}
+
+/// A second forgetting that fails is said in the log; the chat is gone
+/// all the same, as the store has removed it.
+#[tokio::test]
+async fn a_second_forgetting_that_fails_is_logged_and_the_removal_stands() {
+    for clearing in [false, true] {
+        let w = World::new();
+        let alice = w.sign_in("alice").await;
+        let cid = said(&w, &alice, "Is dark mode on track").await;
+        let mut live = crate::web::stream(&w, &alice).await;
+        let (memory, calls) = (Arc::clone(&w.memory), Arc::new(AtomicUsize::new(0)));
+        let seen = Arc::clone(&calls);
+        let memory = Arc::downgrade(&memory);
+        *w.memory.at_forget.lock().unwrap() = Some(Arc::new(move || {
+            if seen.fetch_add(1, Ordering::SeqCst) == 1
+                && let Some(m) = memory.upgrade()
+            {
+                m.play(MemoryPlay::Refused);
+            }
+        }));
+        let r = if clearing {
+            w.clear_history(&alice).await
+        } else {
+            w.remove_chat(&alice, &cid, false).await
+        };
+        assert_eq!(r.status, 200, "clearing {clearing}: {}", r.body);
+        assert!(heard_gone(&mut live, &cid).await, "clearing {clearing}");
+        assert_eq!(calls.load(Ordering::SeqCst), 2, "clearing {clearing}");
+        let logged = w.logged.lock().unwrap().join("\n");
+        assert!(
+            logged.contains("forgetting it again") && logged.contains("refused"),
+            "clearing {clearing}: {logged}"
+        );
+    }
 }
 
 /// One key per removal intent (#463, the retired OB-82 gap): the logbook

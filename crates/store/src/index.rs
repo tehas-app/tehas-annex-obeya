@@ -15,7 +15,7 @@ fn down(_: StoreFail) -> Fail {
 
 /// Memory's index in each person's own file.
 impl Index for SqliteStore {
-    fn keep(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
+    fn keep(&self, login: &str, doc: &Doc) -> Result<bool, Fail> {
         self.person(login)
             .and_then(|p| p.remember(doc))
             .map_err(down)
@@ -79,8 +79,8 @@ fn fts_of(find: &Find) -> String {
 impl Person {
     /// Keeps `doc` in the memory index, only while its chat is there: a
     /// line kept just before its chat was removed is not remembered after
-    /// the removal (AGENTS rule 3).
-    fn remember(&self, doc: &Doc) -> Result<(), StoreFail> {
+    /// the removal (AGENTS rule 3). Says whether it was kept.
+    fn remember(&self, doc: &Doc) -> Result<bool, StoreFail> {
         self.write(|db| {
             db.execute(
                 "INSERT INTO memory (text, factory, cid, seq, at, who)
@@ -95,7 +95,7 @@ impl Person {
                     doc.who
                 ],
             )
-            .map(drop)
+            .map(|rows| rows == 1)
         })
     }
 

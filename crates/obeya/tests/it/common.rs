@@ -1527,17 +1527,17 @@ impl FakeStore {
 /// the real index's `remember` promises (AGENTS rule 3), a line's words
 /// are matched as the port says, and the index's folder is the fake's.
 impl Index for FakeStore {
-    fn keep(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
+    fn keep(&self, login: &str, doc: &Doc) -> Result<bool, memory::Fail> {
         self.ask(login, true).map_err(|_| memory::Fail::Down)?;
         let mut rows = self.rows(login);
-        if rows
+        let there = rows
             .chats
             .iter()
-            .any(|c| c.chat.factory == doc.factory && c.chat.cid == doc.cid)
-        {
+            .any(|c| c.chat.factory == doc.factory && c.chat.cid == doc.cid);
+        if there {
             rows.memory.push(doc.clone());
         }
-        Ok(())
+        Ok(there)
     }
 
     fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, memory::Fail> {
@@ -2530,14 +2530,14 @@ impl FakeIndex {
 }
 
 impl Index for FakeIndex {
-    fn keep(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
+    fn keep(&self, login: &str, doc: &Doc) -> Result<bool, memory::Fail> {
         self.hear()?;
         let mut lines = self.lines.lock().unwrap();
         lines
             .entry(login.to_lowercase())
             .or_default()
             .push(doc.clone());
-        Ok(())
+        Ok(true)
     }
 
     fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, memory::Fail> {
