@@ -2247,7 +2247,10 @@ async fn the_bridge_needs_industrys_key() {
         .header("x-industry-obeya", KEY)
         .body(http_body_util::Full::new(bytes::Bytes::new()))
         .unwrap();
-    assert_eq!(std::sync::Arc::clone(&w.app).handle(old).await.status(), 401);
+    assert_eq!(
+        std::sync::Arc::clone(&w.app).handle(old).await.status(),
+        401
+    );
     let r = get(KEY, "acme").await;
     assert_eq!(r.status(), 200);
     assert_eq!(r.headers()["cache-control"], "no-store");
