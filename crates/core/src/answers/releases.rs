@@ -3,7 +3,7 @@ use serde::Deserialize;
 
 use super::*;
 
-/// R1 `GET /obeya/f/<f>/releases`: the board, or why it is not there yet.
+/// R1 `GET /annex/obeya/f/<f>/releases`: the board, or why it is not there yet.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
 pub enum ReleasesAnswer {
@@ -86,7 +86,7 @@ pub struct BoardTicket {
     pub unread: bool,
 }
 
-/// R2 `POST /obeya/f/<f>/releases/plan`.
+/// R2 `POST /annex/obeya/f/<f>/releases/plan`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Planned {
     pub plan: Plan,

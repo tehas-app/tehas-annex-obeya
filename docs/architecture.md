@@ -2231,7 +2231,7 @@ one.
 | POST | `/annex/obeya/f/<f>/releases/prepare`, `/releases/release` | `{kind: minor or patch}` | v0.6.0 |
 | GET | `/annex/obeya/f/<f>/ticket/<n>` | | v0.1.0 |
 | GET | `/annex/obeya/f/<f>/ticket/<n>/session[?offset=<o>]` | | v0.6.0 |
-| GET | `/annex/obeya/f/<f>/ticket/<n>/debug` | only with `[obeya] experimental` | v0.6.2 |
+| GET | `/annex/obeya/f/<f>/ticket/<n>/debug` | only with `obeya.experimental` in its `config.json` | v0.6.2 |
 | POST | `/annex/obeya/f/<f>/ticket/<n>/act` | a press `{kind, ...}`; a close `{kind: close, reason, of?, note?}` (v0.6.2); an answer `{issue, choice, by}`, in place of `{kind: answer, choice: <label>}`, industry 2.0's answer press (AP, D26, the owner's change) | v0.1.0 |
 | POST | `/annex/obeya/f/<f>/ticket/<n>/text` | `{append}` | v0.1.5 |
 | POST | `/annex/obeya/f/<f>/ticket/<n>/change` | `{title, body}` | v0.6.0 |
@@ -2293,7 +2293,7 @@ Written by industry; every table refuses unknown keys (the `deny_unknown_fields`
 | `obeya.limits.messages_per_10_minutes`, `obeya.limits.tokens_per_person_per_day` | numbers above 0 | v0.1.0 |
 | `obeya.attachments` | bool, default false | v0.1.0 |
 | `obeya.memory` | `local` or `vipune` (`vipune` refused in 1.0; since #272 it turns on the shared memory, and a missing or failing program is 78; its recorded output is still a departure: Departures (R7); industry can already write it: tehas-industry #1936), default `local` | v0.1.0 |
-| `obeya.experimental` | bool, default false; industry cannot set it yet, its `[obeya]` section refuses the key (tehas-industry #1936) | v0.6.2 |
+| `obeya.experimental` | bool, default false; industry cannot write it yet (tehas-industry #1936) | v0.6.2 |
 | `gateway_url` | http(s) URL | v0.1.0 |
 | `workshop.url` | http URL with a host, and no user, query or fragment; an https URL is refused with 78 since v1.0.0-beta.5 (#362), as the industry client speaks no TLS (`problems`, `src/config.rs`; `an_https_workshop_url_is_refused`, `tests/it/config.rs`), a narrowing of the frozen term, accepted for 1.0.0 by tehas-a6's ruling of 2026-11-29T21:10Z | v0.1.0 |
 | `workshop.landing` | origin, http or https | v0.1.0 |

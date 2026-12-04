@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-/// The kind words of N9 `GET /obeya/f/<f>/events`, one constant each: the
+/// The kind words of N9 `GET /annex/obeya/f/<f>/events`, one constant each: the
 /// one owner of the kinds. `HINTS` is built from them, and the industry
 /// adapter's decode compares them by name, so the wire words are written
 /// once, here (R1). A word Obeya does not act on, `chat` among them,
@@ -13,7 +13,7 @@ pub const KIND_CHAT: &str = "chat";
 pub const KIND_REFILL: &str = "refill";
 pub const KIND_SIGNED_OUT: &str = "signed_out";
 
-/// The events of N9 `GET /obeya/f/<f>/events` Obeya acts on. Any other is
+/// The events of N9 `GET /annex/obeya/f/<f>/events` Obeya acts on. Any other is
 /// passed over.
 pub const HINTS: [&str; 7] = [
     KIND_QUEUE,

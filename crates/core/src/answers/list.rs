@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::*;
 
-/// N3 `GET /obeya/f/<f>/tickets`. Before the first sync the list is empty
+/// N3 `GET /annex/obeya/f/<f>/tickets`. Before the first sync the list is empty
 /// and `generatedAt` is null.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
