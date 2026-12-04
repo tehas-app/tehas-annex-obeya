@@ -410,7 +410,9 @@ fn an_answering_vipune_program_lets_obeya_serve() {
     let sent = std::fs::read_to_string(shared.join("sent")).unwrap();
     assert!(sent.contains(r#""name":"search_memories""#), "{sent}");
     // No store or model of the host's reaches `vipune`: the one model
-    // cache, offline, and none of the host's `VIPUNE_` or `HF_` settings.
+    // cache, and none of the host's `VIPUNE_` or `HF_` settings.
+    // `HF_HUB_OFFLINE` is for a later build; 0.20.3 ignores it, and the
+    // placed model is what keeps it from downloading.
     let env = std::fs::read_to_string(shared.join("env")).unwrap();
     assert_eq!(
         env,

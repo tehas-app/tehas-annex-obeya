@@ -5,7 +5,8 @@
 # <vipune> is the vipune program (0.20.3: `cargo install vipune --version
 # 0.20.3 --locked`), <models> a model cache holding the model it pins, as
 # the Hugging Face hub lays it out (fill it once with network:
-# `HOME=$(mktemp -d) HF_HOME=<models> vipune search hello`), and
+# `HOME=$(mktemp -d) HF_HOME=<models> vipune search hello`; its
+# refs/<revision> holds the commit with no newline), and
 # <directory> a new or empty folder outside the repository. The samples
 # land in <directory>/samples with a MANIFEST; compare them with this
 # folder's and copy them in by hand. Nothing in the repository is written.

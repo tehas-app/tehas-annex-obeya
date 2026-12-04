@@ -287,14 +287,17 @@ impl VipuneMemory {
 
     /// Whether the model `vipune` reads is placed in `models`, the cache
     /// every store shares: the revision it pins, and its files. Without
-    /// it `vipune` would download the model into each store's home.
+    /// it `vipune` would download the model into each store's home. This
+    /// is the one guard against a download: `vipune` 0.20.3's hub reader
+    /// has no offline mode and ignores `HF_HUB_OFFLINE`. The revision's
+    /// ref is read as that reader reads it, untrimmed, so a ref ending in
+    /// a newline, which names no snapshot to `vipune`, is not placed.
     pub fn model_placed(models: &Path) -> bool {
         let repo = models.join("hub").join(MODEL);
         let Ok(commit) = std::fs::read_to_string(repo.join("refs").join(REVISION)) else {
             return false;
         };
-        let commit = commit.trim();
-        let snapshot = repo.join("snapshots").join(commit);
+        let snapshot = repo.join("snapshots").join(&commit);
         !commit.is_empty()
             && !commit.contains(['/', '.'])
             && MODEL_FILES.iter().all(|f| snapshot.join(f).is_file())
@@ -493,7 +496,9 @@ impl VipuneMemory {
     /// where it would download one. The child's environment holds none of
     /// industry's keys and no `VIPUNE_` or `HF_` setting of the host's, so
     /// no store is opened but this one and no model read but the placed
-    /// one. The shared store's root names no login.
+    /// one. `HF_HUB_OFFLINE` is set for a later `vipune` that reads it;
+    /// 0.20.3 ignores it, and the placed model is what keeps it from
+    /// downloading. The shared store's root names no login.
     fn talk(&self, login: &str) -> Result<Talk, Fail> {
         if !Self::model_placed(&self.models) {
             return Err(Fail::Down);

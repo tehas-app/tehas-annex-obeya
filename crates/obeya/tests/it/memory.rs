@@ -280,6 +280,62 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     assert!(!root.join("kept").exists());
 }
 
+/// The stand-in `vipune` with each `store_memory` answer padded to over
+/// 64 KiB, so a refill of more than 16 lines prints more than 1 MiB.
+fn vipune_long_answers() -> String {
+    let script = VIPUNE
+        .replacen(
+            "store=\"$HOME/kept\"\n",
+            "store=\"$HOME/kept\"\npad=$(head -c 65536 /dev/zero | tr '\\0' x)\n",
+            1,
+        )
+        .replacen(
+            r#""isError":false}}\n' "$id" "$id""#,
+            r#""isError":false},"pad":"%s"}\n' "$id" "$id" "$pad""#,
+            1,
+        );
+    assert_eq!(script.matches("$pad").count(), 1, "{script}");
+    script
+}
+
+/// The 1 MiB bound is each answer's, never a talk's: a refill of 20
+/// lines, whose answers print 1.3 MiB in one talk, keeps every line
+/// (#272: before, the talk was cut off at its 1 MiB and the rest of the
+/// lines lost meaning).
+#[test]
+fn a_refill_whose_answers_pass_one_mib_keeps_every_line() {
+    let dir = TestDir::new();
+    let bin = dir.path().join("vipune");
+    write_exe(&bin, &vipune_long_answers());
+    let s = stores(&dir);
+    let m = VipuneMemory::new(s.clone(), bin, models(), obeya::secrets::scrubbed);
+    m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
+        .unwrap();
+    for n in 1..=20 {
+        m.add(
+            "alice",
+            &doc("aaaaaaaa2", n, &format!("line number {n} ends")),
+        )
+        .unwrap();
+    }
+    m.remove("alice", "acme", "aaaaaaaa1").unwrap();
+    let root = s
+        .person("alice")
+        .unwrap()
+        .root()
+        .join(VipuneMemory::PROGRAM);
+    let kept = std::fs::read_to_string(root.join("kept")).unwrap();
+    assert!(!kept.contains("sluggish"), "{kept}");
+    for n in 1..=20 {
+        assert!(
+            kept.contains(&format!("line number {n} ends")),
+            "{n}: {kept}"
+        );
+    }
+    assert_eq!(kept.lines().count(), 20, "{kept}");
+    assert_eq!(m.search_meaning("alice", "slow", 30).unwrap().len(), 20);
+}
+
 /// A `vipune` that ends without success before it answers, or prints
 /// what is not MCP's JSON.
 const VIPUNE_REFUSES: &str = "#!/bin/sh\nexit 1\n";
@@ -323,7 +379,8 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
 /// started, as it would download the model into the store's home: every
 /// call is `Down`, the person's words are still kept in their index, and
 /// the shared memory is not made (#272). A cache with the revision named
-/// and a file of the model missing is not the model placed.
+/// and a file of the model missing is not the model placed, nor one whose
+/// ref ends in a newline.
 #[test]
 fn vipune_is_never_started_without_its_model_placed() {
     let dir = TestDir::new();
@@ -341,11 +398,20 @@ fn vipune_is_never_started_without_its_model_placed() {
         .unwrap()
         .unwrap()
         .file_name();
-    let snapshots = part.join("hub").join(repo).join("snapshots");
+    let snapshots = part.join("hub").join(&repo).join("snapshots");
     for snapshot in std::fs::read_dir(&snapshots).unwrap() {
         std::fs::remove_file(snapshot.unwrap().path().join("onnx/model.onnx")).unwrap();
     }
-    for (n, models) in [empty, part].into_iter().enumerate() {
+    // A ref ending in a newline: hf-hub, which `vipune` 0.20.3 reads the
+    // cache with, reads it untrimmed and finds no snapshot by that name.
+    let newline = vipune_models(&dir.path().join("newline"));
+    let refs = newline.join("hub").join(&repo).join("refs");
+    for r in std::fs::read_dir(&refs).unwrap() {
+        let r = r.unwrap().path();
+        let commit = std::fs::read_to_string(&r).unwrap();
+        std::fs::write(&r, format!("{commit}\n")).unwrap();
+    }
+    for (n, models) in [empty, part, newline].into_iter().enumerate() {
         assert!(!VipuneMemory::model_placed(&models), "{models:?}");
         let m = VipuneMemory::new(
             s.clone(),

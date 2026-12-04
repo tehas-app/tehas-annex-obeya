@@ -1367,7 +1367,9 @@ Since #272's part 4 the departure is ended. `VipuneMemory` talks to
 `vipune mcp`, the program's MCP server, over standard input and output
 (`crates/adapters/src/memory/mcp.rs`): one child for each add, search,
 refill or remaking, its hello and each call answered in a bounded time,
-and the child killed if it is still there when the talk ends. A line's
+each answer read up to 1 MiB by itself (never the talk's total, so a
+refill of a whole store is not cut off), and the child killed if it is
+still there when the talk ends. A line's
 words and a query go inside the messages, never on the command line,
 which other local users can read. Before it, the adapter ran
 `vipune add -` and `vipune search -` with the words on standard input;
@@ -1387,14 +1389,21 @@ shared record say what a store holds. A conflict answered all the same
 is `Refused`, never read as kept (`a_conflict_is_a_refusal_and_never_kept`,
 on the recorded answer). And every store reads one model cache,
 `<state>/vipune-models` (`VIPUNE_MODELS` in `src/main.rs`), set as
-`HF_HOME` with `HF_HUB_OFFLINE=1`, and none of the host's `VIPUNE_` or
-`HF_` settings reach the child. The model is placed there ahead of
-time, read only, as the Hugging Face hub lays it out (the revision's
-ref and its snapshot's `onnx/model.onnx` and `tokenizer.json`);
-`VipuneMemory::model_placed` checks it, Obeya stops with 78 at start
-without it, and no `vipune` is started while it is missing, as vipune
-would download the 128 MB model into each store's home. Placing it on a
-host is an owner's step.
+`HF_HOME`, and none of the host's `VIPUNE_` or `HF_` settings reach
+the child. `HF_HUB_OFFLINE=1` is set too, for a later build: vipune
+0.20.3's hub reader (hf-hub 0.5) has no offline mode and ignores it, so
+`VipuneMemory::model_placed` is the one guard against a download. The
+model is placed there ahead of time, read only, as the Hugging Face hub
+lays it out: the revision's ref, `refs/<revision>`, holding the
+snapshot's commit with no newline (hf-hub reads it untrimmed, and so
+does `model_placed`), and that snapshot's `onnx/model.onnx` and
+`tokenizer.json`. Obeya stops with 78 at start without it, and no
+`vipune` is started while it is missing, as vipune would download the
+128 MB model into each store's home. Placing it on a host is an owner's
+step; `huggingface-cli download --revision <sha>` writes no ref for a
+revision given as a commit, so the cache is filled as `record.sh` says
+(`HOME=$(mktemp -d) HF_HOME=<models> vipune search hello`, once, with
+network) and then made read only.
 
 #### Departures (R1: words with no owner yet)
 

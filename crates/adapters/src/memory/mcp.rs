@@ -2,8 +2,9 @@
 //! program's MCP server, which takes a line's words inside a JSON message
 //! and never on its command line, where other local users could read them.
 //! A talk is one child: it starts, says hello, makes its calls in turn and
-//! ends, each answer awaited for at most a bounded time, and the child is
-//! killed if it is still there when the talk is dropped.
+//! ends, each answer awaited for at most a bounded time and read up to a
+//! bounded size, and the child is killed if it is still there when the
+//! talk is dropped.
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -20,8 +21,14 @@ use obeya_port::memory::Fail;
 const ANSWER_TIME: Duration = Duration::from_secs(15);
 /// How long it gets to end once its input is closed.
 const END_TIME: Duration = Duration::from_secs(5);
-/// The most a talk may print, all its answers together.
+/// The most one line the child prints may hold, its newline counted: each
+/// answer is bounded by itself, so a talk that refills a whole store may
+/// print any number of them.
 const OUT_MAX: usize = 1 << 20;
+/// How many lines read ahead wait for a call to take them: a child that
+/// prints what nobody asked for is held by its full pipe, not kept in
+/// memory.
+const OUT_AHEAD: usize = 2;
 /// The MCP version Obeya speaks, one `vipune` 0.20.3 answers with.
 const PROTOCOL: &str = "2025-06-18";
 
@@ -97,7 +104,7 @@ struct Message<R> {
     result: Option<R>,
 }
 
-/// What the child printed: a line, or more than a talk may print.
+/// What the child printed: a line, or a line longer than one may be.
 enum Out {
     Line(Vec<u8>),
     TooMuch,
@@ -131,25 +138,24 @@ impl Talk {
             let _ = child.wait();
             return Err(Fail::Down);
         };
-        let (tx, out) = mpsc::channel();
-        // Read beside the calls, so a full pipe never holds the child, and
-        // bounded, so a child that prints without end is cut off.
+        let (tx, out) = mpsc::sync_channel(OUT_AHEAD);
+        // Read beside the calls, so an answer is awaited in time, and
+        // bounded: each line by itself, so a line without end is cut off,
+        // and the lines read ahead, so a child that prints without end
+        // waits on its pipe.
         std::thread::spawn(move || {
             let limit = u64::try_from(OUT_MAX).unwrap_or(u64::MAX);
-            let mut lines = BufReader::new(pipe.take(limit + 1));
-            let mut read = 0usize;
+            let mut lines = BufReader::new(pipe);
             loop {
                 let mut line = Vec::new();
-                match lines.read_until(b'\n', &mut line) {
+                match (&mut lines).take(limit + 1).read_until(b'\n', &mut line) {
                     Ok(0) | Err(_) => return,
-                    Ok(n) => {
-                        read += n;
-                        let sent = if read > OUT_MAX {
-                            tx.send(Out::TooMuch)
-                        } else {
-                            tx.send(Out::Line(line))
-                        };
-                        if sent.is_err() {
+                    Ok(_) if line.len() > OUT_MAX => {
+                        let _ = tx.send(Out::TooMuch);
+                        return;
+                    }
+                    Ok(_) => {
+                        if tx.send(Out::Line(line)).is_err() {
                             return;
                         }
                     }
