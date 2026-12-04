@@ -209,12 +209,23 @@ async fn say(w: &World, cookie: &str, cid: &str, text: &str) {
 /// open choice, a draft and an unread mark.
 async fn filled(w: &Arc<World>, cookie: &str, cid: String) -> Page {
     let asked = w.model.asked.lock().unwrap().len();
+    let mut live = crate::web::stream(w, cookie).await;
     say(w, cookie, &cid, WORDS).await;
-    let answered = || w.model.asked.lock().unwrap().len() > asked;
-    until("the model is asked", answered).await;
-    let idle = || !w.app.stores.lines("alice", &cid).unwrap().is_empty() && !busy(w, &cid);
-    until("the answer is kept", idle).await;
+    turn_done(&mut live, &cid).await;
+    assert!(
+        w.model.asked.lock().unwrap().len() > asked,
+        "the model is asked"
+    );
+    assert!(!busy(w, &cid), "the answer is kept");
     filled_by_the_store(w, cookie, cid).await
+}
+
+/// Waits until the page is told that the turn in chat `cid` is done. A turn
+/// keeps its answer, and then its unread mark, which moves the chat's
+/// version; only then is the page told. A version read before that is
+/// refused as stale by the next call that names it.
+async fn turn_done(live: &mut crate::web::Live, cid: &str) {
+    crate::web::told(live, |e| e.event == "done" && e.data["cid"] == cid).await;
 }
 
 /// Whether the chat's turn is still under way, as the page is told.
@@ -488,15 +499,18 @@ async fn a_tickets_calls_do_not_reach_its_chat_that_a_clearing_took() {
     let (w, cookie) = alice().await;
     let (gate, cleared) = clearing(&w, &cookie).await;
     w.model.says("This ticket is open.");
+    let mut live = crate::web::stream(&w, &cookie).await;
     let path = format!("{F}/t/431");
     let r = w.call(Method::GET, &path, None, Some(&cookie)).await;
     assert_eq!(r.status, 200, "{}", r.text);
     let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
-    let introduced = || {
-        let lines = w.app.stores.lines("alice", &cid).unwrap();
-        lines.iter().any(|l| l.who == Speaker::Helper)
-    };
-    until("the ticket's chat has its first words", introduced).await;
+    // Its first words are kept before the turn ends, and the turn's unread
+    // mark then moves the chat's version. So the page reads the version
+    // once it is told that the turn is done.
+    turn_done(&mut live, &cid).await;
+    let lines = w.app.stores.lines("alice", &cid).unwrap();
+    let introduced = lines.iter().any(|l| l.who == Speaker::Helper);
+    assert!(introduced, "the ticket's chat has its first words");
     let page = filled(&w, &cookie, cid).await;
     gate.open();
     let r = done(cleared).await;
