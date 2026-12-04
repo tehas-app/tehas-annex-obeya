@@ -184,7 +184,8 @@ fn the_20_key_variable_alone_is_no_key() {
     let key = dir.path().join("INDUSTRY_GATEWAY_KEY_MILLWRIGHT");
     std::fs::write(&key, "gateway-secret-value").unwrap();
     std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let out = Command::new(BIN)
+    // Bounded: an Obeya that took 2.0's variable would serve, not stop.
+    let child = Command::new(BIN)
         .args(["serve", "--config"])
         .arg(&cfg)
         .arg("--state")
@@ -193,10 +194,12 @@ fn the_20_key_variable_alone_is_no_key() {
         .arg(dir.path())
         .env_remove("INDUSTRY_ANNEX_OBEYA_KEY")
         .env("INDUSTRY_OBEYA_KEY", KEY)
-        .output()
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(78), "{err}");
+    let (status, err) = ended(child);
+    assert_eq!(status.code(), Some(78), "{err}");
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(
         lines,
