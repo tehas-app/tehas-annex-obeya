@@ -1,7 +1,8 @@
-//! Industry over HTTP: the `/obeya/*` routes on the landing site. Every
-//! ask names the landing site's host while it goes to the workshop's
-//! address on this machine, carries Obeya's key and, for a person, their
-//! frame session. Industry holds the person's tracker token and writes as
+//! Industry over HTTP: Obeya's annex door, the `/annex/obeya/*` routes on
+//! the landing site (tehas-industry #2263). Every ask names the landing
+//! site's host while it goes to the workshop's address on this machine,
+//! names Obeya as the annex calling, carries Obeya's key and, for a person,
+//! their frame session. Industry holds the person's tracker token and writes as
 //! them; Obeya never holds one.
 //!
 //! The key and the session go in headers marked sensitive, and in no error,
@@ -36,8 +37,15 @@ use obeya_port::{Fut, Secret};
 
 /// The header that carries Obeya's key, both ways: on every call Obeya
 /// makes to industry, and on industry's calls to Obeya's bridge, whose
-/// name `main` hands the program with `App::with_bridge_header`.
-pub const KEY_HEADER: &str = "x-industry-obeya";
+/// name `main` hands the program with `App::with_bridge_header`. It is the
+/// annex key header, named for no annex (tehas-industry #2263).
+pub const KEY_HEADER: &str = "x-industry-annex-key";
+/// The header an annex names itself with at industry's door, and
+/// [`NAME`], what Obeya writes in it.
+const NAME_HEADER: &str = "x-industry-annex";
+const NAME: &str = "obeya";
+/// Where industry serves Obeya's routes: its annex door, and nowhere else.
+const DOOR: &str = "/annex/obeya";
 pub const SESSION_HEADER: &str = "x-industry-session";
 /// Filing and presses wait on the tracker through industry.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -64,7 +72,7 @@ pub struct HttpIndustry {
 
 /// The path of the factory's route `rest`.
 fn at(on: On<'_>, rest: &str) -> String {
-    format!("/obeya/f/{}/{rest}", on.factory)
+    format!("{DOOR}/f/{}/{rest}", on.factory)
 }
 
 impl HttpIndustry {
@@ -106,6 +114,7 @@ impl HttpIndustry {
             .method(method)
             .uri(format!("{}{path}", self.base))
             .header(header::HOST, self.host.clone())
+            .header(NAME_HEADER, NAME)
             .header(KEY_HEADER, key);
         if let Some(s) = session {
             let mut s = HeaderValue::from_str(s).map_err(|_| Down::SignIn)?;
@@ -177,7 +186,7 @@ impl Industry for HttpIndustry {
         Box::pin(async move {
             let body = json!({"code": code, "verifier": verifier}).to_string();
             let (s, b) = self
-                .send(Method::POST, "/obeya/take", None, Some(body))
+                .send(Method::POST, &format!("{DOOR}/take"), None, Some(body))
                 .await?;
             read::take(s, &b)
         })
@@ -185,7 +194,7 @@ impl Industry for HttpIndustry {
 
     fn me<'a>(&'a self, session: &'a str) -> Fut<'a, Result<Me, Fail>> {
         Box::pin(async move {
-            let (s, b) = self.get("/obeya/who", session).await?;
+            let (s, b) = self.get(&format!("{DOOR}/who"), session).await?;
             read::me(s, &b)
         })
     }
@@ -193,7 +202,7 @@ impl Industry for HttpIndustry {
     fn sign_out<'a>(&'a self, session: &'a str) -> Fut<'a, Result<SignedOut, Fail>> {
         Box::pin(async move {
             let (s, b) = self
-                .post("/obeya/signout", session, json!({}).to_string())
+                .post(&format!("{DOOR}/signout"), session, json!({}).to_string())
                 .await?;
             read::sign_out(s, &b)
         })
@@ -201,7 +210,7 @@ impl Industry for HttpIndustry {
 
     fn access<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Access, Fail>> {
         Box::pin(async move {
-            let path = format!("/obeya/who?factory={}", on.factory);
+            let path = format!("{DOOR}/who?factory={}", on.factory);
             let (s, b) = self.get(&path, on.session).await?;
             read::access(s, &b)
         })

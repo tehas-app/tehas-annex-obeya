@@ -1,7 +1,8 @@
 use serde::Deserialize;
 
-/// `GET /obeya/f/<f>/skills`: the plugin skills the factory's people granted
-/// for Obeya's chat, in order. An empty list for a factory without plugins.
+/// `GET /annex/obeya/f/<f>/skills`: the plugin skills the factory's people
+/// granted for Obeya's chat, in order. An empty list for a factory without
+/// plugins.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Skills {
     pub api: u64,

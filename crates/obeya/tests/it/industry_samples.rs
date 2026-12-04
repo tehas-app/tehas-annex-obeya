@@ -49,6 +49,15 @@ const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/industry-samples")
 const FACTORY: &str = "acme-web";
 const KEY: &str = "k3y-of-industry-for-obeya-0123456789abcdef";
 const LANDING: &str = "http://industry.example.org";
+/// Industry's annex door for Obeya (tehas-industry #2263): the routes'
+/// prefix, the header Obeya names itself with and the header its key rides
+/// in, written out here as industry's door reads them, so a change on
+/// Obeya's side alone turns these tests red.
+const DOOR: &str = "/annex/obeya/";
+const NAME_HEADER: &str = "x-industry-annex";
+const KEY_HEADER: &str = "x-industry-annex-key";
+/// 2.0's key header, which industry's door refuses.
+const KEY_HEADER_20: &str = "x-industry-obeya";
 
 fn text(name: &str) -> String {
     std::fs::read_to_string(Path::new(DIR).join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
@@ -713,6 +722,7 @@ fn the_config_industry_writes_is_one_obeya_starts_with() {
 #[test]
 fn the_program_reads_what_obeya_create_installs() {
     let install = json_of("install.json");
+    assert_eq!(install["key_variable"], "INDUSTRY_ANNEX_OBEYA_KEY");
     assert_eq!(install["key_variable"], obeya::secrets::OBEYA_KEY);
     let gateway = install["gateway_key_file"].as_str().unwrap();
     assert_eq!(
@@ -816,16 +826,19 @@ impl hyper::body::Body for Open {
 
 /// The sample that answers `method path`, as industry's routes would.
 fn route(method: &Method, path: &str) -> Option<&'static str> {
-    let f = format!("/obeya/f/{FACTORY}/");
+    // Industry serves Obeya at its annex door alone: any other path is
+    // nothing.
+    let path = path.strip_prefix(DOOR)?;
+    let f = format!("f/{FACTORY}/");
     let rest = path.strip_prefix(&f);
     Some(match (method.as_str(), path, rest) {
-        ("POST", "/obeya/take", _) => "take.json",
-        ("GET", "/obeya/who", _) => "who.json",
-        ("GET", p, _) if p == format!("/obeya/who?factory={FACTORY}") => "who.factory.json",
-        ("GET", "/obeya/who?factory=acme-api", _) => "who.not-on.json",
-        ("GET", "/obeya/serves", _) => "serves.json",
-        ("POST", "/obeya/signout", _) => "signout.json",
-        ("GET", "/obeya/f/acme-api/tickets", _) => "error.not-on.json",
+        ("POST", "take", _) => "take.json",
+        ("GET", "who", _) => "who.json",
+        ("GET", p, _) if p == format!("who?factory={FACTORY}") => "who.factory.json",
+        ("GET", "who?factory=acme-api", _) => "who.not-on.json",
+        ("GET", "serves", _) => "serves.json",
+        ("POST", "signout", _) => "signout.json",
+        ("GET", "f/acme-api/tickets", _) => "error.not-on.json",
         ("GET", _, Some("tickets")) => "tickets.json",
         ("GET", _, Some("releases")) => "releases.json",
         ("GET", _, Some("queue")) => "queue.json",
@@ -870,7 +883,11 @@ async fn answer(
             .map(str::to_owned)
     };
     let host = header("host").unwrap_or_default();
-    let keyed = header(industry::http::KEY_HEADER).as_deref() == Some(KEY);
+    // As industry's door: the annex names itself, its key is in the annex
+    // key header, and 2.0's header is no key at all.
+    let keyed = header(NAME_HEADER).as_deref() == Some("obeya")
+        && header(KEY_HEADER).as_deref() == Some(KEY)
+        && header(KEY_HEADER_20).is_none();
     let session = req.headers().contains_key(industry::http::SESSION_HEADER);
     let content_type = header("content-type");
     let body = req
@@ -1319,8 +1336,8 @@ async fn a_point_for_the_text_reaches_industry_end_to_end() {
     assert_eq!(
         sent,
         [
-            (format!("/obeya/f/{FACTORY}/ticket/432/text"), true, true),
-            (format!("/obeya/f/{FACTORY}/ticket/433/text"), true, true),
+            (format!("{DOOR}f/{FACTORY}/ticket/432/text"), true, true),
+            (format!("{DOOR}f/{FACTORY}/ticket/433/text"), true, true),
         ]
     );
 }
@@ -2252,7 +2269,7 @@ async fn the_hints_are_obeyas_kinds() {
     let a = heard.lock().unwrap()[0].clone();
     assert_eq!(
         (a.method.as_str(), a.path.as_str()),
-        ("GET", "/obeya/f/acme-web/events")
+        ("GET", "/annex/obeya/f/acme-web/events")
     );
     assert!(a.keyed && a.session && a.body.is_empty());
     // A comment is no hint; a kind Obeya does not act on, `chat` among
@@ -2292,22 +2309,22 @@ async fn each_named_method_sends_todays_bytes() {
     )
     .await;
     let mut want: Vec<(&str, String, bool, Option<Value>)> = Vec::new();
-    let f = |rest: &str| format!("/obeya/f/{FACTORY}/{rest}");
+    let f = |rest: &str| format!("{DOOR}f/{FACTORY}/{rest}");
 
     let (code, verifier) = ("c0de", "v3r1f1er");
     let _ = i.take(code, verifier).await;
     want.push((
         "POST",
-        "/obeya/take".into(),
+        format!("{DOOR}take"),
         false,
         Some(json!({"code": code, "verifier": verifier})),
     ));
     let _ = i.me(ON.session).await;
-    want.push(("GET", "/obeya/who".into(), true, None));
+    want.push(("GET", format!("{DOOR}who"), true, None));
     let _ = i.sign_out(ON.session).await;
-    want.push(("POST", "/obeya/signout".into(), true, Some(json!({}))));
+    want.push(("POST", format!("{DOOR}signout"), true, Some(json!({}))));
     let _ = i.access(ON).await;
-    want.push(("GET", format!("/obeya/who?factory={FACTORY}"), true, None));
+    want.push(("GET", format!("{DOOR}who?factory={FACTORY}"), true, None));
 
     let _ = i.tickets(ON).await;
     want.push(("GET", f("tickets"), true, None));

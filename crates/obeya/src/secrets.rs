@@ -2,9 +2,10 @@
 //! meet, a key's file, the scrub that keeps them from a child process, and the
 //! compare that says nothing of them.
 
-/// The variable that holds industry's key for Obeya. Read from the
-/// environment only, never from a file or a command line.
-pub const OBEYA_KEY: &str = "INDUSTRY_OBEYA_KEY";
+/// The variable that holds industry's key for Obeya, its annex key
+/// (tehas-industry #2263). Read from the environment only, never from a
+/// file or a command line.
+pub const OBEYA_KEY: &str = "INDUSTRY_ANNEX_OBEYA_KEY";
 
 /// The gateway key Obeya uses: the millwright's, as the wizard does.
 pub const GATEWAY_KEY_FILE: &str = "INDUSTRY_GATEWAY_KEY_MILLWRIGHT";
