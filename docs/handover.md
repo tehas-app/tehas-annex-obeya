@@ -391,8 +391,10 @@ industry and Obeya now file that way (B13).
 The spec's "Left open" has the whole list. The ones most likely to matter
 first:
 
-- Obeya still refuses `memory = "vipune"`, though its adapter now sends
-  its words on standard input.
+- `memory = "vipune"` is taken since #272: the adapter talks to `vipune
+  mcp` (0.20.3 recorded) and reads one model cache placed ahead of time
+  in `<state>/vipune-models`; placing it on hosts, and which build
+  industry installs, are open.
 - Obeya does not call industry's withdraw, change or activity routes yet.
 - A22 (a ticket ready to merge tells the link to try it) is built in the
   prototype, industry and the program, but a real factory shows no link

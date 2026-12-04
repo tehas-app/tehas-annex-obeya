@@ -14,7 +14,8 @@ use obeya_port::store::{Chat, ChatKind, Chats, Fail as StoreFail, Shared};
 use obeya_store::SqliteStore;
 
 use crate::common::{
-    Ask, FakeIndex, FakeStore, MemoryPlay, Sent, StorePlay, TestDir, World, calls, results,
+    Ask, FakeIndex, FakeStore, MemoryPlay, Sent, StorePlay, TestDir, VIPUNE, VIPUNE_KEEPS, World,
+    calls, results, vipune_models,
 };
 
 const F: &str = "/api/f/acme";
@@ -214,32 +215,18 @@ fn removal_and_clearing_reach_the_memory() {
     assert!(m.search_words("alice", "track", 10).unwrap().is_empty());
 }
 
-/// A stand-in `vipune` that keeps what it is given in its home, one line
-/// each, and answers a search with all of it. The words come on standard
-/// input when the last argument is `-`; every call's arguments are kept in
-/// `args`, so a test sees that no words were among them.
-const VIPUNE: &str = r#"#!/bin/sh
-store="$HOME/kept"
-printf '%s\n' "$*" >> "$HOME/args"
-for last; do :; done
-[ "$last" = "-" ] || exit 9
-words=$(cat)
-case "$1" in
-  add) printf '%s\n' "$words" >> "$store" ;;
-  search)
-    printf '%s\n' "$words" >> "$HOME/asked"
-    printf '{"results":['
-    first=1
-    if [ -f "$store" ]; then
-      while IFS= read -r line; do
-        [ $first -eq 1 ] || printf ','
-        first=0
-        printf '{"content":"%s","similarity":0.5}' "$line"
-      done < "$store"
-    fi
-    printf ']}' ;;
-esac
-"#;
+/// The one model cache the tests' `vipune` stores read: laid out as the
+/// samples' `MANIFEST` names it, made once.
+fn models() -> std::path::PathBuf {
+    static MODELS: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    MODELS
+        .get_or_init(|| {
+            let dir =
+                std::env::temp_dir().join(format!("obeya-test-models-{}", std::process::id()));
+            vipune_models(&dir)
+        })
+        .clone()
+}
 
 fn write_exe(path: &std::path::Path, text: &str) {
     // Written by a child, so no handle of this process keeps it busy.
@@ -259,7 +246,7 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     let bin = dir.path().join("vipune");
     write_exe(&bin, VIPUNE);
     let s = stores(&dir);
-    let m = VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed);
+    let m = VipuneMemory::new(s.clone(), bin, models(), obeya::secrets::scrubbed);
     m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
         .unwrap();
     m.add("alice", &doc("aaaaaaaa2", 1, "dark colours"))
@@ -279,9 +266,11 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     // The words went on standard input, never among the arguments.
     let asked = std::fs::read_to_string(root.join("asked")).unwrap();
     assert_eq!(asked, "slow\n");
+    // Every start was `vipune mcp` with no word of hers.
     let args = std::fs::read_to_string(root.join("args")).unwrap();
     assert!(!args.is_empty());
-    for word in ["sluggish", "dark", "colours", "slow", "obeya"] {
+    assert!(args.lines().all(|l| l == "--project obeya mcp"), "{args}");
+    for word in ["sluggish", "dark", "colours", "slow"] {
         assert!(!args.contains(word), "{word} in {args}");
     }
     m.remove("alice", "acme", "aaaaaaaa1").unwrap();
@@ -291,9 +280,66 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     assert!(!root.join("kept").exists());
 }
 
-/// A `vipune` that ends without success, or prints what is not its JSON.
-const VIPUNE_REFUSES: &str = "#!/bin/sh\ncat > /dev/null\nexit 1\n";
-const VIPUNE_GARBLES: &str = "#!/bin/sh\ncat > /dev/null\nprintf 'not json'\n";
+/// The stand-in `vipune` with each `store_memory` answer padded to over
+/// 64 KiB, so a refill of more than 16 lines prints more than 1 MiB.
+fn vipune_long_answers() -> String {
+    let script = VIPUNE
+        .replacen(
+            "store=\"$HOME/kept\"\n",
+            "store=\"$HOME/kept\"\npad=$(head -c 65536 /dev/zero | tr '\\0' x)\n",
+            1,
+        )
+        .replacen(
+            r#""isError":false}}\n' "$id" "$id""#,
+            r#""isError":false},"pad":"%s"}\n' "$id" "$id" "$pad""#,
+            1,
+        );
+    assert_eq!(script.matches("$pad").count(), 1, "{script}");
+    script
+}
+
+/// The 1 MiB bound is each answer's, never a talk's: a refill of 20
+/// lines, whose answers print 1.3 MiB in one talk, keeps every line
+/// (#272: before, the talk was cut off at its 1 MiB and the rest of the
+/// lines lost meaning).
+#[test]
+fn a_refill_whose_answers_pass_one_mib_keeps_every_line() {
+    let dir = TestDir::new();
+    let bin = dir.path().join("vipune");
+    write_exe(&bin, &vipune_long_answers());
+    let s = stores(&dir);
+    let m = VipuneMemory::new(s.clone(), bin, models(), obeya::secrets::scrubbed);
+    m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
+        .unwrap();
+    for n in 1..=20 {
+        m.add(
+            "alice",
+            &doc("aaaaaaaa2", n, &format!("line number {n} ends")),
+        )
+        .unwrap();
+    }
+    m.remove("alice", "acme", "aaaaaaaa1").unwrap();
+    let root = s
+        .person("alice")
+        .unwrap()
+        .root()
+        .join(VipuneMemory::PROGRAM);
+    let kept = std::fs::read_to_string(root.join("kept")).unwrap();
+    assert!(!kept.contains("sluggish"), "{kept}");
+    for n in 1..=20 {
+        assert!(
+            kept.contains(&format!("line number {n} ends")),
+            "{n}: {kept}"
+        );
+    }
+    assert_eq!(kept.lines().count(), 20, "{kept}");
+    assert_eq!(m.search_meaning("alice", "slow", 30).unwrap().len(), 20);
+}
+
+/// A `vipune` that ends without success before it answers, or prints
+/// what is not MCP's JSON.
+const VIPUNE_REFUSES: &str = "#!/bin/sh\nexit 1\n";
+const VIPUNE_GARBLES: &str = "#!/bin/sh\nprintf 'not json\\n'\ncat > /dev/null\n";
 
 #[test]
 fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
@@ -308,6 +354,7 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     let m = VipuneMemory::new(
         s.clone(),
         dir.path().join("missing"),
+        models(),
         obeya::secrets::scrubbed,
     );
     assert_eq!(m.add("alice", &line), Err(Fail::Down));
@@ -315,7 +362,7 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     // The words went into the local index all the same.
     assert_eq!(m.search_words("alice", "console", 10).unwrap().len(), 1);
 
-    let m = VipuneMemory::new(s.clone(), refuses, obeya::secrets::scrubbed);
+    let m = VipuneMemory::new(s.clone(), refuses, models(), obeya::secrets::scrubbed);
     assert_eq!(m.add("alice", &line), Err(Fail::Refused));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Refused));
     // The removal is done once the store is dropped: a line that did not
@@ -323,9 +370,115 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
     assert_eq!(m.remove("alice", "acme", "aaaaaaaa2"), Ok(()));
     assert!(!m.search_words("alice", "console", 10).unwrap().is_empty());
 
-    let m = VipuneMemory::new(s.clone(), garbles, obeya::secrets::scrubbed);
-    assert_eq!(m.add("alice", &line), Ok(()));
+    let m = VipuneMemory::new(s.clone(), garbles, models(), obeya::secrets::scrubbed);
+    assert_eq!(m.add("alice", &line), Err(Fail::Unreadable));
     assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Unreadable));
+}
+
+/// Without the model placed in the shared cache, `vipune` is never
+/// started, as it would download the model into the store's home: every
+/// call is `Down`, the person's words are still kept in their index, and
+/// the shared memory is not made (#272). A cache with the revision named
+/// and a file of the model missing is not the model placed, nor one whose
+/// ref ends in a newline.
+#[test]
+fn vipune_is_never_started_without_its_model_placed() {
+    let dir = TestDir::new();
+    let bin = dir.path().join(VipuneMemory::PROGRAM);
+    write_exe(&bin, VIPUNE);
+    let s = stores(&dir);
+    let placed = vipune_models(&dir.path().join("placed"));
+    assert!(VipuneMemory::model_placed(&placed));
+    let empty = dir.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let part = vipune_models(&dir.path().join("part"));
+    let repo = std::fs::read_dir(placed.join("hub"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name();
+    let snapshots = part.join("hub").join(&repo).join("snapshots");
+    for snapshot in std::fs::read_dir(&snapshots).unwrap() {
+        std::fs::remove_file(snapshot.unwrap().path().join("onnx/model.onnx")).unwrap();
+    }
+    // A ref ending in a newline: hf-hub, which `vipune` 0.20.3 reads the
+    // cache with, reads it untrimmed and finds no snapshot by that name.
+    let newline = vipune_models(&dir.path().join("newline"));
+    let refs = newline.join("hub").join(&repo).join("refs");
+    for r in std::fs::read_dir(&refs).unwrap() {
+        let r = r.unwrap().path();
+        let commit = std::fs::read_to_string(&r).unwrap();
+        std::fs::write(&r, format!("{commit}\n")).unwrap();
+    }
+    for (n, models) in [empty, part, newline].into_iter().enumerate() {
+        assert!(!VipuneMemory::model_placed(&models), "{models:?}");
+        let m = VipuneMemory::new(
+            s.clone(),
+            bin.clone(),
+            models.clone(),
+            obeya::secrets::scrubbed,
+        );
+        let line = doc("aaaaaaaa1", 1, "the console is sluggish");
+        assert_eq!(m.add("alice", &line), Err(Fail::Down));
+        assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Down));
+        // Her words went into her index all the same, once a start.
+        assert_eq!(m.search_words("alice", "console", 10).unwrap().len(), n + 1);
+        let home = dir.path().join("shared");
+        assert_eq!(
+            VipuneMemory::shared(home.clone(), bin.clone(), models, obeya::secrets::scrubbed).err(),
+            Some(Fail::Down)
+        );
+        let alices = s
+            .person("alice")
+            .unwrap()
+            .root()
+            .join(VipuneMemory::PROGRAM);
+        assert!(!alices.join("args").exists());
+        assert!(!home.join(VipuneMemory::PROGRAM).join("args").exists());
+    }
+}
+
+/// What `vipune` answers is kept only when it says the line was added:
+/// a tool's own failure is `Refused`, an answer of another status
+/// `Unreadable`, and neither is read as kept (#272).
+#[test]
+fn only_a_line_vipune_says_it_added_is_kept() {
+    let dir = TestDir::new();
+    let s = stores(&dir);
+    let line = doc("aaaaaaaa1", 1, "the console is sluggish");
+    for (name, from, to, fail) in [
+        (
+            "tool-fails",
+            r#""isError":false}}\n' "$id" "$id""#,
+            r#""isError":true}}\n' "$id" "$id""#,
+            Fail::Refused,
+        ),
+        (
+            "other-status",
+            r#"\\"status\\":\\"added\\""#,
+            r#"\\"status\\":\\"kept\\""#,
+            Fail::Unreadable,
+        ),
+    ] {
+        let bin = dir.path().join(name);
+        let script = VIPUNE.replace(from, to);
+        assert_ne!(script, VIPUNE, "{name}");
+        write_exe(&bin, &script);
+        let m = VipuneMemory::new(s.clone(), bin, models(), obeya::secrets::scrubbed);
+        assert_eq!(m.add("alice", &line), Err(fail), "{name}");
+        let home = dir.path().join(format!("{name}-shared"));
+        let shared = VipuneMemory::shared(
+            home.clone(),
+            dir.path().join(name),
+            models(),
+            obeya::secrets::scrubbed,
+        )
+        .unwrap();
+        assert_eq!(shared.add("", &line), Err(fail), "{name}");
+        let record = std::fs::read_to_string(home.join("items.json")).unwrap_or_default();
+        assert!(!record.contains("aaaaaaaa1"), "{name}: {record}");
+    }
 }
 
 /// A line kept after its chat is gone is not kept in the index, and so
@@ -337,7 +490,7 @@ fn vipune_never_takes_a_line_its_chat_no_longer_has() {
     let bin = dir.path().join("vipune");
     write_exe(&bin, VIPUNE);
     let s = stores(&dir);
-    let m = VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed);
+    let m = VipuneMemory::new(s.clone(), bin, models(), obeya::secrets::scrubbed);
     m.add("alice", &doc("aaaaaaaa2", 1, "dark colours"))
         .unwrap();
     assert!(s.remove_chat("alice", "acme", "aaaaaaaa1").unwrap().done);
@@ -353,24 +506,21 @@ fn vipune_never_takes_a_line_its_chat_no_longer_has() {
     assert!(!kept.contains("kept as it went"), "{kept}");
 }
 
-/// A stand-in `vipune` as [`VIPUNE`], whose add of a line with the word
-/// `late` marks that it has started, beside the store, and then takes two
-/// seconds before it keeps the line, making its home again if it is gone,
-/// as `vipune` makes its database: a turn's write that is under way when
-/// a removal refills the store.
-const VIPUNE_LATE: &str = r#"#!/bin/sh
-store="$HOME/kept"
-for last; do :; done
-[ "$last" = "-" ] || exit 9
-words=$(cat)
-case "$1" in
-  add)
-    case "$words" in *late*) : > "$HOME/../adding"; sleep 2 ;; esac
-    mkdir -p "$HOME"
-    printf '%s\n' "$words" >> "$store" ;;
-  search) printf '{"results":[]}' ;;
-esac
-"#;
+/// A stand-in `vipune` as [`VIPUNE`], whose keeping of a line with the
+/// word `late` marks that it has started, beside the store, and then
+/// takes two seconds before it keeps the line, making its home again if
+/// it is gone, as `vipune` makes its database: a turn's write that is
+/// under way when a removal refills the store.
+fn vipune_late() -> String {
+    let late = VIPUNE.replace(
+        VIPUNE_KEEPS,
+        r#"case "$words" in *late*) : > "$HOME/../adding"; sleep 2 ;; esac
+      mkdir -p "$HOME"
+      printf '%s\n' "$words" >> "$store""#,
+    );
+    assert_ne!(late, VIPUNE);
+    late
+}
 
 /// The refill race of #262's review: a line whose write to `vipune` is
 /// under way when its chat's removal refills the store is not left in
@@ -380,9 +530,14 @@ esac
 fn a_line_vipune_takes_while_its_chat_is_removed_is_not_left_in_the_store() {
     let dir = TestDir::new();
     let bin = dir.path().join("vipune");
-    write_exe(&bin, VIPUNE_LATE);
+    write_exe(&bin, &vipune_late());
     let s = stores(&dir);
-    let m = Arc::new(VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed));
+    let m = Arc::new(VipuneMemory::new(
+        s.clone(),
+        bin,
+        models(),
+        obeya::secrets::scrubbed,
+    ));
     m.add("alice", &doc("aaaaaaaa2", 1, "dark colours"))
         .unwrap();
     let person = s.person("alice").unwrap().root().to_owned();
@@ -413,9 +568,14 @@ fn a_line_vipune_takes_while_its_chat_is_removed_is_not_left_in_the_store() {
 fn a_line_vipune_takes_while_the_history_is_cleared_is_not_left_in_the_store() {
     let dir = TestDir::new();
     let bin = dir.path().join("vipune");
-    write_exe(&bin, VIPUNE_LATE);
+    write_exe(&bin, &vipune_late());
     let s = stores(&dir);
-    let m = Arc::new(VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed));
+    let m = Arc::new(VipuneMemory::new(
+        s.clone(),
+        bin,
+        models(),
+        obeya::secrets::scrubbed,
+    ));
     let person = s.person("alice").unwrap().root().to_owned();
     let writer = {
         let m = Arc::clone(&m);
@@ -448,9 +608,10 @@ fn a_shared_read_never_reaches_a_persons_lines() {
     write_exe(&bin, VIPUNE);
     let s = stores(&dir);
     let local = LocalMemory::new(s.clone());
-    let personal = VipuneMemory::new(s.clone(), bin.clone(), obeya::secrets::scrubbed);
+    let personal = VipuneMemory::new(s.clone(), bin.clone(), models(), obeya::secrets::scrubbed);
     let home = dir.path().join("state").join("shared");
-    let shared = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    let shared =
+        VipuneMemory::shared(home.clone(), bin, models(), obeya::secrets::scrubbed).unwrap();
     assert_eq!(local.kind(), Kind::Personal);
     assert_eq!(personal.kind(), Kind::Personal);
     assert_eq!(shared.kind(), Kind::Shared);
@@ -544,7 +705,8 @@ async fn the_shared_store_holds_the_tickets_record_and_no_persons_line() {
     let bin = bins.path().join(VipuneMemory::PROGRAM);
     write_exe(&bin, VIPUNE);
     let home = bins.path().join("shared");
-    let shared = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    let shared =
+        VipuneMemory::shared(home.clone(), bin, models(), obeya::secrets::scrubbed).unwrap();
     let w = World::with_shared_memory(Arc::new(shared));
     let c = w.sign_in("alice").await;
     let mut v = crate::common::view(431, "needs_person", "Stopped", json!([]));
@@ -615,7 +777,8 @@ async fn a_reader_recalls_from_the_shared_store_only_the_factory_they_read() {
     let bin = bins.path().join(VipuneMemory::PROGRAM);
     write_exe(&bin, VIPUNE);
     let home = bins.path().join("shared");
-    let shared = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    let shared =
+        VipuneMemory::shared(home.clone(), bin, models(), obeya::secrets::scrubbed).unwrap();
     let w = World::with_shared_memory(Arc::new(shared));
     let c = w.sign_in("alice").await;
     let mut v = crate::common::view(431, "needs_person", "Stopped", json!([]));
@@ -676,7 +839,8 @@ fn the_shared_memory_is_made_only_once_its_program_answers() {
     let garbles = dir.path().join("garbles");
     write_exe(&garbles, VIPUNE_GARBLES);
     let made = |bin: std::path::PathBuf| {
-        VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).map(|m| m.kind())
+        VipuneMemory::shared(home.clone(), bin, models(), obeya::secrets::scrubbed)
+            .map(|m| m.kind())
     };
     assert_eq!(made(dir.path().join("missing")), Err(Fail::Down));
     assert_eq!(made(refuses), Err(Fail::Refused));
@@ -689,10 +853,14 @@ fn the_shared_memory_is_made_only_once_its_program_answers() {
     let root = home.join(VipuneMemory::PROGRAM);
     assert!(!root.join("kept").exists());
     let args = std::fs::read_to_string(root.join("args")).unwrap();
+    assert!(!args.is_empty());
+    assert!(args.lines().all(|l| l == "--project obeya mcp"), "{args}");
+    let sent = std::fs::read_to_string(root.join("sent")).unwrap();
     assert!(
-        args.starts_with("search ") && args.contains("--no-touch"),
-        "{args}"
+        sent.contains(r#""name":"search_memories""#) && sent.contains(r#""no_touch":true"#),
+        "{sent}"
     );
+    assert!(!sent.contains("store_memory"), "{sent}");
 }
 
 /// A shared item as the shared memory's writer gives it: the factory's
@@ -734,23 +902,31 @@ fn a_shared_item_written_again_after_a_restart_is_kept_once() {
     let home = dir.path().join("shared");
     let head = item("ticket-12", "#12 the release ships the console fix");
     let release = item("release-5", "Release 0.9 (version 0.9.0)");
-    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(
+        home.clone(),
+        bin.clone(),
+        models(),
+        obeya::secrets::scrubbed,
+    )
+    .unwrap();
     m.add("", &head).unwrap();
     m.add("", &release).unwrap();
     m.add("", &head).unwrap();
     drop(m);
-    let m = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(home.clone(), bin, models(), obeya::secrets::scrubbed).unwrap();
     m.add("", &head).unwrap();
     m.add("", &release).unwrap();
     let kept = shared_kept(&home);
     assert_eq!(kept.len(), 2, "{kept:?}");
     assert_eq!(holding(&kept, "console fix"), 1, "{kept:?}");
     assert_eq!(holding(&kept, "Release 0.9"), 1, "{kept:?}");
-    let args = std::fs::read_to_string(home.join(VipuneMemory::PROGRAM).join("args")).unwrap();
+    let sent = std::fs::read_to_string(home.join(VipuneMemory::PROGRAM).join("sent")).unwrap();
     assert_eq!(
-        args.lines().filter(|l| l.starts_with("add ")).count(),
+        sent.lines()
+            .filter(|l| l.contains(r#""name":"store_memory""#))
+            .count(),
         2,
-        "{args}"
+        "{sent}"
     );
 }
 
@@ -762,7 +938,13 @@ fn a_changed_shared_item_takes_the_older_ones_place() {
     let bin = dir.path().join(VipuneMemory::PROGRAM);
     write_exe(&bin, VIPUNE);
     let home = dir.path().join("shared");
-    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(
+        home.clone(),
+        bin.clone(),
+        models(),
+        obeya::secrets::scrubbed,
+    )
+    .unwrap();
     m.add("", &item("ticket-12", "#12 Stopped, needs a person"))
         .unwrap();
     m.add("", &item("release-5", "Release 0.9")).unwrap();
@@ -774,7 +956,7 @@ fn a_changed_shared_item_takes_the_older_ones_place() {
     assert_eq!(holding(&kept, "Release 0.9"), 1, "{kept:?}");
     // And it stays so after a restart.
     drop(m);
-    let m = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(home.clone(), bin, models(), obeya::secrets::scrubbed).unwrap();
     m.add("", &item("ticket-12", "#12 Done")).unwrap();
     assert_eq!(shared_kept(&home), kept);
 }
@@ -790,21 +972,24 @@ fn a_change_left_unfinished_makes_the_shared_store_again() {
     write_exe(&bin, VIPUNE);
     // Keeps the line it is given, then ends without success.
     let fails = dir.path().join("fails");
-    let keeps_then_fails = VIPUNE.replace(
-        r#"add) printf '%s\n' "$words" >> "$store" ;;"#,
-        r#"add) printf '%s\n' "$words" >> "$store"; exit 1 ;;"#,
-    );
+    let keeps_then_fails = VIPUNE.replace(VIPUNE_KEEPS, &format!("{VIPUNE_KEEPS}; exit 1"));
     assert_ne!(keeps_then_fails, VIPUNE);
     write_exe(&fails, &keeps_then_fails);
     let home = dir.path().join("shared");
     let head = item("ticket-12", "#12 the console fix");
 
-    let m = VipuneMemory::shared(home.clone(), fails, obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(home.clone(), fails, models(), obeya::secrets::scrubbed).unwrap();
     assert_eq!(m.add("", &head), Err(Fail::Refused));
     assert_eq!(holding(&shared_kept(&home), "console fix"), 1);
     drop(m);
     // Written again, by a `vipune` that answers: once.
-    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(
+        home.clone(),
+        bin.clone(),
+        models(),
+        obeya::secrets::scrubbed,
+    )
+    .unwrap();
     m.add("", &head).unwrap();
     assert_eq!(holding(&shared_kept(&home), "console fix"), 1);
     drop(m);
@@ -817,7 +1002,13 @@ fn a_change_left_unfinished_makes_the_shared_store_again() {
     let mut kept = std::fs::read_to_string(root.join("kept")).unwrap();
     kept.push_str("[obeya acme ticket-13 0 0 factory] #13 a line half written\n");
     std::fs::write(root.join("kept"), kept).unwrap();
-    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(
+        home.clone(),
+        bin.clone(),
+        models(),
+        obeya::secrets::scrubbed,
+    )
+    .unwrap();
     let kept = shared_kept(&home);
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(holding(&kept, "console fix"), 1, "{kept:?}");
@@ -827,7 +1018,7 @@ fn a_change_left_unfinished_makes_the_shared_store_again() {
     // A store with no record beside it: what it holds is not known, so it
     // is dropped, and the item written again is held once.
     std::fs::remove_file(home.join("items.json")).unwrap();
-    let m = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(home.clone(), bin, models(), obeya::secrets::scrubbed).unwrap();
     assert!(shared_kept(&home).is_empty());
     m.add("", &head).unwrap();
     assert_eq!(holding(&shared_kept(&home), "console fix"), 1);
@@ -860,7 +1051,13 @@ fn the_shared_record_outlives_a_vipune_that_is_down_across_two_writes() {
     let home = dir.path().join("shared");
     let head = item("ticket-12", "#12 the console fix");
     let release = item("release-5", "Release 0.9");
-    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(
+        home.clone(),
+        bin.clone(),
+        models(),
+        obeya::secrets::scrubbed,
+    )
+    .unwrap();
     m.add("", &head).unwrap();
     m.add("", &release).unwrap();
     let record = std::fs::read(home.join("items.json")).unwrap();
@@ -883,7 +1080,13 @@ fn the_shared_record_outlives_a_vipune_that_is_down_across_two_writes() {
     assert_eq!(shared_kept(&home), kept);
     drop(m);
     assert_eq!(
-        VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).err(),
+        VipuneMemory::shared(
+            home.clone(),
+            bin.clone(),
+            models(),
+            obeya::secrets::scrubbed
+        )
+        .err(),
         Some(Fail::Down)
     );
     same("a start while it is gone");
@@ -891,21 +1094,24 @@ fn the_shared_record_outlives_a_vipune_that_is_down_across_two_writes() {
 
     // It answers a search and takes no line: the store is made again
     // with nothing in it, and the record still says what it should hold.
-    let takes_none = VIPUNE.replace(
-        r#"add) printf '%s\n' "$words" >> "$store" ;;"#,
-        "add) exit 1 ;;",
-    );
+    let takes_none = VIPUNE.replace(VIPUNE_KEEPS, "exit 1");
     assert_ne!(takes_none, VIPUNE);
     write_exe(&bin, &takes_none);
     assert_eq!(
-        VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).err(),
+        VipuneMemory::shared(
+            home.clone(),
+            bin.clone(),
+            models(),
+            obeya::secrets::scrubbed
+        )
+        .err(),
         Some(Fail::Refused)
     );
     same("a start that took no line");
 
     // Back: made again from the record, each item once, the mark gone.
     write_exe(&bin, VIPUNE);
-    let m = VipuneMemory::shared(home.clone(), bin, obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(home.clone(), bin, models(), obeya::secrets::scrubbed).unwrap();
     let back = shared_kept(&home);
     assert_eq!(back.len(), 2, "{back:?}");
     assert_eq!(holding(&back, "console fix"), 1, "{back:?}");
@@ -924,18 +1130,18 @@ fn the_shared_record_outlives_a_vipune_that_takes_no_line_across_two_writes() {
     let bin = dir.path().join(VipuneMemory::PROGRAM);
     write_exe(&bin, VIPUNE);
     let home = dir.path().join("shared");
-    let m = VipuneMemory::shared(home.clone(), bin.clone(), obeya::secrets::scrubbed).unwrap();
+    let m = VipuneMemory::shared(
+        home.clone(),
+        bin.clone(),
+        models(),
+        obeya::secrets::scrubbed,
+    )
+    .unwrap();
     m.add("", &item("ticket-12", "#12 the console fix"))
         .unwrap();
     m.add("", &item("release-5", "Release 0.9")).unwrap();
     let record = std::fs::read(home.join("items.json")).unwrap();
-    write_exe(
-        &bin,
-        &VIPUNE.replace(
-            r#"add) printf '%s\n' "$words" >> "$store" ;;"#,
-            "add) exit 1 ;;",
-        ),
-    );
+    write_exe(&bin, &VIPUNE.replace(VIPUNE_KEEPS, "exit 1"));
     // A changed item, then the mark left by it makes the next write remake.
     assert_eq!(
         m.add("", &item("ticket-12", "#12 Done")),
@@ -984,7 +1190,8 @@ async fn the_shared_store_keeps_each_item_once_across_a_restart_and_no_persons_l
         let home = home.clone();
         let bin = bin.clone();
         async move {
-            let shared = VipuneMemory::shared(home, bin, obeya::secrets::scrubbed).unwrap();
+            let shared =
+                VipuneMemory::shared(home, bin, models(), obeya::secrets::scrubbed).unwrap();
             let w = World::with_shared_memory(Arc::new(shared));
             let c = w.sign_in("alice").await;
             w.industry.set(Ask::Ticket(431), view(says));
@@ -1639,7 +1846,7 @@ fn vipune_names_its_program() {
     let bin = dir.path().join(VipuneMemory::PROGRAM);
     write_exe(&bin, VIPUNE);
     let s = stores(&dir);
-    let m = VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed);
+    let m = VipuneMemory::new(s.clone(), bin, models(), obeya::secrets::scrubbed);
     m.add("alice", &doc("aaaaaaaa1", 1, "the program's own name"))
         .unwrap();
     // The store folder is the constant, not a second written word.

@@ -65,6 +65,10 @@ const STOP_LIMIT: Duration = Duration::from_millis(9500);
 /// The shared memory's folder in the state: no person's folder, beside
 /// `people/`. Its store is `shared/vipune` (`VipuneMemory::shared`).
 const SHARED_MEMORY_HOME: &str = "shared";
+/// The one model cache every `vipune` store reads, in the state beside
+/// `shared/`: placed ahead of time and read only, as the Hugging Face hub
+/// lays it out (`VipuneMemory::model_placed`). Obeya never fills it.
+const VIPUNE_MODELS: &str = "vipune-models";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Serve {
@@ -355,11 +359,20 @@ async fn serve_real(
     // turns on the shared memory beside it, in a store of no person's,
     // and a program that is missing or fails stops Obeya here, before a
     // page is served (AGENTS rule 4).
+    let models = state.join(VIPUNE_MODELS);
+    if o.memory == MemoryKind::Vipune && !VipuneMemory::model_placed(&models) {
+        eprintln!(
+            "tehas-obeya: obeya memory is vipune, and its model is not placed in {}: place it there ahead of time, read only",
+            models.display()
+        );
+        return ExitCode::from(78);
+    }
     let shared: Option<Arc<dyn Memory>> = match o.memory {
         MemoryKind::Local => None,
         MemoryKind::Vipune => match VipuneMemory::shared(
             state.join(SHARED_MEMORY_HOME),
             PathBuf::from(VipuneMemory::PROGRAM),
+            models,
             obeya::secrets::scrubbed,
         ) {
             Ok(m) => Some(Arc::new(m)),

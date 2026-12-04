@@ -9,23 +9,28 @@
 //! vipune adapter, for a person, keeps the same index for words and asks
 //! `vipune` for meaning, with a store root of the person's own, passed on
 //! every call; shared, it asks `vipune` alone, in the shared store's root.
-//! The words go to `vipune` on standard input, named by `-`, never as
-//! arguments, which other local users could read. The shared store holds
+//! The words go to `vipune mcp` inside its MCP messages on standard input
+//! (`mcp.rs`), never as arguments, which other local users could read.
+//! Every store reads its embedding model from one shared cache, placed
+//! ahead of time and read only, and `vipune` is started only once the
+//! model is there, so it never downloads one. The shared store holds
 //! each item once, by its factory, cid and seq: a record beside it says
 //! what it holds, so an item written again (after a restart) is not added
 //! twice, and a changed text takes the older one's place.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 
 use obeya_core::decide::shared::{self, Keep};
 use obeya_core::related;
 use obeya_port::memory::{Doc, Fail, Find, Hit, Index, Kind, Memory};
+
+mod mcp;
+
+use mcp::Talk;
 
 /// The words of a query the index takes: letters and digits only, at most
 /// twelve, so what a person types is only words.
@@ -138,11 +143,15 @@ impl Memory for LocalMemory {
     }
 }
 
-/// How long `vipune` gets for one call, and the most it may print.
-const VIPUNE_TIMEOUT: Duration = Duration::from_secs(5);
-const VIPUNE_OUT_MAX: usize = 1 << 20;
-/// Keeps one line, read from standard input.
-const ADD: &[&str] = &["add", "--memory-type", "fact", "-"];
+/// How `vipune` is started: its MCP server, in a project of Obeya's own
+/// name, so no folder or repository it runs in names it otherwise.
+const MCP: &[&str] = &["--project", "obeya", "mcp"];
+/// The embedding model `vipune` 0.20.3 reads, at the revision it pins: in
+/// the shared cache as the Hugging Face hub lays it out
+/// (`tests/vipune-samples/MANIFEST` records the same).
+const MODEL: &str = "models--BAAI--bge-small-en-v1.5";
+const REVISION: &str = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a";
+const MODEL_FILES: [&str; 2] = ["onnx/model.onnx", "tokenizer.json"];
 /// What the shared memory's first search asks, before Obeya serves: a
 /// word of no one's.
 const PROBE: &str = "obeya";
@@ -185,6 +194,38 @@ impl Turns {
 /// The shared store's record, by item.
 type Record = BTreeMap<Item, String>;
 
+/// `store_memory`'s arguments, in the order the samples show.
+#[derive(Serialize)]
+struct Store<'a> {
+    text: &'a str,
+    memory_type: &'static str,
+    force: bool,
+}
+
+/// `store_memory`'s answer.
+#[derive(Deserialize)]
+struct Stored {
+    id: String,
+    status: String,
+}
+
+/// `search_memories`' arguments: by meaning alone, recency weighing
+/// nothing, and no hit counted as read.
+#[derive(Serialize)]
+struct Search<'a> {
+    query: &'a str,
+    limit: usize,
+    recency_weight: f64,
+    hybrid: bool,
+    no_touch: bool,
+}
+
+/// One memory `search_memories` found: its text, the line Obeya gave.
+#[derive(Deserialize)]
+struct Found {
+    content: String,
+}
+
 /// Memory with meaning from `vipune`, of either kind. A person's has a
 /// store of their own under `<state>/people/<key>/vipune`; the shared
 /// one has one store, under the folder it is made with
@@ -199,6 +240,8 @@ type Record = BTreeMap<Item, String>;
 pub struct VipuneMemory {
     home: Home,
     bin: PathBuf,
+    /// The one model cache every store reads, set as `HF_HOME`.
+    models: PathBuf,
     /// Clears the child's environment of industry's keys: the program's
     /// own scrub, handed in.
     scrub: fn(&mut std::process::Command) -> &mut std::process::Command,
@@ -223,10 +266,11 @@ impl VipuneMemory {
     /// folder of each store, a person's or the shared one.
     pub const PROGRAM: &'static str = "vipune";
 
-    /// A person's memory, over their index.
+    /// A person's memory, over their index, its model read from `models`.
     pub fn new(
         index: Arc<dyn Index>,
         bin: PathBuf,
+        models: PathBuf,
         scrub: fn(&mut std::process::Command) -> &mut std::process::Command,
     ) -> VipuneMemory {
         VipuneMemory {
@@ -236,8 +280,27 @@ impl VipuneMemory {
                 turns: Turns::default(),
             },
             bin,
+            models,
             scrub,
         }
+    }
+
+    /// Whether the model `vipune` reads is placed in `models`, the cache
+    /// every store shares: the revision it pins, and its files. Without
+    /// it `vipune` would download the model into each store's home. This
+    /// is the one guard against a download: `vipune` 0.20.3's hub reader
+    /// has no offline mode and ignores `HF_HUB_OFFLINE`. The revision's
+    /// ref is read as that reader reads it, untrimmed, so a ref ending in
+    /// a newline, which names no snapshot to `vipune`, is not placed.
+    pub fn model_placed(models: &Path) -> bool {
+        let repo = models.join("hub").join(MODEL);
+        let Ok(commit) = std::fs::read_to_string(repo.join("refs").join(REVISION)) else {
+            return false;
+        };
+        let snapshot = repo.join("snapshots").join(&commit);
+        !commit.is_empty()
+            && !commit.contains(['/', '.'])
+            && MODEL_FILES.iter().all(|f| snapshot.join(f).is_file())
     }
 
     /// The shared memory, its store under `home`, once the program has
@@ -250,6 +313,7 @@ impl VipuneMemory {
     pub fn shared(
         home: PathBuf,
         bin: PathBuf,
+        models: PathBuf,
         scrub: fn(&mut std::process::Command) -> &mut std::process::Command,
     ) -> Result<VipuneMemory, Fail> {
         // A store with no record beside it was kept before the record
@@ -261,6 +325,7 @@ impl VipuneMemory {
                 one: Mutex::new(()),
             },
             bin,
+            models,
             scrub,
         };
         // Making the store again asks `vipune` first, as the probe does.
@@ -346,7 +411,9 @@ impl VipuneMemory {
                 // not say so yet leaves the mark set: the next write makes
                 // the store again.
                 Self::changing(home)?;
-                self.run("", ADD, &line)?;
+                let mut talk = self.talk("")?;
+                Self::store(&mut talk, &line)?;
+                talk.end();
                 record.insert(item, line);
                 Self::save(home, &record)?;
                 Self::changed(home)
@@ -380,8 +447,19 @@ impl VipuneMemory {
         let mut missed = None;
         let mut outcome = Ok(());
         let tried = record.len();
+        // One talk for the whole store, if it holds anything; a talk that
+        // does not start misses every line, as each one's own would have.
+        let mut talk = if tried > 0 {
+            self.talk("")
+        } else {
+            Err(Fail::Down)
+        };
         for (item, line) in record {
-            match self.run("", ADD, &line) {
+            let stored = match talk.as_mut() {
+                Ok(talk) => Self::store(talk, &line),
+                Err(e) => Err(*e),
+            };
+            match stored {
                 Ok(_) => {
                     kept.insert(item, line);
                 }
@@ -390,6 +468,9 @@ impl VipuneMemory {
                     missed.get_or_insert(e);
                 }
             }
+        }
+        if let Ok(talk) = talk {
+            talk.end();
         }
         if tried > 0 && kept.is_empty() {
             return outcome.and(missed.map_or(Ok(()), Err));
@@ -409,67 +490,59 @@ impl VipuneMemory {
         }
     }
 
-    /// Runs `vipune` with `args`, which name no words of the person's, and
-    /// gives it `input` on standard input. What it printed, if it ended well
-    /// in time: `Down` when it did not start or answer in time, `Refused`
-    /// when it ended without success, `Unreadable` when it printed more
-    /// than memory reads. The shared store's root names no login.
-    fn run(&self, login: &str, args: &[&str], input: &str) -> Result<Vec<u8>, Fail> {
+    /// A talk with `vipune mcp` in the store of `login`, in its own home,
+    /// with no word of the person's on its command line. `Down` when the
+    /// model is not placed in the shared cache: `vipune` is never started
+    /// where it would download one. The child's environment holds none of
+    /// industry's keys and no `VIPUNE_` or `HF_` setting of the host's, so
+    /// no store is opened but this one and no model read but the placed
+    /// one. `HF_HUB_OFFLINE` is set for a later `vipune` that reads it;
+    /// 0.20.3 ignores it, and the placed model is what keeps it from
+    /// downloading. The shared store's root names no login.
+    fn talk(&self, login: &str) -> Result<Talk, Fail> {
+        if !Self::model_placed(&self.models) {
+            return Err(Fail::Down);
+        }
         let root = self.root(login)?;
         std::fs::create_dir_all(&root).map_err(|_| Fail::Down)?;
         let mut cmd = std::process::Command::new(&self.bin);
-        (self.scrub)(&mut cmd)
-            .env("HOME", &root)
+        (self.scrub)(&mut cmd);
+        for (name, _) in std::env::vars_os() {
+            let Some(name) = name.to_str() else { continue };
+            if name.starts_with("VIPUNE_") || name.starts_with("HF_") {
+                cmd.env_remove(name);
+            }
+        }
+        cmd.env("HOME", &root)
             .env("XDG_DATA_HOME", root.join("data"))
             .env("XDG_CONFIG_HOME", root.join("config"))
+            .env("XDG_CACHE_HOME", root.join("cache"))
+            .env("HF_HOME", &self.models)
+            .env("HF_HUB_OFFLINE", "1")
             .current_dir(&root)
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut child = cmd.spawn().map_err(|_| Fail::Down)?;
-        // Written and read beside the wait, so neither pipe fills and holds
-        // the child; dropping the input closes it, which ends what it reads.
-        let mut stdin = child.stdin.take().ok_or(Fail::Down)?;
-        let input = input.as_bytes().to_vec();
-        std::thread::spawn(move || std::io::Write::write_all(&mut stdin, &input));
-        let pipe = child.stdout.take().ok_or(Fail::Down)?;
-        let reader = std::thread::spawn(move || {
-            let mut out = Vec::new();
-            std::io::Read::read_to_end(
-                &mut std::io::Read::take(
-                    pipe,
-                    u64::try_from(VIPUNE_OUT_MAX + 1).unwrap_or(u64::MAX),
-                ),
-                &mut out,
-            )
-            .map(|_| out)
-        });
-        let started = std::time::Instant::now();
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    let out = reader
-                        .join()
-                        .map_err(|_| Fail::Down)?
-                        .map_err(|_| Fail::Down)?;
-                    return if !status.success() {
-                        Err(Fail::Refused)
-                    } else if out.len() > VIPUNE_OUT_MAX {
-                        Err(Fail::Unreadable)
-                    } else {
-                        Ok(out)
-                    };
-                }
-                Ok(None) if started.elapsed() < VIPUNE_TIMEOUT => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(Fail::Down);
-                }
-            }
+            .args(MCP);
+        Talk::open(cmd)
+    }
+
+    /// One line kept by `vipune`. It is stored even when `vipune` finds it
+    /// close to a line it holds (`force`): each line is its own, by where
+    /// it came from, and Obeya's index and record, not `vipune`, say what
+    /// the store holds. A conflict answered all the same is `Refused`,
+    /// never read as kept.
+    fn store(talk: &mut Talk, line: &str) -> Result<(), Fail> {
+        let text = talk.call(
+            "store_memory",
+            &Store {
+                text: line,
+                memory_type: "fact",
+                force: true,
+            },
+        )?;
+        let answer: Stored = serde_json::from_str(&text).map_err(|_| Fail::Unreadable)?;
+        if answer.status == "added" && !answer.id.is_empty() {
+            Ok(())
+        } else {
+            Err(Fail::Unreadable)
         }
     }
 
@@ -512,10 +585,17 @@ impl VipuneMemory {
         }
         let rows = index.kept(login)?;
         let mut missed = None;
-        for r in &rows {
-            let text = Self::tagged(r);
-            if let Err(e) = self.run(login, ADD, &text) {
-                missed.get_or_insert(e);
+        if !rows.is_empty() {
+            match self.talk(login) {
+                Ok(mut talk) => {
+                    for r in &rows {
+                        if let Err(e) = Self::store(&mut talk, &Self::tagged(r)) {
+                            missed.get_or_insert(e);
+                        }
+                    }
+                    talk.end();
+                }
+                Err(e) => missed = Some(e),
             }
         }
         if let Some(e) = missed {
@@ -533,30 +613,23 @@ impl VipuneMemory {
         limit: usize,
         exact: &[(String, u64)],
     ) -> Result<Vec<Hit>, Fail> {
-        let n = limit.to_string();
-        let out = self.run(
-            login,
-            &[
-                "search",
-                "--no-hybrid",
-                "--recency",
-                "0.0",
-                "--limit",
-                &n,
-                "--no-touch",
-                "--json",
-                "-",
-            ],
-            words,
+        let mut talk = self.talk(login)?;
+        let out = talk.call(
+            "search_memories",
+            &Search {
+                query: words,
+                limit: limit.max(1),
+                recency_weight: 0.0,
+                hybrid: false,
+                no_touch: true,
+            },
         )?;
-        let v: Value = serde_json::from_slice(&out).map_err(|_| Fail::Unreadable)?;
-        let results = v["results"].as_array().ok_or(Fail::Unreadable)?;
+        talk.end();
+        let results: Vec<Found> = serde_json::from_str(&out).map_err(|_| Fail::Unreadable)?;
         let first = terms(words).first().cloned().unwrap_or_default();
         let mut hits = Vec::new();
         for r in results {
-            let Some((factory, cid, seq, at, who, text)) =
-                r["content"].as_str().and_then(Self::untag)
-            else {
+            let Some((factory, cid, seq, at, who, text)) = Self::untag(&r.content) else {
                 continue;
             };
             if exact.contains(&(cid.clone(), seq)) {
@@ -611,7 +684,10 @@ impl Memory for VipuneMemory {
         // Without vipune a person's words are still found, as they went
         // into the local index first; the outcome says meaning missed the
         // line.
-        self.run(login, ADD, &Self::tagged(doc)).map(drop)
+        let mut talk = self.talk(login)?;
+        Self::store(&mut talk, &Self::tagged(doc))?;
+        talk.end();
+        Ok(())
     }
 
     /// A person's words, in their index. The shared store has no index of

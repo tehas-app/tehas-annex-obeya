@@ -1,0 +1,20 @@
+# vipune's answers to Obeya over `vipune mcp`, recorded by record.sh
+# on 2026-12-04. Record with record.sh only; do not edit.
+vipune 0.20.3
+model BAAI/bge-small-en-v1.5
+revision 5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
+cff4e3164ad43b90e066db9e4ce46cce4d8591eb0b86a6b046e1fdc743af5048  01-probe.args
+cff4e3164ad43b90e066db9e4ce46cce4d8591eb0b86a6b046e1fdc743af5048  02-store.args
+cff4e3164ad43b90e066db9e4ce46cce4d8591eb0b86a6b046e1fdc743af5048  03-store-close.args
+cff4e3164ad43b90e066db9e4ce46cce4d8591eb0b86a6b046e1fdc743af5048  04-search.args
+cff4e3164ad43b90e066db9e4ce46cce4d8591eb0b86a6b046e1fdc743af5048  05-conflict.args
+700048519964b14c072113fe98f28f4f8a984c482722a254de0bbe8c95361230  01-probe.in.jsonl
+6d982f6f6a649bfe0e097e3dccf0436e589d018a1eb440892617513976ed4ba3  01-probe.out.jsonl
+021803d0b9f84cf411d9dea79259dbbad6dd89808eaeb41012e7f20fbae2395d  02-store.in.jsonl
+7745a17adb614271a5a9aa0e25d59a7dc90610fcbffc2b988ab1c6d0212f8a6a  02-store.out.jsonl
+aeef31b4860cfa28e48f47d028034737e8e94932a9c8041f7e54e95d92a3caa4  03-store-close.in.jsonl
+68f538f916041e46e7270d47c5411862d37e5ae992662caa2376fbb662fe4ca3  03-store-close.out.jsonl
+bb90836b0af44b3402cadfc03b5394cf40ff0d831893b3e166a608606ce7e944  04-search.in.jsonl
+85dcfb29b245cc8c9bbf9c01fdc928fb3bd3feac2372fd26c134767cf2fbe8df  04-search.out.jsonl
+d00aa6d1126dbfb7b08bd80463552442bff5e676f2a2c39b3275e8a5c81dccf0  05-conflict.in.jsonl
+1b4025ad84792e7423afa41c7cbc945ef536a1b58b2c27d33457b50abe2edf41  05-conflict.out.jsonl
