@@ -437,9 +437,19 @@ async fn the_wait_for_a_place_and_the_wait_for_the_files_lock_add_up() {
 
     let from = Instant::now();
     full.gate.open();
+    // Each clearing forgets again once the store has cleared (#272), so
+    // the gate hears the 64 clearings' second forgetting and the removal,
+    // which has its place once the gate has heard them all.
+    let all_came = async {
+        for _ in 0..=PLACES {
+            full.gate
+                .comes_off_the_runtime("a clearing's second, or the removal")
+                .await;
+        }
+    };
     tokio::select! {
         r = &mut waits => panic!("it did not wait for the lock: {}", r.text),
-        () = full.gate.comes_off_the_runtime("the removal, with a place") => {}
+        () = all_came => {}
     }
     tokio::time::resume();
     let r = tokio::time::timeout(LIMIT, waits).await;

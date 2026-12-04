@@ -53,8 +53,9 @@ pub trait Memory: Send + Sync {
 /// cannot be reached or read; it does not retry (R6).
 pub trait Index: Send + Sync {
     /// Keeps `doc`, only while its chat is there: a line kept just after
-    /// its chat was removed is not kept.
-    fn keep(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
+    /// its chat was removed is not kept. Says whether it was kept, so an
+    /// adapter keeps nothing of a line the index did not (#272).
+    fn keep(&self, login: &str, doc: &Doc) -> Result<bool, Fail>;
     /// The lines `find` matches, best first, at most `limit`.
     fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, Fail>;
     /// Every line kept.

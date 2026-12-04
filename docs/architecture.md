@@ -339,19 +339,28 @@ only that way.
   for the owner's review.
 - With `VipuneMemory` as a person's memory, which the program does not
   compose (a person's memory is `LocalMemory` with either setting, since
-  #272), a removal and a clearing would have a window: memory has forgotten (`removed` and `cleared`,
-  `crates/obeya/src/web/api.rs`) and the store has not yet committed. A
-  line kept in that window, in the chat being removed or, for a
-  clearing, in any of the person's chats, is still remembered (`kept`,
-  `crates/obeya/src/web.rs`), and `VipuneMemory::add`
-  (`crates/adapters/src/memory.rs`) adds it to vipune after memory was
-  forgotten. The store's commit takes its row from the local index, but
-  its words stay in the person's vipune store on disk
-  (`people/<key>/vipune/`) until the next refill, which comes with
-  memory's next removal or clearing for that person. Search does not
-  show them, because its hits are filtered by the chats still there
-  (`App::search_messages`, `crates/obeya/src/web.rs`). A known limit of
-  1.0.0. A follow-up before rc.1 forgets again after the store commits.
+  #272), a removal and a clearing had a window: memory has forgotten
+  (`removed` and `cleared`, `crates/obeya/src/web/api.rs`) and the store
+  has not yet committed. A line kept in that window, in the chat being
+  removed or, for a clearing, in any of the person's chats, was added to
+  vipune after memory had forgotten, and its words stayed in the person's
+  vipune store (`people/<key>/vipune/`) until the next refill. Ended in
+  #272 (the refill race of #262's review) by three parts. Memory forgets
+  again once the store has committed (`forget_again`,
+  `crates/obeya/src/web/api.rs`); a failure of that second forgetting
+  is said in the log, and the chat or the history counts as removed.
+  `Index::keep` says whether the index kept a line, and
+  `VipuneMemory::add` (`crates/adapters/src/memory.rs`) gives vipune
+  only a line the index kept, so nothing of a chat that is gone reaches
+  it. And a person's keeping and write, and a removal's forgetting and
+  refill, take turns by login, so no write lands in a store a refill
+  has just made again without it. Tests:
+  `vipune_never_takes_a_line_its_chat_no_longer_has`,
+  `a_line_vipune_takes_while_its_chat_is_removed_is_not_left_in_the_store`,
+  `a_line_vipune_takes_while_the_history_is_cleared_is_not_left_in_the_store`,
+  `a_removal_and_a_clearing_forget_again_once_the_store_has_removed` and
+  `a_second_forgetting_that_fails_is_logged_and_the_removal_stands`
+  (`tests/it/memory.rs`).
 - An upload, a chat's removal and a clearing take the person's files lock
   for all of their run (`Person::change_files`, `crates/store/src/lib.rs`).
   It is an OS file lock on `people/<key>.files-lock`, so it also holds
