@@ -99,8 +99,8 @@ annexes = ["obeya"]            # Obeya on for every factory; [] for none (A17)
 [annex.obeya]
 url = "http://obeya.tehas"     # an origin, not on any dashboard's host
 listen = "0.0.0.0:8493"        # where Obeya listens in its container
-grants = ["person", "tickets.read", "tickets.write", "queue.read",
-          "queue.write", "releases.read", "releases.write", "events"]
+grants = ["person", "tickets.read", "tickets.write", "releases.read",
+          "releases.write", "events"]
 
 [annex.obeya.plant]            # written into Obeya's config.json
 model = "…"                    # a model of industry's models.json
@@ -121,9 +121,10 @@ tokens_per_person_per_day = 2000000
 ```
 
 The grants are what Obeya asks of a person's factory, today's calls and
-no more (#473): `person`, `tickets.read`, `tickets.write`, `queue.read`,
-`queue.write`, `releases.read`, `releases.write` and `events`. Obeya
-needs no `factory.read`. Industry 2.1 checks the words and does not yet
+no more (#473): `person`, `tickets.read`, `tickets.write`,
+`releases.read`, `releases.write` and `events`. Obeya calls no queue
+route, so it asks for no `queue.read` or `queue.write`, and it needs no
+`factory.read`. Industry 2.1 checks the words and does not yet
 enforce them (tehas-industry #2271).
 
 The `config.json` industry writes from these is the same as before, every
