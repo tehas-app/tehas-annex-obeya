@@ -357,6 +357,7 @@ only that way.
   has just made again without it. Tests:
   `vipune_never_takes_a_line_its_chat_no_longer_has`,
   `a_line_vipune_takes_while_its_chat_is_removed_is_not_left_in_the_store`,
+  `a_line_vipune_takes_while_the_history_is_cleared_is_not_left_in_the_store`,
   `a_removal_and_a_clearing_forget_again_once_the_store_has_removed` and
   `a_second_forgetting_that_fails_is_logged_and_the_removal_stands`
   (`tests/it/memory.rs`).

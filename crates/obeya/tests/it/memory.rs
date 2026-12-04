@@ -355,8 +355,9 @@ fn vipune_never_takes_a_line_its_chat_no_longer_has() {
 
 /// A stand-in `vipune` as [`VIPUNE`], whose add of a line with the word
 /// `late` marks that it has started, beside the store, and then takes two
-/// seconds before it keeps the line: a turn's write that is under way
-/// when a removal refills the store.
+/// seconds before it keeps the line, making its home again if it is gone,
+/// as `vipune` makes its database: a turn's write that is under way when
+/// a removal refills the store.
 const VIPUNE_LATE: &str = r#"#!/bin/sh
 store="$HOME/kept"
 for last; do :; done
@@ -365,6 +366,7 @@ words=$(cat)
 case "$1" in
   add)
     case "$words" in *late*) : > "$HOME/../adding"; sleep 2 ;; esac
+    mkdir -p "$HOME"
     printf '%s\n' "$words" >> "$store" ;;
   search) printf '{"results":[]}' ;;
 esac
@@ -401,6 +403,37 @@ fn a_line_vipune_takes_while_its_chat_is_removed_is_not_left_in_the_store() {
     let _ = writer.join().unwrap();
     let kept = std::fs::read_to_string(person.join(VipuneMemory::PROGRAM).join("kept")).unwrap();
     assert!(kept.contains("dark colours"), "{kept}");
+    assert!(!kept.contains("a late answer"), "{kept}");
+}
+
+/// The same race for a clearing: a line whose write to `vipune` is under
+/// way when the person's history is cleared is not left in the store the
+/// clearing made again, as the write and the refill take turns.
+#[test]
+fn a_line_vipune_takes_while_the_history_is_cleared_is_not_left_in_the_store() {
+    let dir = TestDir::new();
+    let bin = dir.path().join("vipune");
+    write_exe(&bin, VIPUNE_LATE);
+    let s = stores(&dir);
+    let m = Arc::new(VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed));
+    let person = s.person("alice").unwrap().root().to_owned();
+    let writer = {
+        let m = Arc::clone(&m);
+        std::thread::spawn(move || m.add("alice", &doc("aaaaaaaa1", 2, "a late answer")))
+    };
+    let started = std::time::Instant::now();
+    while !person.join("adding").exists() {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the write started"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    m.clear("alice").unwrap();
+    assert_eq!(s.clear("alice").unwrap().done.chats, 2);
+    let _ = writer.join().unwrap();
+    let kept = std::fs::read_to_string(person.join(VipuneMemory::PROGRAM).join("kept"))
+        .unwrap_or_default();
     assert!(!kept.contains("a late answer"), "{kept}");
 }
 
