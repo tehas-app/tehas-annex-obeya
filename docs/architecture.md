@@ -2311,7 +2311,10 @@ argument. 0 is "done", and a serve is done when SIGTERM stops it
 and a stop was the signal's, with no exit code). `main.rs` sets up the
 watch's listener (below) and then the app's, before the stores open and a
 restart's recovery runs, so a SIGTERM while Obeya starts is a stop too:
-the serve then ends at once, with 0 (`a_stop_while_it_starts_is_0`). One
+the serve then ends at once, with 0. The fixture's start ends as soon as
+its stores are open, before it binds or seeds, since its seed is many
+writes, each synced to disk, which a busy disk can stretch past the
+watch's limit (`a_stop_while_it_starts_is_0`). One
 that comes between the two listeners is heard by the watch alone, and the
 process ends at the limit, with 0. On
 SIGTERM,
