@@ -3003,3 +3003,79 @@ pub fn good_config() -> Value {
         "factories": {"acme-web": {"dashboard": "http://acme-web.tehas"}, "beta": {"dashboard": null}}
     })
 }
+
+/// The recorded `vipune` samples' folder and their `MANIFEST`'s value for
+/// `key` (`vipune`, `model`, `revision`).
+pub const VIPUNE_SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vipune-samples");
+
+pub fn vipune_manifest(key: &str) -> String {
+    let manifest = std::fs::read_to_string(Path::new(VIPUNE_SAMPLES).join("MANIFEST")).unwrap();
+    manifest
+        .lines()
+        .find_map(|l| l.strip_prefix(&format!("{key} ")))
+        .unwrap_or_else(|| panic!("MANIFEST names no {key}"))
+        .to_owned()
+}
+
+/// A model cache under `dir` laid out as the Hugging Face hub lays out
+/// the model and revision the samples' `MANIFEST` names, with empty
+/// files: enough for Obeya to see the model placed, and for a stand-in
+/// `vipune`, which reads no model.
+pub fn vipune_models(dir: &Path) -> PathBuf {
+    let models = dir.join("vipune-models");
+    let repo = models.join("hub").join(format!(
+        "models--{}",
+        vipune_manifest("model").replace('/', "--")
+    ));
+    let revision = vipune_manifest("revision");
+    let snapshot = repo.join("snapshots").join(&revision);
+    std::fs::create_dir_all(snapshot.join("onnx")).unwrap();
+    std::fs::create_dir_all(repo.join("refs")).unwrap();
+    std::fs::write(repo.join("refs").join(&revision), &revision).unwrap();
+    std::fs::write(snapshot.join("onnx/model.onnx"), b"").unwrap();
+    std::fs::write(snapshot.join("tokenizer.json"), b"").unwrap();
+    models
+}
+
+/// A stand-in `vipune mcp`: it answers MCP over standard input and output
+/// as `vipune` 0.20.3 does in the recorded samples, one JSON message a
+/// line, keeps each line it is given in its home, one a line, and answers
+/// a search with all of it. Every start's arguments are kept in `args`,
+/// every message in `sent`, every query in `asked` and its `VIPUNE_` and
+/// `HF_` settings in `env`, so a test sees that no words were among the
+/// arguments and which model cache it was given. It reads Obeya's messages as
+/// Obeya writes them, keys in the order of the samples, and keeps a line
+/// as the message spells it.
+pub const VIPUNE: &str = r#"#!/bin/sh
+store="$HOME/kept"
+printf '%s\n' "$*" >> "$HOME/args"
+env | grep -E '^(VIPUNE|HF)_' | sort > "$HOME/env"
+while IFS= read -r msg; do
+  printf '%s\n' "$msg" >> "$HOME/sent"
+  id=$(printf '%s' "$msg" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p')
+  [ -n "$id" ] || continue
+  case "$msg" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"vipune","version":"0.20.3"}}}\n' "$id" ;;
+    *'"name":"store_memory"'*)
+      words=$(printf '%s' "$msg" | sed 's/.*{"text":"\(.*\)","memory_type":"fact","force":true}}}$/\1/')
+      printf '%s\n' "$words" >> "$store"
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"{\\"id\\":\\"m%s\\",\\"status\\":\\"added\\"}"}],"isError":false}}\n' "$id" "$id" ;;
+    *'"name":"search_memories"'*)
+      printf '%s\n' "$msg" | sed 's/.*"query":"\(.*\)","limit":.*/\1/' >> "$HOME/asked"
+      found='['
+      if [ -f "$store" ]; then
+        while IFS= read -r line; do
+          [ "$found" = '[' ] || found="$found,"
+          found="$found{\"content\":\"$line\",\"similarity\":0.5}"
+        done < "$store"
+      fi
+      found=$(printf '%s]' "$found" | sed 's/\\/\\\\/g; s/"/\\"/g')
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"%s"}],"isError":false}}\n' "$id" "$found" ;;
+  esac
+done
+"#;
+
+/// The line in [`VIPUNE`] that keeps a line, for a test that changes what
+/// it does with it.
+pub const VIPUNE_KEEPS: &str = r#"printf '%s\n' "$words" >> "$store""#;

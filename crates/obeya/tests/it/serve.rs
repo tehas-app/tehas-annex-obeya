@@ -343,6 +343,7 @@ fn a_missing_or_failing_vipune_program_is_78() {
         let mut v = good_config();
         v["obeya"]["memory"] = serde_json::json!("vipune");
         let state = dir.path().join("state");
+        assert!(crate::common::vipune_models(&state).ends_with("state/vipune-models"));
         let child = serve_config(dir.path(), &state, &v)
             .env("PATH", &bin)
             .spawn()
@@ -371,11 +372,7 @@ fn an_answering_vipune_program_lets_obeya_serve() {
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let vipune = bin.join("vipune");
-    std::fs::write(
-        &vipune,
-        "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' \"$*\" >> \"$HOME/args\"\nprintf '{\"results\":[]}'\n",
-    )
-    .unwrap();
+    std::fs::write(&vipune, crate::common::VIPUNE).unwrap();
     std::fs::set_permissions(&vipune, std::fs::Permissions::from_mode(0o755)).unwrap();
     let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let at = free.local_addr().unwrap().to_string();
@@ -384,10 +381,14 @@ fn an_answering_vipune_program_lets_obeya_serve() {
     v["obeya"]["memory"] = serde_json::json!("vipune");
     v["obeya"]["listen"] = serde_json::json!(at);
     let state = dir.path().join("state");
+    crate::common::vipune_models(&state);
     let path = format!("{}:/usr/bin:/bin", bin.display());
     let mut child = Killed(
         serve_config(dir.path(), &state, &v)
             .env("PATH", path)
+            .env("VIPUNE_DATABASE_PATH", dir.path().join("elsewhere.db"))
+            .env("HF_HOME", dir.path().join("elsewhere"))
+            .env("HF_ENDPOINT", "http://127.0.0.1:9")
             .stderr(Stdio::null())
             .spawn()
             .unwrap(),
@@ -403,8 +404,52 @@ fn an_answering_vipune_program_lets_obeya_serve() {
         std::thread::sleep(Duration::from_millis(20));
     }
     terminate(&child);
-    let args = std::fs::read_to_string(state.join("shared").join("vipune").join("args")).unwrap();
-    assert!(args.starts_with("search "), "{args}");
+    let shared = state.join("shared").join("vipune");
+    let args = std::fs::read_to_string(shared.join("args")).unwrap();
+    assert_eq!(args, "--project obeya mcp\n");
+    let sent = std::fs::read_to_string(shared.join("sent")).unwrap();
+    assert!(sent.contains(r#""name":"search_memories""#), "{sent}");
+    // No store or model of the host's reaches `vipune`: the one model
+    // cache, offline, and none of the host's `VIPUNE_` or `HF_` settings.
+    let env = std::fs::read_to_string(shared.join("env")).unwrap();
+    assert_eq!(
+        env,
+        format!(
+            "HF_HOME={}\nHF_HUB_OFFLINE=1\n",
+            state.join("vipune-models").display()
+        )
+    );
+}
+
+/// With `obeya.memory = "vipune"` and no model placed in
+/// `<state>/vipune-models`, Obeya stops with 78 and one line naming the
+/// folder, before it starts `vipune`, which would download the model
+/// into the store's home (#272).
+#[test]
+fn a_vipune_model_not_placed_is_78() {
+    let dir = TestDir::new();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let vipune = bin.join("vipune");
+    std::fs::write(&vipune, crate::common::VIPUNE).unwrap();
+    std::fs::set_permissions(&vipune, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut v = good_config();
+    v["obeya"]["memory"] = serde_json::json!("vipune");
+    let state = dir.path().join("state");
+    let child = serve_config(dir.path(), &state, &v)
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .spawn()
+        .unwrap();
+    let (status, err) = ended(child);
+    assert_eq!(status.code(), Some(78), "{err}");
+    let said: Vec<&str> = err.lines().filter(|l| l.contains("vipune")).collect();
+    assert_eq!(said.len(), 1, "{err}");
+    let models = state.join("vipune-models");
+    assert!(
+        said[0].contains("model is not placed") && said[0].contains(&*models.to_string_lossy()),
+        "{err}"
+    );
+    assert!(!state.join("shared").join("vipune").join("args").exists());
 }
 
 /// Exit 1 for a failure that is not a setting: a store that cannot be
