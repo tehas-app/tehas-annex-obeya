@@ -212,7 +212,10 @@ async fn filled(w: &Arc<World>, cookie: &str, cid: String) -> Page {
     let mut live = crate::web::stream(w, cookie).await;
     say(w, cookie, &cid, WORDS).await;
     turn_done(&mut live, &cid).await;
-    assert!(w.model.asked.lock().unwrap().len() > asked, "the model is asked");
+    assert!(
+        w.model.asked.lock().unwrap().len() > asked,
+        "the model is asked"
+    );
     assert!(!busy(w, &cid), "the answer is kept");
     filled_by_the_store(w, cookie, cid).await
 }
