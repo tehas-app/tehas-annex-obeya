@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::common::{KEY, TestDir, good_config};
 use crate::store::{newer_store, toured_rows, write_locked};
+use obeya_store::SqliteStore;
 
 const BIN: &str = env!("CARGO_BIN_EXE_tehas-obeya");
 
@@ -840,23 +841,37 @@ fn a_full_stderr_does_not_hold_up_a_stuck_stop() {
 }
 
 /// A stop while Obeya starts, its stores not yet open, is a stop too: once
-/// they open, the serve ends at once, with 0. The main thread waits for a
-/// lock on a person's file, after its SIGTERM handler is set.
+/// they open, the start ends there, with 0. The main thread waits for a
+/// lock on a person's file, after its SIGTERM handler is set, and is let go
+/// once the process has heard the SIGTERM (the watch sleeps). What proves
+/// the start's own end is what it leaves, not its time: it never said it
+/// serves, so it neither bound nor seeded, and the shared file was closed,
+/// which the watch's forced exit never does.
 #[test]
 fn a_stop_while_it_starts_is_0() {
     let dir = TestDir::new();
     let state = dir.path().join("state");
-    let (mut child, _) = serving(&state);
-    terminate(&child);
-    assert_eq!(exited(&mut child).code(), Some(0));
+    drop(
+        SqliteStore::open(&state, obeya::clock::now_ms)
+            .unwrap()
+            .person(obeya::fixture::LOGIN)
+            .unwrap(),
+    );
     let lock = write_locked(&state, obeya::fixture::LOGIN);
     let mut child = Killed(serve_fixture(&state, "127.0.0.1:0"));
+    let mut err = child.0.stderr.take().unwrap();
     asleep(&child, "tehas-obeya");
     terminate(&child);
+    asleep(&child, "stop-watch");
     drop(lock);
-    let asked = Instant::now();
     let status = exited(&mut child);
     assert_eq!(status.code(), Some(0), "{status}");
-    let took = asked.elapsed();
-    assert!(took < Duration::from_secs(5), "the stop took {took:?}");
+    let mut said = String::new();
+    err.read_to_string(&mut said).unwrap();
+    assert_eq!(said, "");
+    let wal = state.join("obeya.db-wal");
+    assert!(
+        !wal.exists(),
+        "the shared file was left open: a forced stop"
+    );
 }
