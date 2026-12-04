@@ -17,9 +17,9 @@ const BIN: &str = env!("CARGO_BIN_EXE_tehas-obeya");
 
 fn run(args: &[&str], key: Option<&str>) -> (i32, String) {
     let mut cmd = Command::new(BIN);
-    cmd.args(args).env_remove("INDUSTRY_OBEYA_KEY");
+    cmd.args(args).env_remove("INDUSTRY_ANNEX_OBEYA_KEY");
     if let Some(k) = key {
-        cmd.env("INDUSTRY_OBEYA_KEY", k);
+        cmd.env("INDUSTRY_ANNEX_OBEYA_KEY", k);
     }
     let out = cmd.output().unwrap();
     (
@@ -86,7 +86,7 @@ const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secret
                      --secrets, instead of the canned answers
           --live     with --fixture: each page file is read from its source
                      on every request, so a reload shows a change unbuilt
-  Industry's key for Obeya is INDUSTRY_OBEYA_KEY in the environment, never
+  Industry's key for Obeya is INDUSTRY_ANNEX_OBEYA_KEY in the environment, never
   on a command line.
 exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong,
       or a store written by a newer Obeya
@@ -127,7 +127,7 @@ fn every_missing_setting_is_named_and_is_78() {
     );
     assert!(err.contains("obeya pool is not a name"));
     assert!(err.contains("INDUSTRY_GATEWAY_KEY_MILLWRIGHT"));
-    assert!(err.contains("INDUSTRY_OBEYA_KEY is not one word"));
+    assert!(err.contains("INDUSTRY_ANNEX_OBEYA_KEY is not one word"));
     assert!(!err.contains("short"));
     assert!(
         !state.exists(),
@@ -157,7 +157,7 @@ fn a_secret_readable_by_others_is_refused_without_its_value() {
     );
     assert_eq!(code, 78);
     assert!(err.contains("mode 600"));
-    assert!(err.contains("INDUSTRY_OBEYA_KEY is not set"));
+    assert!(err.contains("INDUSTRY_ANNEX_OBEYA_KEY is not set"));
     assert!(!err.contains("gateway-secret-value"));
 }
 
@@ -165,12 +165,45 @@ fn a_secret_readable_by_others_is_refused_without_its_value() {
 /// the variable and the file by these names, and a key is never shorter.
 #[test]
 fn the_secrets_keep_industrys_names() {
-    assert_eq!(obeya::secrets::OBEYA_KEY, "INDUSTRY_OBEYA_KEY");
+    assert_eq!(obeya::secrets::OBEYA_KEY, "INDUSTRY_ANNEX_OBEYA_KEY");
     assert_eq!(
         obeya::secrets::GATEWAY_KEY_FILE,
         "INDUSTRY_GATEWAY_KEY_MILLWRIGHT"
     );
     assert_eq!(obeya::secrets::KEY_MIN, 32);
+}
+
+/// 2.0's variable for the key is read nowhere (tehas-industry #2263): set
+/// alone, with a key that would do, Obeya stops on the annex key's
+/// variable, and the sentence names it and not 2.0's.
+#[test]
+fn the_20_key_variable_alone_is_no_key() {
+    let dir = TestDir::new();
+    let cfg = dir.path().join("config.json");
+    std::fs::write(&cfg, good_config().to_string()).unwrap();
+    let key = dir.path().join("INDUSTRY_GATEWAY_KEY_MILLWRIGHT");
+    std::fs::write(&key, "gateway-secret-value").unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let out = Command::new(BIN)
+        .args(["serve", "--config"])
+        .arg(&cfg)
+        .arg("--state")
+        .arg(dir.path().join("s"))
+        .arg("--secrets")
+        .arg(dir.path())
+        .env_remove("INDUSTRY_ANNEX_OBEYA_KEY")
+        .env("INDUSTRY_OBEYA_KEY", KEY)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(78), "{err}");
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(
+        lines,
+        ["tehas-obeya: INDUSTRY_ANNEX_OBEYA_KEY is not set"],
+        "{err}"
+    );
+    assert!(!dir.path().join("s").exists());
 }
 
 /// The scrub removes the Obeya key from a child's environment, even one set
@@ -179,11 +212,11 @@ fn the_secrets_keep_industrys_names() {
 #[test]
 fn the_scrub_leaves_no_key_of_industrys() {
     let mut cmd = Command::new("env");
-    cmd.env("INDUSTRY_OBEYA_KEY", "k")
+    cmd.env("INDUSTRY_ANNEX_OBEYA_KEY", "k")
         .env("INDUSTRY_VERSION", "v");
     let out = obeya::secrets::scrubbed(&mut cmd).output().unwrap();
     let env = String::from_utf8_lossy(&out.stdout);
-    assert!(!env.contains("INDUSTRY_OBEYA_KEY="));
+    assert!(!env.contains("INDUSTRY_ANNEX_OBEYA_KEY="));
     assert!(env.contains("INDUSTRY_VERSION=v"));
 }
 
@@ -238,7 +271,7 @@ fn serve_config(dir: &Path, state: &Path, v: &serde_json::Value) -> Command {
         .arg(state)
         .arg("--secrets")
         .arg(dir)
-        .env("INDUSTRY_OBEYA_KEY", KEY)
+        .env("INDUSTRY_ANNEX_OBEYA_KEY", KEY)
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     cmd
@@ -254,7 +287,7 @@ fn fixture_command(state: &Path, listen: &str) -> Command {
     cmd.args(["serve", "--fixture", "--state"])
         .arg(state)
         .args(["--listen", listen])
-        .env_remove("INDUSTRY_OBEYA_KEY")
+        .env_remove("INDUSTRY_ANNEX_OBEYA_KEY")
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     cmd
@@ -475,7 +508,7 @@ fn the_fixture_listens_on_the_loopback_by_default() {
     let child = Command::new(BIN)
         .args(["serve", "--fixture", "--state"])
         .arg(&state)
-        .env_remove("INDUSTRY_OBEYA_KEY")
+        .env_remove("INDUSTRY_ANNEX_OBEYA_KEY")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()

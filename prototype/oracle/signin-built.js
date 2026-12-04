@@ -52,29 +52,32 @@ const industry = http.createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => { raw += c; });
   req.on("end", () => {
-    if (req.headers["x-industry-obeya"] !== key) { seen.keyless++; return send(401, { error: "no key" }); }
+    // As industry's annex door (tehas-industry #2263): Obeya names itself,
+    // its key rides in the annex key header, and 2.0's header is no key.
+    const door = req.headers["x-industry-annex"] === "obeya" && req.headers["x-industry-annex-key"] === key && req.headers["x-industry-obeya"] === undefined;
+    if (!door) { seen.keyless++; return send(401, { error: "no key" }); }
     if (req.headers.host !== "127.0.0.1:" + industryPort) { seen.wrongHost++; return send(404, { error: "not here" }); }
     const url = new URL(req.url, landing);
     const person = req.headers["x-industry-session"] === SESSION;
     if (req.headers["x-industry-session"]) seen.session.push(url.pathname);
-    if (req.method === "POST" && url.pathname === "/obeya/take") {
+    if (req.method === "POST" && url.pathname === "/annex/obeya/take") {
       const body = JSON.parse(raw || "{}");
       seen.take.push(body);
       const fits = typeof body.verifier === "string" && b64url(crypto.createHash("sha256").update(body.verifier).digest()) === challenge;
       return body.code === "code-1" && fits ? send(200, { session: SESSION }) : send(401, { error: "That sign-in has ended." });
     }
     if (!person) return send(401, { error: "Sign in again." });
-    if (req.method === "GET" && url.pathname === "/obeya/who") {
+    if (req.method === "GET" && url.pathname === "/annex/obeya/who") {
       seen.who.push(url.search);
       return send(200, { login: "alice", can_read: true, can_file: true, visibility: "private", allowed: true });
     }
-    if (req.method === "POST" && url.pathname === "/obeya/signout") { seen.signout++; return send(200, { signed_out: true }); }
-    if (req.method === "GET" && url.pathname === "/obeya/f/acme-web/tickets") {
+    if (req.method === "POST" && url.pathname === "/annex/obeya/signout") { seen.signout++; return send(200, { signed_out: true }); }
+    if (req.method === "GET" && url.pathname === "/annex/obeya/f/acme-web/tickets") {
       return send(200, { factory: "acme-web", managed: true, generatedAt: "2026-11-18T12:00:00Z", age: 0,
         tickets: [ticket(431, "Faster first load of the board", "running"), ticket(432, "Keyboard shortcuts", "queued")] });
     }
-    if (req.method === "GET" && url.pathname === "/obeya/f/acme-web/releases") return send(200, { error: "The releases are not made yet." });
-    if (req.method === "GET" && url.pathname === "/obeya/f/acme-web/events") {
+    if (req.method === "GET" && url.pathname === "/annex/obeya/f/acme-web/releases") return send(200, { error: "The releases are not made yet." });
+    if (req.method === "GET" && url.pathname === "/annex/obeya/f/acme-web/events") {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(": keep\n\n");
       const t = setInterval(() => res.write(": keep\n\n"), 5000);
@@ -103,7 +106,7 @@ fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({
 }));
 const bin = binary();
 run(bin, ["serve", "--config", path.join(dir, "config.json"), "--state", path.join(dir, "state"), "--secrets", path.join(dir, "secrets")],
-  /$^/, { ...process.env, INDUSTRY_OBEYA_KEY: key }).catch((e) => { console.error(e.message); process.exit(1); });
+  /$^/, { ...process.env, INDUSTRY_ANNEX_OBEYA_KEY: key }).catch((e) => { console.error(e.message); process.exit(1); });
 // Up once it answers its health; the poll's deadline, not a count of tries.
 await untilAsync(async () => { try { return (await fetch(OBEYA + "/health")).ok; } catch (_) { return false; /* not up yet */ } });
 
@@ -180,7 +183,7 @@ try {
   const set = setCookies.find((s) => s.startsWith("obeya_session="));
   check("Obeya keeps its own session in an HttpOnly cookie", !!set && /HttpOnly/i.test(set) && /SameSite=Lax/i.test(set) && /Path=\//.test(set));
   check("the view comes back, signed in", !d().querySelector(".obeya-signed-out") && /#431/.test(d().querySelector("#obeya-topic").textContent));
-  check("Obeya asks industry who may read the factory, as the person", seen.who.some((q) => q === "?factory=acme-web") && seen.session.includes("/obeya/f/acme-web/tickets"));
+  check("Obeya asks industry who may read the factory, as the person", seen.who.some((q) => q === "?factory=acme-web") && seen.session.includes("/annex/obeya/f/acme-web/tickets"));
   check("every call carried the key and the landing site's host", seen.keyless === 0 && seen.wrongHost === 0);
 
   await open(OBEYA + "/f/acme-web/");

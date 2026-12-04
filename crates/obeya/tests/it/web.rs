@@ -2232,7 +2232,7 @@ async fn the_bridge_needs_industrys_key() {
         async move {
             let req = hyper::Request::builder()
                 .uri(format!("/bridge/{f}.json"))
-                .header("x-industry-obeya", key)
+                .header("x-industry-annex-key", key)
                 .body(http_body_util::Full::new(bytes::Bytes::new()))
                 .unwrap();
             app.handle(req).await
@@ -2240,6 +2240,14 @@ async fn the_bridge_needs_industrys_key() {
     };
     assert_eq!(get("wrong", "acme").await.status(), 401);
     assert_eq!(get(KEY, "nope").await.status(), 404);
+    // The key in 2.0's header is no key: industry asks with the annex key
+    // header alone (tehas-industry #2263).
+    let old = hyper::Request::builder()
+        .uri("/bridge/acme.json")
+        .header("x-industry-obeya", KEY)
+        .body(http_body_util::Full::new(bytes::Bytes::new()))
+        .unwrap();
+    assert_eq!(std::sync::Arc::clone(&w.app).handle(old).await.status(), 401);
     let r = get(KEY, "acme").await;
     assert_eq!(r.status(), 200);
     assert_eq!(r.headers()["cache-control"], "no-store");
@@ -2254,7 +2262,7 @@ async fn the_bridge_leaves_out_notes_nobody_has_read_lately() {
         async move {
             let req = hyper::Request::builder()
                 .uri("/bridge/acme.json")
-                .header("x-industry-obeya", KEY)
+                .header("x-industry-annex-key", KEY)
                 .body(http_body_util::Full::new(bytes::Bytes::new()))
                 .unwrap();
             let r = app.handle(req).await;
