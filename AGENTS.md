@@ -1,7 +1,10 @@
 # AGENTS.md
 
-This repository follows tehas-standard v2 (`tehas.toml`):
-https://github.com/tehas-app/tehas-standard/tree/2026-11-26/v2
+This repository follows tehas-standard v3 (`.tehas/tehas.toml`):
+https://github.com/tehas-app/tehas-standard/tree/v3/v3
+It follows the v3 line: each run of the architecture test resolves the
+line's latest stamp. Following it is not conformance, which the standard's
+references grant in a clean round.
 
 Rules for agents working in this repository.
 
@@ -93,13 +96,15 @@ The owner's method for changing the interface, in three steps:
 
 ## Coding standard
 
-`tehas.toml`, its `[standard]` table's `version`, says which
+`.tehas/tehas.toml`, its `[standard]` table's `version`, says which
 standard this repository follows. It said `v1` until the refactoring on
 `refactor/coding-standard-v2` was done
-(`docs/plans/2026-11-21-coding-standard-v2.md`); it says `v2`, the
+(`docs/plans/2026-11-21-coding-standard-v2.md`); it said `v2`, the
 architecture method (tehas-docs, `wiki/decisions/architecture-method.md`).
-v2 is about where knowledge lives, not the code style, which stays as
-"Style" says. The rules in short:
+It says `v3` now, which keeps R1 to R10 and adds R11 to R16 for the pages
+(the kit, typed sources, pure models): their checks are the v3 section of
+`.tehas/architecture.toml`. The standard is about where knowledge lives,
+not the code style, which stays as "Style" says. The rules in short:
 
 - R1 one owner for each piece of knowledge: industry's routes, headers,
   statuses and sentences, the gateway's wire, a store's layout, a set of
@@ -121,7 +126,7 @@ v2 is about where knowledge lives, not the code style, which stays as
 - R10 small steps that keep behaviour, the oracle unchanged.
 
 The architecture test, `python3 -I scripts/architecture.py`, holds the
-counts in `architecture.toml`, with its own tests in
+counts in `.tehas/architecture.toml`, with its own tests in
 `scripts/architecture_test.py`. The script is the same file in every
 tehas repository: a change to it is made in all of them together, never in
 this copy alone. So is its test file. Obeya's own tests of its patterns

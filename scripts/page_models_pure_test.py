@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Jani Tarvainen
 # SPDX-License-Identifier: Apache-2.0
-"""Obeya's own tests of its architecture.toml patterns. They live apart from
+"""Obeya's own tests of its .tehas/architecture.toml patterns. They live apart from
 architecture_test.py, which is tehas-standard's file, byte for byte, in every
 tehas repository. Run: python3 -I scripts/page_models_pure_test.py"""
 
@@ -21,7 +21,7 @@ class PageModelsPure(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "architecture.toml")
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".tehas", "architecture.toml")
         with open(path, "rb") as f:
             checks = architecture.tomllib.load(f)["check"]
         cls.pattern = re.compile(next(c for c in checks if c["id"] == "page-models-pure")["pattern"])
