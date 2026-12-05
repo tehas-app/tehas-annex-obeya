@@ -1,9 +1,10 @@
 # Rooms as views drawn by the industry: the Obeya-side draft
 
 Date: 2026-12-05. This is Obeya's draft of what tehas-industry must add
-so rooms land as shell-drawn surfaces. It is a proposal for that
-repository, to be carried into it by the programme manager; it asks
-nothing of this repository's code and touches nothing there.
+so rooms land as shell-drawn surfaces, with the one ask that belongs to
+tehas-factory named in A4. The programme manager carries it into those
+repositories; it asks nothing of this repository's code and touches
+nothing there.
 
 It is written against the Obeya issues #442, #472, #474 and #455 and
 the epic #470, the industry issues #2097, #2098, #2099 and #2103 and
@@ -157,7 +158,7 @@ addresses read as gone with the epic's part 5 (#476).
    "add rows to the same contract later" (#474), under the same rule:
    the catalog in the industry owns every word the shell draws.
 
-## What is consumed of the frozen v2.1 API, and the few additions asked
+## What is consumed of the frozen v2.1 API, and the additions asked
 
 Consumed unchanged, as it stands there after the v2.1 betas:
 
@@ -170,10 +171,11 @@ Consumed unchanged, as it stands there after the v2.1 betas:
   Obeya already calls them (D19);
 - the host bridge as it is, frozen legacy: the room sends it nothing.
 
-Additions asked. They are few, each additive, expand then contract,
-and each becomes a proposal opened in tehas-industry and gated there.
-If one is refused, the matching part of the room waits; the industry
-is never blocked.
+Additions asked. Each is additive, expand then contract, and each
+becomes a proposal opened and gated in the repository that owns what
+it asks: tehas-industry for A1, A2, A3, A5 and A6, tehas-factory for
+A4. If one is refused, the matching part of the room waits; the
+industry is never blocked.
 
 - A1. A declared surface stays live: the shell, or industry's own
   stream (#2101), carries Obeya's stream for a declared surface
@@ -191,7 +193,9 @@ is never blocked.
   asks nothing; which route answers it is the industry's call.
 - A4. The manager identities of tehas-factory#3438 stay reachable to
   Obeya through the API as it stands, so the room can draw its
-  manager participants.
+  manager participants. This ask goes to tehas-factory, where that
+  plan lives; Obeya reaches the identities only as it reaches every
+  factory thing, over the industry's API.
 
 None of these changes an existing name, field or status. Within the
 freeze, the core's APIs are add-only within a major (#2107), and that
