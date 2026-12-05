@@ -950,25 +950,30 @@ pub(super) fn rule(
     }
 }
 
+/// The six stages of a ticket's progress, their words and their names. The
+/// one spelling of these words: the sample's state words that share a word
+/// with a stage are named from this table (R1, #457).
+pub(super) const STAGES: [(&'static str, &'static str); 6] = [
+    ("idea", "Idea"),
+    ("line", "In line"),
+    ("plan", "Blueprint"),
+    ("prod", "Production"),
+    ("review", "Review"),
+    ("ship", "Shipped"),
+];
+
 /// The six stages of a ticket's progress, each with its mark and its fact.
 pub(super) fn stages(marks: [&'static str; 6], facts: [&str; 6]) -> Vec<SentStage> {
-    [
-        ("idea", "Idea"),
-        ("line", "In line"),
-        ("plan", "Blueprint"),
-        ("prod", "Production"),
-        ("review", "Review"),
-        ("ship", "Shipped"),
-    ]
-    .into_iter()
-    .zip(marks.into_iter().zip(facts))
-    .map(|((key, name), (mark, fact))| SentStage {
-        key,
-        name,
-        mark,
-        fact: SentFact {
-            text: fact.to_owned(),
-        },
-    })
-    .collect()
+    STAGES
+        .into_iter()
+        .zip(marks.into_iter().zip(facts))
+        .map(|((key, name), (mark, fact))| SentStage {
+            key,
+            name,
+            mark,
+            fact: SentFact {
+                text: fact.to_owned(),
+            },
+        })
+        .collect()
 }

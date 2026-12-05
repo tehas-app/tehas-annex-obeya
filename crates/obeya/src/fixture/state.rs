@@ -3,8 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::data::{
     ALICES, ASK_ACT, ASK_OPTIONS, ASK_QUESTION, ASKED, BLUEPRINTED, BP_ANSWERS, CHANGES_UNREAD,
-    EPICS, Item, LEFT_OUT, PLUGIN_COMMIT, PREVIEWS, ROW_UNREAD, TICKETS, TOOK, URGENT,
-    append_agreed, being_built, bp_question, busy, kind_of, obeya_kind, says, state_of, urgent,
+    EPICS, Item, LEFT_OUT, PLUGIN_COMMIT, PREVIEWS, ROW_UNREAD, STATE_APPROVE, STATE_ASK,
+    STATE_BUILD, STATE_PLAN, STATE_QUEUE, STATE_REVIEW, STATE_SHIP, STATE_STOP, TICKETS, TOOK,
+    URGENT, append_agreed, being_built, bp_question, busy, kind_of, obeya_kind, says, state_of,
+    urgent,
 };
 use super::releases::{
     BUMP, BUMP_UAT, NOTHING_CLOSED, OTHER_WAITS, PATCH_CHANGES, PATCH_FIRST, PATCH_NOTES, PATCHES,
@@ -123,7 +125,7 @@ impl State {
                 n,
                 Item {
                     title: title.to_owned(),
-                    state: "queue".to_owned(),
+                    state: STATE_QUEUE.to_owned(),
                     epic: true,
                     parts: parts.to_vec(),
                     parent: None,
@@ -192,7 +194,7 @@ impl State {
     /// its tickets are. The prototype's `closeRefused`.
     pub(super) fn close_refused(&self, n: u64) -> Option<String> {
         let i = self.own(n)?;
-        if self.closed.contains_key(&n) || (!i.epic && i.state == "ship") {
+        if self.closed.contains_key(&n) || (!i.epic && i.state == STATE_SHIP) {
             return Some("It is closed already.".to_owned());
         }
         if !i.epic && busy(&i.state) {
@@ -204,7 +206,8 @@ impl State {
             .parts
             .iter()
             .filter(|k| {
-                self.items.get(k).is_some_and(|p| p.state != "ship") && !self.closed.contains_key(k)
+                self.items.get(k).is_some_and(|p| p.state != STATE_SHIP)
+                    && !self.closed.contains_key(k)
             })
             .count();
         match open {
@@ -253,8 +256,12 @@ impl State {
                 .filter(|(k, _)| *k == n)
                 .map(|(_, e)| e.clone()),
         );
-        if matches!(i.state.as_str(), "plan" | "build") {
-            let what = if i.state == "plan" { "plan" } else { "work" };
+        if matches!(i.state.as_str(), STATE_PLAN | STATE_BUILD) {
+            let what = if i.state == STATE_PLAN {
+                "plan"
+            } else {
+                "work"
+            };
             let started = secs(now - 3600);
             events.push(SentEvent {
                 at: started.clone(),
@@ -347,7 +354,7 @@ impl State {
     fn preview(n: u64, i: &Item) -> Option<SentPreview> {
         PREVIEWS
             .iter()
-            .find(|(k, _)| *k == n && i.state != "ship")
+            .find(|(k, _)| *k == n && i.state != STATE_SHIP)
             .map(|(_, url)| SentPreview {
                 url,
                 state: decide::tickets::PREVIEW_UP,
@@ -369,7 +376,7 @@ impl State {
         // As industry's production() and planning() build them: the step's
         // or the turn's start, which the page counts up from.
         let (stages, at, tone, ask, ticks, rows) = match i.state.as_str() {
-            "build" if !i.epic => (
+            STATE_BUILD if !i.epic => (
                 stages(
                     ["done", "done", "done", "now", "todo", "todo"],
                     ["", "", "", "step 6 of 11", "", ""],
@@ -386,13 +393,13 @@ impl State {
                     },
                 ]],
             ),
-            "plan" if !i.epic => (
+            STATE_PLAN if !i.epic => (
                 stages(
                     ["done", "done", "now", "todo", "todo", "todo"],
                     ["", "", "turn 2", "", "", ""],
                 ),
                 2,
-                "plan",
+                STATE_PLAN,
                 false,
                 None,
                 vec![vec![
@@ -408,12 +415,12 @@ impl State {
                     },
                 ]],
             ),
-            "ship" if !i.epic => {
+            STATE_SHIP if !i.epic => {
                 let (_, plan, prod) = TOOK.iter().find(|(k, _, _)| *k == n)?;
                 (
                     stages(["done"; 6], ["", "", "", "", "merged", ""]),
                     5,
-                    "ship",
+                    STATE_SHIP,
                     false,
                     None,
                     vec![
@@ -431,13 +438,13 @@ impl State {
                     ],
                 )
             }
-            "review" => (
+            STATE_REVIEW => (
                 stages(
                     ["done", "done", "done", "done", "wait", "todo"],
                     ["", "", "", "", "waits on a person", ""],
                 ),
                 4,
-                "review",
+                STATE_REVIEW,
                 true,
                 None,
                 vec![
@@ -523,7 +530,7 @@ impl State {
     /// The open pull requests of ticket `n`: those with a preview, as the
     /// prototype's `PULLS` numbers them.
     fn pulls(n: u64, i: &Item) -> Vec<u64> {
-        if PREVIEWS.iter().any(|(k, _)| *k == n) && i.state != "ship" {
+        if PREVIEWS.iter().any(|(k, _)| *k == n) && i.state != STATE_SHIP {
             vec![n + 30]
         } else {
             Vec::new()
@@ -567,9 +574,9 @@ impl State {
     /// The stage as industry's releases name it.
     fn stage_of(&self, n: u64) -> BoardStage {
         match self.items.get(&n).map(|i| i.state.as_str()) {
-            Some("ship") => BoardStage::Finished,
+            Some(STATE_SHIP) => BoardStage::Finished,
             Some(s) if busy(s) => BoardStage::Underway,
-            Some("review") => BoardStage::Review,
+            Some(STATE_REVIEW) => BoardStage::Review,
             _ => BoardStage::Open,
         }
     }
@@ -865,12 +872,14 @@ impl State {
         let state = |n: u64| {
             self.items
                 .get(&n)
-                .map_or("queue".to_owned(), |i| i.state.clone())
+                .map_or(STATE_QUEUE.to_owned(), |i| i.state.clone())
         };
         let movable: Vec<u64> = self.order[NEXT..].iter().flatten().copied().collect();
         let fixed_group: BTreeSet<u64> = movable
             .iter()
-            .filter(|n| busy(&state(**n)) || matches!(state(**n).as_str(), "review" | "ship"))
+            .filter(|n| {
+                busy(&state(**n)) || matches!(state(**n).as_str(), STATE_REVIEW | STATE_SHIP)
+            })
             .map(|n| self.group(*n))
             .collect();
         let fixed: Vec<Vec<u64>> = self
@@ -898,7 +907,10 @@ impl State {
                 }
             }
         }
-        let load = fixed[NEXT].iter().filter(|n| state(**n) != "ship").count();
+        let load = fixed[NEXT]
+            .iter()
+            .filter(|n| state(**n) != STATE_SHIP)
+            .count();
         let mut next: Vec<u64> = Vec::new();
         let fits = |next: &[u64], u: &[u64]| {
             let used = load + next.len();
@@ -922,11 +934,11 @@ impl State {
         let dealt: [Vec<u64>; 3] = [Vec::new(), next, front.into_iter().chain(back).collect()];
         let mut result: [Vec<u64>; 3] = [self.order[0].clone(), Vec::new(), Vec::new()];
         for k in NEXT..3 {
-            let busy = fixed[k].iter().copied().filter(|n| state(*n) != "ship");
+            let busy = fixed[k].iter().copied().filter(|n| state(*n) != STATE_SHIP);
             let done: Vec<u64> = fixed[k]
                 .iter()
                 .copied()
-                .filter(|n| state(*n) == "ship")
+                .filter(|n| state(*n) == STATE_SHIP)
                 .collect();
             result[k] = busy.chain(dealt[k].iter().copied()).chain(done).collect();
         }
@@ -1004,12 +1016,12 @@ impl State {
         } else {
             i.state.as_str()
         } {
-            "stop" => actions.push(rule(PressKind::Retry, "Try again", true, None)),
-            "approve" => actions.push(rule(PressKind::Start, "Approve", true, None)),
-            "queue" => actions.push(rule(PressKind::Top, "Move to the front", true, None)),
+            STATE_STOP => actions.push(rule(PressKind::Retry, "Try again", true, None)),
+            STATE_APPROVE => actions.push(rule(PressKind::Start, "Approve", true, None)),
+            STATE_QUEUE => actions.push(rule(PressKind::Top, "Move to the front", true, None)),
             _ => {}
         }
-        if !i.epic && i.state != "ship" && closed.is_none() {
+        if !i.epic && i.state != STATE_SHIP && closed.is_none() {
             let why = frozen.then_some(decide::frozen::NEVER_PULLED);
             if self.held.contains_key(&n) {
                 actions.push(rule(PressKind::Release, "Lift the hold", !frozen, why));
@@ -1018,7 +1030,7 @@ impl State {
             }
         }
         // Close, last, unless closed already (D15).
-        if closed.is_none() && (i.epic || i.state != "ship") {
+        if closed.is_none() && (i.epic || i.state != STATE_SHIP) {
             let why = self.close_refused(n);
             actions.push(SentAction {
                 kind: Close::WORD,
@@ -1034,7 +1046,7 @@ impl State {
             actions.clear();
         }
         let question =
-            (i.state == "ask" && closed.is_none() && !self.labels_only).then(|| SentQuestion {
+            (i.state == STATE_ASK && closed.is_none() && !self.labels_only).then(|| SentQuestion {
                 answers: vec![
                     SentChoice {
                         label: "Per account",
@@ -1219,7 +1231,7 @@ impl State {
     /// yet.
     fn blueprinted(v: &mut SentView, a: &Asked, state: &str, now_ms: i64) {
         let now = now_ms / 1000;
-        let asks = state == "ask";
+        let asks = state == STATE_ASK;
         v.question = asks.then(|| SentQuestion {
             answers: BP_ANSWERS
                 .iter()
@@ -1243,7 +1255,7 @@ impl State {
                 ),
                 detail: SentDetail {
                     at: 2,
-                    tone: "review",
+                    tone: STATE_REVIEW,
                     ask: true,
                     ticks: None,
                     rows: vec![vec![
@@ -1286,7 +1298,7 @@ impl State {
             });
         }
         // The turn a reply started began when the factory took it up.
-        if state == "plan"
+        if state == STATE_PLAN
             && let Some(at) = a.turn_at
             && let Some(SentCell::Since { at: since, .. }) = v
                 .progress
