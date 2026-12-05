@@ -8,7 +8,8 @@ import { Errored, For, Loading, createEffect, createSignal, html, latest, untrac
 import { ICON, attachment, debugPress, epicId, face, frozen, icon, input, line, md, num, part, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { usePage } from "./obeya-page.state.js";
 import { busy, copier, copy } from "./obeya-kit.js";
-import { DOWN, NOT_HERE, NOT_HERE_HEADING, asks, closing, isEpic, isWizard } from "./obeya-text.js";
+import { isEpic, isWizard } from "./obeya-chat-words.js";
+import { DOWN, NOT_HERE, NOT_HERE_HEADING, asks, closing } from "./obeya-text.js";
 import { model, presses as pressesOf, progress as progressOf } from "./obeya-chat.model.js";
 import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";

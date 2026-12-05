@@ -1,5 +1,7 @@
 // The mega menus' model: three rows a column, "View all" for the rest. Pure.
-import { STAGES, chatKind, chatState, chatTitle, currentSays, isCurrent, isEpic, isNext, isWizard, segs, shipped, short, stageKey, stageNameOf, words, releasesSaid } from "./obeya-text.js";
+import { STAGES, shipped, stageKey, stageNameOf, words } from "./obeya-stage-words.js";
+import { chatKind, chatState, chatTitle, isEpic, isWizard } from "./obeya-chat-words.js";
+import { currentSays, isCurrent, isNext, segs, short, releasesSaid } from "./obeya-text.js";
 import { places, ticketOf } from "./obeya-store.js";
 /** @import { Chat, Mega, Slot, State } from "./obeya-types" */
 

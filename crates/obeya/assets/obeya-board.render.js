@@ -4,7 +4,8 @@ import { createEffect, html, isPending } from "./kit/vendor/solid.js";
 import { releases } from "./obeya-data.render.js";
 import { ICON, Mini, epicId, foot, head, icon, leftOutLine, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { dropOf, model, refuses } from "./obeya-board.model.js";
-import { inReview, isCurrent, planning } from "./obeya-text.js";
+import { inReview, planning } from "./obeya-stage-words.js";
+import { isCurrent } from "./obeya-text.js";
 /** @import { Board, BoardUnit, Card, Col, Press, Shown } from "./obeya-types" */
 
 /** An epic the person opened or folded, by its number: the choice holds while the board is used. @type {Map<string, boolean>} */
