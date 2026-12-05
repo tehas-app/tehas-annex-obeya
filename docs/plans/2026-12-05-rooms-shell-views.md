@@ -102,11 +102,15 @@ Everything about the room that is not drawing stays in Obeya.
   Opening, inviting and closing are Obeya's own actions on its own
   store, and opening becomes an action an agent may take (#455,
   point 2) through the same door.
-- The runner. `obeya-rooms` is Obeya's program, reached only by Obeya
-  over a local socket; each room is one durable conversation, each
-  wake one checkpointed task; model calls go through industry's
-  gateway; the limits come from `[obeya.rooms]` and fail closed
-  (architecture, "10. Rooms"). None of it moves into the shell.
+- The runner. `obeya-rooms` is Obeya's program, released with Obeya
+  and run by industry as a second unit beside it (`industry obeya
+  create` installs both, architecture, "10. Rooms"). Only Obeya
+  reaches it, over a local socket; each room is one durable
+  conversation, each wake one checkpointed task; model calls go
+  through industry's gateway; the limits come from `[obeya.rooms]`
+  and fail closed. Installing and running it is the industry's part,
+  asked in A6; its limits table is asked in A5. None of it moves
+  into the shell.
 - The privacy rules. The brief is made from the tickets alone, never
   from anyone's own chats or memory; nothing of a room goes into the
   host bridge; a declared view carries titles and paths, never
@@ -196,10 +200,25 @@ industry is never blocked.
   manager participants. This ask goes to tehas-factory, where that
   plan lives; Obeya reaches the identities only as it reaches every
   factory thing, over the industry's API.
+- A5. The `[obeya.rooms]` settings table in industry's settings,
+  beside `[obeya]` and `[obeya.limits]` (architecture, sections 2
+  and 10): `enabled`, `daily_tokens` and `open_max`, read fail
+  closed. Industry's `[obeya]` table refuses unknown keys and sits
+  on the frozen surface, so the table is asked as its own addition,
+  never as keys under `[obeya]`. When tehas-industry#2155 lands,
+  Obeya's tables there move under `[annex.obeya]`, and this one
+  with them.
+- A6. Industry running `obeya-rooms` as a second unit: `industry
+  obeya create` installs it beside Obeya and keeps it running, as
+  architecture "10. Rooms" already describes ("industry obeya create
+  installs both"). Its state stays in Obeya's state directory, and
+  Obeya stays the only one who reaches it.
 
 None of these changes an existing name, field or status. Within the
-freeze, the core's APIs are add-only within a major (#2107), and that
-is exactly what these four do. The room's vocabulary is the
+freeze, the core's APIs are add-only within a major (#2107), and
+that is what A1 to A4 do. A5 and A6 are additive in the same shape:
+a settings table and an installed unit beside the ones there, never
+a changed key, name or status. The room's vocabulary is the
 renderer's, and every word in it stays the industry's knowledge, not
 Obeya's.
 
@@ -214,7 +233,10 @@ Obeya's.
 3. Obeya: the room built. The decision amending D18 with #455's five
    points, the prototype's rooms scenarios changed in the same pull
    request (hard rule 1); then the room's store, pages and presses;
-   then the runner with `[obeya.rooms]`.
+   then the runner, once the industry has A5's `[obeya.rooms]` table
+   and installs the unit of A6. Until both are there, no runner
+   starts, and rooms fail closed the way architecture "10. Rooms"
+   sets for an away runner.
 4. Together: tehas-industry#2103 and Obeya #474. Obeya publishes the
    room as declared surface data; the shell draws it; the stream, the
    presses and the attachments work there as they do today; with the
