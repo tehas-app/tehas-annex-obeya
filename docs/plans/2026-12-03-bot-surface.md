@@ -254,8 +254,8 @@ oracle on both drivers, `npm run test:browser`, and
   unfollowed one does not".
 - In `tehas-plugin-slack`: contract tests against recorded Slack
   samples (Events API payloads, Block Kit answers), a signature check
-  that refuses a forged `X-Slack-Request-Signature` and a stale
-  timestamp, and a run against the echo Obeya fixture.
+  that refuses a forged `X-Slack-Signature` and a stale
+  `X-Slack-Request-Timestamp`, and a run against the echo Obeya fixture.
 
 ## Phases
 
@@ -294,8 +294,8 @@ review questions answered in the request (`docs/architecture-review.md`).
 ## Asks of other repositories
 
 - **tehas** (`tehas-app/tehas-factory`): a plugin-surface request, in
-  the shape `plugins-2.1-readiness-draft/docs/specs/2026-11-23-plugin-surface-requests.md`
-  uses: an inbound webhook front door for a plugin, following the
+  the shape the plugin surface requests draft of 2026-11-23 uses: an
+  inbound webhook front door for a plugin, following the
   operator spec's own backlog rule (verify signature, check freshness,
   no plugin listening). Until it lands, the connector stands outside the
   plugin runtime, as the console's backend stands outside it.
