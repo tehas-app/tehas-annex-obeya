@@ -185,9 +185,9 @@ industry is never blocked.
 - A1. A declared surface stays live: the shell, or industry's own
   stream (#2101), carries Obeya's stream for a declared surface
   behind the annex key, so the room, its presses and its attachments
-  work in the shell as they do today, and the stream ends the moment
-  Obeya learns of a refused read (#470). One channel is named, not
-  both.
+  work in the shell as they do on Obeya's own room page, and the
+  stream ends the moment Obeya learns of a refused read (#470). One
+  channel is named, not both.
 - A2. The bottom area of #2227 covers a pinned item that carries a
   count and states ("Talking", the unread dot) with its declared
   view, for the Rooms button at the foot of the column. If its
@@ -240,10 +240,10 @@ Obeya's.
    sets for an away runner.
 4. Together: tehas-industry#2103 and Obeya #474. Obeya publishes the
    room as declared surface data; the shell draws it; the stream, the
-   presses and the attachments work there as they do today; with the
-   views absent the shell's Obeya tab is absent and nothing else
-   breaks. The two halves are proven together in the shell before
-   anything retires.
+   presses and the attachments work there as they do on Obeya's own
+   room page; with the views absent the shell's Obeya tab is absent
+   and nothing else breaks. The two halves are proven together in
+   the shell before anything retires.
 5. Later, in the epic's order: the ticket as a shell surface (#475),
    the helper's offers as added rows in the same contract, and the
    page deletion and stream retirement (#476) once the shell is
