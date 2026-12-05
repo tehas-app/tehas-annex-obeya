@@ -882,6 +882,114 @@ why = "Added by O6.14b (branch obeya-v2-o6-14b) at 0. Before it the pattern coun
 
 # R5: reported for review, not checked.
 
+# v3 R11 to R13: the checks tehas-standard v3 requires where they apply.
+# The pages are checked where they are served from, crates/obeya/assets
+# (the build serves its top-level files; test/ is not served). The kit
+# lives at vendor/tehas/host/fun/kit, linked as crates/obeya/assets/kit,
+# pulled and hashed by scripts/tehas.py. prototype/ is the design oracle,
+# never served or shipped, so R11 to R13 do not read it.
+
+[[check]]
+id = "kit-solid-import"
+rule = "R11"
+what = "v3 R11: Solid is imported only by the render files, the one drawing file of each island; any other served page module is counted"
+pattern = '''(from|import)\s*\(?\s*["'](solid-js|@solidjs/web|[^"']*/solid[^/"']*\.js)["']'''
+files = ["crates/obeya/assets/*.js", "crates/obeya/assets/*.html"]
+allowed = ["crates/obeya/assets/*.render.js"]
+comment = "//"
+max = 0
+
+[[check]]
+id = "kit-copy"
+rule = "R11"
+what = "v3 R11: no copy of Solid or the kit: the served pages load the kit's files and Solid only from ./kit/, the link to the vendored kit"
+pattern = '''(from|import)\s*\(?\s*["'](?!\./kit/)[^"']*/(solid[^/"']*\.js|(island|feed|stream|press|state|parts|events|request)\.js|kit\.css)["']|@import\s+(url\()?["']?(?!\./kit/)[^"')]*kit\.css'''
+files = ["crates/obeya/assets/*.js", "crates/obeya/assets/*.css", "crates/obeya/assets/*.html"]
+comment = "//"
+max = 0
+
+[[check]]
+id = "kit-own-fetch"
+rule = "R11"
+what = "v3 R11: no fetch in the served page modules, islands and render files among them; data comes through the kit's feed, stream and press"
+pattern = '\bfetch\s*\('
+files = ["crates/obeya/assets/*.js"]
+comment = "//"
+max = 0
+
+[[check]]
+id = "kit-raw-html"
+rule = "R11"
+what = "v3 R11: no innerHTML, outerHTML, insertAdjacentHTML or document.write in the served pages"
+pattern = '\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b'
+files = ["crates/obeya/assets/*.js", "crates/obeya/assets/*.html"]
+comment = "//"
+max = 3
+why = "3 at the move to v3, a ratchet. obeya-parts.render.js:111 (icon) sets trusted SVG constants written in the same file; obeya-parts.render.js:132 (md) and obeya-acts.render.js:427 (release notes) set the HTML of obeya-markdown.js, the one renderer, which escapes the source text. None takes text from a person or the tracker raw. It lowers when the icons become a sprite referenced with <use> (as the helper's face is) and the markdown renderer returns nodes or a Solid template instead of a string."
+
+[[check]]
+id = "vendor-unlisted"
+rule = "R11"
+what = "v3 R11: the served pages import nothing from a vendor folder except the kit's Solid, which the kit's MANIFEST names with its sha256; scripts/tehas.py check (the gate's release job) holds every file under vendor/tehas to vendor/tehas/MANIFEST and the kit's MANIFEST, nothing missing, changed or extra"
+pattern = '''(from|import)\s*\(?\s*["'](?!\./kit/vendor/solid\.js["'])[^"']*/?vendor/'''
+files = ["crates/obeya/assets/*.js", "crates/obeya/assets/*.html"]
+comment = "//"
+max = 0
+
+[[check]]
+id = "ts-strict"
+rule = "R12"
+what = "v3 R12: TypeScript strict is never switched off for the pages: test/tsc.mjs runs tsc 7 with --strict --checkJs over every served module, and the pages job fails on any error, so the strict error count is 0"
+pattern = '''["']?(strict|noImplicitAny|strictNullChecks|checkJs)["']?\s*:\s*false|["']--(strict|checkJs|noImplicitAny|strictNullChecks)["']\s*,\s*["']false["']|["']--no-?(strict|check-?js)'''
+files = ["crates/obeya/assets/test/tsc.mjs", "crates/obeya/assets/*.js"]
+max = 0
+
+[[check]]
+id = "ts-escape"
+rule = "R12"
+what = "v3 R12: no TypeScript escape hatch (@ts-ignore, @ts-nocheck, @ts-expect-error, any, {*}) in the pages, their types or their tests"
+pattern = '@ts-(ignore|nocheck|expect-error)|\{\s*\*\s*\}|[{:<|,(]\s*any\b(?=\s*(\[|[;,)>|}=]|$))'
+files = ["crates/obeya/assets/**/*.js", "crates/obeya/assets/**/*.mjs", "crates/obeya/assets/obeya-types.d.ts"]
+comment = "//"
+max = 80
+why = "80 at the move to v3, a ratchet, every one in the pages' tests (crates/obeya/assets/test/*.mjs): acts 22, models 18, routes 14, data 6, answers 6, news 5, events 3, bodies 3, text 1, parts 1, words 1. The served modules and obeya-types.d.ts have none (pages-untyped holds them at 0). The tests stand fakes in for the document, fetch and the page context P, and cast them with @type {any}; tsc does not check the tests today (test/tsc.mjs reads the served modules only). It lowers as the fakes take the types in obeya-types.d.ts (P, the island events, the feeds' data), and reaches 0 when tsc checks test/ too."
+
+[[check]]
+id = "rs-escape"
+rule = "R12"
+what = "v3 R12: no lint is switched off in Rust: clippy runs with -D warnings and nothing escapes it"
+pattern = '#!?\[allow\('
+files = ["crates/**/*.rs"]
+comment = "//"
+max = 12
+why = "12 at the move to v3, a ratchet. In the program, 6: clippy::too_many_arguments on turn.rs:628, web/api.rs:349, port/src/store.rs:42 and :128 and store/src/chats.rs:30 (a chat's naming and an attachment passed whole), and clippy::result_large_err on obeya/src/lib.rs:12. In tests, 6: unused_variables in web/file_calls/tests.rs (3, a fake that answers calls it never reads) and dead_code or too_many_arguments in tests/it/common.rs (2) and tests/it/stream_http.rs (1). It lowers as the long argument lists become a struct of their own (the chat's naming, the attachment), the large error is boxed, and the fakes drop what they never read."
+
+[[check]]
+id = "py-escape"
+rule = "R12"
+what = "v3 R12: no type check is switched off in the Python scripts (# type: ignore, typing's Any)"
+pattern = '#\s*type:\s*ignore|\btyping\.Any\b|from\s+typing\s+import\s+[^\n]*\bAny\b|[\[:,]\s*Any\b'
+files = ["scripts/*.py"]
+comment = "#"
+max = 0
+
+[[check]]
+id = "sh-escape"
+rule = "R12"
+what = "v3 R12: no shellcheck finding is switched off in the shell scripts"
+pattern = '#\s*shellcheck\s+disable'
+files = ["scripts/*.sh", "crates/**/*.sh"]
+max = 0
+
+[[check]]
+id = "model-pure"
+rule = "R13"
+what = "v3 R13: the islands' models read no DOM, network, clock or storage and import no Solid or tehas call; page-models-pure (R3) holds the same files and the pure helpers to a wider list"
+pattern = '''\b(document|window|localStorage)\b|\bfetch\s*\(|Date\.now|new Date\(\)|from\s*["'][^"']*(solid|@solidjs)[^"']*["']|\btehas\.'''
+files = ["crates/obeya/assets/*.model.js"]
+comment = "//"
+max = 0
+
 [[report]]
 id = "public-items"
 rule = "R5"
