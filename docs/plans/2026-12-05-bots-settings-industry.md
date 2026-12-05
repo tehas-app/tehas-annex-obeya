@@ -1,15 +1,18 @@
 # Bot settings: the Obeya-side draft of the tehas-industry proposal
 
 Date: 2026-12-05. This is the Obeya-side draft of what tehas-industry
-would do for the bot surface, part P2 of the bot surface plan
-("Bot surface: Obeya chats on Slack, Teams and the like", 2026-12-03).
+would do for the bot surface, part P2 of Obeya's bot surface plan
+("Bot surface: Obeya chats on Slack, Teams and the like", 2026-12-03;
+Obeya's own document, landing in its docs/plans/ with the
+programme's go). Every line this draft quotes from that plan is
+quoted here in full, so the draft reads on its own.
 The programme manager carries it into tehas-industry; it is not a pull
 request there yet. No code of Obeya's or of industry's changes here, and
 the bot surface's build steps wait on the programme's go. Where this
 draft speaks of what industry would do, it proposes: industry's own
 gate and its maintainers rule.
 
-The plan's P2, quoted:
+The plan's P2, quoted in full:
 
 > **P2. Industry, the settings.** `[obeya.bots]` table, fail closed;
 > `bots` written into Obeya's `config.json`; the shared keys in
@@ -33,6 +36,9 @@ label and its shared key, fail closed.
 3. Holding one shared key per enabled connector in industry's Secrets,
    as `INDUSTRY_OBEYA_KEY` is held, and giving it to Obeya through the
    serve's secrets directory.
+4. A new optional key in industry's `[obeya.limits]`,
+   `bot_messages_per_10_minutes`, passed through into Obeya's
+   `config.json` beside the other two limit numbers.
 
 And what is not asked: no platform knowledge in industry (no signature
 schemes, no card formats); no chat or link data in industry (the
@@ -51,7 +57,7 @@ label = "Slack"              # what the Connect page shows
 enabled = true               # optional, false by default
 ```
 
-The plan's line, quoted:
+The plan's line, quoted in full:
 
 > Industry writes it from a new `[obeya.bots.<name>]` settings table
 > (`url`, `label`, `enabled`; the shared keys in industry's Secrets, as
@@ -62,8 +68,11 @@ Field rules, following the `[obeya]` pattern (a malformed value is
 refused and stops the command before it touches a factory):
 
 - The table name is the connector's name: lowercase letters, digits
-  and hyphens. It is the key in Obeya's `config.json` and the name
-  inside the key file's name.
+  and hyphens. It is the key in Obeya's `config.json`, and, upper
+  cased with every hyphen turned into an underscore (industry's own
+  `env_suffix` rule, the one that gives a factory `ms-teams` the key
+  name `INDUSTRY_MCP_KEY_MS_TEAMS`), the middle of the key's name:
+  `ms-teams` gives `INDUSTRY_OBEYA_BOT_MS_TEAMS_KEY`.
 - `url`: an origin, http or https, with a host, no user info, no query
   and no fragment. Anything else is refused, as `[obeya] url` and the
   written `workshop.url` are refused today for what they are. Whether
@@ -81,18 +90,41 @@ refused and stops the command before it touches a factory):
   every call. A factory without `[workshop] obeya` has no bot either,
   so the table has no factory key and no per-factory override.
 
+The bot's rate limit rides along as one new optional key in
+`[obeya.limits]`, beside the two it already holds:
+`bot_messages_per_10_minutes`, above 0, with the default in Obeya's
+code, passed through into Obeya's `config.json` exactly as
+`messages_per_10_minutes` and `tokens_per_person_per_day` are today.
+That table refuses unknown keys too, so this key is part of the ask.
+
 ## What industry stores
 
 - The settings table: the settings repository, beside `[obeya]`.
 - The shared key, one per enabled connector: industry's Secrets, as
-  `INDUSTRY_OBEYA_KEY` is. Generated fresh by the first `industry
-  obeya create` that finds an enabled table without one. Never
+  `INDUSTRY_OBEYA_KEY` is. The key joins the list of keys industry's
+  settings step generates, beside Obeya's own key, the factories'
+  gateway keys and the workshop's keys. When `[obeya.bots.<name>]`
+  is enabled and the Secrets hold no value for the name yet, that
+  step writes a fresh key and names what it generated, never the
+  value. `industry obeya create` reads what the Secrets hold and
+  generates nothing itself; a missing key for an enabled connector
+  stops it by name, fail closed, as a malformed table does. Never
   printed, and never copied into the settings repository.
 - Nothing else about the bot. No chats, no link rows, no follow marks,
   no platform person ids: those are Obeya's stores and stay there. No
   platform tokens: the plan has decided the connector's platform token
   "the connector holds it in its own secrets file, not in the
   repository, not in industry yet".
+
+The connector's own copy of the key: industry sets up no connector,
+so the owner hands the key over once, by copy. The value sits in
+industry's Secrets, beside `INDUSTRY_OBEYA_KEY`, where the settings
+step wrote it; the owner copies it from there into the connector's
+secrets file, beside the platform token. Obeya reads its copy from
+the key file `industry obeya create` writes in the serve's secrets
+directory, and the connector reads its copy from that file. The two
+copies are one value: a mismatch answers 404, as the inbound route
+rule says.
 
 ## What industry writes, and how Obeya reads it
 
@@ -105,7 +137,7 @@ additive:
 | `bots.<name>.url` | `config.json` | origin, http or https, host only |
 | `bots.<name>.label` | `config.json` | the one-line Connect label |
 | `INDUSTRY_OBEYA_BOT_<NAME>_KEY` | a file in the `--secrets` directory, one per enabled connector | mode 600, or 640 and root's |
-| `obeya.limits.bot_messages_per_10_minutes` | `config.json`, beside the other two limit numbers | optional, above 0, default in the code |
+| `limits.bot_messages_per_10_minutes` | `config.json`, beside the other two limit numbers; it carries the value of the new optional `[obeya.limits]` key of the same name | optional, above 0, default in the code |
 
 Written for enabled connectors only; `enabled = false` means no table
 in `config.json` and no key file, as today's optional settings work.
@@ -118,15 +150,18 @@ connector is a 78 naming the file and never what is in it, the way
 environment only) and the gateway key file (mode 600, or 640 and
 root's) are refused today by name only.
 
-A `config.json` written before this feature has no `bots` table, and
-an Obeya that knows the table serves exactly as it does today without
-it. An older Obeya, which refuses unknown keys, would stop with 78 on
-a `bots` table it does not know. So the order matters, and it is the
-one Obeya took for `industry_version` at v1.0.0 (R9, expand, then
-contract): the Obeya release that accepts `bots` ships first and its
-release notes name that first tag; industry writes the table only for
-the Obeya release it pins (`[obeya.release] tag`) once that release
-accepts it. No Obeya is ever handed a table it cannot read.
+A `config.json` written before this feature has no `bots` table and
+no bot limits key, and an Obeya that knows them serves exactly as it
+does today without them. An older Obeya refuses unknown keys in every
+table, so it would stop with 78 on a `bots` table it does not know
+and, the same way, on a `bot_messages_per_10_minutes` key inside
+`limits`. The order matters for both, and it is the one Obeya took
+for `industry_version` at v1.0.0 (R9, expand, then contract): the
+Obeya release that accepts `bots` and that limits key ships first and
+its release notes name that first tag; industry writes the table and
+the key only for the Obeya release it pins (`[obeya.release] tag`)
+once that release accepts them. No Obeya is ever handed a table or a
+key it cannot read.
 
 ## What stays as it is: the reads through the API
 
@@ -134,6 +169,13 @@ The API is frozen after the v2.1 betas, and this proposal consumes it
 as it stands. The bot surface adds no industry read: every call a bot
 turn makes is a call the web pages make today, with Obeya's key and
 the person's session, unchanged.
+
+A bot message reaches a person only while they are signed in to
+Obeya: sessions live in memory only, they end after 12 idle hours,
+and a restart signs everyone out. Expect "sign in" lines from the
+bot; that is the safety, not a fault. Obeya never presses for a
+person who is signed out: a choice stays open until that person
+signs in and presses it themselves.
 
 | The bot needs | It uses, exactly as today |
 | --- | --- |
@@ -193,17 +235,21 @@ industry rather than the connector". It is not part of this draft.
 
 ## Open points, with what Obeya recommends
 
-- Where the shared key sits. Recommended: its own file in the serve's
-  secrets directory, one per enabled connector, as the gateway key
-  file is today, and not a value inside `config.json`. The mode and
+- Where the shared key sits: its own file in the serve's secrets
+  directory, one per enabled connector, as the gateway key file is
+  today, and never a value inside `config.json`. The mode and
   ownership check (600, or 640 and root's) already guards that
   directory, its error rules already name the file and not the value,
-  and `config.json` stays settings only, so no page path and no
+  and `config.json` stays settings only, so no page copy and no
   support copy can ever carry a key. The plan's line shows `key`
-  inside the written table; Obeya can read either shape, so industry
-  may keep the plan's shape if its Secrets delivery prefers it. What
-  may not change either way: the key is never on a page, in a log or
-  on a command line.
+  inside the written table; this draft asks industry to keep the key
+  in Secrets and hand it to Obeya as the key file, the one shape
+  Obeya reads. `config.json` widens only by the `bots` table and the
+  new limits key above, and that widening gets its own entry in
+  `docs/stability.md` when the Obeya part lands: OB-20 recorded that
+  unknown keys there stay refused, so every widening of the file is
+  named in it. What may not change: the key is never on a page, in a
+  log or on a command line.
 - The limits field, `bot_messages_per_10_minutes`, rides along here as
   an optional pass-through with a default in the code, so industry's
   gate touches these settings once. The delivery queue's own depth is
