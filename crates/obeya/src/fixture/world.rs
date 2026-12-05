@@ -10,6 +10,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use super::data::{
     ANSWER_SENT, ASK_OPTIONS, ASK_QUESTION, ASKED, BLUEPRINTED, BP_ANSWERS, Blueprint, Item, NEWS,
     NOTHING_WAITS, OWN_RUNS, PHASE, PHASED, REPLY_TAKEN, Rolling, STALE_AGO, STALE_REPLY,
+    STATE_APPROVE, STATE_ASK, STATE_BUILD, STATE_PLAN, STATE_QUEUE, STATE_REVIEW, STATE_STOP,
     SYNC_PASS, Sample, being_built, busy, refused_why,
 };
 use super::model::seed;
@@ -232,7 +233,7 @@ impl World {
         }
         if blueprint != Blueprint::Off {
             if let Some(i) = s.items.get_mut(&BLUEPRINTED) {
-                i.state = "ask".to_owned();
+                i.state = STATE_ASK.to_owned();
             }
             let mut a = Asked::default();
             if blueprint == Blueprint::Stale {
@@ -268,7 +269,7 @@ impl World {
                 && let Some(a) = s.asked.as_mut()
             {
                 a.pending = None;
-                a.turn_at = (state == "plan").then(|| self.now() / 1000);
+                a.turn_at = (state == STATE_PLAN).then(|| self.now() / 1000);
             }
             changed
         };
@@ -290,7 +291,10 @@ impl World {
         let refuse = |why: &str| Some(refused(409, why));
         {
             let mut s = self.lock();
-            let asks = s.items.get(&BLUEPRINTED).is_some_and(|i| i.state == "ask");
+            let asks = s
+                .items
+                .get(&BLUEPRINTED)
+                .is_some_and(|i| i.state == STATE_ASK);
             let a = s.asked.as_mut()?;
             if !asks {
                 return refuse(if kind == PressKind::Reply {
@@ -333,7 +337,7 @@ impl World {
             tokio::spawn(async move {
                 tokio::time::sleep(REPLY_TAKEN).await;
                 if world.lock().generation == g {
-                    world.set_state(BLUEPRINTED, "plan");
+                    world.set_state(BLUEPRINTED, STATE_PLAN);
                 }
             });
         }
@@ -424,7 +428,7 @@ impl World {
                 l.retain(|k| *k != n);
             }
             let how = industry_how(reason, of);
-            if state == "review" {
+            if state == STATE_REVIEW {
                 format!(
                     "#{n} is closed {how}. Its pull request #{} stays open.",
                     n + 30
@@ -593,7 +597,7 @@ pub struct FixtureIndustry(pub Arc<World>);
 /// A sample console of the work on ticket `n`, as a factory's agent writes
 /// it, read from `offset`, or its last part when none is asked.
 fn session_console(n: u64, state: &str, offset: Option<usize>) -> SentRun {
-    let what = if state == "plan" { "plan" } else { "work" };
+    let what = if state == STATE_PLAN { "plan" } else { "work" };
     let mut lines = vec![format!("{what}-{n}-1: started on #{n}")];
     let steps = [
         "reading the issue and its comments",
@@ -605,7 +609,7 @@ fn session_console(n: u64, state: &str, offset: Option<usize>) -> SentRun {
         "running the tests: 221 passed",
         "checking the page at three widths",
     ];
-    let end = if state == "plan" { 3 } else { steps.len() };
+    let end = if state == STATE_PLAN { 3 } else { steps.len() };
     for (i, s) in steps[..end].iter().enumerate() {
         lines.push(format!("[step {} of 11] {s}", i + 1));
     }
@@ -1037,7 +1041,7 @@ impl World {
         let offset = offset.and_then(|o| usize::try_from(o).ok());
         match self.state_of(n) {
             None => refused(404, decide::text::NO_SUCH_OPEN_TICKET),
-            Some(st) if st != "build" && st != "plan" => reply(200, &SentNoRun { run: () }),
+            Some(st) if st != STATE_BUILD && st != STATE_PLAN => reply(200, &SentNoRun { run: () }),
             Some(st) => reply(200, &session_console(n, &st, offset)),
         }
     }
@@ -1106,9 +1110,9 @@ impl World {
                 }
             }
             let next = match (kind, state.as_str()) {
-                (Some(PressKind::Retry), "stop") => Some("build"),
-                (Some(PressKind::Start), "approve") => Some("queue"),
-                (Some(PressKind::Answer), "ask") => Some("plan"),
+                (Some(PressKind::Retry), STATE_STOP) => Some(STATE_BUILD),
+                (Some(PressKind::Start), STATE_APPROVE) => Some(STATE_QUEUE),
+                (Some(PressKind::Answer), STATE_ASK) => Some(STATE_PLAN),
                 // A plan or a refine, as industry's queue takes them:
                 // only for a ticket not ready or in line, and not held.
                 (Some(PressKind::Plan | PressKind::Refine), _)
@@ -1116,7 +1120,7 @@ impl World {
                 {
                     return refused(409, HELD_REFUSED);
                 }
-                (Some(PressKind::Plan | PressKind::Refine), "queue" | "approve") => None,
+                (Some(PressKind::Plan | PressKind::Refine), STATE_QUEUE | STATE_APPROVE) => None,
                 (Some(PressKind::Plan | PressKind::Refine), now) => {
                     return refused(409, refused_why(now));
                 }
@@ -1281,7 +1285,7 @@ impl World {
                     n,
                     Item {
                         title: title.clone(),
-                        state: "queue".to_owned(),
+                        state: STATE_QUEUE.to_owned(),
                         epic: !subs.is_empty(),
                         parts: subs.clone(),
                         parent: epic,
@@ -1293,7 +1297,7 @@ impl World {
                     *k,
                     Item {
                         title: t.clone(),
-                        state: "queue".to_owned(),
+                        state: STATE_QUEUE.to_owned(),
                         epic: false,
                         parts: Vec::new(),
                         parent: Some(n),
