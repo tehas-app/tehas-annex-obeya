@@ -1,6 +1,7 @@
 // The top bar's model: counts per stage, the current release and the one
 // worked toward, and the pins. Pure.
-import { STAGES, isNext, minor, releasesSaid, segs, shipped } from "./obeya-text.js";
+import { STAGES, shipped } from "./obeya-stage-words.js";
+import { isNext, minor, releasesSaid, segs } from "./obeya-text.js";
 import { placeOf } from "./obeya-store.js";
 
 /** @param {import("./obeya-types").State} s */

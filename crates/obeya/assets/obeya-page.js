@@ -12,7 +12,8 @@ import { again, each, follow, land, live, peek, person, releases, tickets, view,
 import { factory, pinOf, viewOf } from "./obeya-answers.js";
 import { ask, onPage, onSignIn } from "./obeya-routes.js";
 import { CHAT_ID, at, baseOf, href, order } from "./obeya-route.js";
-import { chatTitle, isWizard, repoName } from "./obeya-text.js";
+import { chatTitle, isWizard } from "./obeya-chat-words.js";
+import { repoName } from "./obeya-text.js";
 import { KEPT, usePage } from "./obeya-page.state.js";
 import { LIVE, islandEvent } from "./obeya-events.js";
 import "./obeya-topbar.js";

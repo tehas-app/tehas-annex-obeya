@@ -1,5 +1,6 @@
 // The anchored band's model. Pure.
-import { STAGES, segs, stageKey } from "./obeya-text.js";
+import { STAGES, stageKey } from "./obeya-stage-words.js";
+import { segs } from "./obeya-text.js";
 import { inRelease } from "./obeya-mega.model.js";
 
 /** @param {import("./obeya-store.js").State} s */

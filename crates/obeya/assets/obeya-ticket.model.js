@@ -2,7 +2,10 @@
 // or the chat's draft before it is filed. Text comes rendered by the one
 // Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { PULLS_UNREAD, ago, closed as closedEntry, closedOf, closedStages, fileLabel, frozenAs, inReview, isEpic, isProblem, isWizard, minor, opened, shapedWith, shipped, stageName, ticketPresses, tryIt, words } from "./obeya-text.js";
+import { frozenAs, inReview, shipped, stageName, words } from "./obeya-stage-words.js";
+import { closed as closedEntry, closedOf, closedStages, opened } from "./obeya-close-words.js";
+import { isEpic, isWizard } from "./obeya-chat-words.js";
+import { PULLS_UNREAD, ago, fileLabel, isProblem, minor, shapedWith, ticketPresses, tryIt } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { TicketModel } from "./obeya-types" */

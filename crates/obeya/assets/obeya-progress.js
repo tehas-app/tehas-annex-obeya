@@ -1,6 +1,6 @@
 // A ticket's stages, as the chat and the ticket view draw them
 // (obeya-parts.render.js). Pure.
-import { CHANGE } from "./obeya-text.js";
+import { CHANGE } from "./obeya-stage-words.js";
 /** @import { TicketView } from "./obeya-types" */
 
 const KEYS = ["idea", "line", "plan", "prod", "review", "ship"];

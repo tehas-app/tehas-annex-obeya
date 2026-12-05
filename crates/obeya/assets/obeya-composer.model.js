@@ -1,6 +1,8 @@
 // The message box's model: what it asks for, and what autocomplete offers.
 // Another person's chat is never offered: only the person's own are here.
-import { aboutTicket, chatTitle, isWizard, source, words, working } from "./obeya-text.js";
+import { words, working } from "./obeya-stage-words.js";
+import { aboutTicket, chatTitle, isWizard } from "./obeya-chat-words.js";
+import { source } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 /** @param {import("./obeya-store.js").State} s */

@@ -1,7 +1,7 @@
 // Draws the top bar's three buttons; each opens its mega menu.
 import { html } from "./kit/vendor/solid.js";
 import { ICON, icon, Mini, useModel, viewOn } from "./obeya-parts.render.js";
-import { STAGES } from "./obeya-text.js";
+import { STAGES } from "./obeya-stage-words.js";
 import { model } from "./obeya-topbar.model.js";
 
 export const mount = viewOn((props, ctx) => {

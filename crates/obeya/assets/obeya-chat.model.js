@@ -1,7 +1,10 @@
 // The chat's model: its header, the ticket's progress and each line as it
 // is drawn, Markdown already rendered (escaped) by the one renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { CHANGE, DOWN, PULLS_UNREAD, aboutTicket, closeReasons, closedOf, closedStages, closing, fileLabel, frozenAs, inReview, isCurrent, isEpic, isNext, isProblem, isWizard, minor, ms, planOf, shapedWith, shipped, textFrozen, ticketPresses, tryIt, working } from "./obeya-text.js";
+import { CHANGE, frozenAs, inReview, shipped, textFrozen, working } from "./obeya-stage-words.js";
+import { closeReasons, closedOf, closedStages } from "./obeya-close-words.js";
+import { aboutTicket, isEpic, isWizard } from "./obeya-chat-words.js";
+import { DOWN, PULLS_UNREAD, closing, fileLabel, isCurrent, isNext, isProblem, minor, ms, planOf, shapedWith, ticketPresses, tryIt } from "./obeya-text.js";
 import { placeOf, places, refs, ticketOf } from "./obeya-store.js";
 import { stages } from "./obeya-progress.js";
 /** @import { ChatModel, LineView, Local, State, TicketView } from "./obeya-types" */

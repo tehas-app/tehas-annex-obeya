@@ -2,7 +2,7 @@
 // The path names the chat, the query what is open over it. The served page
 // has its routes under /f/<factory>; the prototype, a static file, carries
 // the same route after "#". Pure: no window, no clock.
-import { STAGES } from "./obeya-text.js";
+import { STAGES } from "./obeya-stage-words.js";
 
 /** @typedef {{ cid?: string, n?: number }} ChatRef */
 /** @typedef {{ kind: string, stage?: string, release?: string, in?: string, sort?: string, dir?: string, filter?: string }} ListRoute */

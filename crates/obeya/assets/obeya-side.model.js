@@ -1,6 +1,8 @@
 // The side's model: seven rows a list, "View all" for the rest. A reminder
 // is only for a chat not in view. Pure.
-import { chatKind, chatState, chatTitle, isEpic, isWizard, short, words } from "./obeya-text.js";
+import { words } from "./obeya-stage-words.js";
+import { chatKind, chatState, chatTitle, isEpic, isWizard } from "./obeya-chat-words.js";
+import { short } from "./obeya-text.js";
 import { ticketOf } from "./obeya-store.js";
 
 export const SHOWN = 7;

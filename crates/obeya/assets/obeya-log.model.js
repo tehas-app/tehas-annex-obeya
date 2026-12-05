@@ -2,7 +2,10 @@
 // state and opener, its text, then its comments in order, rendered by the
 // one Markdown renderer. Pure.
 import { render } from "./obeya-markdown.js";
-import { ago, closeWordsOf, closed as closedEntry, closedOf, isWizard, opened, shipped, stageName, tryIt, words } from "./obeya-text.js";
+import { shipped, stageName, words } from "./obeya-stage-words.js";
+import { closeWordsOf, closed as closedEntry, closedOf, opened } from "./obeya-close-words.js";
+import { isWizard } from "./obeya-chat-words.js";
+import { ago, tryIt } from "./obeya-text.js";
 import { refs, ticketOf } from "./obeya-store.js";
 import { chatAt } from "./obeya-route.js";
 /** @import { Entry, LogComment, LogHead, LogModel } from "./obeya-types" */

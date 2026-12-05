@@ -1,6 +1,8 @@
 // The list's model: what a "View all" lists, sorted and filtered by its
 // address (obeya-types.d.ts, ListSpec). Pure.
-import { DOWN, PLACES_UNREAD, SEARCH_UNREAD, STAGES, releasesSaid, ago, chatKind, chatState, chatTitle, stageKey, stageName, stageNameOf, words } from "./obeya-text.js";
+import { STAGES, stageKey, stageName, stageNameOf, words } from "./obeya-stage-words.js";
+import { chatKind, chatState, chatTitle } from "./obeya-chat-words.js";
+import { DOWN, PLACES_UNREAD, SEARCH_UNREAD, ago, releasesSaid } from "./obeya-text.js";
 import { leftOutOf, ticketOf } from "./obeya-store.js";
 import { mark, releaseTitle, whoOf } from "./obeya-search.model.js";
 import { listed, needs } from "./obeya-side.model.js";

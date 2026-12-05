@@ -1,6 +1,8 @@
 // Search's model: the person's own chats, then the tickets that match, exact
 // ones first, those meaning the same "related". Pure.
-import { chatKind, short, stageKey, words } from "./obeya-text.js";
+import { stageKey, words } from "./obeya-stage-words.js";
+import { chatKind } from "./obeya-chat-words.js";
+import { short } from "./obeya-text.js";
 import { placeOf, ticketOf } from "./obeya-store.js";
 /** @import { Related, State } from "./obeya-types" */
 
