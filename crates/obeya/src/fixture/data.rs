@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::sent::{Plugins, StateOf};
+use super::sent::{Plugins, STAGES, StateOf};
 use obeya_core::answers::Hint;
 use obeya_core::decide;
 use obeya_core::decide::state::Kind;
@@ -42,48 +42,68 @@ pub(super) const SEEDED_427: &str = "#427 is being built: writing the code, at s
 /// is in the releases basis.
 pub(super) const SYNC_PASS: [Hint; 3] = [Hint::Queue, Hint::Tickets, Hint::Releases];
 
+/// The state words a sample speaks, each spelled once here (R1, #457): the
+/// tables below, `kind_of`, `busy` and `refused_why`, the board reads in
+/// `state.rs`, the model's answers in `model.rs` and the seed and the
+/// presses in `world.rs` all name these, and none of them holds a spelling
+/// of its own. The three words a stage already says, `plan`, `review` and
+/// `ship`, are named from the stage table in `sent.rs`, the words the
+/// fixture sends, so a sample's state and the stage a board shows cannot
+/// drift apart. The other five words belong to the sample alone. The names
+/// keep the STATE prefix to say what kind of word they are: `plan` is also
+/// a press word, and the press words live with their own owner in the
+/// port's asks module.
+pub(super) const STATE_QUEUE: &str = "queue";
+pub(super) const STATE_BUILD: &str = "build";
+pub(super) const STATE_APPROVE: &str = "approve";
+pub(super) const STATE_ASK: &str = "ask";
+pub(super) const STATE_STOP: &str = "stop";
+pub(super) const STATE_PLAN: &str = STAGES[2].0;
+pub(super) const STATE_REVIEW: &str = STAGES[4].0;
+pub(super) const STATE_SHIP: &str = STAGES[5].0;
+
 /// The prototype's sample news: when, which ticket, its state then.
 pub(super) const NEWS: [(u64, u64, &str); 5] = [
-    (8000, 427, "review"),
-    (16000, 429, "build"),
-    (26000, 424, "ship"),
-    (36000, 440, "review"),
-    (48000, 427, "ship"),
+    (8000, 427, STATE_REVIEW),
+    (16000, 429, STATE_BUILD),
+    (26000, 424, STATE_SHIP),
+    (36000, 440, STATE_REVIEW),
+    (48000, 427, STATE_SHIP),
 ];
 
 pub(super) const TICKETS: [(u64, &str, &str); 32] = [
-    (406, "Copy keeps the line breaks", "ship"),
-    (407, "Newer browser for the checks", "ship"),
-    (409, "Wizard reads the repository's labels", "ship"),
-    (410, "Scope question in the first step", "ship"),
-    (411, "Draft shows what is out of scope", "ship"),
-    (427, "Wizard keeps answers across a reload", "build"),
-    (428, "Copy for the scope step", "queue"),
-    (429, "Wizard test for a private repository", "plan"),
-    (416, "Count requests per window", "ship"),
-    (418, "Decide what a limit counts", "ask"),
-    (419, "429 answer with Retry-After", "queue"),
-    (420, "Limit shown on the ticket page", "queue"),
-    (422, "Tokens for the dark set", "ship"),
-    (423, "Mode button remembers the choice", "ship"),
-    (424, "Charts read in dark", "review"),
-    (431, "Index ticket titles and bodies", "stop"),
-    (432, "Search box in the top bar", "queue"),
-    (437, "Collect the week's merged work", "queue"),
-    (440, "Footer overlaps the chat on phones", "build"),
-    (425, "Remove the old wizard route", "approve"),
-    (435, "Theme switch keeps scroll place", "review"),
-    (443, "Ticket page shows who asked", "queue"),
-    (444, "Friendlier empty states", "queue"),
-    (445, "Release notes from merged work", "queue"),
-    (446, "Keyboard shortcuts in the chat", "queue"),
-    (450, "Export tickets to a spreadsheet", "queue"),
-    (451, "Weekly summary in the chat", "queue"),
-    (452, "Notify when a ticket is finished", "queue"),
-    (453, "Sign in with an email link", "queue"),
-    (455, "Undo for a sent message", "queue"),
-    (456, "Show who else is viewing a ticket", "queue"),
-    (457, "Faster first load of the console", "queue"),
+    (406, "Copy keeps the line breaks", STATE_SHIP),
+    (407, "Newer browser for the checks", STATE_SHIP),
+    (409, "Wizard reads the repository's labels", STATE_SHIP),
+    (410, "Scope question in the first step", STATE_SHIP),
+    (411, "Draft shows what is out of scope", STATE_SHIP),
+    (427, "Wizard keeps answers across a reload", STATE_BUILD),
+    (428, "Copy for the scope step", STATE_QUEUE),
+    (429, "Wizard test for a private repository", STATE_PLAN),
+    (416, "Count requests per window", STATE_SHIP),
+    (418, "Decide what a limit counts", STATE_ASK),
+    (419, "429 answer with Retry-After", STATE_QUEUE),
+    (420, "Limit shown on the ticket page", STATE_QUEUE),
+    (422, "Tokens for the dark set", STATE_SHIP),
+    (423, "Mode button remembers the choice", STATE_SHIP),
+    (424, "Charts read in dark", STATE_REVIEW),
+    (431, "Index ticket titles and bodies", STATE_STOP),
+    (432, "Search box in the top bar", STATE_QUEUE),
+    (437, "Collect the week's merged work", STATE_QUEUE),
+    (440, "Footer overlaps the chat on phones", STATE_BUILD),
+    (425, "Remove the old wizard route", STATE_APPROVE),
+    (435, "Theme switch keeps scroll place", STATE_REVIEW),
+    (443, "Ticket page shows who asked", STATE_QUEUE),
+    (444, "Friendlier empty states", STATE_QUEUE),
+    (445, "Release notes from merged work", STATE_QUEUE),
+    (446, "Keyboard shortcuts in the chat", STATE_QUEUE),
+    (450, "Export tickets to a spreadsheet", STATE_QUEUE),
+    (451, "Weekly summary in the chat", STATE_QUEUE),
+    (452, "Notify when a ticket is finished", STATE_QUEUE),
+    (453, "Sign in with an email link", STATE_QUEUE),
+    (455, "Undo for a sent message", STATE_QUEUE),
+    (456, "Show who else is viewing a ticket", STATE_QUEUE),
+    (457, "Faster first load of the console", STATE_QUEUE),
 ];
 
 pub(super) const EPICS: [(usize, u64, &str, &[u64]); 9] = [
@@ -138,13 +158,13 @@ pub(super) const PHASED: u64 = 457;
 pub(super) fn kind_of(state: &str) -> Kind {
     match state {
         PHASE => Kind::Phase,
-        "plan" => Kind::Planning,
-        "build" => Kind::Running,
-        "review" => Kind::InReview,
-        "stop" => Kind::NeedsPerson,
-        "ship" => Kind::Done,
-        "ask" => Kind::Question,
-        "approve" => Kind::NotReady,
+        STATE_PLAN => Kind::Planning,
+        STATE_BUILD => Kind::Running,
+        STATE_REVIEW => Kind::InReview,
+        STATE_STOP => Kind::NeedsPerson,
+        STATE_SHIP => Kind::Done,
+        STATE_ASK => Kind::Question,
+        STATE_APPROVE => Kind::NotReady,
         _ => Kind::Queued,
     }
 }
@@ -270,7 +290,7 @@ pub(super) fn state_of(kind: &Kind) -> StateOf {
 /// planning, building, or in the plugin's phase (D32). The prototype's
 /// `isFrozen`.
 pub(super) fn busy(state: &str) -> bool {
-    matches!(state, "plan" | "build" | PHASE)
+    matches!(state, STATE_PLAN | STATE_BUILD | PHASE)
 }
 
 /// Why industry's `/change` refuses a ticket by its own state, in its
@@ -313,9 +333,9 @@ pub(super) struct Item {
 /// state `now`, in its words.
 pub(super) fn refused_why(now: &str) -> &'static str {
     match now {
-        "ask" => "A question waits for an answer first.",
-        "stop" => "It stopped. Try it again first.",
-        "review" => "Its pull request waits for a merge.",
+        STATE_ASK => "A question waits for an answer first.",
+        STATE_STOP => "It stopped. Try it again first.",
+        STATE_REVIEW => "Its pull request waits for a merge.",
         _ => "This ticket is done.",
     }
 }

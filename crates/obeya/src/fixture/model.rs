@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use super::data::{AGREED, CARD, SEEDED_427, asks, obeya_kind, short_title};
+use super::data::{AGREED, CARD, SEEDED_427, STATE_SHIP, asks, obeya_kind, short_title};
 use super::sent::SHAPED_SAID;
 use super::world::World;
 use super::{FACTORY, LOGIN};
@@ -649,11 +649,11 @@ impl FixtureModel {
         if !parts.is_empty() {
             let finished = parts
                 .iter()
-                .filter(|p| w.state_of(**p).as_deref() == Some("ship"))
+                .filter(|p| w.state_of(**p).as_deref() == Some(STATE_SHIP))
                 .count();
             let left: Vec<String> = parts
                 .iter()
-                .filter(|p| w.state_of(**p).as_deref() != Some("ship"))
+                .filter(|p| w.state_of(**p).as_deref() != Some(STATE_SHIP))
                 .map(|p| {
                     let kind = obeya_kind(&w.state_of(*p).unwrap_or_default());
                     format!(
