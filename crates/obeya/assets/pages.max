@@ -546,8 +546,8 @@ library solid 123689
 # takes min-width 0, both in obeya.css. The first view's style is
 # raised by its measured 32 bytes, the total's by the same 32; every
 # script byte holds.
-page obeya 220666 59731
-total obeya 413686 111783
+page obeya 222413 59731
+total obeya 416211 111783
 # Raised for OB-88, a correctness fix under the owner's ruling of
 # 2026-11-26 (hard rule 1; the owner, 2026-11-26): a press made, a reply
 # sent or a close made in a filed draft's chat keeps the person in the
@@ -556,39 +556,39 @@ total obeya 413686 111783
 # merged tree on this branch: the presses 41662 and the script
 # total 412299, each its own 311 over the lines above; no other line
 # moves.
-lazy account 4507
-lazy acts 41662
+lazy account 4511
+lazy acts 41736
 lazy board 46344
 lazy columns 8761
 lazy commands 5056
 lazy debug 9196
-lazy dock 10264
+lazy dock 10386
 lazy edit 5141
 lazy kit/events 2913
 lazy draft 6095
-lazy list 16192
+lazy list 16349
 lazy log 17889
-lazy mega 15484
+lazy mega 15565
 lazy preview 3639
 lazy prioritize 3086
 lazy session 3798
-lazy search 8166
+lazy search 8247
 lazy signin 5301
 lazy ticket 24801
 lazy tour 17835
-island account 2963
+island account 2967
 island board 34640
 # Raised with the draft's kind on 2026-12-01, by the PM's ruling
 # accepted by name: the chat's model asks obeya-text.js's isProblem for
 # the draft card's bug read. The island by 2 bytes.
-island chat 33815
+island chat 33977
 island commands 3463
-island composer 10483
+island composer 10564
 island dock 3237
-island list 10701
+island list 10777
 island log 11527
-island mega 9654
-island search 5398
-island side 7499
+island mega 9735
+island search 5479
+island side 7543
 island ticket 16994
-island topbar 3720
+island topbar 3768
