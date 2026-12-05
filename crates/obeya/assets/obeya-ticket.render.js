@@ -5,7 +5,8 @@ import { view } from "./obeya-data.render.js";
 import { viewOf } from "./obeya-answers.js";
 import { debugPress, epicId, foot, frozen, head, icon, line, md, num, part as memo, press, pressing, skeleton, useModel, viewOn } from "./obeya-parts.render.js";
 import { PRIO } from "./obeya-prioritize.js";
-import { DOWN, asks, closing, isWizard } from "./obeya-text.js";
+import { isWizard } from "./obeya-chat-words.js";
+import { DOWN, asks, closing } from "./obeya-text.js";
 import { model } from "./obeya-ticket.model.js";
 import { FIRST, fitRow, ofKinds, rest } from "./obeya-fit.js";
 /** @import { ProgressPart, TicketAct, TicketModel, TicketShown } from "./obeya-types" */
