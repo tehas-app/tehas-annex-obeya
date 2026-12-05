@@ -120,9 +120,10 @@ Everything about the room that is not drawing stays in Obeya.
   Obeya's decision, made from industry's answers about the two
   repositories' access (#455, point 5).
 
-What Obeya gives up is drawing. Once #474 lands, Obeya serves no room
-page: the shell draws the room from the declared surface, and the old
-addresses read as gone with the epic's part 5 (#476).
+What Obeya gives up is drawing. Once #474 lands and the two halves
+are proven together in the shell, the shell draws the room from the
+declared surface. Obeya's own room page and its stream retire only
+with the epic's part 5 (#476), when the old addresses read as gone.
 
 ## What the industry's shell must draw and declare (the proposal)
 
