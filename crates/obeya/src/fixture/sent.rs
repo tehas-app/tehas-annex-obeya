@@ -953,7 +953,7 @@ pub(super) fn rule(
 /// The six stages of a ticket's progress, their words and their names. The
 /// one spelling of these words: the sample's state words that share a word
 /// with a stage are named from this table (R1, #457).
-pub(super) const STAGES: [(&'static str, &'static str); 6] = [
+pub(super) const STAGES: [(&str, &str); 6] = [
     ("idea", "Idea"),
     ("line", "In line"),
     ("plan", "Blueprint"),
