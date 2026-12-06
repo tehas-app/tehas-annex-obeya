@@ -1,5 +1,6 @@
 {
   "name": "tehas-obeya-oracle",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "description": "Runs the prototype's scenarios headless: the oracle the built Obeya is checked against.",
