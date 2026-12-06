@@ -173,5 +173,5 @@ R-T1 at kickoff, at the rc mark, ahead of the press. R-T2 has landed
 on `v2.1`, and v2.1.0-rc.1 is already cut. The programme manager
 pressed (R-T4), on the owner's acceptance. R-T3 waits for the 2.0
 base cut and lands before the finals. R-T5 verifies the press. R-T6
-rebakes the branches. R-T7 tidies the neighbours. R-T8 stays blocked
+rebases the branches. R-T7 tidies the neighbours. R-T8 stays blocked
 on pm7.
