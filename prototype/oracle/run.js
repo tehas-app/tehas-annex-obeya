@@ -1,13 +1,12 @@
-// The oracle: runs the scenarios in scenarios.js through a driver.
-//
-// By default the driver is driver-prototype.js: the prototype,
-// ../index.html, in jsdom. With --built, the program is built and started in
-// fixture mode on a free port (serve-built.js), and driver-built.js runs the
-// same scenarios against it. With OBEYA_BASE_URL set, driver-built.js runs
-// them against a fixture already serving at that address.
+// The oracle: runs the scenarios in scenarios.js through the prototype
+// driver, driver-prototype.js: the prototype, ../index.html, in jsdom.
+// The pages the built Obeya served were ripped out for the 2.0 alpha line:
+// the shell that shows the work is industry's, and the oracle on the built
+// pages went with them (issue 476 carries the stream's retirement that
+// still waits). The prototype is the design the built line must answer to.
 // Each scenario gets a fresh page; any page error fails it.
 //
-// Run: npm install && npm test (from this folder), and npm run test:built.
+// Run: npm install && npm test (from this folder).
 // `npm test -- board` runs only the scenarios whose name holds "board".
 // Exits 1 on any failure.
 
@@ -15,17 +14,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { scenarios } from "./scenarios.js";
 
 const args = process.argv.slice(2);
-if (args.includes("--built") && !process.env.OBEYA_BASE_URL) {
-  const { startFixture } = await import("./serve-built.js");
-  process.env.OBEYA_BASE_URL = await startFixture();
-}
-const driver = process.env.OBEYA_BASE_URL ? await import("./driver-built.js") : await import("./driver-prototype.js");
-console.log("The oracle on the " + driver.name + (process.env.OBEYA_BASE_URL ? " at " + process.env.OBEYA_BASE_URL : "") + "\n");
+const driver = await import("./driver-prototype.js");
+console.log("The oracle on the " + driver.name + "\n");
 
-const only = args.find((a) => a !== "--built") || "";
-const built = !!process.env.OBEYA_BASE_URL;
+const only = args.find((a) => !a.startsWith("--")) || "";
 const chosen = scenarios.filter((s) => s.name.includes(only));
-let failed = 0, notBuilt = 0;
+let failed = 0;
 /** @typedef {{ name: string, fails: string[], counted: boolean }} Run */
 /** The scenario each step belongs to, carried by the async context it was started in. @type {AsyncLocalStorage<Run>} */
 const running = new AsyncLocalStorage();
@@ -44,8 +38,6 @@ process.on("unhandledRejection", (e) => {
   console.log("FAIL " + (r ? r.name + ", after it was counted" : "outside any scenario") + "\n       " + why);
 });
 for (const s of chosen) {
-  // A design shown in the prototype only: said, not run, on the built Obeya.
-  if (built && s.built === false) { notBuilt++; console.log("not built  " + s.name + " (designed in the prototype only)"); continue; }
   /** @type {Run} */
   const mine = { name: s.name, fails: [], counted: false };
   const check = (what, ok) => { if (!ok) mine.fails.push(what); };
@@ -68,6 +60,5 @@ for (const s of chosen) {
   failed += mine.fails.length ? 1 : 0;
   console.log((mine.fails.length ? "FAIL " : "ok   ") + s.name + (mine.fails.length ? "\n       " + mine.fails.join("\n       ") : ""));
 }
-const ran = chosen.length - notBuilt, rest = notBuilt ? "; " + notBuilt + " designed in the prototype only, not built" : "";
-console.log((failed ? "\n" + failed + " of " + ran + " scenarios failed" : "\nall " + ran + " scenarios pass") + rest);
+console.log(failed ? "\n" + failed + " of " + chosen.length + " scenarios failed" : "\nall " + chosen.length + " scenarios pass");
 process.exit(failed ? 1 : 0);

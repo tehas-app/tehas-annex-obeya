@@ -1,39 +1,10 @@
-//! The one file-kind table pins the answers of its three readers: the
-//! kinds `build.rs` serves page assets as, the kinds live mode serves an
-//! added script or style as, and the kinds an upload is kept as. Every
-//! answer here is, byte for byte, what the reader answered before the
-//! table gathered the three maps into one (OB-7C). None of these tests
-//! may change with the table: they are the behaviour the lane kept.
+//! The one file-kind table pins the answers of its reader: the kinds an
+//! upload is kept as. Every answer here is, byte for byte, what the reader
+//! answered before the table gathered the maps into one (OB-7C). None of
+//! these tests may change with the table: they are the behaviour kept.
+//! The page and live readers went with the pages.
 
-use obeya::kinds::{live_kind, page_kind, upload_kind};
-
-#[test]
-fn the_page_assets_answer_as_build_rs_answered() {
-    assert_eq!(page_kind("js"), Some("text/javascript; charset=utf-8"));
-    assert_eq!(page_kind("mjs"), Some("text/javascript; charset=utf-8"));
-    assert_eq!(page_kind("css"), Some("text/css; charset=utf-8"));
-    assert_eq!(page_kind("html"), Some("text/html; charset=utf-8"));
-    assert_eq!(page_kind("svg"), Some("image/svg+xml"));
-    assert_eq!(page_kind("woff2"), Some("font/woff2"));
-    assert_eq!(page_kind("txt"), Some("text/plain; charset=utf-8"));
-    assert_eq!(page_kind("png"), Some("image/png"));
-    assert_eq!(page_kind("json"), Some("application/json"));
-    assert_eq!(page_kind("jpg"), None);
-    assert_eq!(page_kind("md"), None);
-    assert_eq!(page_kind("JS"), None);
-    assert_eq!(page_kind(""), None);
-}
-
-#[test]
-fn the_live_reads_answer_as_assets_rs_answered() {
-    assert_eq!(live_kind("js"), Some("text/javascript; charset=utf-8"));
-    assert_eq!(live_kind("css"), Some("text/css; charset=utf-8"));
-    assert_eq!(live_kind("html"), None);
-    assert_eq!(live_kind("mjs"), None);
-    assert_eq!(live_kind("png"), None);
-    assert_eq!(live_kind("txt"), None);
-    assert_eq!(live_kind(""), None);
-}
+use obeya::kinds::{JSON, KINDS, STREAM, TXT, upload_kind};
 
 #[test]
 fn the_uploads_answer_as_web_api_rs_answered() {
@@ -59,21 +30,22 @@ fn the_uploads_answer_as_web_api_rs_answered() {
 }
 
 #[test]
-fn no_row_shadows_another_under_one_reader() {
-    // The readers take the first row that matches, so one extension may
-    // answer once per reader only.
-    for k in obeya::kinds::KINDS {
-        for other in obeya::kinds::KINDS {
-            if std::ptr::eq(k, other) || k.ext != other.ext {
+fn the_server_answers_say_their_kinds() {
+    assert_eq!(JSON, "application/json");
+    assert_eq!(STREAM, "text/event-stream");
+    assert_eq!(TXT, "text/plain; charset=utf-8");
+}
+
+#[test]
+fn no_row_shadows_another() {
+    // The reader takes the first row that matches, so one extension may
+    // answer once only.
+    for k in KINDS {
+        for other in KINDS {
+            if std::ptr::eq(k, other) {
                 continue;
             }
-            for flag in [
-                k.page && other.page,
-                k.live && other.live,
-                k.upload && other.upload,
-            ] {
-                assert!(!flag, "{} answers twice under one reader", k.ext);
-            }
+            assert!(k.ext != other.ext, "{} answers twice", k.ext);
         }
     }
 }

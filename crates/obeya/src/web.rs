@@ -1,5 +1,8 @@
-//! The HTTP side: the page shell, its files, the page API, the live stream
-//! and the bridge fragment (spec sections 3 to 6). No framework: hyper 1
+//! The HTTP side: the API, the live stream and the bridge fragment (spec
+//! sections 3 to 6). Obeya serves no pages of its own: the shell that
+//! shows them to a person is industry's, and the rip-out of Obeya's own
+//! pages is the 2.0 alpha line (issue 476 carries the stream's retirement
+//! that still waits). No framework: hyper 1
 //! with one task per connection, and [`App::handle`] public so tests call
 //! it without a socket.
 
@@ -27,7 +30,6 @@ use tokio::sync::mpsc;
 
 use obeya_core::plain::SIGN_IN;
 
-use crate::assets;
 use crate::config::Config;
 use crate::live::{Event, Hub, News};
 use crate::session::{Sessions, Standing};
@@ -53,13 +55,13 @@ use obeya_port::{Fut, Secret};
 pub type Out = BoxBody<Bytes, Infallible>;
 
 /// A response as served: a live stream's body ends when the stop comes,
-/// since a page's stream never ends by itself; any other is as it was.
+/// since a stream never ends by itself; any other is as it was.
 struct Cut {
     body: Out,
     stop: Option<Fut<'static, ()>>,
 }
 
-/// Whether `r` is a live stream: only the page API's `live` route answers
+/// Whether `r` is a live stream: only the API's `live` route answers
 /// one, to a signed-in person with standing on the factory.
 fn streams(r: &Response<Out>) -> bool {
     r.headers()
@@ -697,11 +699,7 @@ fn sign_in() -> Response<Out> {
 }
 
 fn not_found() -> Response<Out> {
-    reply(
-        StatusCode::NOT_FOUND,
-        crate::kinds::page_kind("txt").expect("the page txt row went from the kind table"),
-        "Not found.\n",
-    )
+    reply(StatusCode::NOT_FOUND, crate::kinds::TXT, "Not found.\n")
 }
 
 /// An upload's body, read frame by frame within `max` and within its
@@ -1108,30 +1106,13 @@ impl App {
         // own cap: the fixture's reset here, and the page API in
         // `api::route` after the person and standing have answered (audit
         // F3), to the cap of its route (`api::body_max`).
+        // The pages that Obeya served at /f/<factory> were ripped out for
+        // the 2.0 alpha line: the shell that shows them is industry's.
+        // Legacy naming the issue that removes the rest: 476 retires the
+        // live stream; until then the `live` route stays. No page route,
+        // no page files and no shell stand in their place.
         let r = match (&method, s.as_slice()) {
-            (&Method::GET, ["health"]) => {
-                let kind = crate::kinds::page_kind("txt")
-                    .expect("the page txt row went from the kind table");
-                reply(StatusCode::OK, kind, "ok")
-            }
-            (&Method::GET, ["f", f]) if self.config.factories.contains_key(*f) => {
-                let kind = crate::kinds::page_kind("txt")
-                    .expect("the page txt row went from the kind table");
-                let mut r = reply(StatusCode::PERMANENT_REDIRECT, kind, "");
-                if let Ok(v) = HeaderValue::from_str(&decide::refs::page_base(f)) {
-                    r.headers_mut().insert(header::LOCATION, v);
-                }
-                r
-            }
-            (&Method::GET, ["f", f, ""]) => self.page(f, true, &headers).await,
-            (&Method::GET, ["f", f, "c", cid]) => {
-                self.page(f, decide::refs::is_chat_id(cid), &headers).await
-            }
-            (&Method::GET, ["f", f, "t", n]) => {
-                self.page(f, decide::refs::ticket_number(n).is_some(), &headers)
-                    .await
-            }
-            (&Method::GET, ["assets", rest @ ..]) => return asset(&rest.join("/"), &headers),
+            (&Method::GET, ["health"]) => reply(StatusCode::OK, crate::kinds::TXT, "ok"),
             (&Method::GET, ["bridge", file]) => self.bridge(file, &headers),
             (&Method::POST, ["fixture", "reset"]) if self.fixture.is_some() => {
                 let raw = match self
@@ -1227,51 +1208,6 @@ impl App {
                 ))
             }
         }
-    }
-
-    /// A factory's page. It holds no data until the person signs in; once
-    /// they have, it is served only to a person industry says may read the
-    /// factory (fail closed: an answer that cannot be had serves no page).
-    async fn page(
-        self: &Arc<Self>,
-        factory: &str,
-        well_formed: bool,
-        headers: &HeaderMap,
-    ) -> Response<Out> {
-        let Some(named) = self.config.factories.get(factory) else {
-            return page_missing(NO_OBEYA);
-        };
-        if !well_formed {
-            return page_missing("This address names nothing here.");
-        }
-        if let Ok(who) = self.who(headers)
-            && let Err(shut) = self.standing(&who, factory).await
-        {
-            match shut {
-                // Signed out since: the page asks for a sign-in.
-                Shut::SignIn => {}
-                Shut::NotReader => return page_said(StatusCode::FORBIDDEN, NO_READ),
-                Shut::NoObeya => return page_missing(NO_OBEYA),
-                Shut::Down => return page_said(StatusCode::BAD_GATEWAY, DOWN),
-            }
-        }
-        let html = assets::shell(
-            factory,
-            &self.config.workshop.landing,
-            &self.config.industry_version,
-            self.config.obeya.attachments,
-        );
-        let ancestors = named.dashboard.as_deref().unwrap_or("'none'");
-        let policy = format!(
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
-             font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
-             form-action 'self'; frame-src http: https:; frame-ancestors {ancestors}"
-        );
-        let mut r = reply(StatusCode::OK, crate::kinds::HTML, html);
-        if let Ok(v) = HeaderValue::from_str(&policy) {
-            r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
-        }
-        r
     }
 
     fn bridge(&self, file: &str, headers: &HeaderMap) -> Response<Out> {
@@ -2182,116 +2118,4 @@ fn shut(s: Shut) -> Response<Out> {
         Shut::NoObeya => error(StatusCode::NOT_FOUND, NO_OBEYA),
         Shut::Down => error(StatusCode::BAD_GATEWAY, DOWN),
     }
-}
-
-fn page_missing(why: &str) -> Response<Out> {
-    page_said(StatusCode::NOT_FOUND, why)
-}
-
-/// A page of one sentence, framed by no one.
-fn page_said(status: StatusCode, why: &str) -> Response<Out> {
-    let html = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Tehas obeya</title></head>\
-         <body><p>{}</p></body></html>",
-        crate::html::escape(why)
-    );
-    let mut r = reply(status, crate::kinds::HTML, html);
-    r.headers_mut().insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
-    );
-    r
-}
-
-static PACKED: Mutex<Option<HashMap<&'static str, Option<Bytes>>>> = Mutex::new(None);
-
-fn accepts_gzip(headers: &HeaderMap) -> bool {
-    headers
-        .get_all(header::ACCEPT_ENCODING)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        .any(|item| {
-            let mut parts = item.split(';');
-            let coding = parts.next().unwrap_or("").trim().to_ascii_lowercase();
-            let weight = parts
-                .find_map(|p| p.trim().strip_prefix("q="))
-                .map_or(1.0, |q| q.trim().parse::<f32>().unwrap_or(0.0));
-            (coding == "gzip" || coding == "x-gzip") && weight > 0.0
-        })
-}
-
-/// A page file read live, for the fixture's `--live`: never kept, so a
-/// reload always brings what is on disk.
-fn live_asset(bytes: Bytes, kind: &'static str) -> Response<Out> {
-    let mut r = Response::new(body(bytes));
-    let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
-    h.insert(
-        "x-content-type-options",
-        HeaderValue::from_static("nosniff"),
-    );
-    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
-    );
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    r
-}
-
-fn gzip(bytes: &[u8]) -> Option<Bytes> {
-    use std::io::Write as _;
-    let mut out = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
-    out.write_all(bytes).ok()?;
-    let out = out.finish().ok()?;
-    (out.len() < bytes.len()).then(|| Bytes::from(out))
-}
-
-fn asset(path: &str, headers: &HeaderMap) -> Response<Out> {
-    let Some((a, hashed)) = assets::find(path) else {
-        return match assets::new_file(path) {
-            Some((bytes, kind)) => live_asset(Bytes::from(bytes), kind),
-            None => kit(not_found()),
-        };
-    };
-    if assets::live() {
-        return live_asset(Bytes::from(assets::bytes_now(a).into_owned()), a.kind);
-    }
-    let mut r = Response::new(body(Bytes::from_static(a.bytes)));
-    let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(a.kind));
-    h.insert(
-        "x-content-type-options",
-        HeaderValue::from_static("nosniff"),
-    );
-    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
-    );
-    if hashed {
-        h.insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("public, max-age=31536000, immutable"),
-        );
-        h.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
-        if accepts_gzip(headers) {
-            let packed = {
-                let mut map = PACKED.lock().unwrap_or_else(|e| e.into_inner());
-                map.get_or_insert_with(HashMap::new)
-                    .entry(a.path)
-                    .or_insert_with(|| gzip(a.bytes))
-                    .clone()
-            };
-            if let Some(g) = packed {
-                *r.body_mut() = body(g);
-                r.headers_mut()
-                    .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
-            }
-        }
-    } else {
-        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    }
-    r
 }

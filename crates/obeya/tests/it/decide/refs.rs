@@ -59,8 +59,9 @@ fn refs_in_a_message() {
     assert!(decide::refs::chat_refs("#hello1234").is_empty());
 }
 
-/// The samples the page's link reads too (assets/test/words.test.mjs): a
-/// mention and a link take one form, `is_chat_id`'s.
+/// The samples a page's link was held to until the 2.0 alpha page rip-out
+/// took the page and its node test: a mention takes one form,
+/// `is_chat_id`'s.
 #[test]
 fn mentions_are_the_samples_the_page_links() {
     let samples: Vec<serde_json::Value> =

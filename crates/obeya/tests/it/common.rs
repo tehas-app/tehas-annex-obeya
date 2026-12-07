@@ -2467,9 +2467,6 @@ pub struct World {
 
 /// The config of the Obeya the tests serve, as `config.json` names it.
 pub fn site() -> Config {
-    let factory = |dashboard: Option<&str>| Factory {
-        dashboard: dashboard.map(str::to_owned),
-    };
     Config {
         obeya: config::Obeya {
             listen: "127.0.0.1:8766".parse().unwrap(),
@@ -2488,8 +2485,8 @@ pub fn site() -> Config {
         },
         industry_version: "0.36.1".to_owned(),
         factories: [
-            ("acme".to_owned(), factory(Some("http://acme.example.org"))),
-            ("beta".to_owned(), factory(None)),
+            ("acme".to_owned(), Factory { dashboard: None }),
+            ("beta".to_owned(), Factory { dashboard: None }),
         ]
         .into_iter()
         .collect(),

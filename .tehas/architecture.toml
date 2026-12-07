@@ -883,11 +883,14 @@ why = "Added by O6.14b (branch obeya-v2-o6-14b) at 0. Before it the pattern coun
 # R5: reported for review, not checked.
 
 # v3 R11 to R13: the checks tehas-standard v3 requires where they apply.
-# The pages are checked where they are served from, crates/obeya/assets
-# (the build serves its top-level files; test/ is not served). The kit
-# lives at vendor/tehas/host/fun/kit, linked as crates/obeya/assets/kit,
-# pulled and hashed by scripts/tehas.py. prototype/ is the design oracle,
-# never served or shipped, so R11 to R13 do not read it.
+# The pages the built Obeya served were ripped out for the 2.0 alpha line:
+# the shell that shows the work is industry's. The checks of this section
+# stay, held to 0, and crates/obeya/assets keeps commented stubs for them
+# to read; issue 476 retires the stream, the last of that side, and
+# takes the stubs with it. The kit files stay under vendor/tehas, held to
+# their MANIFEST by scripts/tehas.py until the owner says what becomes of
+# them. prototype/ is the design oracle, never
+# served or shipped, so R11 to R13 do not read it.
 
 [[check]]
 id = "kit-solid-import"
@@ -924,8 +927,8 @@ what = "v3 R11: no innerHTML, outerHTML, insertAdjacentHTML or document.write in
 pattern = '\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b'
 files = ["crates/obeya/assets/*.js", "crates/obeya/assets/*.html"]
 comment = "//"
-max = 3
-why = "3 at the move to v3, a ratchet. obeya-parts.render.js:111 (icon) sets trusted SVG constants written in the same file; obeya-parts.render.js:132 (md) and obeya-acts.render.js:427 (release notes) set the HTML of obeya-markdown.js, the one renderer, which escapes the source text. None takes text from a person or the tracker raw. It lowers when the icons become a sprite referenced with <use> (as the helper's face is) and the markdown renderer returns nodes or a Solid template instead of a string."
+max = 0
+why = "3 at the move to v3, a ratchet. obeya-parts.render.js:111 (icon) sets trusted SVG constants written in the same file; obeya-parts.render.js:132 (md) and obeya-acts.render.js:427 (release notes) set the HTML of obeya-markdown.js, the one renderer, which escapes the source text. None takes text from a person or the tracker raw. It lowers when the icons become a sprite referenced with <use> (as the helper's face is) and the markdown renderer returns nodes or a Solid template instead of a string. The 2.0 alpha page rip-out took the served pages, the three places and their files with it: 3 to 0. The folder keeps two commented stubs for the checks of this section to read while the stream waits its own retirement (issue 476)."
 
 [[check]]
 id = "vendor-unlisted"
@@ -951,8 +954,8 @@ what = "v3 R12: no TypeScript escape hatch (@ts-ignore, @ts-nocheck, @ts-expect-
 pattern = '@ts-(ignore|nocheck|expect-error)|\{\s*\*\s*\}|[{:<|,(]\s*any\b(?=\s*(\[|[;,)>|}=]|$))'
 files = ["crates/obeya/assets/**/*.js", "crates/obeya/assets/**/*.mjs", "crates/obeya/assets/obeya-types.d.ts"]
 comment = "//"
-max = 80
-why = "80 at the move to v3, a ratchet, every one in the pages' tests (crates/obeya/assets/test/*.mjs): acts 22, models 18, routes 14, data 6, answers 6, news 5, events 3, bodies 3, text 1, parts 1, words 1. The served modules and obeya-types.d.ts have none (pages-untyped holds them at 0). The tests stand fakes in for the document, fetch and the page context P, and cast them with @type {any}; tsc does not check the tests today (test/tsc.mjs reads the served modules only). It lowers as the fakes take the types in obeya-types.d.ts (P, the island events, the feeds' data), and reaches 0 when tsc checks test/ too."
+max = 0
+why = "80 at the move to v3, a ratchet, every one in the pages' tests (crates/obeya/assets/test/*.mjs): acts 22, models 18, routes 14, data 6, answers 6, news 5, events 3, bodies 3, text 1, parts 1, words 1. The served modules and obeya-types.d.ts have none (pages-untyped holds them at 0). The tests stand fakes in for the document, fetch and the page context P, and cast them with @type {any}; tsc does not check the tests today (test/tsc.mjs reads the served modules only). It lowers as the fakes take the types in obeya-types.d.ts (P, the island events, the feeds' data), and reaches 0 when tsc checks test/ too. The 2.0 alpha page rip-out took the pages, their tests and all 80 with it: 80 to 0. The folder keeps commented stubs for the checks of this section to read while the stream waits its own retirement (issue 476)."
 
 [[check]]
 id = "rs-escape"

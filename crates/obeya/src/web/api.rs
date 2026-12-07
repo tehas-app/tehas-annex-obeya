@@ -91,9 +91,8 @@ fn version_of(body: &Body) -> Result<u32, R> {
 /// debug output filed as an issue (`POST f/<f>/t/<n>/report`) with the
 /// setting on, carry more than any other request, which takes
 /// [`BODY_MAX`], whatever its path ends with (the blind review's
-/// finding B). Matched on the path, the method in the guard, so the page's
-/// test of the router (assets/test/routes.test.mjs) does not read these as
-/// arms.
+/// finding B). Matched on the path, the method in the guard, so the
+/// route table below does not read these as arms.
 fn body_max(app: &App, method: &Method, s: &[&str]) -> usize {
     let posted = *method == Method::POST;
     match s {
@@ -159,8 +158,8 @@ where
     // take longer than any other body (F3), in one of the places for slow
     // uploads. Whatever does not match is read as every body is, and
     // `upload` still makes its own checks after the read.
-    // Matched on the path, the method in the guard, so the page's test of
-    // the router (assets/test/routes.test.mjs) does not read it as an arm.
+    // Matched on the path, the method in the guard, so the route table
+    // below does not read it as an arm.
     let within = match s.as_slice() {
         ["f", f, "chats", cid, "files"]
             if *method == Method::POST

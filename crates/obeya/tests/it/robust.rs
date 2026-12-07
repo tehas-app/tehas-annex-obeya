@@ -418,11 +418,7 @@ async fn industry_out_of_reach_keeps_chats_and_refuses_presses() {
     w.industry.fail(Ask::Press(431), Down::Unreachable);
     w.industry.fail(Ask::Apply, Down::Unreachable);
 
-    // The page and the person's chats: readable.
-    assert_eq!(
-        w.call(Method::GET, "/f/acme/", None, Some(&c)).await.status,
-        200
-    );
+    // The person's chats: readable, on the answers kept past the minute.
     let r = w
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
         .await;
@@ -492,10 +488,6 @@ async fn industry_out_of_reach_lets_in_no_one_it_never_answered_for() {
         .call(Method::GET, &format!("{F}/state"), None, Some(&c))
         .await;
     assert_eq!((r.status, r.body["error"].as_str()), (502, Some(DOWN)));
-    assert_eq!(
-        w.call(Method::GET, "/f/acme/", None, Some(&c)).await.status,
-        502
-    );
     // Nor one industry has since said may not read it.
     w.industry.set_on(
         "beta",
@@ -661,47 +653,19 @@ fn directives(csp: &str) -> std::collections::BTreeMap<String, String> {
 }
 
 #[tokio::test]
-async fn the_csp_allows_only_self_and_framing_by_the_factorys_dashboard() {
+async fn nothing_obeya_answers_may_be_framed() {
+    // Obeya serves no pages of its own: the shell that frames views is
+    // industry's, and what Obeya answers carries no framing at all.
     let w = World::new();
     let c = w.sign_in("alice").await;
-    let r = w.call(Method::GET, "/f/acme/", None, Some(&c)).await;
-    assert_eq!(r.status, 200);
-    let d = directives(r.headers["content-security-policy"].to_str().unwrap());
-    assert_eq!(d["frame-ancestors"], "http://acme.example.org");
-    assert_eq!(d["default-src"], "'none'");
-    for k in [
-        "style-src",
-        "img-src",
-        "font-src",
-        "connect-src",
-        "form-action",
-    ] {
-        assert_eq!(d[k], "'self'", "{k}");
-    }
-    assert_eq!(d["script-src"], "'self'");
-    // A pull request's preview may be shown in a frame (decision D3): any
-    // web address, never a script, data or blob one. The frame itself is
-    // sandboxed by the page.
-    assert_eq!(d["frame-src"], "http: https:");
-    for v in d.values() {
-        assert!(!v.contains('*') && !v.contains("unsafe-inline"), "{v}");
-    }
-    // Each factory is framed by its own dashboard only, or by none.
-    for (path, want) in [
-        ("/f/acme/c/k7m2q9x4a", "http://acme.example.org"),
-        ("/f/beta/", "'none'"),
-        ("/f/beta/t/431", "'none'"),
-    ] {
-        let r = w.call(Method::GET, path, None, Some(&c)).await;
-        let d = directives(r.headers["content-security-policy"].to_str().unwrap());
-        assert_eq!(d["frame-ancestors"], want, "{path}");
-    }
-    // Everything else may not be framed at all.
-    for path in ["/health", "/api/me", "/f/nope/", "/assets/nothing.js"] {
+    for path in ["/health", "/api/me", "/f/nope/", "/elsewhere"] {
         let r = w.call(Method::GET, path, None, Some(&c)).await;
         let d = directives(r.headers["content-security-policy"].to_str().unwrap());
         assert_eq!(d["frame-ancestors"], "'none'", "{path}");
         assert_eq!(d["default-src"], "'none'", "{path}");
+        for v in d.values() {
+            assert!(!v.contains('*') && !v.contains("unsafe-inline"), "{v}");
+        }
     }
 }
 

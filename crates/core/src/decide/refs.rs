@@ -82,9 +82,9 @@ pub fn exact_only(words: &str) -> bool {
     (!w.is_empty() && w.bytes().all(|b| b.is_ascii_digit())) || is_chat_id(w)
 }
 
-/// The page's own address for a factory, the base Obeya serves its page
-/// at. Written here alone, as the page writes its addresses in
-/// `obeya-route.js` alone.
+/// A factory's address as the bridge fragment's menu link carries it,
+/// industry's contract. Obeya answers Not found there since the 2.0 alpha
+/// page rip-out; the address is written here alone.
 pub fn page_base(factory: &str) -> String {
     format!("/f/{factory}/")
 }
