@@ -928,7 +928,7 @@ pattern = '\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b'
 files = ["crates/obeya/assets/*.js", "crates/obeya/assets/*.html"]
 comment = "//"
 max = 0
-why = "3 at the move to v3, a ratchet. obeya-parts.render.js:111 (icon) sets trusted SVG constants written in the same file; obeya-parts.render.js:132 (md) and obeya-acts.render.js:427 (release notes) set the HTML of obeya-markdown.js, the one renderer, which escapes the source text. None takes text from a person or the tracker raw. It lowers when the icons become a sprite referenced with <use> (as the helper's face is) and the markdown renderer returns nodes or a Solid template instead of a string. The 2.0 alpha page rip-out took the served pages, the three places and their files with it: 3 to 0. The folder keeps one commented stub for the checks of this section to read while the stream waits its own retirement (issue 476)."
+why = "3 at the move to v3, a ratchet. obeya-parts.render.js:111 (icon) sets trusted SVG constants written in the same file; obeya-parts.render.js:132 (md) and obeya-acts.render.js:427 (release notes) set the HTML of obeya-markdown.js, the one renderer, which escapes the source text. None takes text from a person or the tracker raw. It lowers when the icons become a sprite referenced with <use> (as the helper's face is) and the markdown renderer returns nodes or a Solid template instead of a string. The 2.0 alpha page rip-out took the served pages, the three places and their files with it: 3 to 0. The folder keeps two commented stubs for the checks of this section to read while the stream waits its own retirement (issue 476)."
 
 [[check]]
 id = "vendor-unlisted"
