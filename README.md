@@ -13,11 +13,11 @@ turns it on per factory; it reaches factories only through industry. See
 
 A clickable prototype, the decisions behind it, its behaviour as an
 oracle, and the program that answers for it: `tehas-obeya`, a Rust server
-that keeps the chats, the store, each person's memory and the JSON API, and
-replays the oracle in fixture mode. The pages the built program served were
-ripped out for the 2.0 alpha line: the shell that shows the work is
-industry's. Issue 476 carries the live stream's retirement, the one thing
-left of that side. Start with `docs/handover.md`.
+that keeps the chats, the store, each person's memory and the JSON API. The
+pages the built program served were ripped out for the 2.0 alpha line: the
+shell that shows the work is industry's. Issue 476 carries the live
+stream's retirement, the one thing left of that side. Start with
+`docs/handover.md`.
 
 - `prototype/index.html`: the prototype, one file with sample data. It is
   the oracle: the reference for how Obeya behaves and looks.
