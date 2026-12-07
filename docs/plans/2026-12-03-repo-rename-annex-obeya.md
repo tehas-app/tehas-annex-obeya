@@ -68,9 +68,10 @@ filed-issue sentence) and in
 `crates/workshop/tests/fixtures/route-snapshots.json`. At kickoff,
 freeze the tips and re-derive the inventory with
 `git grep -l tehas-app/tehas-obeya` across every open branch plus
-`origin/v2.1`; one rename commit covers the union. Open branches rebase
-onto the renamed tip and resolve their conflicts as new commits;
-branches do not merge ahead of the press to protect stale literals.
+`origin/v2.1`; one rename commit covers the union. Open branches merge
+the renamed tip in as a new commit and resolve their conflicts as new
+commits; branches do not merge ahead of the press to protect stale
+literals.
 
 ## 3. Why the rename itself is cheap
 
@@ -194,7 +195,7 @@ v2.1 took the constant, its tests, its samples and the route snapshots;
 the commit has landed, and v2.1.0-rc.1 is already cut. Obeya 2.0
 branches open, and one pull request takes the mirrors, prototype and
 oracle: it waits for the 2.0 base cut and lands before the finals.
-Open branches rebase onto the renamed tip, conflicts resolved as new
-commits. Remotes tidied as branches are born. Phase 2, if pm7 calls it
-after the press settles, rides #443's release-contract change and
-lands with the first v2 tag.
+Open branches merge the renamed tip in as a new commit, conflicts
+resolved as new commits. Remotes tidied as branches are born. Phase 2,
+if pm7 calls it after the press settles, rides #443's release-contract
+change and lands with the first v2 tag.

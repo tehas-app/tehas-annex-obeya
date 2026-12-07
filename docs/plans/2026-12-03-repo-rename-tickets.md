@@ -128,7 +128,7 @@ is not a branch's ticket.
     only history files and the dated logging lines.
 - Accept: the checks above, recorded in the ticket.
 
-## R-T6: branch rebase sweep
+## R-T6: branch merge sweep
 
 - Repo: tehas-industry, then tehas-annex-obeya. Every open branch
   owner.
@@ -176,5 +176,5 @@ R-T1 at kickoff, at the rc mark, ahead of the press. R-T2 has landed
 on `v2.1`, and v2.1.0-rc.1 is already cut. The programme manager
 pressed (R-T4), on the owner's acceptance. R-T3 waits for the 2.0
 base cut and lands before the finals. R-T5 verifies the press. R-T6
-rebases the branches. R-T7 tidies the neighbours. R-T8 stays blocked
-on pm7.
+merges the renamed tip into the branches. R-T7 tidies the neighbours.
+R-T8 stays blocked on pm7.
