@@ -332,7 +332,8 @@ scenario("frozen work says it cannot be paused", async (p, check) => {
   check("the band says it cannot be paused, and to ask how it goes (" + (band ? band.textContent : "") + ")", !!band
     && band.textContent === "#440 is frozen while it is being built. It cannot be paused or held until the work is done. Ask here how it is going; a change you ask for is kept and answered when the work is done.");
   const hold = await p.find("#obeya-presses .obeya-btn", "Hold");
-  // How it is drawn is read in a real browser, by browser-built.js.
+  // How it is drawn, greyed and set apart, is the shell's own look: jsdom
+  // reads the fact of it, not the drawing.
   check("Hold is off", !!hold && hold.disabled);
   const view = await p.find("#obeya-progress .obeya-frozen .obeya-btn", "View session");
   check("the band offers to view the session", !!view);
@@ -344,9 +345,8 @@ scenario("frozen work says it cannot be paused", async (p, check) => {
     p.d.querySelector("dialog.obeya-session .obeya-close")?.click();
     check("it closes", await p.until(() => !p.d.querySelector("dialog.obeya-session")));
   }
-  // Under jsdom the built page's box can keep its first words on the very
-  // first load of a fresh world, so it is read once the page is loaded
-  // again; browser-built.js reads it on a first load in a real browser.
+  // Under jsdom the page's box can keep its first words on the very first
+  // load of a fresh world, so it is read once the page is loaded again.
   await p.reload();
   check("the box asks how it is going", await p.until(() => p.d.getElementById("obeya-box")?.placeholder === "Ask how the work on #440 is going"));
 });
