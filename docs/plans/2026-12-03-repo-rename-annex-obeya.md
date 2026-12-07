@@ -51,7 +51,7 @@ Industry owns the slug in one place (R1), everything else mirrors it:
   `docs/releasing.md` (`gh secret`/`gh variable --repo` lines),
   `crates/obeya/Cargo.toml` (bin `tehas-obeya`, description).
 - Prose: `README.md`, `AGENTS.md`, `docs/handover.md`,
-  `architecture.toml` comments. History keeps its words:
+  `.tehas/architecture.toml` comments. History keeps its words:
   `docs/decisions.md`, `docs/research/**`, old `docs/plans/**` are not
   rewritten. `tehas-e2e` names no slug today; re-check its manifests at
   execution.
@@ -68,9 +68,10 @@ filed-issue sentence) and in
 `crates/workshop/tests/fixtures/route-snapshots.json`. At kickoff,
 freeze the tips and re-derive the inventory with
 `git grep -l tehas-app/tehas-obeya` across every open branch plus
-`origin/v2.1`; one rename commit covers the union. Open branches rebase
-onto the renamed tip and resolve their conflicts as new commits;
-branches do not merge ahead of the press to protect stale literals.
+`origin/v2.1`; one rename commit covers the union. Open branches merge
+the renamed tip in as a new commit and resolve their conflicts as new
+commits; branches do not merge ahead of the press to protect stale
+literals.
 
 ## 3. Why the rename itself is cheap
 
@@ -96,7 +97,8 @@ and the opening of the Obeya 2.0 branches: one cutover, no half-renamed
 world (tehas-pm7, 2026-12-03). Design work that names nothing (the
 #485 rooms design, the #443/#2105 design passes) may run in parallel.
 The fleet held all three repo tips quiet from the rc mark to the
-resume line, about twenty minutes in the event (tehas-pm7).
+resume line, about twenty minutes for factory and Obeya, until the
+rename commit landed for industry (tehas-pm7).
 
 1. tehas-pm7 endorsed the timing and scope; the programme manager
    pressed the rename at the rc mark, on the owner's acceptance:
@@ -113,10 +115,11 @@ resume line, about twenty minutes in the event (tehas-pm7).
    Obeya-side samples (`crates/workshop/tests/samples/obeya/report*.json`)
    change in the same PR. Timing (tehas-pm7, 2026-12-03): the anchor is
    the press itself, not a beta or rc tag. The commit has landed on
-   `v2.1`, so no release ships whose download constant or filed-issue
-   sentence points at a moved slug. The merge gate, landing before the
-   first tag cut after the press, is closed; v2.1.0-rc.1 is already
-   cut. Its obeya mirrors side is R-T3. Tags cut while the old slug was
+   `v2.1`, so no release cut after the press ships whose download
+   constant or filed-issue sentence points at a moved slug. The merge
+   gate, landing before the first tag cut after the press, is closed;
+   v2.1.0-rc.1 is already cut. Its obeya mirrors side is R-T3. Tags
+   cut while the old slug was
    still the truth shipped it happily; there was no beta-blocking duty
    before press day.
 3. Obeya `2.0` branches, in one pull request: `REPORT_REPO` in
@@ -182,16 +185,17 @@ The press fired at the rc mark: factory and industry reached
 v2.1.0-rc.1, obeya released v1.1.0-rc.2, the freeze held the three
 repository tips, the programme manager pressed at the owner's
 acceptance, and the resume line lifted the freeze for obeya. The tips
-were held from the rc mark to the resume line, about twenty minutes in
-the event. pm7's delivery-order ruling arrives 2026-12-03 (N1): the
-press gates the 2.0.0 kickoff and the Obeya 2.0 branches. At kickoff
+were held from the rc mark to the resume line, about twenty minutes
+for factory and Obeya, until the rename commit landed for industry.
+pm7's delivery-order ruling arrived 2026-12-03 (N1): the press gates
+the 2.0.0 kickoff and the Obeya 2.0 branches. At kickoff
 the tips are frozen and the inventory re-derived from every open branch
 plus `origin/v2.1` with `git grep -l tehas-app/tehas-obeya`. Industry
 v2.1 took the constant, its tests, its samples and the route snapshots;
 the commit has landed, and v2.1.0-rc.1 is already cut. Obeya 2.0
 branches open, and one pull request takes the mirrors, prototype and
 oracle: it waits for the 2.0 base cut and lands before the finals.
-Open branches rebase onto the renamed tip, conflicts resolved as new
-commits. Remotes tidied as branches are born. Phase 2, if pm7 calls it
-after the press settles, rides #443's release-contract change and
-lands with the first v2 tag.
+Open branches merge the renamed tip in as a new commit, conflicts
+resolved as new commits. Remotes tidied as branches are born. Phase 2,
+if pm7 calls it after the press settles, rides #443's release-contract
+change and lands with the first v2 tag.

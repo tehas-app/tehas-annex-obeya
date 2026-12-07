@@ -25,7 +25,8 @@ is not a branch's ticket.
     Never a shared or stale checkout.
   - The tips were frozen for the press: tehas-pm7 held the fleet quiet
     on all three repo tips from the rc mark to the resume line, about
-    twenty minutes in the event.
+    twenty minutes for factory and Obeya, until the rename commit
+    landed for industry.
   - Run `git grep -l tehas-app/tehas-obeya` across every open branch
     plus `origin/v2.1` in industry, and across open branches plus the
     2.0 base in Obeya.
@@ -63,7 +64,7 @@ is not a branch's ticket.
 - Accept: `cargo fmt --all --check`, `cargo clippy --locked
   --all-targets -- -D warnings` and `cargo test --locked` green, in a
   temp `HOME` per the standing industry rule until industry #1873
-  lands. After merge, `git grep tehas-app/tehas-obeya origin/v2.1`
+  landed. After merge, `git grep tehas-app/tehas-obeya origin/v2.1`
   returns only `CHANGELOG.md` history.
 
 ## R-T3: Obeya mirror pull request on the 2.0 branches
@@ -97,7 +98,8 @@ is not a branch's ticket.
 
 - Not a branch's ticket. The programme manager pressed at the owner's
   acceptance, at the rc mark. The three repository tips were held from
-  the rc mark to the resume line, about twenty minutes in the event.
+  the rc mark to the resume line, about twenty minutes for factory and
+  Obeya, until the rename commit landed for industry.
 - Scope:
   - The programme manager, at the owner's acceptance:
     `gh repo rename tehas-annex-obeya --repo tehas-app/tehas-obeya`.
@@ -126,14 +128,15 @@ is not a branch's ticket.
     only history files and the dated logging lines.
 - Accept: the checks above, recorded in the ticket.
 
-## R-T6: branch rebase sweep
+## R-T6: branch merge sweep
 
 - Repo: tehas-industry, then tehas-annex-obeya. Every open branch
   owner.
 - Depends on: R-T4.
 - Scope:
-  - Branches cut before the press rebase onto the renamed tip. Their
-    conflicts are theirs to resolve as new commits, no force-push.
+  - Branches cut before the press merge the renamed tip in as a new
+    commit. Their conflicts are theirs to resolve as new commits, and
+    the branch is never rebased or force-pushed.
   - Branches do not merge ahead of the press to protect stale literals
     (tehas-pm7 ruling). The rename commit folds open branches that
     carry the old slug (for example `surface-draft` and
@@ -173,5 +176,5 @@ R-T1 at kickoff, at the rc mark, ahead of the press. R-T2 has landed
 on `v2.1`, and v2.1.0-rc.1 is already cut. The programme manager
 pressed (R-T4), on the owner's acceptance. R-T3 waits for the 2.0
 base cut and lands before the finals. R-T5 verifies the press. R-T6
-rebases the branches. R-T7 tidies the neighbours. R-T8 stays blocked
-on pm7.
+merges the renamed tip into the branches. R-T7 tidies the neighbours.
+R-T8 stays blocked on pm7.
