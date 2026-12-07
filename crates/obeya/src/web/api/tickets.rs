@@ -1,0 +1,338 @@
+//! A ticket as the person reads it: its chat, the console of its work,
+//! its view, a comment, and its debug output with the filing of it.
+
+use std::sync::Arc;
+
+use hyper::StatusCode;
+use serde_json::json;
+
+use super::super::chat;
+use super::super::requests::{Body, CommentBody, ReportBody};
+use super::super::{App, Who, error, json_reply, ok, store_failed};
+use super::{NOT_READ, R, asked, bad, chat_json, make_chat};
+use crate::live::News;
+use crate::turn::{self, Mode};
+use obeya_core::answers::{Comment, Ticket};
+use obeya_core::asks::{CommentAsk, ReportAsk};
+use obeya_core::decide;
+use obeya_core::outcomes::{Fail, Why};
+use obeya_port::industry::On;
+use obeya_port::store::{Chat, ChatKind, Line, LineData, Record, Speaker};
+
+/// What the report route says when the output was not given, or is blank.
+const NO_OUTPUT: &str = "The debug output is missing.";
+/// What the filing route says when industry will not file, and gave no
+/// words of its own.
+const NOT_FILED: &str = "The issue could not be filed.";
+
+pub(super) async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
+    // Fail closed: an unopenable store is refused before the opening is
+    // kept, as the opening gate did. The keeping itself is a note the
+    // person need not see, but a store that answers nothing must not
+    // reach the chat read below with the opening lost.
+    let Ok(..) = app.stores.own(&who.login) else {
+        return store_failed();
+    };
+    if let Err(e) = app.stores.opened(&who.login, f, n, app.now()) {
+        app.warn(format_args!(
+            "tehas-obeya: #{n}: its opening was not kept: {e}"
+        ));
+    }
+    match app.stores.chat_about(&who.login, f, n) {
+        Ok(Some(c)) => return chat_json(app, &who.login, &c),
+        Ok(None) => {}
+        // A chat that cannot be read is not made again beside it.
+        Err(_) => return store_failed(),
+    }
+    let known = match app.ticket(f, n) {
+        Some(t) => Some(t),
+        None => match app.refresh(f, &who.industry).await {
+            Ok(c) => c.list.into_iter().find(|t| t.n == n),
+            Err(d) => return app.down(who, d),
+        },
+    };
+    let Some(t) = known else {
+        return error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET);
+    };
+    let kind = if t.is_epic {
+        ChatKind::Epic
+    } else {
+        ChatKind::Ticket
+    };
+    let c = match make_chat(app, &who.login, f, kind, Some(n), Some(t.title.clone())) {
+        Ok(c) => c,
+        Err(_) => return store_failed(),
+    };
+    for m in std::iter::once(n).chain(t.parts.iter().copied()) {
+        app.unkept(
+            &c.cid,
+            &format!("the watch on #{m}"),
+            app.stores.watch(&who.login, f, m, &c.cid),
+        );
+    }
+    let app2 = Arc::clone(app);
+    let (login, f2, cid) = (who.login.clone(), f.to_owned(), c.cid.clone());
+    let delay = app.delay();
+    app.work(&who.login, f, &c.cid, async move {
+        tokio::time::sleep(delay).await;
+        turn::run(app2, login, f2, cid, Mode::Intro).await
+    });
+    let c = app
+        .stores
+        .chat(&who.login, f, &c.cid)
+        .ok()
+        .flatten()
+        .unwrap_or(c);
+    chat_json(app, &who.login, &c)
+}
+
+/// The console of the work on ticket `n`, a piece at a time, as industry
+/// reads it from the factory as the person: from `offset`, or the latest
+/// piece when none is asked. What does not read is the factory not being
+/// reachable, never a guess.
+pub(super) async fn session_log(app: &Arc<App>, who: &Who, f: &str, n: u64, q: Option<&str>) -> R {
+    let offset = super::super::query(q, "offset").and_then(|o| o.parse::<u64>().ok());
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    match app.industry.console(on, n, offset).await {
+        Ok(c) => match decide::console::session_piece(&c) {
+            Some(p) => ok(&p),
+            None => error(StatusCode::BAD_GATEWAY, super::super::DOWN),
+        },
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
+            error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET)
+        }
+        Err(Fail::Down(d)) => app.down(who, d),
+        Err(Fail::Unreadable | Fail::Refused(_)) => {
+            error(StatusCode::BAD_GATEWAY, super::super::DOWN)
+        }
+    }
+}
+
+pub(super) async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    match app.industry.ticket(on, n).await.and_then(Ticket::read) {
+        Ok(a) => {
+            chat::tell_millwright(app, &who.login, f, n, &a.read.millwright.acts);
+            ok(&chat::with_stage(app, f, n, &a.read.state, a.doc))
+        }
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
+            error(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET)
+        }
+        Err(Fail::Down(d)) => app.down(who, d),
+        Err(Fail::Unreadable | Fail::Refused(_)) => {
+            error(StatusCode::BAD_GATEWAY, super::super::DOWN)
+        }
+    }
+}
+
+pub(super) async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
+    const SAY: &str = "A comment needs words, and not too many.";
+    let CommentBody { text, answers_ask } = match asked(body, NOT_READ) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Some(text) = text.given() else {
+        return bad(SAY);
+    };
+    let text = text.trim();
+    if text.is_empty() || !decide::logbook::comment_fits(text) {
+        return bad(SAY);
+    }
+    let ask = CommentAsk {
+        text: text.to_owned(),
+        answers_ask,
+    };
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    match app.industry.comment(on, n, &ask).await {
+        Ok(Comment::Posted(c)) => {
+            let about = app.stores.chat_about(&who.login, f, n);
+            if let Err(e) = &about {
+                eprintln!("tehas-obeya: a chat about #{n}: {e}");
+            }
+            if let Ok(Some(chat)) = about {
+                let said = app.append(
+                    &who.login,
+                    f,
+                    &chat.cid,
+                    Speaker::Note,
+                    &format!("@{} posted a comment on #{n}", who.login),
+                    LineData::default(),
+                );
+                app.unkept(&chat.cid, "the note of a comment posted", said);
+            }
+            app.hub.to_factory(f, News::TicketChanged { n });
+            ok(&json!({"url": c.url}))
+        }
+        Ok(Comment::AskWaits(w)) => {
+            let mut said = super::super::Said::why(
+                "The millwright waits for an answer here. This comment will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
+            );
+            said.ask = Some(super::super::SaidAsk {
+                question: w.ask.question,
+                options: w.ask.options,
+            });
+            json_reply(StatusCode::CONFLICT, &said)
+        }
+        // Refused for another reason, as work under way takes no comment.
+        Err(f) => app.failed(who, f, "That is not allowed now."),
+    }
+}
+
+/// A chat of the viewer's with its lines and records.
+type Kept = (Chat, Vec<Line>, Vec<Record>);
+
+/// Ticket `n`'s debug output (D17): industry's flow of it merged with
+/// Obeya's record of the viewer's own chats about it, in its forms, and
+/// whether the viewer may file it. Another person's chats are never read:
+/// only the viewer's store is opened. A flow that cannot be read is said
+/// so, never filled in.
+pub(super) async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    let (flow, can) = tokio::join!(app.industry.flow(on, n), app.industry.may_report(on));
+    let flow = match flow {
+        Ok(flow) if flow.issue == n => flow,
+        Err(Fail::Refused(r)) if r.why == Why::Missing => {
+            return error(StatusCode::NOT_FOUND, "There is no such ticket here.");
+        }
+        Err(Fail::Down(d)) => return app.down(who, d),
+        Ok(_) | Err(Fail::Unreadable | Fail::Refused(_)) => {
+            return error(StatusCode::BAD_GATEWAY, super::super::DOWN);
+        }
+    };
+    // What cannot be asked is no: filing then does not show.
+    let report = can.ok().filter(|r| r.can);
+    let Ok(chats) = app.stores.chats(&who.login, f) else {
+        return store_failed();
+    };
+    // A chat that cannot be read stops the output: one silently left out
+    // would read, and be filed, as complete.
+    let mine: Result<Vec<Kept>, String> = chats
+        .into_iter()
+        .filter(|c| c.ticket == Some(n) || c.filed == Some(n))
+        .map(|c| {
+            let lines = app.stores.lines(&who.login, &c.cid)?;
+            let records = app.stores.records(&who.login, &c.cid)?;
+            Ok((c, lines, records))
+        })
+        .collect();
+    let Ok(mine) = mine else {
+        return store_failed();
+    };
+    let named: Vec<crate::debug::Chat> = mine
+        .iter()
+        .rev()
+        .map(|(c, lines, records)| crate::debug::Chat {
+            name: format!("{}#{}", c.helper, c.cid),
+            helper: &c.helper,
+            lines,
+            records,
+        })
+        .collect();
+    let own = crate::debug::own_events(&who.login, &named);
+    let out = crate::debug::output(f, n, &flow, own, app.now());
+    ok(&json!({
+        "title": out.title, "text": out.text, "flow": out.flow,
+        "markdown": out.markdown, "jsonl": out.jsonl,
+        "report": match report {
+            Some(r) => json!({"can": true, "repo": r.repo, "private": r.private}),
+            None => json!({"can": false}),
+        },
+    }))
+}
+
+/// A debug output filed as an issue, as the person, through industry: the
+/// person's two answers first, then the output as the page showed it,
+/// masked again here. Industry asks the tracker again whether they may.
+pub(super) async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
+    let sent = match asked::<ReportBody>(body, NOT_READ) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let chars = |s: &str| s.chars().count();
+    let title_why = format!(
+        "The title must be one line of 1 to {} characters.",
+        ReportAsk::TITLE_MAX
+    );
+    let Some(title) = sent.title.given() else {
+        return bad(&title_why);
+    };
+    let title = title.trim();
+    if title.is_empty() || chars(title) > ReportAsk::TITLE_MAX || title.contains('\n') {
+        return bad(&title_why);
+    }
+    let expected_why = format!(
+        "Say what you expected, in at most {} characters.",
+        ReportAsk::SAID_MAX
+    );
+    let Some(expected) = sent.expected.given() else {
+        return bad(&expected_why);
+    };
+    let expected = expected.trim();
+    if expected.is_empty() || chars(expected) > ReportAsk::SAID_MAX {
+        return bad(&expected_why);
+    }
+    // The page always sends what happened instead, empty when the person
+    // left it so: words that are not text are refused in its sentence.
+    let instead_why = format!(
+        "Say what happened instead in at most {} characters.",
+        ReportAsk::SAID_MAX
+    );
+    let Some(instead) = sent.instead.given() else {
+        return bad(&instead_why);
+    };
+    let instead = instead.trim();
+    if chars(instead) > ReportAsk::SAID_MAX {
+        return bad(&instead_why);
+    }
+    let Some(output) = sent.body.given() else {
+        return bad(NO_OUTPUT);
+    };
+    let output = output.as_str();
+    if output.trim().is_empty() {
+        return bad(NO_OUTPUT);
+    }
+    if output.len() > ReportAsk::OUTPUT_MAX {
+        let why = format!(
+            "The debug output is longer than {} MiB.",
+            ReportAsk::OUTPUT_MAX >> 20
+        );
+        return bad(&why);
+    }
+    let m = crate::mask::mask_secrets;
+    let ask = ReportAsk {
+        title: m(title),
+        expected: m(expected),
+        instead: m(instead),
+        body: m(output),
+    };
+    let on = On {
+        session: &who.industry,
+        factory: f,
+    };
+    match app.industry.report(on, &ask).await {
+        Ok(r) => {
+            ok(&json!({"url": r.url, "number": r.number, "repo": r.repo, "private": r.private}))
+        }
+        Err(Fail::Refused(r)) if r.why == Why::Invalid => {
+            error(StatusCode::BAD_REQUEST, &r.sentence_or(NOT_FILED))
+        }
+        Err(Fail::Refused(r)) if r.why == Why::Forbidden => {
+            error(StatusCode::FORBIDDEN, &r.sentence_or(NOT_FILED))
+        }
+        Err(Fail::Refused(r)) => error(StatusCode::BAD_GATEWAY, &r.sentence_or(super::super::DOWN)),
+        Err(Fail::Unreadable) => error(StatusCode::BAD_GATEWAY, super::super::DOWN),
+        Err(Fail::Down(d)) => app.down(who, d),
+    }
+}
