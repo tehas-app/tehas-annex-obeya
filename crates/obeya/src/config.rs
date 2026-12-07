@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use obeya_adapters::origin::{authority, host, host_port, names_default_port, url_authority};
+use obeya_adapters::origin::{authority, host_port, names_default_port, url_authority};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +18,8 @@ pub struct Config {
     pub obeya: Obeya,
     pub gateway_url: String,
     pub workshop: WorkshopReach,
+    /// A legacy key, accepted and ignored since the 2.0 alpha page rip-out,
+    /// removed by issue #476.
     pub industry_version: String,
     pub factories: BTreeMap<String, Factory>,
 }
@@ -87,7 +89,8 @@ pub struct WorkshopReach {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Factory {
-    /// The one origin that may frame this factory's pages. None: no page may.
+    /// A legacy key, accepted and ignored since the 2.0 alpha page rip-out,
+    /// removed by issue #476.
     pub dashboard: Option<String>,
 }
 
@@ -156,30 +159,6 @@ pub fn is_origin(s: &str) -> bool {
     origin_host(s).is_some_and(|h| !h.is_empty() && h.len() <= 253 && h.split('.').all(is_name))
 }
 
-/// The stage words of a pre-release, as industry names its alphas, betas
-/// and release candidates. One rule holds for all three: `<stage>.N`.
-const STAGES: [&str; 3] = ["alpha", "beta", "rc"];
-
-/// `X.Y.Z`, numbers only, or a pre-release of it: `X.Y.Z-<stage>.N` for a
-/// stage in `STAGES`.
-pub fn is_version(s: &str) -> bool {
-    let number = |p: &str| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit());
-    let (base, pre) = match s.split_once('-') {
-        Some((b, p)) => (b, Some(p)),
-        None => (s, None),
-    };
-    let parts: Vec<&str> = base.split('.').collect();
-    let base_ok = parts.len() == 3 && parts.iter().all(|p| number(p));
-    let pre_ok = match pre {
-        None => true,
-        Some(p) => match p.split_once('.') {
-            Some((stage, n)) => STAGES.contains(&stage) && number(n),
-            _ => false,
-        },
-    };
-    base_ok && pre_ok
-}
-
 pub fn problems(c: &Config) -> Vec<String> {
     let mut out = Vec::new();
     let mut check = |ok: bool, what: &str| {
@@ -220,22 +199,11 @@ pub fn problems(c: &Config) -> Vec<String> {
         is_origin(&c.workshop.landing) && authority(&c.workshop.landing).is_some(),
         "workshop landing is not an origin",
     );
-    check(
-        is_version(&c.industry_version),
-        "industry_version is not X.Y.Z",
-    );
     check(!c.factories.is_empty(), "no factory is named");
-    for (name, f) in &c.factories {
+    for name in c.factories.keys() {
         let problem = |what: &str| format!("factory {name:?}: {what}");
         if !is_name(name) {
             out.push(problem("not a factory's name"));
-        }
-        if let Some(d) = &f.dashboard {
-            if !is_origin(d) {
-                out.push(problem("dashboard is not an origin"));
-            } else if host(d) == host(&o.url) {
-                out.push(problem("dashboard is on Obeya's own host"));
-            }
         }
     }
     out

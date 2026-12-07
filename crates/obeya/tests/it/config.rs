@@ -60,9 +60,7 @@ fn every_problem_is_listed_at_once() {
     v["obeya"]["memory"] = json!("vipune");
     v["workshop"]["url"] = json!("http://user@host");
     v["workshop"]["landing"] = json!("http://industry.tehas/path");
-    v["industry_version"] = json!("0.36");
-    v["factories"] =
-        json!({"Bad_Name": {"dashboard": "http://obeya.tehas:8080"}, "ok": {"dashboard": "nope"}});
+    v["factories"] = json!({"Bad_Name": {"dashboard": null}, "ok": {"dashboard": null}});
     let c = parse(&v).unwrap();
     let p = config::problems(&c);
     for want in [
@@ -75,17 +73,28 @@ fn every_problem_is_listed_at_once() {
         "vipune memory is not built yet",
         "workshop url",
         "workshop landing",
-        "industry_version",
         "not a factory's name",
-        "dashboard is on Obeya's own host",
-        "dashboard is not an origin",
     ] {
         assert!(
             p.iter().any(|x| x.contains(want)),
             "missing {want:?} in {p:?}"
         );
     }
-    assert_eq!(p.len(), 13, "{p:?}");
+    assert_eq!(p.len(), 10, "{p:?}");
+}
+
+/// industry_version and a factory's dashboard are legacy keys, accepted and
+/// ignored since the 2.0 alpha page rip-out: industry still writes them, so
+/// a config that carries them loads whatever they say (issue #476).
+#[test]
+fn the_legacy_keys_still_load_and_are_ignored() {
+    let dir = TestDir::new();
+    let path = dir.path().join("config.json");
+    let mut v = good_config();
+    v["industry_version"] = json!("0.36");
+    v["factories"] = json!({"acme-web": {"dashboard": "http://obeya.tehas:8080"}, "beta": {"dashboard": "nope"}});
+    std::fs::write(&path, v.to_string()).unwrap();
+    assert!(config::load(&path).is_ok());
 }
 
 /// The industry client speaks http only: an https workshop address would
@@ -150,7 +159,7 @@ fn load_names_the_file_with_each_problem() {
     let path = dir.path().join("config.json");
     let mut v = good_config();
     v["obeya"]["pool"] = json!("Main");
-    v["industry_version"] = json!("x");
+    v["obeya"]["model"] = json!("a model");
     std::fs::write(&path, v.to_string()).unwrap();
     let e = config::load(&path).unwrap_err();
     assert_eq!(e.len(), 2);
@@ -174,31 +183,4 @@ fn origins_and_urls() {
         obeya_adapters::origin::authority("http://industry.tehas:8080"),
         Some("industry.tehas:8080")
     );
-    assert!(config::is_version("0.36.1"));
-    assert!(!config::is_version("v0.36.1"));
-}
-
-#[test]
-fn an_alpha_beta_or_release_candidate_of_industry_is_a_version() {
-    assert!(config::is_version("2.0.0-alpha.1"));
-    assert!(config::is_version("1.0.0-beta.1"));
-    assert!(config::is_version("1.0.0-rc.12"));
-    // One rule for the three stage words: each takes and refuses the same.
-    for stage in ["alpha", "beta", "rc"] {
-        assert!(config::is_version(&format!("2.0.0-{stage}.1")), "{stage}");
-        assert!(config::is_version(&format!("2.0.0-{stage}.01")), "{stage}");
-        for bad in [
-            format!("2.0.0-{stage}"),
-            format!("2.0.0-{stage}."),
-            format!("2.0.0-{stage}.x"),
-            format!("2.0.0-{stage}.1.2"),
-            format!("2.0-{stage}.1"),
-            format!("v2.0.0-{stage}.1"),
-        ] {
-            assert!(!config::is_version(&bad), "{bad}");
-        }
-    }
-    for bad in ["1.0.0-", "1.0.0-gamma.1", "1.0.0-Alpha.1", "1.0.0+build.1"] {
-        assert!(!config::is_version(bad), "{bad}");
-    }
 }

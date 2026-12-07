@@ -1,8 +1,7 @@
-// Waiting for what a check needs, rather than for a fixed time. The pages
-// answer on their own clock: the prototype's helper thinks for a while, the
-// built Obeya's fixture answers after its own delays, and a slow machine
-// stretches both. A fixed wait either races them or makes every run slow,
-// so the oracle polls for the state it is about to read or press.
+// Waiting for what a check needs, rather than for a fixed time. The page
+// answers on its own clock: the prototype's helper thinks for a while, and
+// a slow machine stretches it. A fixed wait either races it or makes every
+// run slow, so the oracle polls for the state it is about to read or press.
 
 /** How long a state may take to show before the check reads it as it is. */
 export const DEADLINE = 20000;

@@ -64,20 +64,18 @@
 // A wait on the product's own clock (a hold, the tour's lag, the sample
 // news) takes its deadline from the product's constant, in product.js.
 //
-// driver-prototype.js runs them on ../index.html; the built Obeya runs the
-// same scenarios against its own pages. Where the two disagree, the
-// prototype is the reference unless a decision in docs/decisions.md changes
-// it first.
+// driver-prototype.js runs them on ../index.html. The prototype is the
+// reference unless a decision in docs/decisions.md changes it first.
 
 import { DEADLINE } from "./poll.js";
-import { HOLD, LAG, REACH, REACH_BUILT, TOUR_SHEET, newsAt } from "./product.js";
+import { HOLD, LAG, REACH, newsAt } from "./product.js";
 
-/** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void>, built?: boolean }[]} */
+/** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void> }[]} */
 export const scenarios = [];
 const scenario = (name, run) => scenarios.push({ name, run });
-// A design the prototype shows and the built Obeya has not yet: it runs on
-// the prototype, and the built run lists it as not built, never silently.
-const designed = (name, run) => scenarios.push({ name, run, built: false });
+// A design the prototype shows that no built line has yet: it runs on the
+// prototype as any scenario does, and its name here says it is not built.
+const designed = (name, run) => scenarios.push({ name, run });
 /**
  * Goes back or forward with `go` and resolves once the page has had the
  * history's word of it, and is quiet: for a check of what that step did not
@@ -332,7 +330,8 @@ scenario("frozen work says it cannot be paused", async (p, check) => {
   check("the band says it cannot be paused, and to ask how it goes (" + (band ? band.textContent : "") + ")", !!band
     && band.textContent === "#440 is frozen while it is being built. It cannot be paused or held until the work is done. Ask here how it is going; a change you ask for is kept and answered when the work is done.");
   const hold = await p.find("#obeya-presses .obeya-btn", "Hold");
-  // How it is drawn is read in a real browser, by browser-built.js.
+  // How it is drawn, greyed and set apart, is the shell's own look: jsdom
+  // reads the fact of it, not the drawing.
   check("Hold is off", !!hold && hold.disabled);
   const view = await p.find("#obeya-progress .obeya-frozen .obeya-btn", "View session");
   check("the band offers to view the session", !!view);
@@ -344,9 +343,8 @@ scenario("frozen work says it cannot be paused", async (p, check) => {
     p.d.querySelector("dialog.obeya-session .obeya-close")?.click();
     check("it closes", await p.until(() => !p.d.querySelector("dialog.obeya-session")));
   }
-  // Under jsdom the built page's box can keep its first words on the very
-  // first load of a fresh world, so it is read once the page is loaded
-  // again; browser-built.js reads it on a first load in a real browser.
+  // Under jsdom the page's box can keep its first words on the very first
+  // load of a fresh world, so it is read once the page is loaded again.
   await p.reload();
   check("the box asks how it is going", await p.until(() => p.d.getElementById("obeya-box")?.placeholder === "Ask how the work on #440 is going"));
 });
@@ -2213,9 +2211,7 @@ scenario("industry's stream out of reach shows the page is not live, until it is
   await p.press("#obeya-presses .obeya-btn", "Ask for a blueprint");
   check("a passing note shows over it", !!await toastSays(p, said));
   check("and gives way to the reason again, while industry is still out of reach", !!await p.until(note) && Date.now() - start < REACH.out);
-  // The built server says back only once the stream has stayed open, so
-  // its wait follows the built steps; the prototype's is REACH.out.
-  const gone = await p.until(() => !note(), process.env.OBEYA_BASE_URL ? REACH_BUILT.wait : REACH.out + DEADLINE);
+  const gone = await p.until(() => !note(), REACH.out + DEADLINE);
   check("it clears by itself once industry is back", gone);
   check("and not before", Date.now() - start >= REACH.out);
   await p.goto("/");
@@ -2247,17 +2243,10 @@ scenario("removing and clearing reach the search too", async (p, check) => {
 scenario("the tour opens once, on a first sign-in", async (p, check) => {
   await p.drawn();
   // A tour offered again would open late: the prototype opens it LAG.short
-  // after it loads, by a timer set before this wait's. The built page
-  // imports its tour module once its state is read, and the module waits up
-  // to TOUR_SHEET for its stylesheet, which jsdom never loads, so it waits
-  // all of it. So the read waits the longer of the two, once the page has
-  // nothing out, and if the module has begun (its stylesheet is linked),
-  // TOUR_SHEET again, by a timer set after the module's, which fires first.
-  // A module slower to load than the window would still be missed: there is
-  // no state that says it will never come.
+  // after it loads, by a timer set before this wait's, so the read waits
+  // that long once the page has nothing out.
   await p.quiet();
-  await p.wait(Math.max(LAG.short, TOUR_SHEET));
-  if (p.d.querySelector('link[data-obeya-css="obeya-tour"]')) await p.wait(TOUR_SHEET);
+  await p.wait(LAG.short);
   check("a person who has had it does not get it again", !p.d.getElementById("obeya-tour").open);
   await p.goto("/", "first-sign-in");
   const tour = p.d.getElementById("obeya-tour");

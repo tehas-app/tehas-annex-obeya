@@ -1,5 +1,14 @@
 # Handover: Obeya, merged and ready to release
 
+> **2026-12-07: the pages were ripped out for the 2.0 alpha line.** The
+> shell that shows the work is industry's. The program keeps the chats,
+> the store, each person's memory, the JSON API, the bridge fragment, the
+> health answer and the fixture; issue 476 carries the live stream's
+> retirement, the one thing left of that side. What follows is the
+> record of how Obeya was built, kept as written: where it says the
+> program serves pages, read it as history, and `README.md` and
+> `AGENTS.md` as the truth of today.
+
 > **2026-11-21: Obeya is moving to coding standard v2 for its v1.0.0.**
 > #38 and #24 merge first and ship in v0.6.3; then the work runs on the
 > branch `refactor/coding-standard-v2`, forked from v0.6.3, and new work
@@ -433,10 +442,9 @@ first:
   URL of each view (section 3), and `docs/decisions.md` maps the two
   forms.
 - Every pull request: `cargo fmt --check`, clippy with `-D warnings`,
-  `cargo test`, `node --test` and the tsc check in `crates/obeya/assets`,
-  and the oracle on both drivers (`npm test` and `npm run test:built` in
-  `prototype/oracle`). A behaviour change updates the prototype, its
-  scenario and `docs/decisions.md` together.
+  `cargo test`, and the oracle (`npm test` in `prototype/oracle`). A
+  behaviour change updates the prototype, its scenario and
+  `docs/decisions.md` together.
 - Nothing merges on its own; the owner merges, tags and deploys.
 
 ## The owner's preferences, seen in these sessions

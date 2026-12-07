@@ -8,8 +8,8 @@
 # TAG is vX.Y.Z, DIST the directory the assets go to, ARCH x86_64 or
 # aarch64, PROGRAM the built tehas-obeya. The tarball is
 # tehas-obeya-TAG-linux-ARCH.tar.gz and holds one file, tehas-obeya, which
-# industry unpacks by that name. Its pages and the vendored tehas files are
-# inside the program. The signature is the release workflow's.
+# industry unpacks by that name. The release carries the program alone:
+# what it answers with is inside it. The signature is the release workflow's.
 #
 # Exit: 0 packed, 64 a bad argument, 1 a failure.
 set -euo pipefail
