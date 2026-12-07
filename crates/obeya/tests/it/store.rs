@@ -733,11 +733,12 @@ fn stored_lines_read_as_their_types_and_write_back_the_same() {
         // The person's line with files, kept for later (web/api.rs, tools.rs).
         r#"{"files":[{"id":"f1","name":"a.png","kind":"image/png","size":12}],"queued":"waiting"}"#,
         r#"{"shaped":["Spec"],"queued":"answered"}"#,
-        // Notes (web/chat.rs).
+        // Notes (web/chat/presses.rs for a press, web/chat/news.rs for the
+        // millwright mark).
         r#"{"pressed":{"n":431,"kind":"answer","choice":"Yes","at":5}}"#,
         r#"{"pressed":{"n":431,"kind":"top","choice":null,"at":5}}"#,
         r#"{"internal":{"millwright":"m-1"}}"#,
-        // Status lines (web/chat.rs).
+        // Status lines (web/chat/news.rs).
         r#"{"status":{"n":440,"from":"build","to":"review","by":"person","fromName":"Being built","toName":"Ready to merge","says":"Waits on a review","try":{"url":"https://p.test/440","host":"p.test"}}}"#,
         r#"{"status":{"n":440,"from":"review","to":"review","by":"factory","fromName":"Ready to merge","toName":"Ready to merge","try":{"url":"https://p.test/440","host":"p.test"},"previewUp":true}}"#,
         r#"{"status":{"n":440,"from":null,"to":"queue","by":"factory","fromName":"Somewhere","toName":"In the queue"}}"#,

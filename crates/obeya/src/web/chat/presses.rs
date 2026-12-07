@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::super::requests::{CloseAsk, PressAsk};
-use super::super::{App, Out, Who, error, store_failed};
+use super::super::{App, DOWN, NO_READ, Out, Who, error, store_failed};
 use super::note;
 use crate::live::News;
 use crate::turn::{self, Mode};
@@ -124,8 +124,8 @@ fn refusal(status: StatusCode, why: &str) -> Refusal {
 fn down_refusal(app: &App, who: &Who, d: Down) -> Refusal {
     let why = match d {
         Down::SignIn => obeya_core::plain::SIGN_IN,
-        Down::Unreachable | Down::Unheard => super::DOWN,
-        Down::NotReader => super::NO_READ,
+        Down::Unreachable | Down::Unheard => DOWN,
+        Down::NotReader => NO_READ,
     };
     Refusal {
         response: app.down(who, d),
@@ -256,7 +256,7 @@ async fn press_sent(
     // be read is no answer.
     let answer = task
         .await
-        .map_err(|_| refusal(StatusCode::BAD_GATEWAY, super::DOWN))?
+        .map_err(|_| refusal(StatusCode::BAD_GATEWAY, DOWN))?
         .map_err(|f| match f {
             f if answering => answer_refused(app, who, factory, n, f),
             f => press_refused(app, who, f),
@@ -325,7 +325,7 @@ async fn answer_press(
                 decide::text::NO_SUCH_OPEN_TICKET,
             ));
         }
-        Err(_) => return Err(refusal(StatusCode::BAD_GATEWAY, super::DOWN)),
+        Err(_) => return Err(refusal(StatusCode::BAD_GATEWAY, DOWN)),
     };
     let choice = label.and_then(|l| view.question.as_ref()?.choice_of(l));
     let Some(choice) = choice else {
@@ -387,7 +387,7 @@ pub(in super::super) async fn close(
     };
     let closed = task
         .await
-        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, DOWN))?
         .map_err(|f| press_refused(app, who, f).response)?;
     pressed(
         app,
@@ -416,9 +416,9 @@ fn press_refused(app: &App, who: &Who, f: Fail) -> Refusal {
                 refusal(StatusCode::CONFLICT, &why)
             }
             Why::Missing => refusal(StatusCode::NOT_FOUND, decide::text::NO_SUCH_OPEN_TICKET),
-            _ => refusal(StatusCode::BAD_GATEWAY, super::DOWN),
+            _ => refusal(StatusCode::BAD_GATEWAY, DOWN),
         },
-        Fail::Unreadable => refusal(StatusCode::BAD_GATEWAY, super::DOWN),
+        Fail::Unreadable => refusal(StatusCode::BAD_GATEWAY, DOWN),
     }
 }
 
@@ -540,13 +540,13 @@ async fn add_text(
     };
     let added = task
         .await
-        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, DOWN))?;
     match added {
         Ok(_) => {}
         // A size refusal reads as out of reach here, as it always has;
         // the rest of industry's no goes to the one answer.
         Err(Fail::Refused(r)) if r.why == Why::TooLarge => {
-            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+            return Err(error(StatusCode::BAD_GATEWAY, DOWN));
         }
         Err(f) => return Err(app.failed(who, f, TEXT_NOT_NOW)),
     }
@@ -632,7 +632,7 @@ async fn change_text(
             ));
         }
         Err(Fail::Refused(_) | Fail::Unreadable) => {
-            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+            return Err(error(StatusCode::BAD_GATEWAY, DOWN));
         }
     };
     if !view.walk.may_change {
@@ -659,7 +659,7 @@ async fn change_text(
     };
     let changed = task
         .await
-        .map_err(|_| error(StatusCode::BAD_GATEWAY, super::DOWN))?;
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, DOWN))?;
     match changed {
         Ok(_) => {}
         Err(Fail::Refused(r)) if r.why == Why::Forbidden => {
@@ -668,7 +668,7 @@ async fn change_text(
         // A size refusal reads as out of reach here, as it always has;
         // the rest of industry's no goes to the one answer.
         Err(Fail::Refused(r)) if r.why == Why::TooLarge => {
-            return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+            return Err(error(StatusCode::BAD_GATEWAY, DOWN));
         }
         Err(f) => return Err(app.failed(who, f, TEXT_NOT_NOW)),
     }
@@ -746,7 +746,7 @@ pub(in super::super) async fn choose(
     // Fail closed, as before: a person whose store cannot be opened is
     // refused here, whatever the choice would go on to ask.
     let Ok(..) = app.stores.own(login) else {
-        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+        return Err(error(StatusCode::BAD_GATEWAY, DOWN));
     };
     let gone = || error(StatusCode::CONFLICT, CLOSED);
     let it = line
@@ -794,7 +794,7 @@ pub(in super::super) async fn choose(
                         &r.sentence_or("That move is not allowed now."),
                     ));
                 }
-                Err(Fail::Refused(_)) => return Err(error(StatusCode::BAD_GATEWAY, super::DOWN)),
+                Err(Fail::Refused(_)) => return Err(error(StatusCode::BAD_GATEWAY, DOWN)),
             }
             let place = match Slot::of(&to) {
                 Some(Slot::Backlog) => "the backlog".to_owned(),
