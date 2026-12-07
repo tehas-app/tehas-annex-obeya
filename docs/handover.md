@@ -166,7 +166,7 @@ Worktree `/mnt/bulk/work/wt/ind-obeya`, each based on the one before:
 
 | # | Branch | Tip | What it adds |
 | --- | --- | --- | --- |
-| 3 | `obeya/access` | `2ad733c4` | `[obeya]` settings, fail closed; `[workshop] obeya` and its per-factory override; `INDUSTRY_OBEYA_KEY` in `init`; `ObeyaAccess`; `/auth/frame` for Obeya's origin; `/obeya/take`, `who`, `signout`, `serves`; Obeya's fixed address and door; Obeya refused on another site's host |
+| 3 | `obeya/access` | `2ad733c4` | `[obeya]` settings, fail closed; `[workshop] obeya` and its per-factory override; `INDUSTRY_ANNEX_OBEYA_KEY` in `init`; `ObeyaAccess`; `/auth/frame` for Obeya's origin; `/obeya/take`, `who`, `signout`, `serves`; Obeya's fixed address and door; Obeya refused on another site's host |
 | 4 | `obeya/routes` | `32fa9ee4` | the `/obeya/f/<f>/...` routes of spec section 7 (tickets, queue, releases with plan, apply and move, the ticket view, act, comment with the ask guard, file with sub-tickets, events) |
 | 5 | `obeya/bridge` | `dd293b16` | the background poll of Obeya's fragment and its strict merge into `/host/bridge.json`; `/host/obeya/ticket/<n>` 303; the landing page link; the host-bridge spec |
 | 6 | `obeya/install` | `d3024762` | `[obeya.release]` (tag and key file, B1), `release::verify_obeya`, `industry obeya create`, the unit and its drop-in, `deploy/README.md` "Obeya" |

@@ -4,7 +4,7 @@
 
 /// The variable that holds industry's key for Obeya. Read from the
 /// environment only, never from a file or a command line.
-pub const OBEYA_KEY: &str = "INDUSTRY_OBEYA_KEY";
+pub const OBEYA_KEY: &str = "INDUSTRY_ANNEX_OBEYA_KEY";
 
 /// The gateway key Obeya uses: the millwright's, as the wizard does.
 pub const GATEWAY_KEY_FILE: &str = "INDUSTRY_GATEWAY_KEY_MILLWRIGHT";
