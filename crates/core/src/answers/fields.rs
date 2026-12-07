@@ -263,9 +263,18 @@ impl Verbatim {
         read(&self.doc.val)
     }
 
-    /// Industry's own sentence in it, when it gave one.
+    /// Industry's own sentence in it, when it gave one: the title of a
+    /// problem, the one shape industry refuses in, its type being
+    /// `urn:tehas:industry:<kind>`. Any other body says nothing, though it
+    /// has a title of its own, and a member `error` beside the title is
+    /// never read.
     pub fn said(&self) -> Option<&str> {
-        self.doc.val["error"].as_str()
+        let v = &self.doc.val;
+        v["type"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("urn:tehas:industry:"))
+            .then(|| v["title"].as_str())
+            .flatten()
     }
 
     /// The sentences of a ticket view that are industry's (N6, N7 act),

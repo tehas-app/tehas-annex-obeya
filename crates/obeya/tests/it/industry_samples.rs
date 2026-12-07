@@ -1757,7 +1757,7 @@ fn why<T: std::fmt::Debug>(r: Result<T, Fail>) -> Why {
 
 /// The sentence of sample `name`.
 fn said_in(name: &str) -> Option<String> {
-    sample(name).1["error"].as_str().map(str::to_owned)
+    sample(name).1["title"].as_str().map(str::to_owned)
 }
 
 fn start() -> Press {
@@ -2843,7 +2843,7 @@ fn statuses_read_by_name() {
     assert_eq!(why(read::tickets(403, other.as_bytes())), Why::Forbidden);
     // A factory that plans no releases is an empty plan when the board is
     // read; a press on its releases is no Obeya there.
-    let none = json!({"error": read::NO_RELEASES}).to_string();
+    let none = sample("releases.unplanned.json").1.to_string();
     assert_eq!(
         read::releases(404, none.as_bytes()),
         Ok(Board::NotPlanned {
@@ -2872,6 +2872,40 @@ fn statuses_read_by_name() {
         (Why::Conflict, said_in("act.refused.json"))
     );
     assert_eq!(why(read::comment(400, ask.as_bytes())), Why::Invalid);
+}
+
+/// Industry's sentence is a problem's title: a body that is no problem
+/// says nothing under a refusal's status, though it has a title of its
+/// own, as a ticket does.
+#[test]
+fn a_title_is_a_sentence_only_in_a_problem() {
+    let ticket = body("ticket.json");
+    assert!(ticket["title"].is_string(), "the ticket has its own title");
+    let bytes = ticket.to_string();
+    for status in [400, 403, 404, 409, 413] {
+        let r = refusal(read::press(status, bytes.as_bytes()));
+        assert_eq!(r.said, None, "ticket.json at {status}");
+        let r = refusal(read::comment(status, bytes.as_bytes()));
+        assert_eq!(r.said, None, "ticket.json at {status}");
+    }
+}
+
+/// Of a problem, Obeya reads the title: an `error` beside it that says
+/// something else is never the sentence.
+#[test]
+fn a_problem_says_its_title_not_its_error() {
+    let problem = json!({
+        "type": "urn:tehas:industry:conflict",
+        "title": "The title is the sentence.",
+        "status": 409,
+        "error": "The error is not.",
+    })
+    .to_string();
+    let r = refusal(read::press(409, problem.as_bytes()));
+    assert_eq!(
+        (r.why, r.said.as_deref()),
+        (Why::Conflict, Some("The title is the sentence."))
+    );
 }
 
 /// A refusal is not read as a board (the owner's answer A10, hard rule

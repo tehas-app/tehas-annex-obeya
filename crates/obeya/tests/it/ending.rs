@@ -208,7 +208,17 @@ async fn every_method_ends_a_lost_sign_in_but_the_one_without_a_session() {
 #[tokio::test]
 async fn every_factory_method_forgets_a_lost_reader_and_the_person_stays() {
     let dir = TestDir::new();
-    let app = app(403, json!({ "error": NOT_READER }), &dir).await;
+    let app = app(
+        403,
+        json!({
+            "type": "urn:tehas:industry:not-a-reader",
+            "title": NOT_READER,
+            "status": 403,
+            "error": NOT_READER,
+        }),
+        &dir,
+    )
+    .await;
     let id = app
         .sessions
         .start(app.random(), "alice", "frame-alice", NOW)

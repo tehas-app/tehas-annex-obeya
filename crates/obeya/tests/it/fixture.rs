@@ -2242,10 +2242,13 @@ async fn change_and_text_answer_a_ticket_frozen_by_the_list_alike() {
     assert_eq!(status, 200, "{got}");
     tokio::time::sleep(Duration::from_secs(5)).await;
     let (status, sample) = crate::industry_samples::sample("text.frozen.json");
-    let words = sample["error"]
+    let words = sample["title"]
         .as_str()
         .unwrap()
         .replace("#406", "#431")
         .replace("#405", "#430");
-    assert_eq!(both(432).await, (status, json!({"error": words})));
+    let mut want = sample.clone();
+    want["title"] = json!(words);
+    want["error"] = json!(words);
+    assert_eq!(both(432).await, (status, want));
 }
