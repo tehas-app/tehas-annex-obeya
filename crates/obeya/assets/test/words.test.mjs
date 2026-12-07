@@ -46,9 +46,11 @@ const ansSkills = source("../core/src/answers/skills.rs");
 const decSkills = source("../core/src/decide/skills.rs");
 const webApi = source("src/web/api.rs");
 const webFile = source("src/web.rs");
-const sentFixture = source("src/fixture/sent.rs");
+// The fixture's modules split by answer (#456); these tests read the
+// part that holds the words they hold equal.
+const sentSkillsFixture = source("src/fixture/sent/skills.rs");
 const worldFixture = source("src/fixture/world.rs");
-const stateFixture = source("src/fixture/state.rs");
+const stateViewFixture = source("src/fixture/state/view.rs");
 
 test("the stage words are decide::state::Stage::WORDS, in order", () => {
   const rust = words(one(state, /const WORDS: \[&'static str; 7\] =\s*(\[[^\]]*\])/, "Stage::WORDS")[1]);
@@ -229,7 +231,7 @@ test("the frozen hold is decide::frozen::NEVER_PULLED, once on the page", () => 
   assert.equal(NEVER_PULLED, rustString(frozen, "NEVER_PULLED"));
   assert.match(source("src/web/chat.rs"), /decide::frozen::NEVER_PULLED/, "the press refuses with the owning const");
   assert.match(worldFixture, /refused\(409, decide::frozen::NEVER_PULLED\)/, "the fixture refuses with the owning const");
-  assert.match(stateFixture, /then_some\(decide::frozen::NEVER_PULLED\)/, "the fixture's hold says it from the const");
+  assert.match(stateViewFixture, /then_some\(decide::frozen::NEVER_PULLED\)/, "the fixture's hold says it from the const");
   assert.doesNotMatch(page("obeya-session.js"), /Work in progress is never pulled from the production line\./, "the session view reads the copy, never writes it");
   assert.match(page("obeya-session.js"), /NEVER_PULLED \+ " This view only reads it\."/ , "the session view composes the copy");
   assert.ok(source("src/system-ticket.md").includes(NEVER_PULLED), "the prompt says the one sentence");
@@ -241,8 +243,8 @@ test("the skills answer names its API and chat once", () => {
   assert.match(decSkills, /a\.api == Skills::API/, "skills_hold reads the API const");
   assert.match(decSkills, /a\.chat == Skills::CHAT/, "skills_hold reads the chat const");
   assert.match(decSkills, /c == Skills::CHAT/, "a skill's chats read the chat const");
-  assert.match(sentFixture, /chats: \[Skills::CHAT\]/, "the fixture serves the chat const");
-  assert.match(sentFixture, /api: Skills::API,\n\s+chat: Skills::CHAT,/, "the fixture's sample answer serves them");
+  assert.match(sentSkillsFixture, /chats: \[Skills::CHAT\]/, "the fixture serves the chat const");
+  assert.match(sentSkillsFixture, /api: Skills::API,\n\s+chat: Skills::CHAT,/, "the fixture's sample answer serves them");
   assert.match(worldFixture, /api: Skills::API,\n\s+chat: Skills::CHAT,/, "the fixture's empty answer serves them");
 });
 
