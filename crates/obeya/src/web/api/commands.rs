@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use hyper::StatusCode;
+use serde::Deserialize;
 use serde_json::json;
 
-use super::super::requests::{AddCommandBody, Body, ShareBody};
+use super::super::requests::{Body, Sent};
 use super::super::{App, Who, error, json_reply, ok, store_failed};
 use super::{NOT_READ, R, asked, bad};
 use obeya_core::decide;
@@ -14,6 +15,18 @@ use obeya_port::store::Command;
 /// What the two command routes say when no command of the person's bears
 /// that name.
 const NO_COMMAND: &str = "There is no command of yours by that name.";
+
+/// A command of the person's own, its name and text read as sent so the
+/// route says which one does not hold; left out, `shared` is not shared.
+#[derive(Deserialize)]
+struct AddCommandBody {
+    #[serde(default)]
+    name: Sent<String>,
+    #[serde(default)]
+    text: Sent<String>,
+    #[serde(default)]
+    shared: bool,
+}
 
 pub(super) fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R {
     let say = format!(
@@ -76,6 +89,12 @@ pub(super) fn add_command(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R 
     json_reply(StatusCode::CREATED, &json!({"command": c}))
 }
 
+/// A command shared or kept to oneself.
+#[derive(Deserialize)]
+struct ShareBody {
+    shared: bool,
+}
+
 pub(super) fn share_command(app: &Arc<App>, who: &Who, f: &str, name: &str, body: &Body) -> R {
     // The read of the person's own commands opens their file, so an
     // unopenable store is refused here, as the opening gate refused it.
@@ -124,5 +143,44 @@ pub(super) fn remove_command(app: &Arc<App>, who: &Who, f: &str, name: &str) -> 
         Ok(true) => ok(&json!({"removed": true})),
         Ok(false) => error(StatusCode::NOT_FOUND, NO_COMMAND),
         Err(_) => store_failed(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use serde::de::DeserializeOwned;
+
+    use super::*;
+
+    /// `raw` read as its route reads it: a body, then the route's type.
+    fn read<T: DeserializeOwned>(raw: &str) -> Option<T> {
+        Body::of(&Bytes::copy_from_slice(raw.as_bytes())).and_then(|b| b.read())
+    }
+
+    #[test]
+    fn a_command_keeps_its_name_and_text_as_sent_and_is_not_shared_unless_asked() {
+        let AddCommandBody { name, text, shared } =
+            read(r#"{"name":"deploy","text":"Ship it.","shared":true}"#).expect("a command");
+        assert_eq!(
+            (name.given().as_deref(), text.given().as_deref(), shared),
+            (Some("deploy"), Some("Ship it."), true)
+        );
+        let AddCommandBody { name, text, shared } =
+            read(r#"{"name":5,"text":null}"#).expect("a command");
+        assert!(matches!(
+            (name, text, shared),
+            (Sent::Other, Sent::Missing, false)
+        ));
+        assert!(read::<AddCommandBody>(r#"{"name":"deploy","text":"x","shared":"yes"}"#).is_none());
+    }
+
+    #[test]
+    fn a_share_reads_shared_or_not() {
+        let ShareBody { shared } = read(r#"{"shared":true}"#).expect("a share");
+        assert!(shared);
+        for off in [r#"{}"#, r#"{"shared":"true"}"#, r#"{"shared":null}"#] {
+            assert!(read::<ShareBody>(off).is_none(), "{off}");
+        }
     }
 }
