@@ -2203,8 +2203,8 @@ Written by industry; every table refuses unknown keys (the `deny_unknown_fields`
 | `gateway_url` | http(s) URL | v0.1.0 |
 | `workshop.url` | http URL with a host, and no user, query or fragment; an https URL is refused with 78 since v1.0.0-beta.5 (#362), as the industry client speaks no TLS (`problems`, `src/config.rs`; `an_https_workshop_url_is_refused`, `tests/it/config.rs`), a narrowing of the frozen term, accepted for 1.0.0 by tehas-a6's ruling of 2026-11-29T21:10Z | v0.1.0 |
 | `workshop.landing` | origin, http or https | v0.1.0 |
-| `industry_version` | `X.Y.Z`; `-beta.N` and `-rc.N` from v0.5.2; `-alpha.N` from v1.0.0, additively | v0.1.0 |
-| `factories.<f>.dashboard` | origin or null | v0.1.0 |
+| `industry_version` | a string, a legacy key: accepted and ignored since the 2.0 alpha page rip-out, removed by issue #476; until then `X.Y.Z`, `-beta.N` and `-rc.N` from v0.5.2, `-alpha.N` from v1.0.0, additively | v0.1.0 |
+| `factories.<f>.dashboard` | a string or null, a legacy key: accepted and ignored since the 2.0 alpha page rip-out, removed by issue #476; until then an origin or null | v0.1.0 |
 
 `industry_version` takes an industry alpha, `X.Y.Z-alpha.N`, from
 v1.0.0 (decided by the owner, 2026-11-25). Without it Obeya 1.0 would

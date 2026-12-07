@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use obeya_adapters::origin::{authority, host, host_port, names_default_port, url_authority};
+use obeya_adapters::origin::{authority, host_port, names_default_port, url_authority};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +18,8 @@ pub struct Config {
     pub obeya: Obeya,
     pub gateway_url: String,
     pub workshop: WorkshopReach,
+    /// A legacy key, accepted and ignored since the 2.0 alpha page rip-out,
+    /// removed by issue #476.
     pub industry_version: String,
     pub factories: BTreeMap<String, Factory>,
 }
@@ -87,7 +89,8 @@ pub struct WorkshopReach {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Factory {
-    /// The one origin that may frame this factory's pages. None: no page may.
+    /// A legacy key, accepted and ignored since the 2.0 alpha page rip-out,
+    /// removed by issue #476.
     pub dashboard: Option<String>,
 }
 
@@ -220,22 +223,11 @@ pub fn problems(c: &Config) -> Vec<String> {
         is_origin(&c.workshop.landing) && authority(&c.workshop.landing).is_some(),
         "workshop landing is not an origin",
     );
-    check(
-        is_version(&c.industry_version),
-        "industry_version is not X.Y.Z",
-    );
     check(!c.factories.is_empty(), "no factory is named");
-    for (name, f) in &c.factories {
+    for name in c.factories.keys() {
         let problem = |what: &str| format!("factory {name:?}: {what}");
         if !is_name(name) {
             out.push(problem("not a factory's name"));
-        }
-        if let Some(d) = &f.dashboard {
-            if !is_origin(d) {
-                out.push(problem("dashboard is not an origin"));
-            } else if host(d) == host(&o.url) {
-                out.push(problem("dashboard is on Obeya's own host"));
-            }
         }
     }
     out
