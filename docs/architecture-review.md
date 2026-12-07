@@ -2,7 +2,8 @@
 
 The questions every pull request is reviewed against, once the
 repository's `.tehas/tehas.toml` says `std4`: copied from the
-standard at the tag it follows, section 5 of
+standard at its stamp 2026-12-06.2, the tag the repository follows,
+section 5 of
 [std4/repository.md](https://github.com/tehas-app/tehas-standard/tree/std4/std4/repository.md).
 The same in every repository; this repository's own departures are in
 `docs/architecture.md`.
@@ -13,7 +14,8 @@ each count against its limit. Do not check by hand what it already holds.
 The questions below are for what it cannot see.
 
 A "yes" to a question is either fixed in the pull request, or answered in
-it with a reason. A reason that holds becomes a raised `max` with its
+it with a reason; for R10, whose good answer is yes, the same holds for a
+"no". A reason that holds becomes a raised `max` with its
 `why` in `.tehas/architecture.toml`, or a line in `docs/architecture.md`.
 
 | Rule | The question |
