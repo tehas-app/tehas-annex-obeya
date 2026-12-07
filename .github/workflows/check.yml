@@ -1,8 +1,10 @@
 # The gate: the Rust program's formatting, lints as errors and tests; the
-# pages' types and tests; the oracle on the prototype and on the built
-# Obeya; the architecture test; the vendored tehas files against their
-# MANIFEST and their release; and the release's packing and signing with
-# a throwaway key. release.yml runs it again before it builds a release.
+# oracle on the prototype; the architecture test; the vendored tehas files
+# against their MANIFEST and their release; and the release's packing and
+# signing with a throwaway key. The pages the built Obeya served were
+# ripped out for the 2.0 alpha line: the shell that shows the work is
+# industry's, and the pages' types, tests and oracle on the built Obeya
+# went with them. release.yml runs it again before it builds a release.
 # No secrets are used or needed. Every job runs on the org's own runner,
 # [self-hosted, tehas], as tehas-industry's and tehas's do: rustup, cargo,
 # python3, curl and openssl on its PATH, no sudo.
@@ -56,6 +58,12 @@ jobs:
             { echo "crates/obeya's version is not X.Y.Z, X.Y.Z-alpha.N, X.Y.Z-beta.N or X.Y.Z-rc.N: $version" >&2; exit 1; }
 
   pages:
+    # The prototype's oracle: the scenarios the design was settled with,
+    # run against the prototype in jsdom. The built Obeya's own pages were
+    # ripped out for the 2.0 alpha line; the shell that shows the work is
+    # industry's, so its types, page tests and the oracle on the built
+    # pages are gone, and the prototype stands as the design the built
+    # line answers to.
     runs-on: [self-hosted, tehas]
     timeout-minutes: 30
     steps:
@@ -63,27 +71,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup show active-toolchain || rustup toolchain install
-      - name: The cargo build kept between runs
-        run: |
-          # Outside the workspace, so the checkout's clean keeps it: one per
-          # runner instance, so two jobs never wait on each other's lock.
-          dir=$HOME/.cache/tehas-obeya-target/$RUNNER_NAME
-          mkdir -p "$dir"
-          echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
-      - name: Types of the pages
-        working-directory: crates/obeya/assets
-        run: node test/tsc.mjs
-      - name: Tests of the pages
-        working-directory: crates/obeya/assets
-        run: node --test test/*.test.mjs
       - name: The oracle on the prototype
         working-directory: prototype/oracle
         run: npm ci && npm test
-      - name: The oracle on the built Obeya
-        working-directory: prototype/oracle
-        run: npm run test:built
 
   architecture:
     # The architecture method's mechanical checks (.tehas/architecture.toml); on a
