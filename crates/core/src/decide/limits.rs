@@ -21,7 +21,8 @@ pub const HOLD_REASON_CHARS: usize = 300;
 /// How fresh the factory's ticket list must be before a press on a ticket
 /// acts, in milliseconds: those presses read whether the ticket is frozen
 /// from a fresh read, never from an older list. The shell's ticket presses
-/// all ask this one age (`web/chat.rs`, `web/api.rs`).
+/// all ask this one age (`web/chat/presses.rs`, and `App::frozen_now` in
+/// `web.rs`).
 pub const TICKETS_FRESH_MS: i64 = 30_000;
 /// How fresh the list must be for the page's state, in milliseconds: the
 /// state shows the factory's needs from the tickets, and a list this age
