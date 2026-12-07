@@ -144,7 +144,7 @@ impl State {
     }
 
     /// Ticket `n`'s pull request, as the prototype numbers it.
-    pub(super) fn pull(n: u64) -> String {
+    fn pull(n: u64) -> String {
         format!("https://example.com/acme/acme-web/pull/{}", n + 30)
     }
 
