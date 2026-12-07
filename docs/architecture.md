@@ -2211,9 +2211,10 @@ v1.0.0 (decided by the owner, 2026-11-25). Without it Obeya 1.0 would
 stop with 78 against an industry alpha, and its canary would wait for
 industry's beta. It widens a frozen contract additively: every
 `industry_version` an older Obeya took, this one takes too.
-`is_version` (`src/config.rs`) holds one rule for the three stage words,
-`alpha`, `beta` and `rc`: a stage, a dot and a number, nothing after it.
-`tests/it/config.rs` checks that each stage takes and refuses the same.
+Since the 2.0 alpha page rip-out nothing in Obeya reads
+`industry_version`, so its shape check left with it. The three stage
+words, `alpha`, `beta` and `rc`, still name Obeya's own releases, in
+`scripts/release-version.sh`.
 
 ### The `tehas-obeya serve` command line and exit codes
 

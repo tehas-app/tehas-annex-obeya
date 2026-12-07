@@ -159,30 +159,6 @@ pub fn is_origin(s: &str) -> bool {
     origin_host(s).is_some_and(|h| !h.is_empty() && h.len() <= 253 && h.split('.').all(is_name))
 }
 
-/// The stage words of a pre-release, as industry names its alphas, betas
-/// and release candidates. One rule holds for all three: `<stage>.N`.
-const STAGES: [&str; 3] = ["alpha", "beta", "rc"];
-
-/// `X.Y.Z`, numbers only, or a pre-release of it: `X.Y.Z-<stage>.N` for a
-/// stage in `STAGES`.
-pub fn is_version(s: &str) -> bool {
-    let number = |p: &str| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit());
-    let (base, pre) = match s.split_once('-') {
-        Some((b, p)) => (b, Some(p)),
-        None => (s, None),
-    };
-    let parts: Vec<&str> = base.split('.').collect();
-    let base_ok = parts.len() == 3 && parts.iter().all(|p| number(p));
-    let pre_ok = match pre {
-        None => true,
-        Some(p) => match p.split_once('.') {
-            Some((stage, n)) => STAGES.contains(&stage) && number(n),
-            _ => false,
-        },
-    };
-    base_ok && pre_ok
-}
-
 pub fn problems(c: &Config) -> Vec<String> {
     let mut out = Vec::new();
     let mut check = |ok: bool, what: &str| {
