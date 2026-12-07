@@ -5,10 +5,12 @@
 //! problem at once, and Obeya does not start (AGENTS rule 4).
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::net::SocketAddr;
 use std::path::Path;
+use std::str::FromStr;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 use obeya_adapters::origin::{authority, host_port, names_default_port, url_authority};
 
@@ -22,6 +24,94 @@ pub struct Config {
     /// removed by issue #476.
     pub industry_version: String,
     pub factories: BTreeMap<String, Factory>,
+    /// The API versions industry serves, by the API's name (issue #559).
+    /// Absent from an older industry's file. A name Obeya does not know is
+    /// kept, so industry may add an API without stopping a running Obeya;
+    /// nothing reads the versions yet.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "industry_apis"
+    )]
+    pub industry_apis: BTreeMap<String, ApiVersion>,
+}
+
+/// An API's version, `major.minor`: two whole numbers joined by one dot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ApiVersion {
+    pub major: u32,
+    pub minor: u32,
+}
+
+impl FromStr for ApiVersion {
+    type Err = ();
+
+    /// Digits only on each side, no sign, space or leading zero, so the
+    /// value written back is the one read.
+    fn from_str(s: &str) -> Result<ApiVersion, ()> {
+        let number = |part: &str| {
+            let plain = !part.is_empty()
+                && part.bytes().all(|b| b.is_ascii_digit())
+                && (part == "0" || !part.starts_with('0'));
+            plain.then(|| part.parse::<u32>().ok()).flatten().ok_or(())
+        };
+        let (major, minor) = s.split_once('.').ok_or(())?;
+        Ok(ApiVersion {
+            major: number(major)?,
+            minor: number(minor)?,
+        })
+    }
+}
+
+impl fmt::Display for ApiVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)
+    }
+}
+
+impl Serialize for ApiVersion {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for ApiVersion {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<ApiVersion, D::Error> {
+        let s = String::deserialize(d)?;
+        s.parse()
+            .map_err(|()| D::Error::custom(format!("{s:?} is not a version major.minor")))
+    }
+}
+
+/// `industry_apis`, refused with the rest of the file when it is not a map
+/// or any version in it is not `major.minor`. The message names the key and
+/// every bad entry at once.
+fn industry_apis<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, ApiVersion>, D::Error> {
+    let serde_json::Value::Object(map) = serde_json::Value::deserialize(d)? else {
+        return Err(D::Error::custom(
+            "industry_apis is not a map of API names to versions",
+        ));
+    };
+    let mut apis = BTreeMap::new();
+    let mut bad = Vec::new();
+    for (name, value) in map {
+        match value.as_str().map(str::parse::<ApiVersion>) {
+            Some(Ok(version)) => {
+                apis.insert(name, version);
+            }
+            _ => bad.push(format!("{name:?} is {value}")),
+        }
+    }
+    if bad.is_empty() {
+        Ok(apis)
+    } else {
+        Err(D::Error::custom(format!(
+            "industry_apis: a version is not major.minor: {}",
+            bad.join(", ")
+        )))
+    }
 }
 
 /// Industry's `settings::Obeya`, serialized.
