@@ -58,7 +58,7 @@ impl State {
     }
 
     /// Each release's units: an epic with its parts, or a loose ticket.
-    pub(super) fn units(&self, order: &[Vec<u64>; 3]) -> [Vec<SentUnit>; 3] {
+    fn units(&self, order: &[Vec<u64>; 3]) -> [Vec<SentUnit>; 3] {
         order.each_ref().map(|list| {
             let mut seen = BTreeSet::new();
             let mut units = Vec::new();
