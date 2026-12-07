@@ -191,7 +191,8 @@ fn a_config_without_industry_apis_starts() {
 }
 
 /// A malformed `industry_apis` is refused with the rest of the file, and the
-/// message names the key.
+/// message names the key. A leading zero is refused, so what is written back
+/// is what was read, and so is a number too big for a `u32`.
 #[test]
 fn a_malformed_industry_apis_is_refused_and_named() {
     let dir = TestDir::new();
@@ -199,7 +200,18 @@ fn a_malformed_industry_apis_is_refused_and_named() {
     let mut bad: Vec<serde_json::Value> = [json!("1.0"), json!(["1.0"]), json!(1), json!(null)]
         .into_iter()
         .collect();
-    for version in ["", "1", "1.2.3", "a.b", "-1.0", " 1.0"] {
+    for version in [
+        "",
+        "1",
+        "1.2.3",
+        "a.b",
+        "-1.0",
+        " 1.0",
+        "01.0",
+        "1.00",
+        "4294967296.0",
+        "1.4294967296",
+    ] {
         bad.push(json!({ "obeya": version }));
     }
     bad.push(json!({ "obeya": 1.0 }));

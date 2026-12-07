@@ -75,14 +75,6 @@ impl Serialize for ApiVersion {
     }
 }
 
-impl<'de> Deserialize<'de> for ApiVersion {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<ApiVersion, D::Error> {
-        let s = String::deserialize(d)?;
-        s.parse()
-            .map_err(|()| D::Error::custom(format!("{s:?} is not a version major.minor")))
-    }
-}
-
 /// `industry_apis`, refused with the rest of the file when it is not a map
 /// or any version in it is not `major.minor`. The message names the key and
 /// every bad entry at once.
