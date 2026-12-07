@@ -16,12 +16,6 @@ pub fn authority(origin: &str) -> Option<&str> {
     (!rest.is_empty() && !rest.contains(['/', '?', '#', '@'])).then_some(rest)
 }
 
-/// The host of an origin, without its scheme and port.
-pub fn host(origin: &str) -> &str {
-    let rest = origin.split_once("://").map_or(origin, |(_, r)| r);
-    rest.split(':').next().unwrap_or(rest)
-}
-
 /// An origin's host and the port it names: the one reading of where they
 /// split. The port is `Some` only when the origin names one.
 pub fn host_port(origin: &str) -> Option<(&str, Option<&str>)> {

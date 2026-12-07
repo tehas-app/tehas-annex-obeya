@@ -501,7 +501,7 @@ virtual workspace. It names every member and has no `default-members`.
 | `obeya-core` (`crates/core`) | Industry's answers and Obeya's asks as types (`answers`, `asks`); industry's sentences in Obeya's words (`plain`); the outcomes of an ask (`outcomes`: `Fail`, `Down`, `Refusal`, `Why`); the pure decisions (`decide` and its 20 modules, `related`, `bridge`); `digest` (`hex`, `sha256`, from lib.rs) | none | serde, serde_json, ring | O7.4 |
 | `obeya-port` (`crates/port`) | The ports in Obeya's terms: the `Industry` trait and `On`; the model port (`model`); memory's port (`Memory`, `memory::Fail`, `Doc`, `Hit`) and, since OB-15, memory's narrow store port (`memory::Index`, `Find`); since OB-61 the secure random source (`random`: `Random`, `random::Failed`); since OB-77a the store port (`store`: the five part traits `Chats`, `Lines`, `Records`, `Ledger` and `Shared`, the whole `Store`, and the answer types they name, in Obeya's words, beside the traits, with the outcome `Fail`); `Fut`; `Secret` | core | serde, serde_json, tokio (`sync` alone, for the hints' receiver); serde since OB-77a, for the pages' `Serialize` types | O7.5 |
 | `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index`; since OB-16b split by what it keeps, a move; since OB-77a the answer types are owned by the port, named at the crate that owns them with no re-export (the tehas-8d ruling of 2026-11-28); since OB-77f the port's `Store` is the one store trait, answered by `SqliteStore`, `own` and `Shared` in `shared.rs` with the parts beside it, and `lib.rs` keeps no store trait of its own: it keeps how a file is opened, and `shared.rs`, `chats.rs`, `lines.rs`, `index.rs`, `records.rs` and `person.rs` each part's reads and writes | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
-| `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory`; since OB-61 `origin` (`authority`, `host`), the one reading of an origin, which industry's adapter and the config's check share | core, port (the store until OB-15) | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
+| `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory`; since OB-61 `origin` (`authority`), the one reading of an origin, which industry's adapter and the config's check share | core, port (the store until OB-15) | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
 | `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `assets` with `build.rs`, `html` (`html::escape`, since OB-74b), `secrets`, `clock`, `random` (`random::System`, the `Random` port's answer from `ring`'s system source, since OB-61, and since OB-62a the helpers `random::bytes` and `random::id`); `main.rs` and the one binary, `tehas-obeya`; `tests/it` | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
 
 ### The edges Cargo enforces
@@ -1914,12 +1914,10 @@ second.
   `a_page_opened_after_industrys_stream_went_out_of_reach_is_told_after_its_hello`
   (`tests/it/web.rs`); the fixture plays it with `{"lost": ms}`, and the
   oracle's "industry's stream out of reach shows the page is not live,
-  until it is back" runs on both: the note within the first wait, a
-  passing note over it and the reason again after, and its end. On the
-  built Obeya it waits for the end as long as the built steps say
-  (`REACH_BUILT` in `prototype/oracle/product.js`, read from the adapter's
-  `crates/adapters/src/industry/link.rs` since OB-77g):
-  the retries past the outage, `STEADY`, and one `STEADY` more.
+  until it is back" runs on the prototype: the note within the first
+  wait, a passing note over it and the reason again after, and its end,
+  which it waits for up to `REACH.out` plus `DEADLINE`
+  (`prototype/oracle/scenarios.js`).
   OB-98 closed a gap the review of OB-68 found: a stream that was steady
   and then opened and dropped at once, again and again, was never told,
   as each ask opened it. A connection now counts as steady only once it
