@@ -1,7 +1,7 @@
 # AGENTS.md
 
-This repository follows tehas-standard v3 (`.tehas/tehas.toml`):
-https://github.com/tehas-app/tehas-standard/tree/v3/v3
+This repository follows tehas-standard std4 (`.tehas/tehas.toml`):
+https://github.com/tehas-app/tehas-standard/tree/std4/std4
 It follows the v3 line: each run of the architecture test resolves the
 line's latest stamp. Following it is not conformance, which the standard's
 references grant in a clean round.
