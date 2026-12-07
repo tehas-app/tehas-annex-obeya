@@ -495,7 +495,9 @@ async fn live_streams_leave_the_places_new_requests_need() {
     assert!(got.starts_with("HTTP/1.1 200"), "{got}");
     let (got, _) = ask(
         at,
-        &format!("GET /api/f/acme/tickets HTTP/1.1\r\nhost: obeya.example.org\r\ncookie: {c}\r\n\r\n"),
+        &format!(
+            "GET /api/f/acme/tickets HTTP/1.1\r\nhost: obeya.example.org\r\ncookie: {c}\r\n\r\n"
+        ),
     )
     .await;
     assert!(got.starts_with("HTTP/1.1 200"), "{got}");
