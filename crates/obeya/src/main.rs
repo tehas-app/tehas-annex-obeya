@@ -1,8 +1,9 @@
 //! `tehas-obeya`: a factory's big room.
 //!
 //! `serve` reads its config, its gateway key and industry's key, refuses to
-//! start with any of them missing or malformed (78), then serves the pages,
-//! the API and the bridge fragment.
+//! start with any of them missing or malformed (78), then serves the API
+//! and the bridge fragment. The pages it used to serve were ripped out for
+//! the 2.0 alpha line; the shell that shows the work is industry's.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -19,7 +20,6 @@ use obeya_adapters::gateway::Gateway;
 use obeya_adapters::industry::http::HttpIndustry;
 use obeya_adapters::industry::link::Keeper;
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
-use obeya_core::decide::refs::page_base;
 use obeya_port::Secret;
 use obeya_port::memory::Memory;
 use obeya_port::model::Model;
@@ -32,18 +32,16 @@ fn usage() -> String {
     format!(
         "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
        tehas-obeya serve --fixture --state DIR [--listen ADDR]
-                         [--gateway URL --pool NAME --model ID --secrets DIR] [--live]
-  serve   the Obeya pages, their API and the bridge fragment
+                         [--gateway URL --pool NAME --model ID --secrets DIR]
+  serve   the Obeya API and the bridge fragment
           --config   its config.json, written by industry
           --state    where it keeps the people's chats, mode 0700
           --secrets  the secrets as files: {GATEWAY_KEY_FILE}
-          --fixture  the sample world instead of industry, for the oracle
+          --fixture  the sample world instead of industry, for tests
           --listen   where the fixture listens (default {FIXTURE_LISTEN})
           --gateway  with --fixture: the chats and helpers ask this model
                      gateway, in --pool, for --model, with the key in
                      --secrets, instead of the canned answers
-          --live     with --fixture: each page file is read from its source
-                     on every request, so a reload shows a change unbuilt
   Industry's key for Obeya is {OBEYA_KEY} in the environment, never
   on a command line.
 exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong,
@@ -72,7 +70,6 @@ enum Serve {
         state: PathBuf,
         listen: String,
         gateway: Option<RealModel>,
-        live: bool,
     },
 }
 
@@ -94,7 +91,6 @@ fn parse(args: &[String]) -> Result<Serve, String> {
     }
     let mut flags: BTreeMap<&str, &str> = BTreeMap::new();
     let mut fixture = false;
-    let mut live = false;
     let mut it = rest.iter();
     while let Some(flag) = it.next() {
         let name = match flag.as_str() {
@@ -103,13 +99,6 @@ fn parse(args: &[String]) -> Result<Serve, String> {
                     return Err("--fixture is given twice".into());
                 }
                 fixture = true;
-                continue;
-            }
-            "--live" => {
-                if live {
-                    return Err("--live is given twice".into());
-                }
-                live = true;
                 continue;
             }
             f @ ("--config" | "--state" | "--secrets" | "--listen" | "--gateway" | "--pool"
@@ -156,7 +145,6 @@ fn parse(args: &[String]) -> Result<Serve, String> {
             }
         };
         return Ok(Serve::Fixture {
-            live,
             gateway,
             state: need("--state")?,
             listen: flags
@@ -164,9 +152,6 @@ fn parse(args: &[String]) -> Result<Serve, String> {
                 .map_or(FIXTURE_LISTEN, |v| v)
                 .to_owned(),
         });
-    }
-    if live {
-        return Err("--live is for --fixture".into());
     }
     if let Some(n) = real_model.iter().find(|n| flags.contains_key(*n)) {
         return Err(format!(
@@ -439,10 +424,7 @@ async fn serve_fixture(
         eprintln!("tehas-obeya: the fixture could not be seeded: {e}");
         return ExitCode::from(1);
     }
-    eprintln!(
-        "tehas-obeya: the fixture serves http://{at}{}",
-        page_base(fixture::FACTORY)
-    );
+    eprintln!("tehas-obeya: the fixture serves http://{at}");
     served(app, listener, stop).await
 }
 
@@ -478,16 +460,6 @@ async fn main() -> ExitCode {
             state,
             listen,
             gateway,
-            live,
-        } => {
-            if live {
-                obeya::assets::set_live();
-                eprintln!(
-                    "tehas-obeya: the pages are read live from {}",
-                    env!("CARGO_MANIFEST_DIR")
-                );
-            }
-            serve_fixture(state, listen, gateway, stop).await
-        }
+        } => serve_fixture(state, listen, gateway, stop).await,
     }
 }

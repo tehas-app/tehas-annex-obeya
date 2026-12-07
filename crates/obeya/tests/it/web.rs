@@ -56,70 +56,26 @@ fn version(v: &Value) -> u64 {
 }
 
 #[tokio::test]
-async fn health_and_pages() {
+async fn health_and_plain_answers() {
+    // Obeya serves no pages of its own: the shell that shows the work is
+    // industry's. What is left of its HTTP surface answers plain.
     let w = World::new();
     let r = w.call(Method::GET, "/health", None, None).await;
     assert_eq!((r.status, r.text.as_str()), (200, "ok"));
-    let r = w.call(Method::GET, "/f/acme/", None, None).await;
-    assert_eq!(r.status, 200);
-    let csp = r.headers["content-security-policy"].to_str().unwrap();
-    assert!(
-        csp.contains("frame-ancestors http://acme.example.org"),
-        "{csp}"
-    );
-    assert!(csp.contains("script-src 'self';"), "{csp}");
-    assert!(csp.contains("default-src 'none'"));
-    assert!(r.text.contains("data-obeya-factory=\"acme\""));
-    assert!(r.text.contains("data-obeya-version=\"0.36.1\""));
-    assert!(
-        r.text
-            .contains("data-obeya-landing=\"http://industry.example.org\"")
-    );
     assert_eq!(r.headers["cache-control"], "no-store");
-    let r = w.call(Method::GET, "/f/beta/c/k7m2q9x4a", None, None).await;
-    assert!(
-        r.headers["content-security-policy"]
-            .to_str()
-            .unwrap()
-            .contains("frame-ancestors 'none'")
-    );
-    assert_eq!(
-        w.call(Method::GET, "/f/beta/t/431", None, None)
-            .await
-            .status,
-        200
-    );
-    assert_eq!(
-        w.call(Method::GET, "/f/nope/", None, None).await.status,
-        404
-    );
-    assert_eq!(
-        w.call(Method::GET, "/f/acme/c/BAD", None, None)
-            .await
-            .status,
-        404
-    );
-    assert_eq!(
-        w.call(Method::GET, "/f/acme/t/0431", None, None)
-            .await
-            .status,
-        404
-    );
-    let r = w.call(Method::GET, "/f/acme", None, None).await;
-    assert_eq!(
-        (r.status, r.headers["location"].to_str().unwrap()),
-        (308, "/f/acme/")
-    );
-    assert_eq!(
-        w.call(Method::GET, "/assets/nothing.js", None, None)
-            .await
-            .status,
-        404
-    );
-    assert_eq!(
-        w.call(Method::GET, "/elsewhere", None, None).await.status,
-        404
-    );
+    // An address that names nothing here, of any kind, is plain.
+    for path in [
+        "/elsewhere",
+        "/f/nope/",
+        "/f/acme/",
+        "/f/acme/c/BAD",
+        "/f/acme/t/0431",
+        "/assets/nothing.js",
+    ] {
+        let r = w.call(Method::GET, path, None, None).await;
+        assert_eq!(r.status, 404, "{path}");
+        assert_eq!(r.text, "Not found.\n", "{path}");
+    }
     assert_eq!(
         w.call(Method::POST, "/fixture/reset", None, None)
             .await
@@ -292,13 +248,8 @@ async fn industry_decides_who_reads_a_factory() {
         (r.status, r.body["error"].as_str().unwrap()),
         (403, "You cannot read this factory's tickets.")
     );
-    // Nor is its page served to them, nor any of its API.
-    for path in [
-        "/f/beta/",
-        "/f/beta/t/431",
-        "/api/f/beta/tickets",
-        "/api/f/beta/releases",
-    ] {
+    // Nor is any of its API theirs to read.
+    for path in ["/api/f/beta/tickets", "/api/f/beta/releases"] {
         let r = w.call(Method::GET, path, None, Some(&c)).await;
         assert_eq!(r.status, 403, "{path}");
         assert!(r.text.contains("You cannot read this factory"), "{path}");
@@ -315,20 +266,23 @@ async fn an_answer_about_reading_that_cannot_be_read_lets_no_one_in() {
         json!([]),
     ] {
         w.industry.set_on("beta", Ask::Access, answer.clone());
-        for path in ["/f/beta/", "/api/f/beta/state"] {
-            let r = w.call(Method::GET, path, None, Some(&c)).await;
-            assert_eq!(r.status, 502, "{answer} {path}");
-        }
+        let r = w
+            .call(Method::GET, "/api/f/beta/state", None, Some(&c))
+            .await;
+        assert_eq!(r.status, 502, "{answer}");
     }
     // The tracker hides the repository from them: they may not read it.
     w.industry.hidden("beta");
-    let r = w.call(Method::GET, "/f/beta/", None, Some(&c)).await;
+    let r = w
+        .call(Method::GET, "/api/f/beta/state", None, Some(&c))
+        .await;
     assert_eq!(r.status, 403);
     assert!(!r.text.contains("GitHub"));
-    // Before a sign-in the page is the sign-in alone, and asks nothing.
+    // Before a sign-in the API is the sign-in alone, and asks nothing.
     let before = w.industry.asked();
-    let r = w.call(Method::GET, "/f/beta/", None, None).await;
-    assert_eq!(r.status, 200);
+    let r = w.call(Method::GET, "/api/f/beta/state", None, None).await;
+    assert_eq!(r.status, 401);
+    assert_eq!(r.body["sign_in"], true);
     assert_eq!(w.industry.asked(), before);
 }
 

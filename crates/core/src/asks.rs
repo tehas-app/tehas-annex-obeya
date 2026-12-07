@@ -230,8 +230,8 @@ pub struct CommentAsk {
 
 /// What a draft is: an idea to build, or a problem to fix. The two words
 /// are written and read here, as [`PressKind`] does its words. The tool
-/// offers them, the store keeps a draft's, and the page's `isProblem`
-/// reads its own copy, held equal in `assets/test/words.test.mjs`.
+/// offers them and the store keeps a draft's. The page's own copy, held
+/// equal in `assets/test/words.test.mjs`, went with the pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DraftKind {

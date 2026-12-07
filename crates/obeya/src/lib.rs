@@ -11,12 +11,10 @@
 // is, so it rides in the Err of a Result however large it is.
 #![allow(clippy::result_large_err)]
 
-pub mod assets;
 pub mod clock;
 pub mod config;
 pub mod debug;
 pub mod fixture;
-mod html;
 pub mod kinds;
 pub mod live;
 pub mod mask;

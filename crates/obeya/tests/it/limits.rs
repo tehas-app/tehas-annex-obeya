@@ -471,9 +471,10 @@ async fn refused_of(socks: Vec<TcpStream>) -> (usize, usize) {
 }
 
 /// Live streams, one per open tab, do not use up the places new requests
-/// need: past the cap's worth of them, a page still loads and /health
-/// still answers (the blind review's finding C: behind HTTP/2, a browser's
-/// six connections to one origin do not bound what reaches Obeya).
+/// need: past the cap's worth of them, a signed-in API call still loads
+/// and /health still answers (the blind review's finding C: behind
+/// HTTP/2, a browser's six connections to one origin do not bound what
+/// reaches Obeya).
 #[tokio::test]
 async fn live_streams_leave_the_places_new_requests_need() {
     let w = World::new();
@@ -494,7 +495,9 @@ async fn live_streams_leave_the_places_new_requests_need() {
     assert!(got.starts_with("HTTP/1.1 200"), "{got}");
     let (got, _) = ask(
         at,
-        &format!("GET /f/acme/ HTTP/1.1\r\nhost: obeya.example.org\r\ncookie: {c}\r\n\r\n"),
+        &format!(
+            "GET /api/f/acme/tickets HTTP/1.1\r\nhost: obeya.example.org\r\ncookie: {c}\r\n\r\n"
+        ),
     )
     .await;
     assert!(got.starts_with("HTTP/1.1 200"), "{got}");

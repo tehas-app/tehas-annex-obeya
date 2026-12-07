@@ -10,6 +10,15 @@ naming the beta that ends it. Where an assumption (A1 to A22) or a call made whi
 building (B1 to B19, both in `decisions.md`) changed this page, it is
 named.
 
+> **2026-12-07: the pages were ripped out for the 2.0 alpha line.** The
+> shell that shows the work is industry's. The program keeps the chats,
+> the store, each person's memory, the JSON API, the bridge fragment, the
+> health answer and the fixture, and answers nothing else; issue 476
+> carries the live stream's retirement, the one thing left of that side.
+> Where this page still describes the pages, their routes and
+> their assets as parts of Obeya, read those as the record of how Obeya
+> was built; `README.md` and `AGENTS.md` say what it answers today.
+
 Obeya is a pluggable piece. A factory works the same with it or without it,
 and industry can turn it on or off per factory. It follows the pattern the
 ticket wizard set in tehas-industry: its own program, run by industry, shown
@@ -492,7 +501,7 @@ virtual workspace. It names every member and has no `default-members`.
 | `obeya-core` (`crates/core`) | Industry's answers and Obeya's asks as types (`answers`, `asks`); industry's sentences in Obeya's words (`plain`); the outcomes of an ask (`outcomes`: `Fail`, `Down`, `Refusal`, `Why`); the pure decisions (`decide` and its 20 modules, `related`, `bridge`); `digest` (`hex`, `sha256`, from lib.rs) | none | serde, serde_json, ring | O7.4 |
 | `obeya-port` (`crates/port`) | The ports in Obeya's terms: the `Industry` trait and `On`; the model port (`model`); memory's port (`Memory`, `memory::Fail`, `Doc`, `Hit`) and, since OB-15, memory's narrow store port (`memory::Index`, `Find`); since OB-61 the secure random source (`random`: `Random`, `random::Failed`); since OB-77a the store port (`store`: the five part traits `Chats`, `Lines`, `Records`, `Ledger` and `Shared`, the whole `Store`, and the answer types they name, in Obeya's words, beside the traits, with the outcome `Fail`); `Fut`; `Secret` | core | serde, serde_json, tokio (`sync` alone, for the hints' receiver); serde since OB-77a, for the pages' `Serialize` types | O7.5 |
 | `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index`; since OB-16b split by what it keeps, a move; since OB-77a the answer types are owned by the port, named at the crate that owns them with no re-export (the tehas-8d ruling of 2026-11-28); since OB-77f the port's `Store` is the one store trait, answered by `SqliteStore`, `own` and `Shared` in `shared.rs` with the parts beside it, and `lib.rs` keeps no store trait of its own: it keeps how a file is opened, and `shared.rs`, `chats.rs`, `lines.rs`, `index.rs`, `records.rs` and `person.rs` each part's reads and writes | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
-| `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory`; since OB-61 `origin` (`authority`, `host`), the one reading of an origin, which industry's adapter and the config's check share | core, port (the store until OB-15) | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
+| `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory`; since OB-61 `origin` (`authority`), the one reading of an origin, which industry's adapter and the config's check share | core, port (the store until OB-15) | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
 | `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `assets` with `build.rs`, `html` (`html::escape`, since OB-74b), `secrets`, `clock`, `random` (`random::System`, the `Random` port's answer from `ring`'s system source, since OB-61, and since OB-62a the helpers `random::bytes` and `random::id`); `main.rs` and the one binary, `tehas-obeya`; `tests/it` | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
 
 ### The edges Cargo enforces
@@ -1905,12 +1914,10 @@ second.
   `a_page_opened_after_industrys_stream_went_out_of_reach_is_told_after_its_hello`
   (`tests/it/web.rs`); the fixture plays it with `{"lost": ms}`, and the
   oracle's "industry's stream out of reach shows the page is not live,
-  until it is back" runs on both: the note within the first wait, a
-  passing note over it and the reason again after, and its end. On the
-  built Obeya it waits for the end as long as the built steps say
-  (`REACH_BUILT` in `prototype/oracle/product.js`, read from the adapter's
-  `crates/adapters/src/industry/link.rs` since OB-77g):
-  the retries past the outage, `STEADY`, and one `STEADY` more.
+  until it is back" runs on the prototype: the note within the first
+  wait, a passing note over it and the reason again after, and its end,
+  which it waits for up to `REACH.out` plus `DEADLINE`
+  (`prototype/oracle/scenarios.js`).
   OB-98 closed a gap the review of OB-68 found: a stream that was steady
   and then opened and dropped at once, again and again, was never told,
   as each ask opened it. A connection now counts as steady only once it
@@ -2074,9 +2081,9 @@ grade. They are frozen too, eleven in all:
 | The bridge fragment | The bridge fragment | `crates/core/src/bridge.rs`, the route in `src/web.rs`; `tests/industry-samples/fragment.json`, read by `tests/it/industry_samples.rs` |
 | The stores' schema | The stores' schema | `crates/store/src/` (the tables and their steps in `lib.rs` and `shared.rs`), the stored JSON's types in `crates/port/src/store.rs` since #337; `tests/it/store.rs` |
 | The library paths tehas-e2e reads Obeya through | The library paths tehas-e2e reads | `obeya-core` (`answers/`, `decide/`, `outcomes.rs`), `obeya-port` (`lib.rs` for `Secret`, `industry.rs`), `obeya-adapters` (`industry/`), the owning crates; `tests/it/e2e_seam.rs` pins them |
-| `GET /health` | `GET /health` | the route in `App::handle`, `src/web.rs`; `health_and_pages` (`tests/it/web.rs`) and `the_csp_allows_only_self_and_framing_by_the_factorys_dashboard` (`tests/it/robust.rs`); the oracle's `signin-built.js` waits on it |
-| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `signIn` in `assets/obeya-signin.js`; the oracle's `signin-built.js`, its checks that the pop-up opens and names Obeya's origin and a challenge |
-| The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | the routes in `App::handle`, `src/web.rs`; `tests/it/web.rs`; `assets/obeya-route.js` and `assets/test/route.test.mjs` |
+| `GET /health` | `GET /health` | the route in `App::handle`, `src/web.rs`; `health_and_plain_answers` (`tests/it/web.rs`) and `nothing_obeya_answers_may_be_framed` (`tests/it/robust.rs`) |
+| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `POST /api/session` in `src/web/api.rs`, which trades the message's `code` at industry's `/obeya/take`; `sign_in_keeps_a_host_only_cookie` and `a_bad_code_or_verifier_is_sign_in_again` (`tests/it/web.rs`). The page that opened the pop-up went with the 2.0 alpha page rip-out |
+| The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | since the 2.0 alpha page rip-out, Obeya answers Not found at each (`App::handle`, `src/web.rs`; `health_and_plain_answers`, `tests/it/web.rs`); `/f/<f>/` lives on as the bridge fragment's menu link, industry's contract (`page_base`, `crates/core/src/decide/refs.rs`) |
 | The release assets: `tehas-obeya-TAG-linux-ARCH.tar.gz` holding `tehas-obeya`, with its `.sha256` and its `.minisig` signature | The release assets | `scripts/pack-release.sh`, `scripts/sign-release.sh`; the names, the hash and the trusted comment held by `scripts/pack-release_test.sh`, run by the gate and by the release workflow |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
@@ -2194,17 +2201,18 @@ Written by industry; every table refuses unknown keys (the `deny_unknown_fields`
 | `gateway_url` | http(s) URL | v0.1.0 |
 | `workshop.url` | http URL with a host, and no user, query or fragment; an https URL is refused with 78 since v1.0.0-beta.5 (#362), as the industry client speaks no TLS (`problems`, `src/config.rs`; `an_https_workshop_url_is_refused`, `tests/it/config.rs`), a narrowing of the frozen term, accepted for 1.0.0 by tehas-a6's ruling of 2026-11-29T21:10Z | v0.1.0 |
 | `workshop.landing` | origin, http or https | v0.1.0 |
-| `industry_version` | `X.Y.Z`; `-beta.N` and `-rc.N` from v0.5.2; `-alpha.N` from v1.0.0, additively | v0.1.0 |
-| `factories.<f>.dashboard` | origin or null | v0.1.0 |
+| `industry_version` | a string, a legacy key: accepted and ignored since the 2.0 alpha page rip-out, removed by issue #476; until then `X.Y.Z`, `-beta.N` and `-rc.N` from v0.5.2, `-alpha.N` from v1.0.0, additively | v0.1.0 |
+| `factories.<f>.dashboard` | a string or null, a legacy key: accepted and ignored since the 2.0 alpha page rip-out, removed by issue #476; until then an origin or null | v0.1.0 |
 
 `industry_version` takes an industry alpha, `X.Y.Z-alpha.N`, from
 v1.0.0 (decided by the owner, 2026-11-25). Without it Obeya 1.0 would
 stop with 78 against an industry alpha, and its canary would wait for
 industry's beta. It widens a frozen contract additively: every
 `industry_version` an older Obeya took, this one takes too.
-`is_version` (`src/config.rs`) holds one rule for the three stage words,
-`alpha`, `beta` and `rc`: a stage, a dot and a number, nothing after it.
-`tests/it/config.rs` checks that each stage takes and refuses the same.
+Since the 2.0 alpha page rip-out nothing in Obeya reads
+`industry_version`, so its shape check left with it. The three stage
+words, `alpha`, `beta` and `rc`, still name Obeya's own releases, in
+`scripts/release-version.sh`.
 
 ### The `tehas-obeya serve` command line and exit codes
 

@@ -73,18 +73,16 @@ fn bad_arguments_are_64() {
 /// the names it states, it must still say the same.
 const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
        tehas-obeya serve --fixture --state DIR [--listen ADDR]
-                         [--gateway URL --pool NAME --model ID --secrets DIR] [--live]
-  serve   the Obeya pages, their API and the bridge fragment
+                         [--gateway URL --pool NAME --model ID --secrets DIR]
+  serve   the Obeya API and the bridge fragment
           --config   its config.json, written by industry
           --state    where it keeps the people's chats, mode 0700
           --secrets  the secrets as files: INDUSTRY_GATEWAY_KEY_MILLWRIGHT
-          --fixture  the sample world instead of industry, for the oracle
+          --fixture  the sample world instead of industry, for tests
           --listen   where the fixture listens (default 127.0.0.1:8766)
           --gateway  with --fixture: the chats and helpers ask this model
                      gateway, in --pool, for --model, with the key in
                      --secrets, instead of the canned answers
-          --live     with --fixture: each page file is read from its source
-                     on every request, so a reload shows a change unbuilt
   Industry's key for Obeya is INDUSTRY_OBEYA_KEY in the environment, never
   on a command line.
 exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong,
@@ -354,7 +352,7 @@ fn said_where(child: Child) -> (Killed, String, BufReader<ChildStderr>) {
         let mut line = String::new();
         while matches!(err.read_line(&mut line), Ok(n) if n > 0) {
             if let Some(at) = line.split("the fixture serves http://").nth(1) {
-                let at = at.split('/').next().unwrap().to_owned();
+                let at = at.trim().split('/').next().unwrap().to_owned();
                 let _ = found.send((at, err));
                 return;
             }
