@@ -11,9 +11,6 @@
 //! share stays here.
 
 use super::App;
-// The presses say these as `super::DOWN` and `super::NO_READ`, as they did
-// when they sat here.
-use super::{DOWN, NO_READ};
 use obeya_core::asks::PressKind;
 use obeya_port::store::{Line, LineData, Speaker};
 
