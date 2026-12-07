@@ -20,10 +20,13 @@ several factories, `tehas-app/tehas-industry`). Start a session with
 
 1. **The prototype is the oracle.** `prototype/index.html` is the reference
    for how Obeya behaves and looks. `prototype/oracle/scenarios.js` holds its
-   behaviour as named scenarios with checks. The built Obeya replays the
-   same scenarios against its own pages. Where the two disagree, the built
-   one is wrong, unless a decision in `docs/decisions.md` changes the
-   prototype first, and then both change in the same pull request.
+   behaviour as named scenarios with checks. The built Obeya served pages of
+   its own until the 2.0 alpha line ripped them out: the shell that shows
+   the work is industry's, and the program underneath keeps answering the
+   same through its API. The prototype stays the design the built line
+   answers to. Where the two disagree, the built one is wrong, unless a
+   decision in `docs/decisions.md` changes the prototype first, and then
+   both change in the same pull request.
 2. **Pluggable, through industry only.** Obeya never touches a factory's
    files or runs `tehas`. It asks industry, and industry reaches factories
    only through the factory API. Industry owns the queue, the releases and
@@ -39,12 +42,12 @@ several factories, `tehas-app/tehas-industry`). Start a session with
    clearing one's history removes it from search and memory in the same
    step.
 4. **Fail closed.** A missing or malformed setting stops Obeya before it
-   serves a page. What cannot be read is shown as unreadable, never guessed.
+   answers. What cannot be read is shown as unreadable, never guessed.
 5. **Pure decisions are pure functions** with their own tests: no network,
    clock or files inside them. The release rules (Auto release, the refill,
    epics as one, the cap of ten) belong in industry's `queue` crate.
 6. **No secrets in the repository,** and no tokens in command lines, logs or
-   pages.
+   answers.
 7. **Nothing merges on its own.** Open a pull request and stop. Tags,
    releases and deploys are the owner's.
 
@@ -58,7 +61,10 @@ exclamation marks, no "glad to help", no apologies or praise, no code
 names, routes or timings. Tracker-agnostic: "File 4 tickets", "Open the
 issue", never "on GitHub".
 
-The architecture is the browser's own, whatever library draws the page:
+This is the architecture of the design: the prototype's, and of the shell
+that shows Obeya's answers, which is industry's. The built Obeya serves no
+pages of its own. The architecture is the browser's own, whatever library
+draws the page:
 islands, each a custom element (a web component) that loads its render
 module when it is needed, on a page of native features first: `<dialog>`,
 `<details>`, `<select>`, form validation, `inert`, the History API, the Web
@@ -89,10 +95,10 @@ The owner's method for changing the interface, in three steps:
    show it to the owner over the LAN, round after round. Do not stop for
    deep checks between rounds: the aim is velocity while the design moves.
 3. **Then build it in the codebase, with every check.** Once the design is
-   settled, build the change in the built Obeya, with its scenarios in
-   the oracle, and the full checks below before the pull request opens.
-   The prototype and the built Obeya agree again when it merges (hard
-   rule 1).
+   settled, build what Obeya's side of it needs, the API and the answers
+   underneath, with the full checks below before the pull request opens.
+   The prototype is the design; the shell that shows it is industry's
+   (hard rule 1).
 
 ## Coding standard
 
@@ -108,7 +114,7 @@ not the code style, which stays as "Style" says. The rules in short:
 
 - R1 one owner for each piece of knowledge: industry's routes, headers,
   statuses and sentences, the gateway's wire, a store's layout, a set of
-  state words, the page API's routes;
+  state words, the API's routes;
 - R2 outside systems behind ports in Obeya's terms (industry, the model
   gateway, memory), the adapter alone knowing the supplier;
 - R3 a pure core (the decisions in `decide`, `plain`, `bridge`,
@@ -148,32 +154,21 @@ branch, and every one from `v2` on, against the questions in
 - The oracle on the prototype: `cd prototype/oracle && npm install && npm
   test`. One scenario waits about 40 seconds for the sample news; the
   whole run takes about two minutes.
-- The oracle on the built Obeya: `cd prototype/oracle && npm run
-  test:built`. It builds `tehas-obeya` with cargo, starts it in fixture
-  mode on a free port, runs the same scenarios against the built pages,
-  then checks signing in end to end against a stand-in for industry.
-  `node run.js --built board` runs only the scenarios named "board";
-  `OBEYA_BASE_URL=http://127.0.0.1:8766 npm test` uses a fixture already
-  serving there.
-- The built Obeya in a real browser: `cd prototype/oracle && npm run
-  test:browser`. It opens every view's address in headless Chromium at
-  390 px and 1280 px and checks for errors, CSP violations, a sideways
-  scroll, focus through the top bar, reload, back and forward. Without a
-  browser it says SKIPPED; install one for yourself with
-  `npx playwright@1.49.1 install chromium`, or name one in `OBEYA_BROWSER`.
+- The sample world: `cargo run -- serve --fixture --state DIR [--listen
+  ADDR]` runs the whole API over the sample factory, for the tests and for
+  looking around. The pages the fixture used to show were ripped out with
+  the rest; the API answers the same.
 - The program: `cargo fmt --all --check`, `cargo clippy --locked
-  --all-targets -- -D warnings` and `cargo test --locked`. The pages:
-  `node --test test/*.test.mjs` in `crates/obeya/assets`, and the tsc
-  check in the README.
+  --all-targets -- -D warnings` and `cargo test --locked`.
 - The architecture test: `python3 -I scripts/architecture.py`
   (`--base origin/main` as CI runs it on a pull request into main, and
   `--force --base origin/refactor/coding-standard-v2` into the branch),
   and its own tests, `python3 -I scripts/architecture_test.py` and
   `python3 -I scripts/page_models_pure_test.py`. What it
   holds is under "Coding standard".
-- All of these pass, the oracle on both, before a pull request opens.
+- All of these pass, the oracle among them, before a pull request opens.
 - A change to the prototype adds or updates the scenario that shows it.
-- The tour is Obeya's documentation (decision D4). A change that adds,
-  moves or renames a part of the page updates its part of the tour, `TOUR`
-  in the prototype and in `crates/obeya/assets/obeya-tour.js`, in the same
-  pull request. The tour scenario fails while a step points at nothing.
+- The tour is the prototype's documentation (decision D4). A change that
+  adds, moves or renames a part of the design updates its part of `TOUR`
+  in the prototype, in the same pull request. The tour scenario fails
+  while a step points at nothing.

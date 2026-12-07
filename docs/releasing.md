@@ -22,7 +22,7 @@ ARCH is `x86_64` or `aarch64`. Each signature's trusted comment is
 `tehas-obeya <tag> <file>`. `industry obeya create` downloads the three
 files of the tag its settings pin, checks the signature and the trusted
 comment with Obeya's public key, and unpacks `tehas-obeya` by that name.
-The pages and the vendored tehas files are inside the program.
+The release carries the program alone: what it answers with is inside it.
 
 The scripts the workflow runs, which also run by hand:
 
@@ -158,12 +158,14 @@ writes it:
   owner, 2026-11-29).
   `scripts/tehas_test.py` checks all four, with no network.
 
-A pull takes the theme, the business rules (`host/fun/pages.css`, of which
-the build serves the rules `assets/pages.rules` names as `business.css`),
+A pull takes the theme, the business rules (`host/fun/pages.css`),
 the logo and logotype, the fonts, tehas's key and the front-end kit (`host/fun/kit/`, tehas
-`host/docs/frontend.md`), which must match its own MANIFEST.
+`host/docs/frontend.md`), which must match their own MANIFEST. Since the
+2.0 alpha page rip-out the program builds nothing from them: the shell
+that shows the work is industry's, and the pages went with it. The folder
+stays, held to its MANIFEST by `scripts/tehas.py check` and
+`scripts/tehas_test.py`, until the owner says what becomes of it.
 
-The build stops when a vendored file the pages need is missing, so no
-program is built without its look. To move to a new tehas release, run the
-pull with the new tag in a pull request of its own, and run the oracle on
-the built Obeya, as the theme or the business rules may have changed.
+To move to a new tehas release, run the pull with the new tag in a pull
+request of its own, and run the program's checks and the oracle, as the
+theme or the business rules may have changed.

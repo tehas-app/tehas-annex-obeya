@@ -10,6 +10,15 @@ naming the beta that ends it. Where an assumption (A1 to A22) or a call made whi
 building (B1 to B19, both in `decisions.md`) changed this page, it is
 named.
 
+> **2026-12-07: the pages were ripped out for the 2.0 alpha line.** The
+> shell that shows the work is industry's. The program keeps the chats,
+> the store, each person's memory, the JSON API, the bridge fragment, the
+> health answer and the fixture, and answers nothing else; issue 476
+> carries the live stream's retirement, the one thing left of that side.
+> Where this page still describes the pages, their routes and
+> their assets as parts of Obeya, read those as the record of how Obeya
+> was built; `README.md` and `AGENTS.md` say what it answers today.
+
 Obeya is a pluggable piece. A factory works the same with it or without it,
 and industry can turn it on or off per factory. It follows the pattern the
 ticket wizard set in tehas-industry: its own program, run by industry, shown
