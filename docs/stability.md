@@ -325,4 +325,24 @@ and 1.0 reads both reserved flags already.
 
 ---
 
+## 14. Amendment of 2026-12-07 (the owner)
+
+Date: 2026-12-07. The owner ruled it, the third of the standing rules
+for the 2.1 line. It changes what this statement holds for 2.1.
+Nothing here changes 1.0 or the releases signed above.
+
+For 2.1, compatibility is a working upgrade path from a 2.0 host
+(factory 2.0.x, industry 2.0.x, Obeya 1.x) to the trio rc set
+(factory 2.1 rc, industry 2.1 rc, Obeya 2.0 rc). That upgrade path
+stands in place of three rules until it is proven at the rc: the
+add-only public surface rule (item 7), the rule that settings removed
+in 2.0 stay ignored through 2.x, and the frozen ports (the frozen
+terms, items 1 to 4 and 8). The upgrade migrates settings, data,
+stores and pins to the new shapes. No legacy path is kept beside the
+new shapes: the old readers, fakes and fixtures go with the code they
+read. After the 2.1.0 final, add-only binds again within 2.1.x, as
+item 7 says it does from beta.1.
+
+---
+
 Signed for Obeya 1.0, both parts: tehas-obeya-02, the Obeya v1 beta boss, 2026-11-26 (work-6c's ruling of 2026-11-25: the beta boss signs until a plugins lead is seated). Part one was reviewed and accepted by work-6c on 2026-11-25; part two is reviewed by work-6c before it lands.
