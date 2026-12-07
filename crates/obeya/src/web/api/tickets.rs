@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use hyper::StatusCode;
+use serde::Deserialize;
 use serde_json::json;
 
 use super::super::chat;
-use super::super::requests::{Body, CommentBody, ReportBody};
+use super::super::requests::{Body, Sent};
 use super::super::{App, Who, error, json_reply, ok, store_failed};
 use super::{NOT_READ, R, asked, bad, chat_json, make_chat};
 use crate::live::News;
@@ -131,6 +132,15 @@ pub(super) async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     }
 }
 
+/// A comment on a ticket, its words read as sent, and whether it answers
+/// the millwright's ask.
+#[derive(Deserialize)]
+struct CommentBody {
+    #[serde(default)]
+    text: Sent<String>,
+    answers_ask: bool,
+}
+
 pub(super) async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
     const SAY: &str = "A comment needs words, and not too many.";
     let CommentBody { text, answers_ask } = match asked(body, NOT_READ) {
@@ -252,6 +262,20 @@ pub(super) async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> 
     }))
 }
 
+/// A debug output filed as an issue (D17), with the person's two answers.
+/// Each field is read as sent, so the route says which one does not hold.
+#[derive(Deserialize)]
+struct ReportBody {
+    #[serde(default)]
+    title: Sent<String>,
+    #[serde(default)]
+    expected: Sent<String>,
+    #[serde(default)]
+    instead: Sent<String>,
+    #[serde(default)]
+    body: Sent<String>,
+}
+
 /// A debug output filed as an issue, as the person, through industry: the
 /// person's two answers first, then the output as the page showed it,
 /// masked again here. Industry asks the tracker again whether they may.
@@ -334,5 +358,60 @@ pub(super) async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R
         Err(Fail::Refused(r)) => error(StatusCode::BAD_GATEWAY, &r.sentence_or(super::super::DOWN)),
         Err(Fail::Unreadable) => error(StatusCode::BAD_GATEWAY, super::super::DOWN),
         Err(Fail::Down(d)) => app.down(who, d),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use serde::de::DeserializeOwned;
+
+    use super::*;
+
+    /// `raw` read as its route reads it: a body, then the route's type.
+    fn read<T: DeserializeOwned>(raw: &str) -> Option<T> {
+        Body::of(&Bytes::copy_from_slice(raw.as_bytes())).and_then(|b| b.read())
+    }
+
+    #[test]
+    fn a_comment_keeps_its_words_as_sent_and_reads_its_answer() {
+        let CommentBody { text, answers_ask } =
+            read(r#"{"text":"Looks good","answers_ask":true}"#).expect("a comment");
+        assert_eq!(
+            (text.given().as_deref(), answers_ask),
+            (Some("Looks good"), true)
+        );
+        let CommentBody { text, .. } =
+            read(r#"{"text":5,"answers_ask":false}"#).expect("a comment");
+        assert!(matches!(text, Sent::Other));
+        let CommentBody { text, .. } = read(r#"{"answers_ask":false}"#).expect("a comment");
+        assert!(matches!(text, Sent::Missing));
+        for off in [r#"{"text":"x"}"#, r#"{"text":"x","answers_ask":"yes"}"#] {
+            assert!(read::<CommentBody>(off).is_none(), "{off}");
+        }
+    }
+
+    #[test]
+    fn a_report_keeps_each_field_as_sent_for_the_route() {
+        let ReportBody {
+            title,
+            expected,
+            instead,
+            body,
+        } = read(r#"{"title":"t","expected":"e","instead":"i","body":"b"}"#).expect("a report");
+        assert_eq!(
+            [title, expected, instead, body].map(|s| s.given()),
+            ["t", "e", "i", "b"].map(|s| Some(s.to_owned()))
+        );
+        let ReportBody {
+            title,
+            expected,
+            instead,
+            body,
+        } = read(r#"{"title":1,"expected":null,"instead":[]}"#).expect("a report");
+        assert!(matches!(
+            (title, expected, instead, body),
+            (Sent::Other, Sent::Missing, Sent::Other, Sent::Missing)
+        ));
     }
 }

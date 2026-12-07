@@ -4,6 +4,12 @@
 //! only where the type says what that means. The client is the shell that
 //! shows the work, industry's since the pages were ripped out for the 2.0
 //! alpha line; the asks below, their methods and bodies, are the wire.
+//!
+//! A body read by one subject's handlers sits beside them, in its module
+//! under `web/api/` (R5, #436). This module keeps what they share: the
+//! `Body` reader, the field as sent, the chat's version, and a ticket's
+//! press and close, which `web/chat` answers too; and the bodies of the
+//! routes `web/api.rs` answers itself, beside the rest of the root.
 
 use std::collections::HashMap;
 
@@ -92,99 +98,6 @@ fn object<'de, D: Deserializer<'de>>(d: D) -> Result<AsCame, D::Error> {
 pub(super) struct AnchorsBody {
     pub(super) tasks: bool,
     pub(super) milestones: bool,
-}
-
-/// A message: its words and the ids of the files sent with it.
-#[derive(Deserialize)]
-pub(super) struct SayBody {
-    pub(super) text: String,
-    pub(super) files: Vec<String>,
-}
-
-/// A choice made in a line.
-#[derive(Deserialize)]
-pub(super) struct ChooseBody {
-    pub(super) seq: u64,
-    pub(super) choice: String,
-}
-
-/// The press in a line.
-#[derive(Deserialize)]
-pub(super) struct PressLineBody {
-    pub(super) seq: u64,
-}
-
-/// A draft split or kept as one, and which sub-tickets are on. A key left
-/// out leaves that part of the draft as it is.
-#[derive(Deserialize)]
-pub(super) struct DraftBody {
-    pub(super) split: Option<bool>,
-    pub(super) subs: Option<Vec<bool>>,
-}
-
-/// A chat pinned or unpinned.
-#[derive(Deserialize)]
-pub(super) struct PinBody {
-    pub(super) on: bool,
-}
-
-/// A file sent to a chat: its name and its bytes in base64, each read as
-/// sent, so the route says which of the two does not hold.
-#[derive(Deserialize)]
-pub(super) struct UploadBody {
-    #[serde(default)]
-    pub(super) name: Sent<String>,
-    #[serde(default)]
-    pub(super) data: Sent<String>,
-}
-
-/// A chat removed: whether it goes to its ticket's logbook first, and
-/// whether that entry answers the millwright's ask.
-#[derive(Deserialize)]
-pub(super) struct RemoveBody {
-    pub(super) log: bool,
-    pub(super) answers_ask: bool,
-}
-
-/// A comment on a ticket, its words read as sent, and whether it answers
-/// the millwright's ask.
-#[derive(Deserialize)]
-pub(super) struct CommentBody {
-    #[serde(default)]
-    pub(super) text: Sent<String>,
-    pub(super) answers_ask: bool,
-}
-
-/// A debug output filed as an issue (D17), with the person's two answers.
-/// Each field is read as sent, so the route says which one does not hold.
-#[derive(Deserialize)]
-pub(super) struct ReportBody {
-    #[serde(default)]
-    pub(super) title: Sent<String>,
-    #[serde(default)]
-    pub(super) expected: Sent<String>,
-    #[serde(default)]
-    pub(super) instead: Sent<String>,
-    #[serde(default)]
-    pub(super) body: Sent<String>,
-}
-
-/// A command of the person's own, its name and text read as sent so the
-/// route says which one does not hold; left out, `shared` is not shared.
-#[derive(Deserialize)]
-pub(super) struct AddCommandBody {
-    #[serde(default)]
-    pub(super) name: Sent<String>,
-    #[serde(default)]
-    pub(super) text: Sent<String>,
-    #[serde(default)]
-    pub(super) shared: bool,
-}
-
-/// A command shared or kept to oneself.
-#[derive(Deserialize)]
-pub(super) struct ShareBody {
-    pub(super) shared: bool,
 }
 
 /// What the page asks of a ticket: a close from its own dialog, or a press.

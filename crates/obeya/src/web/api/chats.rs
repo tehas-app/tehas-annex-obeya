@@ -5,12 +5,11 @@
 use std::sync::Arc;
 
 use hyper::StatusCode;
+use serde::Deserialize;
 use serde_json::json;
 
 use super::super::chat;
-use super::super::requests::{
-    Body, ChooseBody, DraftBody, PinBody, PressAsk, PressLineBody, RemoveBody, SayBody,
-};
+use super::super::requests::{Body, PressAsk};
 use super::super::{App, Who, error, json_reply, ok, store_failed};
 use super::{
     NOT_READ, R, asked, chat_gone, chat_json, draft_line, make_chat, not_here, own, stale,
@@ -64,6 +63,13 @@ pub(super) fn chat_view(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
         Ok(c) => chat_json(app, &who.login, &c),
         Err(r) => r,
     }
+}
+
+/// A message: its words and the ids of the files sent with it.
+#[derive(Deserialize)]
+struct SayBody {
+    text: String,
+    files: Vec<String>,
 }
 
 pub(super) async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
@@ -215,6 +221,13 @@ fn limit_word(r: decide::limits::Refusal) -> &'static str {
     }
 }
 
+/// A choice made in a line.
+#[derive(Deserialize)]
+struct ChooseBody {
+    seq: u64,
+    choice: String,
+}
+
 pub(super) async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     if let Err(r) = own(app, who, f, cid) {
         return r;
@@ -258,6 +271,12 @@ pub(super) async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
     }
 }
 
+/// The press in a line.
+#[derive(Deserialize)]
+struct PressLineBody {
+    seq: u64,
+}
+
 pub(super) async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     if let Err(r) = own(app, who, f, cid) {
         return r;
@@ -298,6 +317,14 @@ pub(super) async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, bo
         }
         Err(r) => r,
     }
+}
+
+/// A draft split or kept as one, and which sub-tickets are on. A key left
+/// out leaves that part of the draft as it is.
+#[derive(Deserialize)]
+struct DraftBody {
+    split: Option<bool>,
+    subs: Option<Vec<bool>>,
 }
 
 pub(super) fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
@@ -396,6 +423,12 @@ pub(super) fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -
     ok(&json!({"version": version}))
 }
 
+/// A chat pinned or unpinned.
+#[derive(Deserialize)]
+struct PinBody {
+    on: bool,
+}
+
 pub(super) fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let c = match own(app, who, f, cid) {
         Ok(c) => c,
@@ -449,6 +482,14 @@ fn as_comment(login: &str, c: &Chat, lines: &[Line]) -> String {
         })
         .collect();
     decide::logbook::logbook(login, &said)
+}
+
+/// A chat removed: whether it goes to its ticket's logbook first, and
+/// whether that entry answers the millwright's ask.
+#[derive(Deserialize)]
+struct RemoveBody {
+    log: bool,
+    answers_ask: bool,
 }
 
 pub(super) async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
@@ -530,4 +571,104 @@ fn removed(app: &App, who: &Who, f: &str, cid: &str, logged: Option<String>) -> 
     chat_gone(app, who, f, cid);
     app.send_needs(&who.login, f);
     ok(&json!({"removed": true, "logged": logged}))
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use serde::de::DeserializeOwned;
+
+    use super::*;
+
+    /// `raw` read as its route reads it: a body, then the route's type.
+    fn read<T: DeserializeOwned>(raw: &str) -> Option<T> {
+        Body::of(&Bytes::copy_from_slice(raw.as_bytes())).and_then(|b| b.read())
+    }
+
+    #[test]
+    fn a_message_reads_its_words_and_files() {
+        let SayBody { text, files } =
+            read(r#"{"text":"hello","files":["a","b"],"extra":1}"#).expect("a message");
+        assert_eq!(
+            (text.as_str(), files),
+            ("hello", vec!["a".to_owned(), "b".to_owned()])
+        );
+        for off in [
+            r#"{"text":"hello"}"#,
+            r#"{"files":[]}"#,
+            r#"{"text":5,"files":[]}"#,
+            r#"{"text":"hello","files":"a"}"#,
+            r#"{"text":"hello","files":[1]}"#,
+        ] {
+            assert!(read::<SayBody>(off).is_none(), "{off}");
+        }
+    }
+
+    #[test]
+    fn a_choice_reads_its_line_and_choice() {
+        let ChooseBody { seq, choice } = read(r#"{"seq":3,"choice":"Yes"}"#).expect("a choice");
+        assert_eq!((seq, choice.as_str()), (3, "Yes"));
+        for off in [
+            r#"{"seq":3}"#,
+            r#"{"choice":"Yes"}"#,
+            r#"{"seq":"3","choice":"Yes"}"#,
+            r#"{"seq":-1,"choice":"Yes"}"#,
+            r#"{"seq":3,"choice":1}"#,
+        ] {
+            assert!(read::<ChooseBody>(off).is_none(), "{off}");
+        }
+    }
+
+    #[test]
+    fn a_press_in_a_line_reads_its_line() {
+        let PressLineBody { seq } = read(r#"{"seq":7}"#).expect("a press");
+        assert_eq!(seq, 7);
+        for off in [
+            r#"{}"#,
+            r#"{"seq":"7"}"#,
+            r#"{"seq":1.5}"#,
+            r#"{"seq":null}"#,
+        ] {
+            assert!(read::<PressLineBody>(off).is_none(), "{off}");
+        }
+    }
+
+    #[test]
+    fn a_draft_change_reads_each_part_or_leaves_it_out() {
+        let DraftBody { split, subs } =
+            read(r#"{"split":true,"subs":[true,false]}"#).expect("a draft change");
+        assert_eq!((split, subs), (Some(true), Some(vec![true, false])));
+        // A key left out, or null, leaves that part as it is.
+        for raw in ["", r#"{}"#, r#"{"split":null,"subs":null}"#] {
+            let DraftBody { split, subs } = read(raw).expect("a draft change");
+            assert_eq!((split, subs), (None, None), "{raw}");
+        }
+        for off in [r#"{"split":"yes"}"#, r#"{"subs":true}"#, r#"{"subs":[1]}"#] {
+            assert!(read::<DraftBody>(off).is_none(), "{off}");
+        }
+    }
+
+    #[test]
+    fn a_pin_reads_on_or_off() {
+        let PinBody { on } = read(r#"{"on":false}"#).expect("a pin");
+        assert!(!on);
+        for off in [r#"{}"#, r#"{"on":"true"}"#, r#"{"on":1}"#, r#"{"on":null}"#] {
+            assert!(read::<PinBody>(off).is_none(), "{off}");
+        }
+    }
+
+    #[test]
+    fn a_removal_reads_both_its_answers() {
+        let RemoveBody { log, answers_ask } =
+            read(r#"{"log":true,"answers_ask":false}"#).expect("a removal");
+        assert_eq!((log, answers_ask), (true, false));
+        for off in [
+            r#"{"log":true}"#,
+            r#"{"answers_ask":false}"#,
+            r#"{"log":"true","answers_ask":false}"#,
+            r#"{"log":true,"answers_ask":0}"#,
+        ] {
+            assert!(read::<RemoveBody>(off).is_none(), "{off}");
+        }
+    }
 }

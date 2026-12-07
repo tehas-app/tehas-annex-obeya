@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use hyper::StatusCode;
+use serde::Deserialize;
 use serde_json::json;
 
 use super::super::chat;
-use super::super::requests::{Body, UploadBody};
+use super::super::requests::{Body, Sent};
 use super::super::{App, Who, error, json_reply, ok, store_failed};
 use super::{NOT_READ, R, asked, bad, draft_line, own, stale, version_of};
 use obeya_core::answers::SlotWord;
@@ -208,6 +209,16 @@ fn kind_of(name: &str) -> &'static str {
     crate::kinds::upload_kind(&ext).unwrap_or("application/octet-stream")
 }
 
+/// A file sent to a chat: its name and its bytes in base64, each read as
+/// sent, so the route says which of the two does not hold.
+#[derive(Deserialize)]
+struct UploadBody {
+    #[serde(default)]
+    name: Sent<String>,
+    #[serde(default)]
+    data: Sent<String>,
+}
+
 pub(super) async fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     if !app.config.obeya.attachments {
         return error(StatusCode::NOT_FOUND, "Attachments are off here.");
@@ -277,5 +288,43 @@ pub(super) async fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
     match kept.await {
         Some(Ok(())) => json_reply(StatusCode::CREATED, &json!({"file": file})),
         _ => store_failed(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use serde::de::DeserializeOwned;
+
+    use super::*;
+
+    /// `raw` read as its route reads it: a body, then the route's type.
+    fn read<T: DeserializeOwned>(raw: &str) -> Option<T> {
+        Body::of(&Bytes::copy_from_slice(raw.as_bytes())).and_then(|b| b.read())
+    }
+
+    #[test]
+    fn an_upload_keeps_each_field_as_sent_for_the_route() {
+        let UploadBody { name, data } =
+            read(r#"{"name":"a.txt","data":"aGk="}"#).expect("an upload");
+        assert_eq!(
+            (name.given().as_deref(), data.given().as_deref()),
+            (Some("a.txt"), Some("aGk="))
+        );
+        // A field left out, null or of another type still reads, and the
+        // route says which one does not hold.
+        for raw in [
+            r#"{}"#,
+            r#"{"name":null,"data":null}"#,
+            r#"{"name":5,"data":["x"]}"#,
+        ] {
+            let UploadBody { name, data } = read(raw).expect("an upload");
+            assert_eq!((name.given(), data.given()), (None, None), "{raw}");
+        }
+        let Some(UploadBody { name, .. }) = read(r#"{"name":5}"#) else {
+            panic!("an upload");
+        };
+        assert!(matches!(name, Sent::Other));
+        assert!(read::<UploadBody>(r#"[]"#).is_none());
     }
 }
