@@ -2484,6 +2484,7 @@ pub fn site() -> Config {
             landing: "http://industry.example.org".to_owned(),
         },
         industry_version: "0.36.1".to_owned(),
+        industry_apis: Default::default(),
         factories: [
             ("acme".to_owned(), Factory { dashboard: None }),
             ("beta".to_owned(), Factory { dashboard: None }),

@@ -153,6 +153,78 @@ fn unknown_fields_are_refused_and_no_key_is_taken() {
     assert!(parse(&v).is_err());
 }
 
+/// Industry says which API versions it serves in `industry_apis` (issue
+/// #559): a config with the key starts and the map reads back, names
+/// Obeya does not know among them.
+#[test]
+fn a_config_with_industry_apis_starts() {
+    let dir = TestDir::new();
+    let path = dir.path().join("config.json");
+    let mut v = good_config();
+    v["industry_apis"] = json!({"obeya": "1.0", "workshop": "2.13", "later": "0.0"});
+    std::fs::write(&path, v.to_string()).unwrap();
+    let c = config::load(&path).unwrap();
+    let read: Vec<(&str, u32, u32)> = c
+        .industry_apis
+        .iter()
+        .map(|(name, version)| (name.as_str(), version.major, version.minor))
+        .collect();
+    assert_eq!(
+        read,
+        [("later", 0, 0), ("obeya", 1, 0), ("workshop", 2, 13)]
+    );
+    assert_eq!(
+        serde_json::to_value(&c).unwrap()["industry_apis"],
+        v["industry_apis"]
+    );
+}
+
+/// An older industry does not write the key.
+#[test]
+fn a_config_without_industry_apis_starts() {
+    let dir = TestDir::new();
+    let path = dir.path().join("config.json");
+    let v = good_config();
+    assert!(v.get("industry_apis").is_none());
+    std::fs::write(&path, v.to_string()).unwrap();
+    assert!(config::load(&path).unwrap().industry_apis.is_empty());
+}
+
+/// A malformed `industry_apis` is refused with the rest of the file, and the
+/// message names the key.
+#[test]
+fn a_malformed_industry_apis_is_refused_and_named() {
+    let dir = TestDir::new();
+    let path = dir.path().join("config.json");
+    let mut bad: Vec<serde_json::Value> = [json!("1.0"), json!(["1.0"]), json!(1), json!(null)]
+        .into_iter()
+        .collect();
+    for version in ["", "1", "1.2.3", "a.b", "-1.0", " 1.0"] {
+        bad.push(json!({ "obeya": version }));
+    }
+    bad.push(json!({ "obeya": 1.0 }));
+    for value in bad {
+        let mut v = good_config();
+        v["industry_apis"] = value.clone();
+        std::fs::write(&path, v.to_string()).unwrap();
+        let e = config::load(&path).unwrap_err();
+        assert_eq!(e.len(), 1, "{value}: {e:?}");
+        assert!(e[0].contains("industry_apis"), "{value}: {e:?}");
+    }
+}
+
+/// Every bad version is named at once.
+#[test]
+fn every_bad_industry_api_version_is_named() {
+    let mut v = good_config();
+    v["industry_apis"] = json!({"obeya": "1", "ok": "1.0", "workshop": "1.2.3"});
+    let e = parse(&v).unwrap_err();
+    assert!(e.contains("industry_apis"), "{e}");
+    assert!(e.contains(r#""obeya" is "1""#), "{e}");
+    assert!(e.contains(r#""workshop" is "1.2.3""#), "{e}");
+    assert!(!e.contains(r#""ok""#), "{e}");
+}
+
 #[test]
 fn load_names_the_file_with_each_problem() {
     let dir = TestDir::new();

@@ -195,6 +195,7 @@ async fn closed_places_fail_every_file_call_with_nothing_changed() {
             landing: "http://industry.example.org".to_owned(),
         },
         industry_version: "0.36.1".to_owned(),
+        industry_apis: Default::default(),
         factories: [("acme".to_owned(), Factory { dashboard: None })].into(),
     };
     let stores = obeya_store::SqliteStore::open(&dir, || 100).expect("the store opens");
