@@ -1,9 +1,9 @@
 /// The file kinds: which extension of an upload is kept as itself, and as
 /// which content type. One table (R1), read by one: an upload is kept as
-/// itself (`web/api.rs`). Its answers are, byte for byte, what that reader
-/// answered before OB-7C. The page and live readers went with the pages,
-/// which were ripped out for the 2.0 alpha line; the issue that retires
-/// the live stream beside them is 476.
+/// itself (`kind_of`, `web/api/files.rs`). Its answers are, byte for
+/// byte, what that reader answered before OB-7C. The page and live
+/// readers went with the pages, which were ripped out for the 2.0 alpha
+/// line; the issue that retires the live stream beside them is 476.
 pub struct Kind {
     /// The extension: a file name's part after the last dot, lowercase.
     pub ext: &'static str,
