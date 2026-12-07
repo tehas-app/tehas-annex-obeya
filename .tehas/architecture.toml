@@ -882,7 +882,7 @@ why = "Added by O6.14b (branch obeya-v2-o6-14b) at 0. Before it the pattern coun
 
 # R5: reported for review, not checked.
 
-# v3 R11 to R13: the checks tehas-standard v3 requires where they apply.
+# R11 to R13 (from v3, kept in std4): the checks tehas-standard std4 requires where they apply.
 # The pages the built Obeya served were ripped out for the 2.0 alpha line:
 # the shell that shows the work is industry's. The checks of this section
 # stay, held to 0, and crates/obeya/assets keeps commented stubs for them

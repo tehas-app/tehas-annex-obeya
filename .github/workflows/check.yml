@@ -79,7 +79,7 @@ jobs:
     # The architecture method's mechanical checks (.tehas/architecture.toml); on a
     # pull request also against its base, so a limit is not raised without
     # its reason. docs/architecture-review.md has what a reviewer answers.
-    # Enforced when .tehas/tehas.toml names standard v2 or later (v3 now,
+    # Enforced when .tehas/tehas.toml names standard v2 or later (std4 now,
     # which fetches the standard's line once); skipped at v1,
     # except on pull requests into refactor/coding-standard-v2, the branch
     # that moves the code to v2, where it runs with --force.
