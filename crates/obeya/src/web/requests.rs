@@ -1,9 +1,9 @@
-//! The page API's requests, as types. Each route reads its body into its
-//! own type, and a body that does not read is refused with a 400 (Q13):
-//! no field takes a default in place of what was sent. A key is left out
-//! only where the type says what that means. Obeya's pages are the only
-//! client (`assets/obeya-routes.js`), and the test below reads every body
-//! they send through these types.
+//! The API's requests, as types. Each route reads its body into its own
+//! type, and a body that does not read is refused with a 400 (Q13): no
+//! field takes a default in place of what was sent. A key is left out
+//! only where the type says what that means. The client is the shell that
+//! shows the work, industry's since the pages were ripped out for the 2.0
+//! alpha line; the asks below, their methods and bodies, are the wire.
 
 use std::collections::HashMap;
 
@@ -347,62 +347,6 @@ impl From<&Act> for PressAsk {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Every body Obeya's pages send, as `test/bodies.test.mjs` holds the
-    /// page's own asks to it: the ask's name, its method and path, and the
-    /// bytes, or null for none.
-    const PAGE_BODIES: &str = include_str!("../../assets/test/page-bodies.json");
-
-    #[derive(Deserialize)]
-    struct Sample {
-        name: String,
-        body: Option<String>,
-    }
-
-    fn reads<T: DeserializeOwned>(b: &Body) -> bool {
-        b.read::<T>().is_some()
-    }
-
-    /// Whether `body` reads as the request of the ask `name`; none for an
-    /// ask this test does not know, so a new ask must be added here.
-    fn read_as(name: &str, b: &Body) -> Option<bool> {
-        Some(match name {
-            "signIn" => reads::<SessionAsk>(b),
-            "clearHistory" => reads::<ClearAsk>(b),
-            "removeChat" => reads::<RemoveBody>(b),
-            "say" => reads::<Versioned>(b) && reads::<SayBody>(b),
-            "choose" => reads::<Versioned>(b) && reads::<ChooseBody>(b),
-            "pressLine" => reads::<Versioned>(b) && reads::<PressLineBody>(b),
-            "draft" => reads::<Versioned>(b) && reads::<DraftBody>(b),
-            "fileDraft" | "keepDraft" => reads::<Versioned>(b),
-            "pin" => reads::<PinBody>(b),
-            "upload" => reads::<UploadBody>(b),
-            "act" => reads::<TicketAct>(b),
-            "comment" => reads::<CommentBody>(b),
-            "report" => reads::<ReportBody>(b),
-            "apply" => reads::<ApplyBody>(b),
-            "moveUnit" => reads::<MoveBody>(b),
-            "prepare" | "release" => reads::<ReleaseBody>(b),
-            "anchors" => reads::<AnchorsBody>(b),
-            "addCommand" => reads::<AddCommandBody>(b),
-            "shareCommand" => reads::<ShareBody>(b),
-            // Routes that read no field: any object does.
-            "signOut" | "newChat" | "markRead" | "plan" | "toured" | "removeCommand" => true,
-            _ => return None,
-        })
-    }
-
-    #[test]
-    fn every_body_the_pages_send_reads_as_its_request() {
-        let samples: Vec<Sample> = serde_json::from_str(PAGE_BODIES).expect("page-bodies.json");
-        assert!(samples.len() > 30, "{}", samples.len());
-        for s in samples {
-            let raw = Bytes::from(s.body.clone().unwrap_or_default());
-            let b = Body::of(&raw).unwrap_or_else(|| panic!("{}: not an object", s.name));
-            let read = read_as(&s.name, &b);
-            assert_eq!(read, Some(true), "{} {:?}", s.name, s.body);
-        }
-    }
 
     #[test]
     fn a_body_that_is_not_an_object_is_no_body() {
