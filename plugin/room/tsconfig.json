@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noEmitOnError": true,
+    "target": "es2023",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "rootDir": "src/view",
+    "outDir": "dist/view",
+    "removeComments": false,
+    "sourceMap": false,
+    "newLine": "lf",
+    "types": []
+  },
+  "include": ["src/view/**/*.ts"]
+}

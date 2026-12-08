@@ -1,0 +1,15 @@
+# The tehas plugin-view files the room plugin answers to, at one tehas
+# release, taken by hand from the tag until the standard learns an
+# embedded plugin root (decision D46): `scripts/tehas.py` knows the root
+# vendor/tehas folder only, so the gate does not check this folder; the
+# room plugin tests read these files as the contract. Never edit this
+# folder by hand: fetch the tag again and rewrite this MANIFEST.
+tag v2.1.0-alpha.3
+commit caf40d565eac7dcf51f4aeee67a8094e8447ec42
+file 3dd4e07ad064be00e06d7026bfe5e60d3d230b440ebea418dcecba3765011880 api/plugin-manifest.schema.json
+file 10f34017c54bbe57217746deb7b7a09b3b30108d65594ffc58939fa5b1bb04e5 api/plugin-view-answer.schema.json
+file 95047ed66737c3b2bd84c114c378dc5d78b2c66b34766af1b5bcf3f9e432d47f api/plugin-view-error.schema.json
+file adea49991ffd49286073f142bd98a7db79e0f3ccd7b978de92313387be61fb23 api/plugin-view-output.schema.json
+file bae0bc0c1b66fd1860f67e1cbb733830f4c7df9de3c451c9f7ff04cb38a497e4 api/plugin-view-press.schema.json
+file 803c071a5f38c8aac99bd7c0992f0a06a302ca99ea88fd320a985dd943a085d7 api/plugin-view-ready.schema.json
+file 83d1cb3364cf3f2fdae8bacdb8a570e19330fe61c5c022a7f8fe4ea599cca6c7 host/fun/kit/plugin-view.js

@@ -1,0 +1,16 @@
+{
+  "plugin": 2,
+  "spec": "2.0.0-r8",
+  "name": "obeyaroom",
+  "label": "Obeya",
+  "asks": [
+    "view:room"
+  ],
+  "views": [
+    {
+      "id": "room",
+      "entry": "dist/view/index.html",
+      "open": "page"
+    }
+  ]
+}
