@@ -127,7 +127,7 @@ fn requires_json_prints_the_declaration_and_is_0() {
 }
 
 /// Not even the runtime's settings reach `requires --json`: it is answered
-/// before any runtime is built, so a worker count that is no number, which
+/// before any runtime is built, so a thread count that is no number, which
 /// would stop a runtime from starting, changes nothing it says.
 #[test]
 fn requires_json_starts_no_runtime() {
