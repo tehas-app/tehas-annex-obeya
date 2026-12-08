@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The release's own checks, run by the gate and by the release workflow
 # before it signs: the version and tag forms, which tehas check a version's
-# kit gets, that release.yml's tag filter lists the stages that
+# kit gets, which stages may be released without the Kani proofs, that
+# every crate holding cfg(kani) code is named on release.yml's KANI_CRATES
+# line, that release.yml's tag filter lists the stages that
 # release-version.sh does (within the limits written at same_stages), and
 # that a pack holds the program alone, at the top, executable and owned by
 # root, with a hash that holds, that the x86_64 pack writes the program's
@@ -34,6 +36,11 @@ if release_version v1.0.0; then fail "a version is taken with its v"; fi
 { prerelease v1.0.0-beta.1 && prerelease 1.0.0-alpha.2; } || fail "an alpha or a beta is not a pre-release"
 { prerelease v1.0.0-rc.1 && prerelease 1.0.0-rc.12; } || fail "a release candidate is not a pre-release"
 if prerelease v1.0.0; then fail "a final is taken as a pre-release"; fi
+{ proofs_optional v1.0.0-alpha.1 && proofs_optional v1.0.0-beta.12; } ||
+  fail "an alpha or a beta is let through as needing the proofs"
+for t in v1.0.0 v1.0.0-rc.1 v1.0.0-rc.12 v1.0.0-beta.1x; do
+  if proofs_optional "$t"; then fail "$t is let through without the proofs"; fi
+done
 [ "$(cd "$root" && crate_version)" = "$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/crates/obeya/Cargo.toml" | head -1)" ] ||
   fail "crate_version does not read crates/obeya's version"
 # Which tehas check runs: an alpha's kit, or one on the v2 branch, may be
@@ -99,6 +106,19 @@ sed '/^release_stage=/d' "$forms" >"$tmp/none.sh"
 [ "$(same_stages "$workflow" "$tmp/dev.sh")" = "> $dev" ] || fail "a stage only in release-version.sh passes the stage check"
 [ "$(same_stages "$tmp/none.yml" "$forms")" = "no tag filter in the workflow" ] || fail "no filter passes the stage check"
 [ "$(same_stages "$workflow" "$tmp/none.sh")" = "no stages in the script" ] || fail "no stages pass the stage check"
+# Every crate holding a file with code under cfg(kani) is named on
+# release.yml's KANI_CRATES line: proofs that no job names are proofs no
+# job runs.
+kani_line=$(sed -n 's/^      KANI_CRATES: \(.*\)$/\1/p' "$workflow")
+[ -n "$kani_line" ] || fail "release.yml names no KANI_CRATES"
+for manifest in "$root"/crates/*/Cargo.toml; do
+  dir=$(dirname "$manifest")
+  name=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -1)
+  if grep -rq 'cfg(kani)' "$dir/src"; then
+    [[ " $kani_line " == *" $name "* ]] ||
+      fail "$name holds cfg(kani) code and is not on release.yml's KANI_CRATES"
+  fi
+done
 
 # stub ANSWER: a program that answers requires --json with the shell code
 # ANSWER, and anything else with a word.
