@@ -63,7 +63,7 @@ table, "Industry's `/annex/obeya/*` routes, as Obeya calls them".
 
 | Term | At 2.0 |
 | --- | --- |
-| The `/api/*` page API | Not a frozen term in 2.0. Every route under `/api/` (`api::route`, `crates/obeya/src/web/api.rs`), the live stream `/api/f/<f>/live` and the sign-in trade `POST /api/session` among them, is between Obeya and the page it ships, and may change in any 2.x release: its routes, bodies, answer codes and sentences. Nothing else may rely on it. |
+| The `/api/*` page API | Not a frozen term in 2.0. Every route under `/api/` (`api::route`, `crates/obeya/src/web/api.rs`), the live stream `/api/f/<f>/live` and the sign-in trade `POST /api/session` among them, is Obeya's own API, for its own use: Obeya ships no page, and nothing outside Obeya may rely on it. It may change in any 2.x release: its routes, bodies, answer codes and sentences. |
 
 ## Removed in 2.0
 
@@ -97,12 +97,14 @@ What an adopter changes, in order:
 4. Keep your `config.json` as industry writes it. `industry_version`
    and `factories.<f>.dashboard` are accepted and ignored, so a file
    that carries them still loads.
-5. Open the work in industry's shell. Links and bookmarks to Obeya's
-   own pages, `<obeya url>/f/...` and `<obeya url>/assets/...`, answer
-   404 now.
+5. Know what you can see. Obeya 2.0 serves no page, so links and
+   bookmarks to its own pages, `<obeya url>/f/...` and
+   `<obeya url>/assets/...`, answer 404 now. The room in industry's
+   shell is not there yet: it comes with a 2.1 minor, with Obeya's view
+   list (#472) and industry's room for it (tehas-industry #2103).
 6. Drop `--live` from any fixture command line: 2.0 refuses it with 64.
-7. Do not build on `/api/*`. It is the page's own API and may change
-   in any 2.x release.
+7. Do not build on `/api/*`. Obeya ships no page, so this is Obeya's
+   own API, not a frozen term, and it may change in any 2.x release.
 
 The state directory needs nothing: the stores' schema is the same as
 in 1.x, and Obeya 2.0 opens a 1.x store as it is.
