@@ -37,7 +37,7 @@ test("the manifest is the room plugin's, at the vendored revision", () => {
   // a dotted form, so 2.0.0-r8 is the closest it allows.
   assert.equal(manifest.spec, "2.0.0-r8");
   assert.match(manifest.name, /^[a-z][a-z0-9]{0,11}$/);
-  assert.equal(manifest.name, "obeyaroom", "the name pattern refuses a dash, so obeyaroom stands for obeya-room");
+  assert.equal(manifest.name, "room", "the manifest name is the root folder's name, plugin/<name>/, as the standard's vouched set keys it");
   assert.equal(manifest.label, "Obeya");
 });
 
