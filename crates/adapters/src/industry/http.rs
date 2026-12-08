@@ -1,8 +1,9 @@
 //! Industry over HTTP: the `/annex/obeya/*` routes, industry's annex door
 //! for Obeya, on the landing site. Every ask names the landing site's host
 //! while it goes to the workshop's address on this machine, names the annex
-//! and carries Obeya's key and, for a person, their frame session. Industry holds the person's tracker token and writes as
-//! them; Obeya never holds one.
+//! and carries Obeya's key and, for a person, their frame session. Industry
+//! holds the person's tracker token and writes as them; Obeya never holds
+//! one.
 //!
 //! The key and the session go in headers marked sensitive, and in no error,
 //! log line or URL. This module alone knows the routes, the headers, the

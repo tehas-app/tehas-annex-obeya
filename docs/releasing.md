@@ -19,9 +19,10 @@ the tag's release with these assets:
 | `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig` | its minisign signature |
 
 ARCH is `x86_64` or `aarch64`. Each signature's trusted comment is
-`tehas-obeya <tag> <file>`. `industry obeya create` downloads the three
-files of the tag its settings pin, checks the signature and the trusted
-comment with Obeya's public key, and unpacks `tehas-obeya` by that name.
+`tehas-obeya <tag> <file>`. `industry annex apply obeya` downloads the
+three files of the tag its settings pin, checks the signature and the
+trusted comment with Obeya's public key, and unpacks `tehas-obeya` by
+that name.
 The release carries the program alone: what it answers with is inside it.
 
 The scripts the workflow runs, which also run by hand:
@@ -88,12 +89,12 @@ public half for step 3. By hand:
    `obeya-minisign.pub` there, and pin the release in `industry.toml`:
 
    ```toml
-   [obeya.release]
+   [annex.obeya.release]
    tag = "v0.1.0"               # the release of tehas-obeya to run
    key = "obeya-minisign.pub"   # the file, in the settings repository
    ```
 
-   Then `sudo industry obeya create` on the host. If tehas-obeya's
+   Then `sudo industry annex apply obeya` on the host. If tehas-obeya's
    repository is private, industry reads its releases with its own app's
    read-only token, so the app needs read access to this repository.
 
@@ -107,8 +108,8 @@ change must be one signed with the new key.
 2. Tag the merge commit `vX.Y.Z` and push the tag. The workflow does the
    rest; a run that fails publishes nothing, and a draft release it left
    is removed by hand before the tag runs again.
-3. In industry's settings repository, set `[obeya.release] tag` to it and
-   run `sudo industry obeya create`.
+3. In industry's settings repository, set `[annex.obeya.release] tag` to
+   it and run `sudo industry annex apply obeya`.
 
 ## The vendored tehas files
 
