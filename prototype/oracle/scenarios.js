@@ -2830,7 +2830,7 @@ scenario("filing the debug output asks what was expected, says where it goes, an
   check("what was expected is asked, and needed", !!f.expected && f.expected.required && f.expected.closest("label").textContent.includes("What did you expect to happen?"));
   check("what happened instead is asked, and not needed", !!f.instead && !f.instead.required && f.instead.closest("label").textContent.includes("What happened instead?"));
   check("the chat log is in by default", !!f.chat && f.chat.type === "checkbox" && f.chat.checked && f.chat.closest("label").textContent.includes("Include my chat log"));
-  check("it always files in tehas-app/tehas-obeya, with no picker", f.form.textContent.includes("tehas-app/tehas-obeya") && !f.form.querySelector("select"));
+  check("it always files in tehas-app/tehas-annex-obeya, with no picker", f.form.textContent.includes("tehas-app/tehas-annex-obeya") && !f.form.querySelector("select"));
   const confirm = dlg.querySelector(".obeya-debug-confirm");
   f.go.click();
   check("without what was expected it goes no further", f.form.hidden === false && confirm.hidden);
@@ -2838,14 +2838,14 @@ scenario("filing the debug output asks what was expected, says where it goes, an
   f.title.value = "The check that paused #431";
   f.go.click();
   check("then it asks first, saying the repository is private", await p.until(() => !confirm.hidden)
-    && confirm.querySelector(".obeya-debug-public").textContent === "tehas-app/tehas-obeya is private: only people with access to it can read the issue.");
+    && confirm.querySelector(".obeya-debug-public").textContent === "tehas-app/tehas-annex-obeya is private: only people with access to it can read the issue.");
   check("and that the chat log goes in", confirm.querySelector(".obeya-debug-chat").textContent === "Your chat log goes in with the ticket's flow."
     && confirm.querySelector(".obeya-debug-body").value === text);
   const go = await p.press("dialog.obeya-debug .obeya-debug-go", "File it");
   check("filing, the press is busy", go.getAttribute("aria-busy") === "true" && go.disabled);
   const link = await p.until(() => dlg.querySelector(".obeya-debug-said a.obeya-debug-link"));
-  check("then the issue's link shows", !!link && link.textContent === "Open issue #901" && /\/tehas-app\/tehas-obeya\/issues\/901$/.test(link.href)
-    && dlg.querySelector(".obeya-debug-said").textContent.startsWith("Filed in tehas-app/tehas-obeya."));
+  check("then the issue's link shows", !!link && link.textContent === "Open issue #901" && /\/tehas-app\/tehas-annex-obeya\/issues\/901$/.test(link.href)
+    && dlg.querySelector(".obeya-debug-said").textContent.startsWith("Filed in tehas-app/tehas-annex-obeya."));
 });
 
 scenario("the chat log can be left out of what is filed", async (p, check) => {
