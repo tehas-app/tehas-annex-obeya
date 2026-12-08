@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::common::{KEY, TestDir, good_config};
 use crate::store::{newer_store, toured_rows, write_locked};
+use obeya_store::SqliteStore;
 
 const BIN: &str = env!("CARGO_BIN_EXE_tehas-obeya");
 
@@ -461,24 +462,41 @@ fn terminate(child: &Killed) {
     assert!(killed.success());
 }
 
-/// The fixture keeps to itself: with no `--listen` it binds the loopback
-/// and answers there, never on every address of the host.
+/// The fixture keeps to itself: the address it serves from by default is
+/// the loopback, and the binding itself keeps to the loopback and answers
+/// there, never on every address of the host. The fixed default port is
+/// never bound here, so a stray process holding it cannot decide the test.
 #[test]
 fn the_fixture_listens_on_the_loopback_by_default() {
+    // The default, as the program states it in its usage, which is what
+    // the fixture binds when `--listen` is absent: a loopback address.
+    let (code, usage) = run(&["--help"], None);
+    assert_eq!(code, 64);
+    let default = usage
+        .split("(default ")
+        .nth(1)
+        .and_then(|s| s.split(')').next())
+        .unwrap_or_default()
+        .parse::<std::net::SocketAddr>()
+        .unwrap_or_else(|e| panic!("the default address is not an address: {e}"));
+    assert!(
+        default.ip().is_loopback() && default.port() != 0,
+        "the default address is not the loopback: {default}"
+    );
+    // The binding itself, on a port of the system's: the address the
+    // fixture names is the loopback, and it answers there.
     let dir = TestDir::new();
     let state = dir.path().join("state");
-    let child = Command::new(BIN)
-        .args(["serve", "--fixture", "--state"])
-        .arg(&state)
-        .env_remove("INDUSTRY_ANNEX_OBEYA_KEY")
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let (child, at) = address_of(child);
-    assert_eq!(at, "127.0.0.1:8766");
+    let (child, at) = serving(&state);
+    let bound = at
+        .parse::<std::net::SocketAddr>()
+        .unwrap_or_else(|e| panic!("the fixture serves {at}, not an address: {e}"));
+    assert!(
+        bound.ip().is_loopback() && bound.port() != 0,
+        "the fixture bound {at}, not the loopback"
+    );
     let mut conn = TcpStream::connect(&at).expect("the fixture answers on the loopback");
-    conn.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1:8766\r\nConnection: close\r\n\r\n")
+    conn.write_all(format!("GET / HTTP/1.1\r\nHost: {at}\r\nConnection: close\r\n\r\n").as_bytes())
         .unwrap();
     let got = read_until(&mut conn, "HTTP/");
     assert!(got.starts_with("HTTP/1.1"), "{got}");
@@ -836,23 +854,37 @@ fn a_full_stderr_does_not_hold_up_a_stuck_stop() {
 }
 
 /// A stop while Obeya starts, its stores not yet open, is a stop too: once
-/// they open, the serve ends at once, with 0. The main thread waits for a
-/// lock on a person's file, after its SIGTERM handler is set.
+/// they open, the start ends there, with 0. The main thread waits for a
+/// lock on a person's file, after its SIGTERM handler is set, and is let go
+/// once the process has heard the SIGTERM (the watch sleeps). What proves
+/// the start's own end is what it leaves, not its time: it never said it
+/// serves, so it neither bound nor seeded, and the shared file was closed,
+/// which the watch's forced exit never does.
 #[test]
 fn a_stop_while_it_starts_is_0() {
     let dir = TestDir::new();
     let state = dir.path().join("state");
-    let (mut child, _) = serving(&state);
-    terminate(&child);
-    assert_eq!(exited(&mut child).code(), Some(0));
+    drop(
+        SqliteStore::open(&state, obeya::clock::now_ms)
+            .unwrap()
+            .person(obeya::fixture::LOGIN)
+            .unwrap(),
+    );
     let lock = write_locked(&state, obeya::fixture::LOGIN);
     let mut child = Killed(serve_fixture(&state, "127.0.0.1:0"));
+    let mut err = child.0.stderr.take().unwrap();
     asleep(&child, "tehas-obeya");
     terminate(&child);
+    asleep(&child, "stop-watch");
     drop(lock);
-    let asked = Instant::now();
     let status = exited(&mut child);
     assert_eq!(status.code(), Some(0), "{status}");
-    let took = asked.elapsed();
-    assert!(took < Duration::from_secs(5), "the stop took {took:?}");
+    let mut said = String::new();
+    err.read_to_string(&mut said).unwrap();
+    assert_eq!(said, "");
+    let wal = state.join("obeya.db-wal");
+    assert!(
+        !wal.exists(),
+        "the shared file was left open: a forced stop"
+    );
 }
