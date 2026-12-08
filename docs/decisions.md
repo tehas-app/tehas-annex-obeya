@@ -1768,7 +1768,7 @@ found, the dialog says the ticket is not open here.
   plugin contract and industry's annex install carry embedded plugins for
   any annex. The rip out of the pages before 2.0 removed the pages the
   program served itself, not Obeya's ownership of its UI; the UI comes back
-  as the embedded plugin, in 2.1. This replaces the plan of
+  as the embedded plugin. This replaces the plan of
   tehas-app/tehas-annex-obeya#442 and tehas-app/tehas-annex-obeya#474, in
   which industry drew the room from Obeya's declared views. The owner's
   direction, 2026-12-08; not part of v2.0.0-rc.1.
