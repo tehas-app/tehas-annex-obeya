@@ -139,7 +139,7 @@ left=$(cd "$tmp/arm" && printf '%s ' *)
 # file is left.
 for answer in "echo '$declared'; exit 3" "exit 0" "echo '{\"requires\":2,\"apis\":{},\"serves\":{}}'; exit 0" \
   "echo ' $declared'; exit 0" "echo '$declared'; echo '$declared'; exit 0" "printf '%s' '$declared'; exit 0" \
-  "echo; echo '$declared'; exit 0"; do
+  "echo; echo '$declared'; exit 0" "printf '%s\nx' '$declared'; exit 0"; do
   stub "$answer" bad
   rm -rf "$tmp/bad-dist"
   rc=0
