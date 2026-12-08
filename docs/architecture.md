@@ -86,14 +86,15 @@ These are tehas-industry's hard rules (its `AGENTS.md`), applied here.
   DIR --secrets DIR`, a `config.json` industry writes, the key from the
   environment, exit codes 0, 1, 64 and 78.
 - Industry installs and runs it as a unit beside the workshop and the wizard
-  (`industry obeya create`, as `industry wizard create`). Upgrades are the
-  owner's, as for every industry program.
-- Industry pins the Obeya release it runs (`[obeya.release] tag`) and
-  checks its minisign signature with Obeya's own public key, a file in the
-  settings repository (`[obeya.release] key`, B1). `industry obeya create`
-  downloads, checks and unpacks it; `industry upgrade` does not move the
-  tag. A new release is adopted only once the end-to-end tests are green
-  with it in their manifest (tehas-e2e is not started).
+  (`industry annex apply obeya`, as `industry wizard create`). Upgrades
+  are the owner's, as for every industry program.
+- Industry pins the Obeya release it runs (`[annex.obeya.release] tag`)
+  and checks its minisign signature with Obeya's own public key, a file in
+  the settings repository (`[annex.obeya.release] key`, B1).
+  `industry annex apply obeya` downloads, checks and unpacks it;
+  `industry upgrade` does not move the tag. A new release is adopted only
+  once the end-to-end tests are green with it in their manifest
+  (tehas-e2e is not started).
 
 ### 2. Settings in industry
 
@@ -2473,7 +2474,7 @@ First in v0.1.0. Each architecture of a release carries three files:
 top, `tehas-obeya-TAG-linux-ARCH.tar.gz.sha256`, its hash for
 `sha256sum -c`, and `tehas-obeya-TAG-linux-ARCH.tar.gz.minisig`, its
 minisign signature, whose trusted comment is `tehas-obeya <tag> <file>`.
-`industry obeya create` downloads the three files of the tag its
+`industry annex apply obeya` downloads the three files of the tag its
 settings pin, checks the signature and the comment with Obeya's public
 key, and unpacks `tehas-obeya` by that name (`docs/releasing.md`,
 "What a release is"). `scripts/pack-release.sh` writes the tarball and
