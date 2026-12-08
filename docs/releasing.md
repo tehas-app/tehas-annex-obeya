@@ -1,12 +1,13 @@
 # Releasing
 
 How a release of tehas-obeya is made, how tehas-industry takes it, and how
-the vendored tehas files are kept. Tags, releases and deploys are the
-owner's (AGENTS.md, rule 7).
+the vendored tehas files are kept. Final tags and deploys are the owner's
+(AGENTS.md, rule 7). Alphas, betas and release candidates are tagged by the
+programme manager under the owner's grant.
 
 ## What a release is
 
-A tag `vX.Y.Z`, an alpha `vX.Y.Z-alpha.N`, a beta `vX.Y.Z-beta.N` or a release candidate `vX.Y.Z-rc.N` runs `.github/workflows/release.yml`. An alpha, a beta or a release candidate is published as a pre-release, so it is never the latest release. Only the PM cuts the trio's alpha tags, and only the beta owner its beta tags, under the owner's grant. Release candidate tags are the owner's alone (AGENTS.md, rule 7), each approved by the owner on its exact commit once its gates are met. Release candidates were refused at first (the owner, 2026-11-25: no rc stage). The owner's two answers of 2026-11-29 on release candidates replace that one (tehas-8d's ruling, 2026-11-29). The stages are in `scripts/release-version.sh`, and `scripts/pack-release_test.sh` fails when `release.yml`'s tag filter lists others. An alpha may carry the vendored tehas files unsigned, from one exact commit on tehas's v2 branch, checked against that commit fetched again (`scripts/tehas.py check --branch --again`); a beta or a final needs a signed tehas release (the owner, 2026-11-24), and so does a release candidate (tehas-8d's ruling, 2026-11-29). It runs the gate
+A tag `vX.Y.Z`, an alpha `vX.Y.Z-alpha.N`, a beta `vX.Y.Z-beta.N` or a release candidate `vX.Y.Z-rc.N` runs `.github/workflows/release.yml`. An alpha, a beta or a release candidate is published as a pre-release, so it is never the latest release. The programme manager tags alphas, betas and release candidates, each on its exact commit once its gates are met. The owner tags finals. The stages are in `scripts/release-version.sh`, and `scripts/pack-release_test.sh` fails when `release.yml`'s tag filter lists others. An alpha may carry the vendored tehas files unsigned, from one exact commit on tehas's v2 branch, checked against that commit fetched again (`scripts/tehas.py check --branch --again`); a beta or a final needs a signed tehas release (the owner, 2026-11-24), and so does a release candidate (tehas-8d's ruling, 2026-11-29). It runs the gate
 (`check.yml`), checks that the tag is the version in `crates/obeya/Cargo.toml`,
 pulls the vendored tehas release again and compares, builds `tehas-obeya`
 static (musl) for x86_64 and aarch64, packs and signs each, writes and
@@ -88,9 +89,9 @@ public half for step 3. By hand:
    password is typed at gh's prompt, so neither is on a command line:
 
    ```
-   gh secret set OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-obeya < obeya-minisign.key
-   gh secret set OBEYA_MINISIGN_PASSWORD --repo tehas-app/tehas-obeya
-   gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo tehas-app/tehas-obeya < obeya-minisign.pub
+   gh secret set OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-annex-obeya < obeya-minisign.key
+   gh secret set OBEYA_MINISIGN_PASSWORD --repo tehas-app/tehas-annex-obeya
+   gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo tehas-app/tehas-annex-obeya < obeya-minisign.pub
    ```
 
    Only the release workflow names the two secrets, but that is a
