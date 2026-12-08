@@ -413,7 +413,7 @@ files = ["crates/obeya/assets/**/*.js", "crates/*/src/**/*.rs"]
 allowed = ["crates/obeya/assets/obeya-route.js", "crates/core/src/decide/refs.rs"]
 comment = "//"
 max = 0
-why = "The map at the fork (O1): obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which builds the /f/<f> base that obeya-route.js takes as a parameter. O8.10 (branch obeya-v2-o8-10) built them with obeya-route.js, to 0: baseOf names the factory's base and chatAt a chat's or a ticket's own address under it. OB-7G (branch ob-7g) widened files to the Rust as well, with the base built by page_base (decide::refs) and read at the three old writers: the bridge menu, the redirect and the fixture line, so the count stays 0 and the Rust owner is named by allowed; /obeya/f/ and /api/f/ do not match, the quote must come right before /f/."
+why = "The map at the fork (O1): obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which builds the /f/<f> base that obeya-route.js takes as a parameter. O8.10 (branch obeya-v2-o8-10) built them with obeya-route.js, to 0: baseOf names the factory's base and chatAt a chat's or a ticket's own address under it. OB-7G (branch ob-7g) widened files to the Rust as well, with the base built by page_base (decide::refs), then read at three writers: the bridge menu, the redirect and the fixture line. The branch crunch/592-menu-drop emptied the fragment's menu, so no writer reads page_base now; it is kept for the menu item that returns when industry's shell frames the room plugin. The count stays 0 and the Rust owner is named by allowed; /obeya/f/ and /api/f/ do not match, the quote must come right before /f/."
 
 [[check]]
 id = "chat-kinds"
@@ -889,8 +889,8 @@ why = "Added by O6.14b (branch obeya-v2-o6-14b) at 0. Before it the pattern coun
 # to read; issue 476 retires the stream, the last of that side, and
 # takes the stubs with it. The kit files stay under vendor/tehas, held to
 # their MANIFEST by scripts/tehas.py until the owner says what becomes of
-# them. prototype/ is the design oracle, never
-# served or shipped, so R11 to R13 do not read it.
+# them. plugin/room/prototype/ is the design
+# oracle, never served or shipped, so R11 to R13 do not read it.
 
 [[check]]
 id = "kit-solid-import"

@@ -1,5 +1,5 @@
 # The gate: the Rust program's formatting, lints as errors and tests; the
-# oracle on the prototype; the architecture test; the vendored tehas files
+# oracle on the room plugin's prototype; the architecture test; the vendored tehas files
 # against their MANIFEST and their release; and the release's packing and
 # signing with a throwaway key. The pages the built Obeya served were
 # ripped out for the 2.0 alpha line: the shell that shows the work is
@@ -58,12 +58,12 @@ jobs:
             { echo "crates/obeya's version is not X.Y.Z, X.Y.Z-alpha.N, X.Y.Z-beta.N or X.Y.Z-rc.N: $version" >&2; exit 1; }
 
   pages:
-    # The prototype's oracle: the scenarios the design was settled with,
-    # run against the prototype in jsdom. The built Obeya's own pages were
-    # ripped out for the 2.0 alpha line; the shell that shows the work is
-    # industry's, so its types, page tests and the oracle on the built
-    # pages are gone, and the prototype stands as the design the built
-    # line answers to.
+    # The room plugin's prototype oracle: the scenarios the design was
+    # settled with, run against the prototype in jsdom. The built Obeya's
+    # own pages were ripped out for the 2.0 alpha line; the shell that
+    # shows the work is industry's, so its types, page tests and the
+    # oracle on the built pages are gone, and the prototype stands as the
+    # design the built line answers to (decision D46).
     runs-on: [self-hosted, tehas]
     timeout-minutes: 30
     steps:
@@ -71,9 +71,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: The oracle on the prototype
-        working-directory: prototype/oracle
+      - name: The oracle on the room plugin's prototype
+        working-directory: plugin/room/prototype/oracle
         run: npm ci && npm test
+
+  room:
+    # The room plugin: the built view and its tests against the vendored
+    # contract. The manifest test, the handshake test, and the view's
+    # TypeScript through the pinned tsc, from the locked dev tools.
+    runs-on: [self-hosted, tehas]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The room plugin build and tests
+        working-directory: plugin/room
+        run: npm ci && npm run build && npm test
 
   architecture:
     # The architecture method's mechanical checks (.tehas/architecture.toml); on a

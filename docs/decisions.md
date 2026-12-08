@@ -2,7 +2,7 @@
 
 Date: 2026-11-18. Status: notes from the mockup sessions with the owner, the
 input for the spec (`docs/specs/2026-11-18-obeya.md`). Prototype:
-`prototype/index.html`. The open questions were settled for now by
+`plugin/room/prototype/index.html`. The open questions were settled for now by
 assumptions, listed under "Assumed, for the owner to confirm" at the end.
 
 ## What it is
@@ -1780,6 +1780,28 @@ found, the dialog says the ticket is not open here.
   (tehas-app/tehas-annex-obeya#488, closed as not planned). A product
   rename, if one comes, is a 3.0 question. The programme manager's ruling
   on the owner's delegation, 2026-12-08.
+
+- D46. The prototype and its oracle scenarios are the room UI plugin's
+  specification. A check is to run the same scenarios against the
+  prototype and against the built plugin, green before Obeya's 2.0.0-rc.2
+  tag, and a difference on either side then fails the gate: a scenario the
+  prototype passes and the built plugin fails is drift in the code, and
+  one the built plugin passes and the prototype fails is a change to the
+  design made without its record. The prototype belongs to its UI plugin,
+  in that plugin's own root, since not every annex has a UI and an annex
+  may carry more than one plugin; Obeya's room plugin's root is
+  `plugin/room/`, so its prototype is `plugin/room/prototype/`. The room
+  plugin is the page inside the shell's frame: where the shell draws
+  something itself, the prototype changes first, or the scenario is marked
+  designed with its reason. As a written departure: the standard's
+  repository tool (`dot_tehas`) still pins the oracle kit at
+  `prototype/oracle` only, so until the standard learns an embedded plugin
+  root, the kit's own hash check in CI is to hold the kit once the kit is
+  vendored there, and this departure ends when the standard's tool learns
+  that root. The owner's decisions 430 to 433, 2026-12-08, with the
+  programme manager's approval of the plan and its rulings of the same
+  day: each embedded plugin has its own root `plugin/<name>/` (decision
+  444), and the departure above.
 
 ## Open, for the owner
 

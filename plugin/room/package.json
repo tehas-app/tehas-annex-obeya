@@ -1,0 +1,19 @@
+{
+  "name": "tehas-obeya-room",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Obeya's room as an embedded UI plugin: the view the industry shell frames. The build and test tools only; nothing here is deployed.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/test.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.17.1",
+    "typescript": "7.0.2"
+  },
+  "license": "Apache-2.0"
+}
