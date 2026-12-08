@@ -349,21 +349,32 @@ mod proofs {
         }
     }
 
-    /// Later data or more bytes never ends the read sooner: raising
-    /// either input on its own can only push the end back.
+    /// Later data never ends the read sooner: raising when the last data
+    /// came can only push the end back.
     #[kani::proof]
     #[kani::unwind(3)]
-    fn upload_end_later_never_sooner() {
+    fn upload_end_later_data_never_sooner() {
         let data_at: u64 = kani::any();
         let bytes: u64 = kani::any();
         let max: u64 = kani::any();
         let later_data: u64 = kani::any();
-        let more_bytes: u64 = kani::any();
-        let (end, _cut) = upload_end(data_at, bytes, max);
         kani::assume(later_data >= data_at);
+        let (end, _cut) = upload_end(data_at, bytes, max);
         let (end_later, _cut) = upload_end(later_data, bytes, max);
         assert!(end_later >= end);
+    }
+
+    /// More bytes never ends the read sooner: raising what has been sent
+    /// can only push the end back.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn upload_end_more_bytes_never_sooner() {
+        let data_at: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let max: u64 = kani::any();
+        let more_bytes: u64 = kani::any();
         kani::assume(more_bytes >= bytes);
+        let (end, _cut) = upload_end(data_at, bytes, max);
         let (end_more, _cut) = upload_end(data_at, more_bytes, max);
         assert!(end_more >= end);
     }
