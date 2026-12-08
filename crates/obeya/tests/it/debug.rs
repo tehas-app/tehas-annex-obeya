@@ -95,13 +95,13 @@ fn industrys_sample_reads_and_the_report_answers_too() {
     );
     assert_eq!(flow.events[3].who, None);
     let can = answers::read::<answers::ReportCan>(
-        &json!({"can": true, "repo": "tehas-app/tehas-obeya", "private": true}),
+        &json!({"can": true, "repo": "tehas-app/tehas-annex-obeya", "private": true}),
     )
     .unwrap();
     assert!(can.can && can.private);
     let filed = answers::read::<answers::Reported>(
-        &json!({"url": "https://github.com/tehas-app/tehas-obeya/issues/40",
-        "number": 40, "repo": "tehas-app/tehas-obeya", "private": true}),
+        &json!({"url": "https://github.com/tehas-app/tehas-annex-obeya/issues/40",
+        "number": 40, "repo": "tehas-app/tehas-annex-obeya", "private": true}),
     )
     .unwrap();
     assert_eq!(filed.number, 40);

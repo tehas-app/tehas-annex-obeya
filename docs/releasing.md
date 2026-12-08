@@ -40,6 +40,11 @@ content, and its shape is `{"requires":1,"apis":{...},"serves":{...}}`
 with all three keys always present.
 The release carries the program alone: what it answers with is inside it.
 
+The publishing job waits in the release environment until someone it names
+approves the run: the programme manager approves the alpha, beta and release
+candidate runs it tags (the owner's grant, 2026-12-01), and the owner
+approves a final.
+
 The scripts the workflow runs, which also run by hand:
 
 - `scripts/pack-release.sh TAG DIST ARCH PROGRAM` packs one architecture.

@@ -2195,7 +2195,7 @@ function openSession(n) {
 // own record of the person's chats.
 const DEBUG_SAMPLE = new URLSearchParams(location.search).get("sample");
 const DEBUG = DEBUG_SAMPLE === "debug" || DEBUG_SAMPLE === "debug-nofile"
-  ? { can: DEBUG_SAMPLE === "debug", repo: "tehas-app/tehas-obeya", private: true } : null;
+  ? { can: DEBUG_SAMPLE === "debug", repo: "tehas-app/tehas-annex-obeya", private: true } : null;
 const FACTORY_NAME = "acme-web";
 // Another person's chat about #431, which the output never reads (rule 3).
 const OTHER_CHAT = { login: "bobby", n: 431, said: "Bobby's own question about the check that paused #431" };

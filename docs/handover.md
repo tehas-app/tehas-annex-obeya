@@ -1,5 +1,8 @@
 # Handover: Obeya, merged and ready to release
 
+The repository is tehas-app/tehas-annex-obeya, the first annex on the factory
+and industry core; the program keeps the name `tehas-obeya`.
+
 > **2026-12-07: the pages were ripped out for the 2.0 alpha line.** The
 > shell that shows the work is industry's. The program keeps the chats,
 > the store, each person's memory, the JSON API, the bridge fragment, the
@@ -447,7 +450,9 @@ first:
   `cargo test`, and the oracle (`npm test` in `prototype/oracle`). A
   behaviour change updates the prototype, its scenario and
   `docs/decisions.md` together.
-- Nothing merges on its own; the owner merges, tags and deploys.
+- Nothing merges on its own. The programme manager tags alphas, betas and
+  release candidates and approves their release environment; the owner tags
+  finals. Deploys stay the owner's.
 
 ## The owner's preferences, seen in these sessions
 
