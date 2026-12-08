@@ -237,8 +237,8 @@ pub fn change(status: u16, bytes: &[u8]) -> Result<Changed, Fail> {
 }
 
 /// A 409 that says a press of the same key is on its way is that, a 409
-/// that names the millwright's open ask is that ask, read here from its
-/// bytes, since a refusal keeps none; any other 409 is a refusal.
+/// that carries a title and the millwright's open ask is that ask, read here
+/// from its bytes, since a refusal keeps none; any other 409 is a refusal.
 pub fn comment(status: u16, bytes: &[u8]) -> Result<Comment, Fail> {
     match factory::<Commented>(status, bytes) {
         Ok(c) => Ok(Comment::Posted(c)),
