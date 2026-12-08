@@ -1743,6 +1743,13 @@ found, the dialog says the ticket is not open here.
   2026-11-24"), with the order of its pull requests. The PM (work-a8, as
   chief) gave the go on 2026-11-24; the face's removal is out of alpha.1.
 
+- D43. The repository is renamed tehas-app/tehas-annex-obeya. Obeya is the
+  first annex on the factory and industry core. Phase one keeps the program
+  name, the binary, the tarball and the asset names as `tehas-obeya`; only
+  the repository slug and the repository URLs change. The owner's ruling,
+  2026-12-05, in `docs/plans/2026-12-03-repo-rename-annex-obeya.md`, with
+  the steps in `docs/plans/2026-12-03-repo-rename-tickets.md`.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
