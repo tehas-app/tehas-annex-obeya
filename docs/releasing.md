@@ -8,7 +8,11 @@ programme manager under the owner's grant.
 ## What a release is
 
 A tag `vX.Y.Z`, an alpha `vX.Y.Z-alpha.N`, a beta `vX.Y.Z-beta.N` or a release candidate `vX.Y.Z-rc.N` runs `.github/workflows/release.yml`. An alpha, a beta or a release candidate is published as a pre-release, so it is never the latest release. The programme manager tags alphas, betas and release candidates, each on its exact commit once its gates are met. The owner tags finals. The stages are in `scripts/release-version.sh`, and `scripts/pack-release_test.sh` fails when `release.yml`'s tag filter lists others. An alpha may carry the vendored tehas files unsigned, from one exact commit on tehas's v2 branch, checked against that commit fetched again (`scripts/tehas.py check --branch --again`); a beta or a final needs a signed tehas release (the owner, 2026-11-24), and so does a release candidate (tehas-8d's ruling, 2026-11-29). It runs the gate
-(`check.yml`), checks that the tag is the version in `crates/obeya/Cargo.toml`,
+(`check.yml`). A final and a release candidate run the Kani proofs after
+the gate, at the pinned Kani version, on the tag's exact commit: nothing
+publishes before every proof has passed. An alpha and a beta skip the
+proofs, and pull requests never run them. The run then checks that the tag
+is the version in `crates/obeya/Cargo.toml`,
 pulls the vendored tehas release again and compares, builds `tehas-obeya`
 static (musl) for x86_64 and aarch64, packs and signs each, writes and
 signs the requires file once, and publishes the tag's release with these
