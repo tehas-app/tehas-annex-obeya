@@ -3,6 +3,8 @@
 //! statuses and its sentences are read. The adapter, the fixture and the
 //! tests' fake all read through these, so each answers as industry would.
 
+use std::collections::BTreeMap;
+
 use serde::de::DeserializeOwned;
 
 use obeya_core::answers::{
@@ -12,6 +14,7 @@ use obeya_core::answers::{
     ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket, TicketHint,
     Tickets, Verbatim, View,
 };
+use obeya_core::decide::apis::ApiVersion;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
 
 /// Industry's answer when Obeya's key is missing or wrong.
@@ -365,4 +368,89 @@ fn envelope(data: &[u8]) -> Option<String> {
     }
     serde_json::from_str::<std::collections::BTreeMap<String, serde::de::IgnoredAny>>(text).ok()?;
     Some(text.to_owned())
+}
+
+/// The APIs industry serves and the version of each, as its answers say
+/// them: `obeya=2.0,view-list=2.0`, pairs of a name and a `major.minor`
+/// joined by commas, in any order. A name is lowercase letters, digits and
+/// dashes. Anything else is none, so what does not read is never taken as
+/// a fit: an empty value, a space, a pair without its `=`, a version that
+/// is not plain `major.minor`, or a name said twice.
+pub fn served_apis(value: &str) -> Option<BTreeMap<String, ApiVersion>> {
+    let mut apis = BTreeMap::new();
+    for pair in value.split(',') {
+        let (name, version) = pair.split_once('=')?;
+        let named = !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if !named {
+            return None;
+        }
+        let version = version.parse::<ApiVersion>().ok()?;
+        if apis.insert(name.to_owned(), version).is_some() {
+            return None;
+        }
+    }
+    Some(apis)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::served_apis;
+    use obeya_core::decide::apis::ApiVersion;
+
+    #[test]
+    fn industrys_value_reads_in_any_order() {
+        let read = served_apis("obeya=2.0,view-list=2.0,a2ui=2.0,gateway=2.13").unwrap();
+        let got: Vec<(&str, ApiVersion)> = read.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+        assert_eq!(
+            got,
+            [
+                ("a2ui", ApiVersion::new(2, 0)),
+                ("gateway", ApiVersion::new(2, 13)),
+                ("obeya", ApiVersion::new(2, 0)),
+                ("view-list", ApiVersion::new(2, 0)),
+            ]
+        );
+        assert_eq!(
+            served_apis("gateway=2.0,obeya=2.0"),
+            served_apis("obeya=2.0,gateway=2.0")
+        );
+        assert_eq!(served_apis("obeya=2.0").map(|m| m.len()), Some(1));
+    }
+
+    #[test]
+    fn a_value_that_is_not_plain_reads_as_none() {
+        for bad in [
+            "",
+            ",",
+            "obeya=2.0,",
+            ",obeya=2.0",
+            "obeya=2.0,,gateway=2.0",
+            "obeya",
+            "obeya=",
+            "=2.0",
+            "obeya=2",
+            "obeya=2.0.1",
+            "obeya=02.0",
+            "obeya=2.00",
+            "obeya=-2.0",
+            "obeya=+2.0",
+            "obeya= 2.0",
+            "obeya =2.0",
+            " obeya=2.0",
+            "obeya=2.0 ",
+            "obeya=2.0, gateway=2.0",
+            "obeya=2.0;gateway=2.0",
+            "Obeya=2.0",
+            "obe_ya=2.0",
+            "obeya=2.0=1",
+            "obeya=4294967296.0",
+            "obeya=2.0,obeya=2.0",
+            "obeya=2.0,obeya=2.1",
+        ] {
+            assert_eq!(served_apis(bad), None, "{bad:?}");
+        }
+    }
 }

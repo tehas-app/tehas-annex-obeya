@@ -2888,3 +2888,9 @@ pub fn good_config() -> Value {
         "factories": {"acme-web": {"dashboard": "http://acme-web.tehas"}, "beta": {"dashboard": null}}
     })
 }
+
+/// The header each answer of industry's annex door says the API versions
+/// it serves in, and its value from an industry this Obeya fits, as
+/// industry's door writes them: the stand ins for industry send it.
+pub const APIS_HEADER: &str = "x-industry-apis";
+pub const APIS_SERVED: &str = "obeya=2.0,view-list=2.0,a2ui=2.0,gateway=2.0";

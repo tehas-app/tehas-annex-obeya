@@ -8,11 +8,19 @@
 //! The key and the session go in headers marked sensitive, and in no error,
 //! log line or URL. This module alone knows the routes, the headers, the
 //! time and body limits and the request bodies; `read` reads the answers.
+//!
+//! Every answer says the API versions industry serves in a header. One
+//! that does not fit what this Obeya needs (`needs::NEEDS`), does not read
+//! or is not there makes the answer unreadable and the stream out of
+//! reach: the room is not available, and nothing is guessed. Each such
+//! value is logged once.
 
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
 use http_body_util::{BodyExt as _, Full, Limited};
+use hyper::HeaderMap;
 use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request};
 use hyper_util::client::legacy::Client;
@@ -21,6 +29,7 @@ use hyper_util::rt::TokioExecutor;
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use super::needs::NEEDS;
 use super::read;
 use obeya_core::answers::{
     Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint, Me,
@@ -31,6 +40,7 @@ use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, PressKind, ReleaseKind,
     ReportAsk,
 };
+use obeya_core::decide::apis::fits;
 use obeya_core::outcomes::{Down, Fail};
 use obeya_port::industry::{Industry, On};
 use obeya_port::{Fut, Secret};
@@ -47,6 +57,9 @@ const NAME: &str = "obeya";
 /// Where industry serves Obeya's routes: its annex door, and nowhere else.
 const DOOR: &str = "/annex/obeya";
 pub const SESSION_HEADER: &str = "x-industry-session";
+/// The header each answer of industry's annex door says the API versions
+/// it serves in, `obeya=2.0,gateway=2.0`.
+const APIS_HEADER: &str = "x-industry-apis";
 /// Filing and presses wait on the tracker through industry.
 const TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -68,6 +81,15 @@ pub struct HttpIndustry {
     host: HeaderValue,
     key: Secret,
     timeout: Duration,
+    served: Mutex<Served>,
+}
+
+/// The last value of [`APIS_HEADER`] heard, none when it was not there,
+/// and whether it fit. Before the first answer nothing was heard.
+#[derive(Default)]
+struct Served {
+    heard: Option<Option<Vec<u8>>>,
+    fit: bool,
 }
 
 /// The path of the factory's route `rest`.
@@ -93,7 +115,56 @@ impl HttpIndustry {
             host,
             key,
             timeout: TIMEOUT,
+            served: Mutex::default(),
         })
+    }
+
+    /// Whether the APIs an answer's `headers` say industry serves fit what
+    /// this Obeya needs. `fits` runs again only when the value changes, and
+    /// the first misfit of a value writes one line.
+    fn fit(&self, headers: &HeaderMap) -> bool {
+        let mut said = headers.get_all(APIS_HEADER).iter();
+        let value = match (said.next(), said.next()) {
+            (Some(v), None) => Some(v.as_bytes().to_vec()),
+            (None, _) => None,
+            // Said twice is not one value: it reads as none of them.
+            (Some(_), Some(_)) => Some(Vec::new()),
+        };
+        let mut served = self.served.lock().unwrap_or_else(PoisonError::into_inner);
+        if served.heard.as_ref() == Some(&value) {
+            return served.fit;
+        }
+        let misfits = match value.as_deref().map(std::str::from_utf8) {
+            None => Err(format!("no {APIS_HEADER} header")),
+            Some(Ok(v)) => match read::served_apis(v) {
+                None => Err(format!("{APIS_HEADER} {v:?} does not read")),
+                Some(apis) => fits(&apis, NEEDS).map_err(|m| {
+                    m.iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                }),
+            },
+            Some(Err(_)) => Err(format!("{APIS_HEADER} is not text")),
+        };
+        let fit = misfits.is_ok();
+        if let Err(why) = misfits {
+            let said = value.as_deref().map_or_else(
+                || "nothing".to_owned(),
+                |v| format!("{:?}", String::from_utf8_lossy(v)),
+            );
+            let needs = NEEDS
+                .iter()
+                .map(|(api, v)| format!("{api}={v}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            eprintln!("tehas-obeya: industry serves {said}; this Obeya needs {needs}: {why}");
+        }
+        *served = Served {
+            heard: Some(value),
+            fit,
+        };
+        fit
     }
 
     /// The same industry, waited on for at most `timeout` an ask.
@@ -130,14 +201,16 @@ impl HttpIndustry {
         .map_err(|_| Down::Unreachable)
     }
 
-    /// One ask, and industry's status and bytes, which `read` reads.
+    /// One ask, and industry's status and bytes, which `read` reads. An
+    /// answer whose API versions do not fit is unreadable, whatever its
+    /// status, and its body is not read.
     async fn send(
         &self,
         method: Method,
         path: &str,
         session: Option<&str>,
         body: Option<String>,
-    ) -> Result<(u16, Bytes), Down> {
+    ) -> Result<(u16, Bytes), Fail> {
         let mut req = self.request(method, path, session, body)?;
         // Whether a connection was taken for the ask: before that it never
         // went out; after, it may have been taken, whatever follows.
@@ -151,13 +224,16 @@ impl HttpIndustry {
                     Down::Unheard
                 }
             })?;
+            if !self.fit(res.headers()) {
+                return Err(Fail::Unreadable);
+            }
             let status = res.status().as_u16();
             let bytes = Limited::new(res.into_body(), ANSWER_MAX)
                 .collect()
                 .await
                 .map_err(|_| Down::Unheard)?
                 .to_bytes();
-            Ok::<_, Down>((status, bytes))
+            Ok::<_, Fail>((status, bytes))
         })
         .await
         .map_err(|_| {
@@ -169,11 +245,11 @@ impl HttpIndustry {
         })?
     }
 
-    async fn get(&self, path: &str, session: &str) -> Result<(u16, Bytes), Down> {
+    async fn get(&self, path: &str, session: &str) -> Result<(u16, Bytes), Fail> {
         self.send(Method::GET, path, Some(session), None).await
     }
 
-    async fn post(&self, path: &str, session: &str, body: String) -> Result<(u16, Bytes), Down> {
+    async fn post(&self, path: &str, session: &str, body: String) -> Result<(u16, Bytes), Fail> {
         self.send(Method::POST, path, Some(session), Some(body))
             .await
     }
@@ -290,6 +366,12 @@ impl Industry for HttpIndustry {
                 .await
                 .map_err(|_| Down::Unreachable)?
                 .map_err(|_| Down::Unreachable)?;
+            // The opening answer's API versions, checked as every answer's:
+            // a stream from an industry that does not fit is out of reach,
+            // and the keeper asks again on its own policy.
+            if !self.fit(res.headers()) {
+                return Err(Down::Unreachable);
+            }
             let status = res.status().as_u16();
             if !read::stream_opened(status) {
                 // The body is read only when it says why. One that stalls
