@@ -79,9 +79,9 @@ echo "EXIT_fixtureflag=$CODE"
 EXIT_fixtureflag=$CODE
 
 echo "== version: release-version.sh takes crates/obeya's version in release form"
-# Sourced, never run; shellcheck is told not to follow it, as the plain
-# call names no inputs beyond this file.
-# shellcheck disable=SC1091
+# Sourced, never run, as every release script reads it; shellcheck -x
+# follows it from the path the directive names.
+# shellcheck source=scripts/release-version.sh
 . scripts/release-version.sh
 version=$(crate_version)
 if release_version "$version"; then
@@ -122,10 +122,9 @@ else
 fi
 echo "EXIT_vendoredagain=$CODE"
 EXIT_vendoredagain=$CODE
-# The loop is passed to bash in one single-quoted string on purpose: the
-# shell must not expand $f here, only the inner bash.
-# shellcheck disable=SC2016
-run pack bash -c 'for f in scripts/*.sh; do bash -n "$f"; done && scripts/pack-release_test.sh'
+# Every script parses, then the pack test runs. The inner bash expands f,
+# so its dollar signs are escaped here.
+run pack bash -c "for f in scripts/*.sh; do bash -n \"\$f\" || exit 1; done && scripts/pack-release_test.sh"
 
 echo "exit codes: fmt=$EXIT_fmt clippy=$EXIT_clippy tests=$EXIT_tests build=$EXIT_build usage=$EXIT_usage fixtureflag=$EXIT_fixtureflag version=$EXIT_version pages=$EXIT_pages archtests=$EXIT_archtests patterns=$EXIT_patterns arch=$EXIT_arch tehas=$EXIT_tehas vendored=$EXIT_vendored vendoredagain=$EXIT_vendoredagain pack=$EXIT_pack"
 # rc is 0 only when every step that ran exited 0. A skipped step is
