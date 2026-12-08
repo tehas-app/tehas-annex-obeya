@@ -1750,23 +1750,25 @@ found, the dialog says the ticket is not open here.
   2026-12-05, in `docs/plans/2026-12-03-repo-rename-annex-obeya.md`, with
   the steps in `docs/plans/2026-12-03-repo-rename-tickets.md`.
 
-- D44. Obeya ships as an annex package: the annex, its core behind
-  industry, and its UI as a UI plugin embedded in the same package. The UI
-  follows the plugin contract, the same contract every UI plugin follows,
-  and the industry shell hosts it in a framed plugin view; industry keeps
-  the frame around it (sign in, navigation, theme and the tehas kit).
-  Small views for the factory dashboard are not part of the plugin: Obeya
-  declares them as surface data the shell draws. The pattern is general:
-  an annex package is an annex plus one or more embedded plugins, and a UI
-  plugin is optional, since an annex may have no UI at all. An annex that
-  has a UI ships it inside its package, never as a plugin installed on its
-  own. An embedded plugin is a trusted first party part of its annex:
-  industry treats it as a blessed plugin with full access, with no
-  separate blessing step. Obeya is the first such package and is never a special case: the
+- D44. Obeya ships as an annex package: the annex, its core behind industry,
+  and its UI as a UI plugin embedded in the same package. The UI follows the
+  plugin contract, the same contract every UI plugin follows, and the
+  industry shell hosts it in a framed plugin view; industry keeps the frame
+  around it (sign in, navigation, theme and the tehas kit). Small views for
+  the factory dashboard are not part of the plugin: Obeya declares them as
+  surface data the shell draws. The pattern is general: an annex package is
+  an annex plus one or more embedded plugins, and a UI plugin is optional,
+  since an annex may have no UI at all. An annex that has a UI ships it
+  inside its package, never as a plugin installed on its own, and every item
+  of its embedded plugins lives under one top level `plugin/` folder, in the
+  repository and in the package alike, apart from the annex core. An
+  embedded plugin is a trusted first party part of its annex: industry
+  treats it as a blessed plugin with full access, with no separate blessing
+  step. Obeya is the first such package and is never a special case: the
   plugin contract and industry's annex install carry embedded plugins for
   any annex. The rip out of the pages before 2.0 removed the pages the
-  program served itself, not Obeya's ownership of its UI; the UI comes
-  back as the embedded plugin, in 2.1. This replaces the plan of
+  program served itself, not Obeya's ownership of its UI; the UI comes back
+  as the embedded plugin, in 2.1. This replaces the plan of
   tehas-app/tehas-annex-obeya#442 and tehas-app/tehas-annex-obeya#474, in
   which industry drew the room from Obeya's declared views. The owner's
   direction, 2026-12-08; not part of v2.0.0-rc.1.
