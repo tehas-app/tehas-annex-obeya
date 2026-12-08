@@ -1,7 +1,7 @@
 use obeya::config::{self, Config};
 use serde_json::json;
 
-use crate::common::{TestDir, good_config};
+use crate::common::{KEY, TestDir, good_config};
 
 fn parse(v: &serde_json::Value) -> Result<Config, String> {
     serde_json::from_value(v.clone()).map_err(|e| e.to_string())
@@ -83,18 +83,88 @@ fn every_problem_is_listed_at_once() {
     assert_eq!(p.len(), 10, "{p:?}");
 }
 
-/// industry_version and a factory's dashboard are legacy keys, accepted and
-/// ignored since the 2.0 alpha page rip-out: industry still writes them, so
-/// a config that carries them loads whatever they say (issue #476).
+/// The settings removed in 2.0 stay accepted and ignored through 2.x (owner
+/// rule): a file without industry_version starts.
 #[test]
-fn the_legacy_keys_still_load_and_are_ignored() {
+fn a_config_without_industry_version_starts() {
     let dir = TestDir::new();
     let path = dir.path().join("config.json");
     let mut v = good_config();
-    v["industry_version"] = json!("0.36");
-    v["factories"] = json!({"acme-web": {"dashboard": "http://obeya.tehas:8080"}, "beta": {"dashboard": "nope"}});
+    v.as_object_mut().unwrap().remove("industry_version");
+    v["factories"] = json!({"acme-web": {}, "beta": {}});
     std::fs::write(&path, v.to_string()).unwrap();
     assert!(config::load(&path).is_ok());
+}
+
+/// A file with industry_version and a factory's dashboard starts, whatever
+/// they hold, and neither changes anything: the config read is the one read
+/// without them, apart from the dashboard nothing reads, and industry_version
+/// is not written back.
+#[test]
+fn the_removed_settings_still_load_and_change_nothing() {
+    let dir = TestDir::new();
+    let path = dir.path().join("config.json");
+    let mut without = good_config();
+    without.as_object_mut().unwrap().remove("industry_version");
+    without["factories"] = json!({"acme-web": {}, "beta": {}});
+    std::fs::write(&path, without.to_string()).unwrap();
+    let plain = config::load(&path).unwrap();
+    for (version, dashboard) in [
+        (json!("0.36"), json!("http://obeya.tehas:8080")),
+        (json!("2.0.0-alpha.1"), json!("nope")),
+        (json!(7), json!(null)),
+        (json!(null), json!(null)),
+        (json!({"any": ["shape"]}), json!(null)),
+    ] {
+        let mut v = without.clone();
+        v["industry_version"] = version.clone();
+        v["factories"]["acme-web"]["dashboard"] = dashboard.clone();
+        std::fs::write(&path, v.to_string()).unwrap();
+        let mut read =
+            config::load(&path).unwrap_or_else(|e| panic!("{version} {dashboard}: {e:?}"));
+        assert!(
+            serde_json::to_value(&read)
+                .unwrap()
+                .get("industry_version")
+                .is_none()
+        );
+        for f in read.factories.values_mut() {
+            f.dashboard = None;
+        }
+        assert_eq!(read, plain, "{version} {dashboard}");
+    }
+}
+
+/// An unknown key beside the removed settings is still refused: serve
+/// stops with 78 and names it, on secrets that are good.
+#[test]
+fn an_unknown_key_is_still_refused_with_78() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = TestDir::new();
+    let cfg = dir.path().join("config.json");
+    let mut v = good_config();
+    v["colour"] = json!("blue");
+    std::fs::write(&cfg, v.to_string()).unwrap();
+    let key = dir.path().join("INDUSTRY_GATEWAY_KEY_MILLWRIGHT");
+    std::fs::write(&key, "gateway-secret-value").unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let state = dir.path().join("s");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tehas-obeya"))
+        .args(["serve", "--config"])
+        .arg(&cfg)
+        .arg("--state")
+        .arg(&state)
+        .arg("--secrets")
+        .arg(dir.path())
+        .env("INDUSTRY_ANNEX_OBEYA_KEY", KEY)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(78), "{err}");
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(lines.len(), 1, "{err}");
+    assert!(lines[0].contains("unknown field `colour`"), "{err}");
+    assert!(!state.exists());
 }
 
 /// The industry client speaks http only: an https workshop address would

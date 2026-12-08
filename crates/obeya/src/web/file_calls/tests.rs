@@ -194,7 +194,7 @@ async fn closed_places_fail_every_file_call_with_nothing_changed() {
             url: "http://industry.example.org".to_owned(),
             landing: "http://industry.example.org".to_owned(),
         },
-        industry_version: "0.36.1".to_owned(),
+        industry_version: (),
         industry_apis: Default::default(),
         factories: [("acme".to_owned(), Factory { dashboard: None })].into(),
     };

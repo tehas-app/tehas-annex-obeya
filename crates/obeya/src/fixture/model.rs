@@ -1069,7 +1069,7 @@ pub fn site(at: &str, bound: Option<std::net::SocketAddr>) -> crate::config::Con
             url: "http://industry.example.org".to_owned(),
             landing: "http://industry.example.org".to_owned(),
         },
-        industry_version: "0.36.1".to_owned(),
+        industry_version: (),
         industry_apis: Default::default(),
         factories: [(FACTORY.to_owned(), config::Factory { dashboard: None })]
             .into_iter()
