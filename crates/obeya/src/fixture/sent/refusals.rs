@@ -5,15 +5,13 @@ use serde::Serialize;
 
 /// A refusal as industry's `site::problem` writes it: the kind as a
 /// `urn:tehas:industry:<kind>` type, industry's sentence as the title, the
-/// status, the same sentence under `error` (kept while its readers move to
-/// the title), and the millwright's ask when a comment would answer it (A15).
+/// status, and the millwright's ask when a comment would answer it (A15).
 #[derive(Serialize)]
 pub struct SentRefusal {
     #[serde(rename = "type")]
     pub kind: String,
     pub title: String,
     pub status: u16,
-    pub error: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask: Option<SentAsk>,
 }

@@ -46,10 +46,11 @@ pub struct Changed {
     pub changed: bool,
 }
 
-/// N7 comment's 409 where the millwright waits on an answer.
+/// N7 comment's 409 where the millwright waits on an answer: industry's
+/// title, which says so, and the ask.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct AskWaits {
-    pub error: String,
+    pub title: String,
     pub ask: Ask,
 }
 

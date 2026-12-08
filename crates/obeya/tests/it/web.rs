@@ -1995,7 +1995,7 @@ async fn status_reads_no_board_from_a_refusal() {
 async fn a_comment_on_an_open_ask_is_held_back() {
     let (w, c) = signed_in().await;
     w.industry.ask_waits(418,
-        json!({"error": "The millwright waits for an answer here. This comment will be taken as your answer.", "ask": {"question": "Per account?", "options": ["Yes", "No"]}}));
+        json!({"title": "The millwright waits for an answer here. This comment will be taken as your answer.", "ask": {"question": "Per account?", "options": ["Yes", "No"]}}));
     let r = w
         .call(
             Method::POST,

@@ -37,7 +37,6 @@ pub struct SentRefusedBoard {
     pub kind: String,
     pub title: &'static str,
     pub status: u16,
-    pub error: &'static str,
 }
 
 #[derive(Serialize)]

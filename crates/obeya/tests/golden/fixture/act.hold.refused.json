@@ -1,1 +1,1 @@
-{"status":409,"body":{"type":"urn:tehas:industry:conflict","title":"Work in progress is never pulled from the production line.","status":409,"error":"Work in progress is never pulled from the production line."}}
+{"status":409,"body":{"type":"urn:tehas:industry:conflict","title":"Work in progress is never pulled from the production line.","status":409}}

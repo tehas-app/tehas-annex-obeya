@@ -133,8 +133,10 @@ fn every_answer_reads_as_its_type() {
     ] {
         let (got, b) = sample(name);
         assert_eq!(got, status, "{name}");
-        let r: answers::Refused = answers::read(&b).unwrap_or_else(|| panic!("{name}: {b}"));
-        assert!(!r.error.is_empty());
+        assert!(
+            b["title"].as_str().is_some_and(|t| !t.is_empty()),
+            "{name}: {b}"
+        );
     }
     let r: ReleasesAnswer = answers::read(&body("releases.json")).unwrap();
     let ReleasesAnswer::Board(board) = r else {
@@ -257,7 +259,7 @@ fn every_answer_reads_as_its_type() {
     // A person who may not read the factory: industry's words, which the
     // client knows it by.
     let (_, b) = sample("error.reader.json");
-    assert_eq!(b["error"], industry::read::NOT_READER);
+    assert_eq!(b["title"], industry::read::NOT_READER);
     let c: answers::Commented = answers::read(&body("comment.json")).unwrap();
     assert!(!c.url.is_empty());
     // A point added to a ticket's text, and its refusal while frozen (A13).
@@ -265,7 +267,7 @@ fn every_answer_reads_as_its_type() {
     assert!(t.ok && !t.url.is_empty());
     let (status, b) = sample("text.frozen.json");
     assert_eq!(status, 409);
-    assert!(b["error"].as_str().is_some_and(|e| !e.is_empty()));
+    assert!(b["title"].as_str().is_some_and(|e| !e.is_empty()));
     // A change to a ticket's title and text, as the person.
     let ch: answers::Changed = answers::read(&body("change.json")).unwrap();
     assert!(ch.number > 0 && ch.changed);

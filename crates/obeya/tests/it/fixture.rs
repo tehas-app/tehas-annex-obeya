@@ -1167,7 +1167,7 @@ async fn the_refused_board_sample_refuses_with_a_board_in_its_body() {
     let (status, bytes) = world.last_answer().expect("an answer");
     assert_eq!(status, 409);
     let body: Value = serde_json::from_slice(&bytes).unwrap();
-    assert!(body["error"].is_string(), "{body}");
+    assert!(body["title"].is_string(), "{body}");
     assert!(
         serde_json::from_value::<a::Releases>(body).is_ok(),
         "the refusal's body is a board"
@@ -2249,6 +2249,5 @@ async fn change_and_text_answer_a_ticket_frozen_by_the_list_alike() {
         .replace("#405", "#430");
     let mut want = sample.clone();
     want["title"] = json!(words);
-    want["error"] = json!(words);
     assert_eq!(both(432).await, (status, want));
 }
