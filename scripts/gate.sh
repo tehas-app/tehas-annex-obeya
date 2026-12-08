@@ -6,7 +6,7 @@
 # There is no scripts/verify.sh here: this mirrors the jobs of
 # .github/workflows/check.yml (the rust job: format, lints, tests and the
 # release's build line; the pages job: the oracle on the room plugin's
-# prototype, when
+# prototype, and the room job: the room plugin's build and tests, when
 # node is on the PATH; the architecture job: the two script tests and the
 # architecture test; the release job: its checks that need no secrets), so
 # a detached run carries what CI will run and the log tells the whole
@@ -36,11 +36,11 @@ export CARGO_TARGET_DIR
 
 {
 echo "head=$HEAD $(date -u +%FT%TZ)"
-echo "no scripts/verify.sh in this repo: mirror of check.yml (rust, pages when node is present, architecture, release without secrets)"
+echo "no scripts/verify.sh in this repo: mirror of check.yml (rust, pages and room when node is present, architecture, release without secrets)"
 echo "branch=$BRANCH base=$BASE"
 echo "start=$(date -u +%FT%TZ)"
 declare EXIT_fmt EXIT_clippy EXIT_tests EXIT_build EXIT_usage EXIT_fixtureflag EXIT_version
-declare EXIT_pages EXIT_archtests EXIT_patterns EXIT_arch EXIT_tehas EXIT_vendored EXIT_vendoredagain EXIT_pack
+declare EXIT_pages EXIT_room EXIT_archtests EXIT_patterns EXIT_arch EXIT_tehas EXIT_vendored EXIT_vendoredagain EXIT_pack
 
 run() {
     # name, then the call: the log shows what ran, not only what it cost.
@@ -98,10 +98,14 @@ EXIT_version=$CODE
 
 if command -v node >/dev/null 2>&1; then
     run pages bash -c 'cd plugin/room/prototype/oracle && npm ci && npm test'
+    run room bash -c 'cd plugin/room && npm ci && npm run build && npm test'
 else
     echo "== pages: node is not on the PATH: the oracle on the room plugin's prototype was skipped"
     echo "EXIT_pages=skipped"
     EXIT_pages=skipped
+    echo "== room: node is not on the PATH: the room plugin build and tests were skipped"
+    echo "EXIT_room=skipped"
+    EXIT_room=skipped
 fi
 
 run archtests python3 -I scripts/architecture_test.py
@@ -136,11 +140,11 @@ fi
 # so its dollar signs are escaped here.
 run pack bash -c "for f in scripts/*.sh; do bash -n \"\$f\" || exit 1; done && scripts/pack-release_test.sh"
 
-echo "exit codes: fmt=$EXIT_fmt clippy=$EXIT_clippy tests=$EXIT_tests build=$EXIT_build usage=$EXIT_usage fixtureflag=$EXIT_fixtureflag version=$EXIT_version pages=$EXIT_pages archtests=$EXIT_archtests patterns=$EXIT_patterns arch=$EXIT_arch tehas=$EXIT_tehas vendored=$EXIT_vendored vendoredagain=$EXIT_vendoredagain pack=$EXIT_pack"
+echo "exit codes: fmt=$EXIT_fmt clippy=$EXIT_clippy tests=$EXIT_tests build=$EXIT_build usage=$EXIT_usage fixtureflag=$EXIT_fixtureflag version=$EXIT_version pages=$EXIT_pages room=$EXIT_room archtests=$EXIT_archtests patterns=$EXIT_patterns arch=$EXIT_arch tehas=$EXIT_tehas vendored=$EXIT_vendored vendoredagain=$EXIT_vendoredagain pack=$EXIT_pack"
 # rc is 0 only when every step that ran exited 0. A skipped step is
 # neither a pass nor a failure, so it stays out of the computation.
 rc=0
-for step in fmt clippy tests build usage fixtureflag version pages \
+for step in fmt clippy tests build usage fixtureflag version pages room \
     archtests patterns arch tehas vendored vendoredagain pack; do
     name="EXIT_$step"
     if [ "${!name}" != skipped ] && [ "${!name}" -ne 0 ]; then

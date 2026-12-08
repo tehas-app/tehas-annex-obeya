@@ -75,6 +75,21 @@ jobs:
         working-directory: plugin/room/prototype/oracle
         run: npm ci && npm test
 
+  room:
+    # The room plugin: the built view and its tests against the vendored
+    # contract. The manifest test, the handshake test, and the view's
+    # TypeScript through the pinned tsc, from the locked dev tools.
+    runs-on: [self-hosted, tehas]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The room plugin build and tests
+        working-directory: plugin/room
+        run: npm ci && npm run build && npm test
+
   architecture:
     # The architecture method's mechanical checks (.tehas/architecture.toml); on a
     # pull request also against its base, so a limit is not raised without
