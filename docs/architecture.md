@@ -54,14 +54,15 @@ These are tehas-industry's hard rules (its `AGENTS.md`), applied here.
    network, clock or files inside them.
 5. **No secrets in the repository,** and no tokens in command lines, logs or
    pages.
-6. **Removable.** Turning Obeya off for a factory removes its menu item and
-   nothing else. It writes nothing into a factory's `live/`, so nothing is
+6. **Removable.** Turning Obeya off for a factory removes its place on the
+   factory's dashboard (its ticket notes, and its menu item while it has
+   one) and nothing else. It writes nothing into a factory's `live/`, so nothing is
    left behind pointing at a service that is gone.
 
 ## The pieces
 
 ```
-  person ──► factory dashboard (tehas) ── menu item "Obeya" ──┐
+  person ──► factory dashboard (tehas) ── (menu item later) ──┐
                ▲ menu, ticket notes (host bridge,              │
                │ merged by industry's workshop)                ▼
                          ┌──────────────── tehas-obeya ────────────────┐
@@ -169,11 +170,14 @@ only that way.
   something malformed, its parts are left out and industry's answer is
   sent as it is: fail closed, and the dashboard never waits on Obeya.
 - **What it can push today**, with the contract as it is:
-  - a **menu** item, `{"id": "obeya", "label": "Obeya", "url": "<[obeya]
-    url>/f/<factory>/", "open": "page"}`, beside "New ticket" and
-    "Releases". tehas 2.0's menu items take `open: "page"`, so it opens a
-    page of its own; shown in a frame all the same, Obeya shows "Open in
-    a full page" (A18);
+  - a **menu** item: none since 2.0.0-rc.2. The one item Obeya wrote,
+    `{"id": "obeya", "label": "Obeya", "url": "<[obeya]
+    url>/f/<factory>/", "open": "page"}`, named an address Obeya answers
+    with 404 since the pages left, so the fragment now carries an empty
+    menu and the dashboard shows no Obeya line beside "New ticket" and
+    "Releases". The item comes back when industry's shell frames Obeya's
+    embedded UI plugin (tehas-app/tehas-industry#2528,
+    tehas-app/tehas-annex-obeya#592);
   - **ticket notes**, a short text on a ticket's card, from the ticket's
     state only (a question waits, a run stopped). tehas refuses `http://`
     note links, so the workshop links each note to
@@ -186,7 +190,9 @@ only that way.
     Obeya, when the owner prefers that to the ticket page.
 - **Taken strictly.** The workshop polls the fragment in the background
   and takes only the menu item labelled Obeya at its exact address and the
-  two note texts the spec names, from a fragment at most 120 s old. Obeya
+  two note texts the spec names, from a fragment at most 120 s old. An
+  empty menu, which is what Obeya sends since 2.0.0-rc.2, simply gives no
+  item: the reader looks for the well shaped one and finds none. Obeya
   sends notes only from a fresh read of the tickets (B8).
 - **Public by construction.** The bridge's answer is the same for every
   visitor of the dashboard, so nothing personal goes into it: no chat's
@@ -687,7 +693,7 @@ move, the frozen list, is written out under "Contract" below.
 | The memory store: the FTS5 index; vipune's command line and environment | vipune | `crates/adapters/src/memory.rs`, behind the port in `crates/port/src/memory.rs`; since OB-15 the FTS5 expression is the store's (`fts_of`, `crates/store/src/index.rs` since OB-16b), built from the port's `Find`, words alone | the index is created in obeya-store (`crates/store/src/lib.rs`) and its rows removed twice: `Memory::remove` and `clear`, then `SqliteStore`'s `Store::remove_chat` and `clear` (memory first since OB-69); the program name is the adapter's since OB-7G (`VipuneMemory::PROGRAM`, read by main.rs to name the binary and by `root` to name each person's folder) | `store-sql` | done (O7.5, O7.6, O7.7: port, store and adapter in their crates) |
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `crates/core/src/bridge.rs` (fields), `src/web.rs` (the route: the `bridge` arm of `App::handle`; the key: `App::bridge`) | the note sentences written once since O6.3, in `decide::state::Wait::text` (`crates/core/src/decide/state.rs`), at the fork again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and the fixture (`src/fixture/state/`, `src/fixture/world.rs`) | `bridge-fragment` | O6 |
 | The page API's routes, and what its statuses mean | Obeya's pages | `route` in `src/web/api.rs`, and the arms under a factory in its `factory`; on the page none since the 2.0 alpha page rip-out, which took with the pages the client in `assets/obeya-routes.js` (since O8.3), the statuses read in `MEANS` and `meaning` in `assets/obeya-answers.js`, and `assets/test/routes.test.mjs`, which held the asks equal to the router | none since the page rip-out took the callers; before it none since O8.5b, when every caller asked by name, the client was private to obeya-routes.js and no raw status was compared outside the data and routes modules | `page-api-routes`, `page-statuses`, `page-requests` | none |
-| The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | none in `App::handle` (`src/web.rs`) since the 2.0 alpha page rip-out: an address under `/f/` is Not found, as the Contract table's page addresses row says; until then the `/f` arms there, and on the page `assets/obeya-route.js` since O8.10: `baseOf` the `/f/<f>` base, `chatAt` a chat's or a ticket's own address under it, and the routes after it; in Rust the factory base `/f/<f>/` is built by `decide::refs::page_base` since OB-7G and read at the bridge's menu (`crates/core/src/bridge.rs`), and until the page rip-out at the `/f/<f>` redirect and the fixture's served line (`src/web.rs`, `src/main.rs`) | `/f/{f}/` written three times before OB-7G: the bridge's menu, the redirect and the fixture's line; none since, the base is `page_base` alone. In JS none since O8.10. At the fork 4: obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which built the `/f/` base | `page-addresses` | done on the page (O8.10) and in Rust (OB-7G) |
+| The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | none in `App::handle` (`src/web.rs`) since the 2.0 alpha page rip-out: an address under `/f/` is Not found, as the Contract table's page addresses row says; until then the `/f` arms there, and on the page `assets/obeya-route.js` since O8.10: `baseOf` the `/f/<f>` base, `chatAt` a chat's or a ticket's own address under it, and the routes after it; in Rust the factory base `/f/<f>/` is built by `decide::refs::page_base` since OB-7G and was read at the bridge's menu (`crates/core/src/bridge.rs`) until 2.0.0-rc.2, since when no code of Obeya's own reads it: it is kept for the menu item that returns when industry's shell frames Obeya's embedded UI plugin (tehas-app/tehas-annex-obeya#592); and until the page rip-out it was read at the `/f/<f>` redirect and the fixture's served line (`src/web.rs`, `src/main.rs`) | `/f/{f}/` written three times before OB-7G: the bridge's menu, the redirect and the fixture's line; none since, the base is `page_base` alone. In JS none since O8.10. At the fork 4: obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which built the `/f/` base | `page-addresses` | done on the page (O8.10) and in Rust (OB-7G) |
 | The live stream `/api/f/<f>/live`, server-sent events since O8.8 (named by kind, the data the same JSON with `kind`, D29), its event kinds (`reach`, whether industry's stream can be reached, since OB-68) | Obeya's pages | `src/live.rs` on the server since O8.7: `News`, one variant a kind, written kind first with today's bytes (a test pins each), `News::name`, and `News::frame`, the event as the stream writes it; on the page `assets/obeya-events.js` (`LIVE`) since O8.6, today's words keyed by `News`'s variants; these are Obeya's own kinds and keep its words (D30); the factory's events go under the kit's names, `answers::FACTORY_EVENTS`, which `tests/it/industry_samples.rs` holds equal to the kit's `names` in `kit/events.js` (api/events.txt), the same at tehas 422328ba (O8.15) and at its signed v2.0.0-alpha.1 (OB-22) | at the fork 24 writes: web/api.rs 10 (one a search hit of the same form), web/chat.rs 8, web.rs 6; since O8.7 none outside live.rs; the 2 the check counted after it, neither a live event, are named by their owners since DRY-R6: the search hits are `Hit` in web/api.rs, and the fixture's closed ticket state is built by `state_of` as every other, so the check counts 0; read by kind in `assets/obeya-page.js` 7 and `obeya-page.state.js` 5 (O8.1), through `LIVE` since O8.6, which the check counts 0; `refill` had no reader and is not sent since O8.7 (D27) | `live-event-kinds`, `live-kinds-pages` | O8 (O8.6 to O8.9) |
 | The shell's `data-obeya-*` attributes | Obeya's pages | none since the 2.0 alpha page rip-out, which took the shell and its attributes with the pages; until then `src/assets.rs`, `assets/obeya.html`, and on the page `shell(d)` in `assets/obeya-routes.js` since O8.12, read once for each document, which the routes' paths, obeya-page.js and, through `use(d, css)`, obeya-kit.js's stylesheet links read | none since the page rip-out; until then `FALLBACK_SHELL` (`src/assets.rs`), and at the fork the factory read twice (`obeya-routes.js`, `at`, and `obeya-page.js:45`) and the CSS map parsed in obeya-kit.js; on the page none since O8.12 | `pages-json-parse` (the CSS map) | O8; done on the page (O8.12); ended with the 2.0 alpha page rip-out |
 | The kit (`vendor/tehas` at tehas-factory's signed v2.0.0 since 2026-12-02, v2.0.0-rc.1 before it that day, v2.0.0-beta.2 since 2026-11-30, v2.0.0-beta.1 since OB-35, at v2.0.0-alpha.1 since OB-22, before it `refactor/coding-standard-v2` 422328ba unsigned since O8.15; `host/fun/kit`, linked as `assets/kit`; re-pinned to the signed beta kit v2.0.0-beta.1 by OB-35; Obeya 1.0.0's kit: D23 (the owner, 2026-11-29)) | tehas | `vendor/tehas/MANIFEST`, written by `scripts/tehas.py` | its file list again in `src/assets.rs:295-305`, `scripts/tehas.py:60-67`; `build.rs` reads it from the kit's own `MANIFEST` since OB-60b | none | done (O8.15) |
@@ -740,7 +746,7 @@ move, the frozen list, is written out under "Contract" below.
 | The clock (`App.clock`, with `App::with_clock` and `App::now`, `src/web.rs`; the store's, `SqliteStore::open(root, clock)`; the fixture world's, `World::with_clock`) and randomness (the `Random` port, `crates/port/src/random.rs`, since OB-61; `App.random`, handed to `Sessions::start` and to `random::bytes` and `random::id`, `src/random.rs`, since OB-62a) | `now()`; `Random::fill`, answering `random::Failed` | `SystemTime` in `src/clock.rs`; `ring`'s system source in `src/random.rs` (`random::System`), the app's by default | the clock is set in tests; a test hands `App::with_random` a source that pins an id or fails (`tests/it/random.rs`) | yes; a source that fails starts no session and makes no id | none | done (the clock O7.2g, randomness OB-61: no bypass left) |
 | The config (`config::load` and `config::problems`, `src/config.rs`) | `load`, `problems` | serde from the file | industry's sample `config.json` | yes | none | none |
 | Secrets (`src/secrets.rs` since O7.2f; the `Secret` type in `crates/port/src/lib.rs` since O7.5) | `group_secret`, `obeya_key`, the environment | `std::fs`, `std::env` | tests write files with modes | yes | none | done (O7.2f, O7.5) |
-| The host bridge out (`bridge::fragment`, `crates/core/src/bridge.rs`) | `fragment`, `notes_fresh`, `note_of` | `App::bridge`, `src/web.rs` | pure; `fragment.json` sample | yes | none: returns `bridge::Fragment`, written by Serialize in the sample's order and checked byte for byte against `fragment.json` | done (O6.11) |
+| The host bridge out (`bridge::fragment`, `crates/core/src/bridge.rs`) | `fragment`, `notes_fresh`, `note_of` | `App::bridge`, `src/web.rs` | pure; `fragment.json` sample | yes | none: returns `bridge::Fragment`, written by Serialize in the sample's order and checked byte for byte against `fragment.json` with the sample's menu item set aside (Obeya's menu is empty since 2.0.0-rc.2) | done (O6.11) |
 | The fixture's control (`web::Fixture`, in `src/web.rs`, since O7.2h) | `login`, `experimental`, `choice_time`, `news_start`, `reset_from(body, now)`, `seed(stores, memory, first, now)`; `App` holds an `Arc<dyn Fixture>` | `World` (`src/fixture/world.rs`); main.rs and the tests build it and call `fixture::seed` (`src/fixture/model.rs`) | it is the fake | no; the shell names only the trait (`program-fixture`, `fixture-web`, R7, R8) | none since OB-10c: `World::filed() -> Vec<ReportAsk>` | O2, O7 (done O7.2h) |
 | The page files (`src/assets.rs`), until the 2.0 alpha page rip-out | `find`, `href`, `shell`, `live` | `build.rs`; the filesystem in live mode | none | yes | none | ended with the page rip-out, which took the module, `build.rs` and the page files: the row names nothing left in the tree |
 | The page's client (the asks, `ask.<name>` in `assets/obeya-routes.js` since O8.3, handed on as `P.ask` since O8.4; the client under them, `call`, private to the module since O8.5b) | each ask answers `{ok: true, body}` or `{ok: false, why, said, body}`; `why` is `unanswered` for a request that could not be made, and `down` with DOWN for a 2xx that is not JSON (a press's too since OB-67) | the kit's `press` | `assets/test/routes.test.mjs` and `data.test.mjs` fake `fetch` | no | `body: unknown` from `call` since O8.13e; every caller branches on `ok` and `why` since O8.5b | O8 (O8.13) |
@@ -2141,7 +2147,7 @@ grade. They are frozen too, eleven in all:
 | The library paths tehas-e2e reads Obeya through | The library paths tehas-e2e reads | `obeya-core` (`answers/`, `decide/`, `outcomes.rs`), `obeya-port` (`lib.rs` for `Secret`, `industry.rs`), `obeya-adapters` (`industry/`), the owning crates; `tests/it/e2e_seam.rs` pins them |
 | `GET /health` | `GET /health` | the route in `App::handle`, `src/web.rs`; `health_and_plain_answers` (`tests/it/web.rs`) and `nothing_obeya_answers_may_be_framed` (`tests/it/robust.rs`) |
 | Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `POST /api/session` in `src/web/api.rs`, which trades the message's `code` at industry's `/annex/obeya/take`; `sign_in_keeps_a_host_only_cookie` and `a_bad_code_or_verifier_is_sign_in_again` (`tests/it/web.rs`). The page that opened the pop-up went with the 2.0 alpha page rip-out |
-| The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | frozen through 1.x and not a frozen term of 2.0, which removed them (`docs/stability.md`, "Removed in 2.0"): since the 2.0 alpha page rip-out, Obeya answers Not found at each (`App::handle`, `src/web.rs`; `health_and_plain_answers`, `tests/it/web.rs`); `/f/<f>/` lives on as the bridge fragment's menu link, industry's contract (`page_base`, `crates/core/src/decide/refs.rs`) |
+| The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | frozen through 1.x and not a frozen term of 2.0, which removed them (`docs/stability.md`, "Removed in 2.0"): since the 2.0 alpha page rip-out, Obeya answers Not found at each (`App::handle`, `src/web.rs`; `health_and_plain_answers`, `tests/it/web.rs`); `/f/<f>/` is no longer a link Obeya sends: the bridge fragment's menu has been empty since 2.0.0-rc.2, and the address lives on in `page_base` (`crates/core/src/decide/refs.rs`), industry's contract, for the menu item that returns when industry's shell frames Obeya's embedded UI plugin (tehas-app/tehas-annex-obeya#592) |
 | The release assets: `tehas-obeya-TAG-linux-ARCH.tar.gz` holding `tehas-obeya`, with its `.sha256` and its `.minisig` signature, and once per release the signed requires file `tehas-obeya-TAG-requires.json` with its `.minisig` | The release assets | `scripts/pack-release.sh`, `scripts/sign-release.sh`; the names, the hash and the trusted comment held by `scripts/pack-release_test.sh`, run by the gate and by the release workflow |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
@@ -2405,9 +2411,17 @@ without it or with the key in `x-industry-obeya`, 404 for a factory not served
 
 ```
 {"fragment": 1, "factory": "<f>", "time": "<RFC 3339>",
- "menu": [{"id": "obeya", "label": "Obeya", "url": "<obeya url>/f/<f>/", "open": "page"}],
+ "menu": [],
  "ticketNotes": [{"issue": <n>, "text": "<note>"}]}
 ```
+
+The menu is empty since 2.0.0-rc.2: the one item Obeya wrote named
+`<obeya url>/f/<f>/` (`page_base`), an address Obeya answers with 404
+since the pages left. The `menu` field and `MenuItem` stay so the
+fragment's shape is unchanged, and industry's reader takes an empty list
+as no entry. The item comes back when industry's shell frames Obeya's
+embedded UI plugin (tehas-app/tehas-industry#2528,
+tehas-app/tehas-annex-obeya#592).
 
 At most 200 notes of 60 characters, sent only from a read of the tickets
 under 5 minutes old or while a page of the factory is open. The notes
@@ -2480,8 +2494,11 @@ body Obeya is sent is made in parallel steps with industry (R9).
 
 First in v0.1.0. The pages a person opened, routed in `App::handle`,
 `src/web.rs`, until the 2.0 alpha page rip-out. Since it Obeya answers
-Not found at each, as the Contract table's page addresses row says, and
-`/f/<f>/` lives on as the bridge fragment's menu link (`page_base`). As
+Not found at each, as the Contract table's page addresses row says. The
+bridge fragment's menu has been empty since 2.0.0-rc.2, so `/f/<f>/` is
+no longer a link Obeya sends; the address lives on in `page_base` for
+the menu item that returns when industry's shell frames Obeya's embedded
+UI plugin (tehas-app/tehas-annex-obeya#592). As
 they were served:
 
 | Address | What it was |

@@ -153,8 +153,8 @@ fn the_list_and_the_bridge_keep_the_ticket() {
     // The bridge's fragment is what it is with #457 in line: it notes only a
     // question or a stop.
     let now = 1_795_003_200_000;
-    let with = bridge::fragment("acme", "http://o", now, Some(&list));
-    let without = bridge::fragment("acme", "http://o", now, Some(&before));
+    let with = bridge::fragment("acme", now, Some(&list));
+    let without = bridge::fragment("acme", now, Some(&before));
     assert_eq!(with, without);
     assert_eq!(with.ticket_notes.len(), 2);
 }
