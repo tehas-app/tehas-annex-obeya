@@ -10,8 +10,9 @@ use obeya_core::decide;
 fn page_base_is_the_factory_address_slashed() {
     assert_eq!(decide::refs::page_base("acme"), "/f/acme/");
     assert_eq!(decide::refs::page_base("tehas-obeya"), "/f/tehas-obeya/");
-    // The bridge menu's url, the redirect's Location and the fixture's
-    // line are each this base, joined to what the reader already knows.
+    // The redirect's Location and the fixture's line were each this base,
+    // and the bridge menu's url was too until its item left in 2.0.0-rc.2;
+    // the menu item that comes back takes it from here again.
     assert_eq!(
         format!(
             "http://obeya.example.org{}",

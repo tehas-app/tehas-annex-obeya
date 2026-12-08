@@ -6,7 +6,6 @@
 
 use serde::Serialize;
 
-use crate::decide::refs::page_base;
 use crate::decide::state::{Wait, waits_on};
 use crate::decide::tickets::Ticket;
 
@@ -68,11 +67,17 @@ pub struct Fragment {
     pub ticket_notes: Vec<Note>,
 }
 
-/// A place on the factory's menu.
+/// A place on the factory's menu. Obeya sends none since 2.0.0-rc.2: its
+/// one item named `<obeya url>/f/<f>/`, an address Obeya answers with 404
+/// since the pages left. The type and the field stay so the fragment's
+/// shape is unchanged; industry takes an absent item as no entry, and the
+/// item returns when industry's shell frames Obeya's embedded UI plugin.
+/// The fields are public so the type reads whole even while
+/// nothing on Obeya's side builds one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MenuItem {
-    id: &'static str,
-    label: &'static str,
+    pub id: &'static str,
+    pub label: &'static str,
     pub url: String,
     pub open: &'static str,
 }
@@ -84,14 +89,10 @@ pub struct Note {
     pub text: String,
 }
 
-/// The fragment for `factory`. `tickets` None: none read yet, so the menu
-/// alone.
-pub fn fragment(
-    factory: &str,
-    obeya_url: &str,
-    now_ms: i64,
-    tickets: Option<&[Ticket]>,
-) -> Fragment {
+/// The fragment for `factory`. `tickets` None: none read yet, so no
+/// notes. The menu is empty for every factory: while the room is away
+/// Obeya puts no item on the factory's menu.
+pub fn fragment(factory: &str, now_ms: i64, tickets: Option<&[Ticket]>) -> Fragment {
     let ticket_notes = tickets
         .unwrap_or_default()
         .iter()
@@ -106,12 +107,7 @@ pub fn fragment(
         fragment: 1,
         factory: factory.to_owned(),
         time: rfc3339(now_ms),
-        menu: vec![MenuItem {
-            id: "obeya",
-            label: "Obeya",
-            url: format!("{obeya_url}{}", page_base(factory)),
-            open: "page",
-        }],
+        menu: Vec::new(),
         ticket_notes,
     }
 }
