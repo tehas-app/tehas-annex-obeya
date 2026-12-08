@@ -19,7 +19,9 @@ const ACT_ANSWER: &str = include_str!("../industry-samples/act.answer.recorded.j
 /// Industry's answer to Reply to the planner: `act.reply.json` at
 /// tehas-industry b82e214a.
 const ACT_REPLY: &str = include_str!("../industry-samples/act.reply.json");
-const ACT_PENDING_REFUSED: &str = r#"{"status":409,"body":{"error":"That is sent already. The factory acts on it at its next look."}}"#;
+/// Industry's refusal of a press that waits already: the problem
+/// `act.pending.refused.json`, as the samples' MANIFEST records it.
+const ACT_PENDING_REFUSED: &str = include_str!("../industry-samples/act.pending.refused.json");
 
 fn sample(s: &str) -> Value {
     serde_json::from_str(s).unwrap()
@@ -204,7 +206,7 @@ fn industrys_answers_to_the_new_presses_read_with_their_pending_press() {
     assert_eq!(r["body"]["actions"][5]["text"], decide::presses::REPLY);
     let x = sample(ACT_PENDING_REFUSED);
     assert_eq!(x["status"], 409);
-    assert_eq!(x["body"]["error"], decide::presses::SENT_ALREADY);
+    assert_eq!(x["body"]["title"], decide::presses::SENT_ALREADY);
     // A view without its pending does not read, nor does a pending that
     // does not: it is unreadable with the view, never a silent "nothing
     // waits" that offers a press again (A6, OB-46).

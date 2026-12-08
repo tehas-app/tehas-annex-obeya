@@ -2970,6 +2970,40 @@ fn a_problem_says_its_title_not_its_error() {
     );
 }
 
+/// A problem with no title says nothing: its `error` is no fallback for
+/// the sentence.
+#[test]
+fn a_problem_with_no_title_says_nothing_of_its_error() {
+    let problem = json!({
+        "type": "urn:tehas:industry:conflict",
+        "status": 409,
+        "error": "The error is not the sentence.",
+    })
+    .to_string();
+    let r = refusal(read::press(409, problem.as_bytes()));
+    assert_eq!((r.why, r.said), (Why::Conflict, None));
+}
+
+/// A body whose type is a string that does not start with industry's
+/// prefix is no problem of industry's, so its title says nothing, even
+/// when the prefix is inside the type.
+#[test]
+fn a_type_not_of_industry_says_nothing_with_a_title() {
+    for kind in [
+        "about:blank",
+        "https://example.org/urn:tehas:industry:conflict",
+    ] {
+        let problem = json!({
+            "type": kind,
+            "title": "The title is not industry's.",
+            "status": 409,
+        })
+        .to_string();
+        let r = refusal(read::press(409, problem.as_bytes()));
+        assert_eq!((r.why, r.said), (Why::Conflict, None), "{kind}");
+    }
+}
+
 /// A refusal is not read as a board (the owner's answer A10, hard rule
 /// 4): industry's board under any status but a yes, and each refusal
 /// sample on the releases route, is a `Why` and industry's sentence, and

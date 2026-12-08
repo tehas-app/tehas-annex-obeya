@@ -629,7 +629,7 @@ async fn the_output_holds_the_viewers_own_chat_and_never_anothers_or_a_secret() 
     assert!(!out["flow"].as_str().unwrap().contains("How is it going"));
     assert_eq!(
         out["report"],
-        json!({"can": true, "repo": "tehas-app/tehas-obeya", "private": true})
+        json!({"can": true, "repo": "tehas-app/tehas-annex-obeya", "private": true})
     );
     // Removing the chat removes its records with it.
     assert!(
@@ -719,7 +719,7 @@ async fn filing_shows_only_to_who_may_and_sends_the_output_masked() {
         (status, said["error"].as_str()),
         (
             403,
-            Some("Your account cannot open issues in tehas-app/tehas-obeya.")
+            Some("Your account cannot open issues in tehas-app/tehas-annex-obeya.")
         )
     );
     fx.world.set_debug(true, true);
