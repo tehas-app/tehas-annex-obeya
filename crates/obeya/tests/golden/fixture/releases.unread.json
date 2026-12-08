@@ -1,1 +1,1 @@
-{"status":503,"body":{"error":"The releases cannot be read just now."}}
+{"status":503,"body":{"type":"urn:tehas:industry:unavailable","title":"The releases cannot be read just now.","status":503,"error":"The releases cannot be read just now."}}

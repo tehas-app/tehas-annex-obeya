@@ -27,12 +27,16 @@ pub struct SentBoard {
     pub left_out: Option<Vec<LeftOutRow>>,
 }
 
-/// The releases refused with the board beside industry's sentence
-/// (`{"board": "refused"}`, OB-107): a shape industry never sends.
+/// The releases refused with the board beside industry's sentence, its
+/// title (`{"board": "refused"}`, OB-107): a shape industry never sends.
 #[derive(Serialize)]
 pub struct SentRefusedBoard {
     #[serde(flatten)]
     pub board: SentBoard,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub title: &'static str,
+    pub status: u16,
     pub error: &'static str,
 }
 

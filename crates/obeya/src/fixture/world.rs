@@ -288,7 +288,7 @@ impl World {
     /// again meanwhile is refused. None when the sample is off.
     fn blueprint_act(self: &Arc<Self>, kind: PressKind, body: &ActBody) -> Option<Said> {
         let now = self.now();
-        let refuse = |why: &str| Some(refused(409, why));
+        let refuse = |why: &str| Some(conflict(why));
         {
             let mut s = self.lock();
             let asks = s
@@ -319,13 +319,10 @@ impl World {
                 a.pending = Some((PressKind::Answer, Some(c.to_owned()), now));
             } else {
                 let Some(text) = body.text.is().and_then(|t| decide::blueprint::reply_of(t)) else {
-                    return Some(refused(
-                        400,
-                        format!(
-                            "A reply is 1 to {} characters.",
-                            decide::blueprint::REPLY_MAX
-                        ),
-                    ));
+                    return Some(invalid(format!(
+                        "A reply is 1 to {} characters.",
+                        decide::blueprint::REPLY_MAX
+                    )));
                 };
                 a.replies.push(text);
                 a.pending = Some((PressKind::Reply, None, now));
@@ -387,32 +384,32 @@ impl World {
             .is()
             .and_then(|r| CloseReason::WORDS.into_iter().find(|k| k == r))
         else {
-            return refused(400, "Choose how it is closed.");
+            return invalid("Choose how it is closed.");
         };
         let note = body.note.is().map_or("", |t| t.trim()).to_owned();
         let said = {
             let mut s = self.lock();
             if let Some(why) = s.close_refused(n) {
-                return refused(409, why);
+                return conflict(why);
             }
             if note.chars().count() > decide::closing::CLOSE_NOTE_CHARS {
-                return refused(409, "A note is at most 2000 characters.");
+                return conflict("A note is at most 2000 characters.");
             }
             let of = if reason == "duplicate" {
                 let Some(&m) = body.of.is() else {
-                    return refused(409, decide::closing::NEEDS_DUPLICATE);
+                    return conflict(decide::closing::NEEDS_DUPLICATE);
                 };
                 if m == n {
-                    return refused(409, format!("#{n} cannot duplicate itself."));
+                    return conflict(format!("#{n} cannot duplicate itself."));
                 }
                 if !s.items.contains_key(&m) {
-                    return refused(409, format!("There is no ticket #{m} here."));
+                    return conflict(format!("There is no ticket #{m} here."));
                 }
                 Some(m)
             } else if body.of.none() {
                 None
             } else {
-                return refused(409, "Only a duplicate names another ticket.");
+                return conflict("Only a duplicate names another ticket.");
             };
             let at = self.now() / 1000;
             s.closed.insert(
@@ -666,10 +663,21 @@ fn reply(status: u16, body: &impl Serialize) -> Said {
     }
 }
 
-/// Industry's refusal, with `status`: its sentence, and the millwright's
-/// ask when there is one.
-fn refusal(status: u16, why: String, ask: Option<SentAsk>) -> Said {
+/// The kind industry names a 409 by (its `site::kind_of`).
+const CONFLICT: &str = "conflict";
+
+/// The type of a refusal of `kind`, as industry names it.
+fn problem_type(kind: &str) -> String {
+    format!("urn:tehas:industry:{kind}")
+}
+
+/// Industry's refusal of `kind`, with `status`, as its problem: its
+/// sentence as the title, and the millwright's ask when there is one.
+fn refusal(status: u16, kind: &str, why: String, ask: Option<SentAsk>) -> Said {
     let body = SentRefusal {
+        kind: problem_type(kind),
+        title: why.clone(),
+        status,
         error: why.clone(),
         ask,
     };
@@ -679,9 +687,35 @@ fn refusal(status: u16, why: String, ask: Option<SentAsk>) -> Said {
     }
 }
 
-/// Industry's refusal, with `status`, in its words.
-fn refused(status: u16, why: impl Into<String>) -> Said {
-    refusal(status, why.into(), None)
+/// Industry's 400 in its words, of the kind its `site::kind_of` names it.
+fn invalid(why: impl Into<String>) -> Said {
+    refusal(400, "bad-request", why.into(), None)
+}
+
+/// Industry's 403 in its words, of the kind its `site::kind_of` names it.
+fn forbidden(why: impl Into<String>) -> Said {
+    refusal(403, "forbidden", why.into(), None)
+}
+
+/// Industry's 404 in its words, of the kind its `site::kind_of` names it.
+fn missing(why: impl Into<String>) -> Said {
+    refusal(404, "not-found", why.into(), None)
+}
+
+/// Industry's 409 in its words, of the kind its `site::kind_of` names it.
+fn conflict(why: impl Into<String>) -> Said {
+    refusal(409, CONFLICT, why.into(), None)
+}
+
+/// Industry's 503 in its words, of the kind its `site::kind_of` names it.
+fn unavailable(why: impl Into<String>) -> Said {
+    refusal(503, "unavailable", why.into(), None)
+}
+
+/// Industry's refusal of `kind`, a sentence that names its own, with
+/// `status`, in its words.
+fn refused_as(status: u16, kind: &str, why: impl Into<String>) -> Said {
+    refusal(status, kind, why.into(), None)
 }
 
 /// Industry's refusal of a change to ticket `n`'s text: no such ticket,
@@ -689,16 +723,16 @@ fn refused(status: u16, why: impl Into<String>) -> Said {
 /// for a refusal by the ticket's own state, `own`.
 fn text_refused(s: &State, n: u64, own: impl FnOnce() -> String) -> Option<Said> {
     if !s.items.contains_key(&n) {
-        return Some(refused(404, "There is nothing here by that name."));
+        return Some(missing("There is nothing here by that name."));
     }
-    s.text_frozen(n, own).map(|why| refused(409, why))
+    s.text_frozen(n, own).map(conflict)
 }
 
 /// Industry's 404 for a factory Obeya is not on for, before anything else
 /// of a factory's route; else what `said` answers.
 async fn at<F: Future<Output = Said>>(on: On<'_>, said: impl FnOnce() -> F) -> Said {
     if on.factory != FACTORY {
-        return refused(404, "Obeya is not on for that factory");
+        return refused_as(404, "not-on", "Obeya is not on for that factory");
     }
     said().await
 }
@@ -745,7 +779,7 @@ impl World {
     async fn flow(&self, n: u64) -> Said {
         match self.lock().flow(n, self.now()) {
             Some(v) => reply(200, &v),
-            None => refused(404, "There is no such ticket here."),
+            None => missing("There is no such ticket here."),
         }
     }
 
@@ -763,32 +797,26 @@ impl World {
         tokio::time::sleep(PRESS).await;
         let mut s = self.lock();
         if !s.reporter {
-            return refused(
-                403,
-                format!("Your account cannot open issues in {REPORT_REPO}."),
-            );
+            return forbidden(format!("Your account cannot open issues in {REPORT_REPO}."));
         }
         let title = ask.title.trim();
         // Industry's sentences, with the limits ReportAsk holds as industry takes them (OB-85).
         let (most, said) = (ReportAsk::TITLE_MAX, ReportAsk::SAID_MAX);
         if title.is_empty() || title.chars().count() > most || title.contains('\n') {
-            return refused(
-                400,
-                format!("The title must be one line of 1 to {most} characters."),
-            );
+            return invalid(format!(
+                "The title must be one line of 1 to {most} characters."
+            ));
         }
         let expected = ask.expected.trim();
         if expected.is_empty() || expected.chars().count() > said {
-            return refused(
-                400,
-                format!("Say what you expected, in at most {said} characters."),
-            );
+            return invalid(format!(
+                "Say what you expected, in at most {said} characters."
+            ));
         }
         if ask.instead.trim().chars().count() > said {
-            return refused(
-                400,
-                format!("Say what happened instead in at most {said} characters."),
-            );
+            return invalid(format!(
+                "Say what happened instead in at most {said} characters."
+            ));
         }
         s.filed.push(ask.clone());
         let number = 900 + s.filed.len() as u64;
@@ -813,14 +841,16 @@ impl World {
                 reply(200, &none)
             }
             Plugins::Sample => reply(200, &sample_skills()),
-            Plugins::Down => refused(503, "The factory's plugins cannot be read just now."),
+            Plugins::Down => unavailable("The factory's plugins cannot be read just now."),
         }
     }
 
     /// Industry's 404 for every route of the releases of a factory that
     /// plans none.
     fn unplanned(&self) -> Option<Said> {
-        self.lock().unplanned.then(|| refused(404, NO_RELEASES))
+        self.lock()
+            .unplanned
+            .then(|| refused_as(404, "no-releases", NO_RELEASES))
     }
 
     async fn releases(&self) -> Said {
@@ -828,15 +858,18 @@ impl World {
             return no;
         }
         if self.releases_down.load(Ordering::Relaxed) {
-            return refused(503, "The releases cannot be read just now.");
+            return unavailable("The releases cannot be read just now.");
         }
         // A shape made up to test the reader, never one industry sends: its
-        // refusals are `{"error"}` alone, and its read of the releases never
+        // refusals are problems alone, and its read of the releases never
         // answers 409 with a board.
         if self.board_refused.load(Ordering::Relaxed) {
             let why = "The releases changed since you last looked.";
             let no = SentRefusedBoard {
                 board: self.lock().board(),
+                kind: problem_type(CONFLICT),
+                title: why,
+                status: 409,
                 error: why,
             };
             return Said {
@@ -859,7 +892,7 @@ impl World {
             let version = s.version(kind);
             if step == Step::Prepare {
                 if let Err(why) = s.can_prepare(kind) {
-                    return refused(409, why);
+                    return conflict(why);
                 }
                 s.pending = Some(kind);
                 s.auto = false;
@@ -872,7 +905,7 @@ impl World {
                 }
             } else {
                 if let Err(why) = s.can_release(kind) {
-                    return refused(409, why);
+                    return conflict(why);
                 }
                 // An automatic bump whose release gained a ticket
                 // since it was prepared is closed, not merged
@@ -885,7 +918,7 @@ impl World {
                 if more > 0 {
                     drop(s);
                     self.tell(Hint::Releases);
-                    return refused(409, gained_said(RELEASES[k].2, more));
+                    return conflict(gained_said(RELEASES[k].2, more));
                 }
                 // Merged and tagged. A patch rolls nothing; the
                 // sample's next never empties, so no minor rolls.
@@ -939,8 +972,7 @@ impl World {
         let moved = {
             let mut s = self.lock();
             if wire::<String>(&ask.basis).as_deref() != Some(s.basis().as_str()) {
-                return refused(
-                    409,
+                return conflict(
                     "The releases changed since the plan was made. Look at the new plan.",
                 );
             }
@@ -970,8 +1002,7 @@ impl World {
             if let Some(b) = &ask.basis
                 && *b != s.basis()
             {
-                return refused(
-                    409,
+                return conflict(
                     "The releases changed since you last looked. Look at them again, and move it once more.",
                 );
             }
@@ -984,7 +1015,7 @@ impl World {
                 Some(Slot::Current) => 0,
                 Some(Slot::Next) => 1,
                 Some(Slot::Backlog) => 2,
-                None => return refused(400, "a release is current, next or backlog"),
+                None => return invalid("a release is current, next or backlog"),
             };
             let g = s.group(n);
             let members: Vec<u64> = s
@@ -995,14 +1026,14 @@ impl World {
                 .filter(|m| s.group(*m) == g)
                 .collect();
             if members.is_empty() {
-                return refused(404, "There is nothing here by that name.");
+                return missing("There is nothing here by that name.");
             }
             // An epic never joins current (D8), as industry's
             // `queue::release::place` refuses it.
             let epic = s.items.get(&g).filter(|i| i.epic).map(|_| g);
             let from = s.slot_of(members[0]).map(|k| RELEASES[k].0);
             if let Some(why) = decide::releases::epic_refused(epic, from, RELEASES[to].0) {
-                return refused(409, why);
+                return conflict(why);
             }
             // Frozen work moves too (D5), as industry takes it.
             for l in &mut s.order {
@@ -1040,7 +1071,7 @@ impl World {
     async fn console(&self, n: u64, offset: Option<u64>) -> Said {
         let offset = offset.and_then(|o| usize::try_from(o).ok());
         match self.state_of(n) {
-            None => refused(404, decide::text::NO_SUCH_OPEN_TICKET),
+            None => missing(decide::text::NO_SUCH_OPEN_TICKET),
             Some(st) if st != STATE_BUILD && st != STATE_PLAN => reply(200, &SentNoRun { run: () }),
             Some(st) => reply(200, &session_console(n, &st, offset)),
         }
@@ -1049,7 +1080,7 @@ impl World {
     async fn ticket(&self, n: u64) -> Said {
         match self.lock().view(n, self.now()) {
             Some(v) => reply(200, &v),
-            None => refused(404, "There is nothing here by that name."),
+            None => missing("There is nothing here by that name."),
         }
     }
 
@@ -1061,13 +1092,13 @@ impl World {
         let r = async {
             tokio::time::sleep(PRESS).await;
             let Some(state) = w.state_of(n) else {
-                return refused(404, "There is nothing here by that name.");
+                return missing("There is nothing here by that name.");
             };
             let acted = body.acted();
             // Industry refuses every press on a ticket of a factory
             // kept by labels alone, but a log (D25).
             if acted != Acted::Other("log") && w.lock().labels_only {
-                return refused(409, LABELS_ONLY);
+                return conflict(LABELS_ONLY);
             }
             if acted == Acted::Close {
                 return w.closing(n, &state, &body);
@@ -1080,11 +1111,10 @@ impl World {
                     || body.choice.is().is_none()
                     || body.by.is().is_none()
                 {
-                    return refused(400, "the body is not a press");
+                    return invalid("the body is not a press");
                 }
                 if body.by.is().map(String::as_str) != Some(LOGIN) {
-                    return refused(
-                        403,
+                    return forbidden(
                         "An answer is given as the account signed in, not as another.",
                     );
                 }
@@ -1096,7 +1126,7 @@ impl World {
                 return r;
             }
             if kind == Some(PressKind::Reply) {
-                return refused(409, "No question of the planner waits for a reply.");
+                return conflict("No question of the planner waits for a reply.");
             }
             if kind == Some(PressKind::Answer) && n != BLUEPRINTED {
                 let view = w.lock().view(n, w.now());
@@ -1106,7 +1136,7 @@ impl World {
                         .any(|x| body.choice.is().map(String::as_str) == Some(x.choice))
                 });
                 if !offered {
-                    return refused(409, NOTHING_WAITS);
+                    return conflict(NOTHING_WAITS);
                 }
             }
             let next = match (kind, state.as_str()) {
@@ -1118,17 +1148,17 @@ impl World {
                 (Some(PressKind::Plan | PressKind::Refine), _)
                     if w.lock().held.contains_key(&n) =>
                 {
-                    return refused(409, HELD_REFUSED);
+                    return conflict(HELD_REFUSED);
                 }
                 (Some(PressKind::Plan | PressKind::Refine), STATE_QUEUE | STATE_APPROVE) => None,
                 (Some(PressKind::Plan | PressKind::Refine), now) => {
-                    return refused(409, refused_why(now));
+                    return conflict(refused_why(now));
                 }
                 (Some(PressKind::Top | PressKind::Hold | PressKind::Release), _) => None,
-                _ => return refused(409, "That press does not fit the ticket's state."),
+                _ => return conflict("That press does not fit the ticket's state."),
             };
             if kind == Some(PressKind::Hold) && busy(&state) {
-                return refused(409, decide::frozen::NEVER_PULLED);
+                return conflict(decide::frozen::NEVER_PULLED);
             }
             if kind == Some(PressKind::Hold) {
                 let reason = body.reason.is().map_or("", |r| r.trim()).to_owned();
@@ -1173,13 +1203,10 @@ impl World {
         tokio::time::sleep(PRESS).await;
         let point = point.trim();
         if point.is_empty() || point.chars().count() > decide::text::POINT_CHARS {
-            return refused(
-                400,
-                format!(
-                    "A point is one or two sentences, at most {} characters.",
-                    decide::text::POINT_CHARS
-                ),
-            );
+            return invalid(format!(
+                "A point is one or two sentences, at most {} characters.",
+                decide::text::POINT_CHARS
+            ));
         }
         {
             let mut s = self.lock();
@@ -1202,16 +1229,13 @@ impl World {
         let text = ask.body.as_str();
         // Industry's rule and sentence; Obeya's own limit is the same (OB-85).
         if !decide::text::is_title(title) {
-            return refused(
-                400,
-                format!(
-                    "A title is one line of 1 to {} characters.",
-                    decide::text::TITLE_CHARS
-                ),
-            );
+            return invalid(format!(
+                "A title is one line of 1 to {} characters.",
+                decide::text::TITLE_CHARS
+            ));
         }
         if text.len() > 60_000 {
-            return refused(400, "The text is longer than 60000 bytes.");
+            return invalid("The text is longer than 60000 bytes.");
         }
         let changed = {
             let mut s = self.lock();
@@ -1250,6 +1274,7 @@ impl World {
             };
             return refusal(
                 409,
+                CONFLICT,
                 "The millwright waits for an answer here. This comment will be taken as your answer."
                     .to_owned(),
                 Some(ask),

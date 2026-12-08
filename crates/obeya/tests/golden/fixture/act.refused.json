@@ -1,1 +1,1 @@
-{"status":409,"body":{"error":"This factory's tickets are kept on GitHub alone. Change it there."}}
+{"status":409,"body":{"type":"urn:tehas:industry:conflict","title":"This factory's tickets are kept on GitHub alone. Change it there.","status":409,"error":"This factory's tickets are kept on GitHub alone. Change it there."}}
