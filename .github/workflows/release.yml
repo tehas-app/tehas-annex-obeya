@@ -87,18 +87,41 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Toolchain from rust-toolchain.toml
+        run: |
+          rustup show active-toolchain || rustup toolchain install
       - name: Kani at the pinned version
         run: |
-          # Kept on the runner; installed again only when the pin moves.
-          if ! cargo kani --version 2>/dev/null | grep -qx "Kani Rust Verifier $KANI_VERSION (cargo plugin)"; then
-            cargo install --locked kani-verifier --version "$KANI_VERSION"
-            bundle=$RUNNER_TEMP/kani-$KANI_VERSION.tar.gz
-            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bundle" \
-              "https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
-            echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
-            cargo kani setup --use-local-bundle "$bundle"
-          fi
-          cargo kani --version
+          # Each run installs its own Kani proxy, and downloads and checks
+          # its own bundle, under $RUNNER_TEMP: nothing there is reused.
+          # The pinned nightly the bundle links comes from rustup, which
+          # installs it when the runner does not have it yet.
+          cargo install --locked --root "$RUNNER_TEMP/kani-bin" kani-verifier --version "$KANI_VERSION"
+          # Every Kani call below goes through this full path. A bare
+          # "cargo kani" could run an older cargo-kani from the runner's
+          # own bin folder, and cargo puts that folder first when the
+          # name is not on PATH; the version line comes from the bundle,
+          # so it cannot tell the two apart.
+          echo "KANI_BIN=$RUNNER_TEMP/kani-bin/bin/cargo-kani" >>"$GITHUB_ENV"
+          export KANI_BIN="$RUNNER_TEMP/kani-bin/bin/cargo-kani"
+          # KANI_HOME is where kani-verifier keeps its bundle folder; see
+          # kani_dir in the crate's setup.rs.
+          echo "KANI_HOME=$RUNNER_TEMP/kani-home" >>"$GITHUB_ENV"
+          export KANI_HOME="$RUNNER_TEMP/kani-home"
+          bundle=$RUNNER_TEMP/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bundle" \
+            "https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
+          "$KANI_BIN" kani setup --use-local-bundle "$bundle"
+          # The pinned Kani answers, or the run stops here. The answer is
+          # read into a variable first: a piped grep -q quits on the first
+          # line, the driver then dies writing its CBMC line to a pipe
+          # nobody reads, and pipefail would take that for the verdict.
+          ver=$("$KANI_BIN" kani --version)
+          grep -qx "Kani Rust Verifier $KANI_VERSION (cargo plugin)" <<<"$ver" || {
+            echo "the pinned Kani does not print Kani Rust Verifier $KANI_VERSION (cargo plugin)" >&2
+            exit 1
+          }
       - name: the proofs
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/kani-target
@@ -112,11 +135,11 @@ jobs:
             [ -n "$dir" ] || { echo "cargo metadata knows no crate $crate" >&2; exit 1; }
             dir=$(dirname "$dir")
             # A run that finds no proof proves nothing: it fails here.
-            (cd "$dir" && cargo kani list --format json >/dev/null)
+            (cd "$dir" && "$KANI_BIN" kani list --format json >/dev/null)
             found=$(jq '.totals["standard-harnesses"]' "$dir/kani-list.json")
             rm -f "$dir/kani-list.json"
             [ "$found" -gt 0 ] || { echo "no Kani proof found in $crate" >&2; exit 1; }
-            (cd "$dir" && cargo kani --output-format=terse)
+            (cd "$dir" && "$KANI_BIN" kani --output-format=terse)
           done
 
   release:

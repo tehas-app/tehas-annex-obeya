@@ -108,13 +108,15 @@ sed '/^release_stage=/d' "$forms" >"$tmp/none.sh"
 [ "$(same_stages "$workflow" "$tmp/none.sh")" = "no stages in the script" ] || fail "no stages pass the stage check"
 # Every crate holding a file with code under cfg(kani) is named on
 # release.yml's KANI_CRATES line: proofs that no job names are proofs no
-# job runs.
+# job runs. grep -z reads a file as one record, so an attribute rustfmt
+# wrapped over lines counts too; the pattern stops at the first closing
+# bracket, so it cannot reach from one cfg item into the code after it.
 kani_line=$(sed -n 's/^      KANI_CRATES: \(.*\)$/\1/p' "$workflow")
 [ -n "$kani_line" ] || fail "release.yml names no KANI_CRATES"
 for manifest in "$root"/crates/*/Cargo.toml; do
   dir=$(dirname "$manifest")
   name=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -1)
-  if grep -rq 'cfg(kani)' "$dir/src"; then
+  if grep -rqzE 'cfg(_attr)?!?[[:space:]]*\([^]]*\bkani\b' "$dir/src"; then
     [[ " $kani_line " == *" $name "* ]] ||
       fail "$name holds cfg(kani) code and is not on release.yml's KANI_CRATES"
   fi
