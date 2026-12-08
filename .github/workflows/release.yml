@@ -50,6 +50,10 @@ jobs:
     # hosted runners bill the account, and 0.6.5's release was refused there.
     runs-on: [self-hosted, tehas]
     timeout-minutes: 60
+    # The release environment holds the run until someone it names
+    # approves it: the programme manager for alphas, betas and rcs, the
+    # owner for finals. It admits tags that start with v only.
+    environment: release
     permissions:
       contents: write
     env:
