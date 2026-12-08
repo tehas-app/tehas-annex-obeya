@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The owner's one-time steps 1 and 2 of docs/releasing.md in one run: make
 # Obeya's release key pair with minisign, store the secret half and the public
-# half in tehas-obeya's settings on GitHub, and print the public half for the
-# settings repository (step 3).
+# half in tehas-app/tehas-annex-obeya's settings on GitHub, and print the
+# public half for the settings repository (step 3).
 #
 #   scripts/make-release-key.sh [KEY_DIR]
 #
