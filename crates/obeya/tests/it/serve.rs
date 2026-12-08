@@ -101,6 +101,10 @@ fn help_is_64_with_the_same_usage() {
     }
 }
 
+/// What `requires --json` prints, byte for byte.
+const DECLARATION: &str =
+    "{\"requires\":1,\"apis\":{\"gateway\":\"2.0\",\"obeya\":\"2.0\"},\"serves\":{}}\n";
+
 /// `requires --json` prints the declaration, one line and its newline, and
 /// exits 0. It reads no config, secret or environment: with none of them,
 /// and with a working folder that holds nothing, it says the same bytes.
@@ -114,10 +118,26 @@ fn requires_json_prints_the_declaration_and_is_0() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(0), "{out:?}");
-    assert_eq!(
-        String::from_utf8(out.stdout).unwrap(),
-        "{\"requires\":1,\"apis\":{\"gateway\":\"2.0\",\"obeya\":\"2.0\"},\"serves\":{}}\n"
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), DECLARATION);
+    assert!(
+        out.stderr.is_empty(),
+        "{:?}",
+        String::from_utf8_lossy(&out.stderr)
     );
+}
+
+/// Not even the runtime's settings reach `requires --json`: it is answered
+/// before any runtime is built, so a worker count that is no number, which
+/// would stop a runtime from starting, changes nothing it says.
+#[test]
+fn requires_json_starts_no_runtime() {
+    let out = Command::new(BIN)
+        .args(["requires", "--json"])
+        .env("TOKIO_WORKER_THREADS", "abc")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), DECLARATION);
     assert!(
         out.stderr.is_empty(),
         "{:?}",
