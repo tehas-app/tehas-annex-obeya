@@ -9,27 +9,44 @@ owner's (AGENTS.md, rule 7).
 A tag `vX.Y.Z`, an alpha `vX.Y.Z-alpha.N`, a beta `vX.Y.Z-beta.N` or a release candidate `vX.Y.Z-rc.N` runs `.github/workflows/release.yml`. An alpha, a beta or a release candidate is published as a pre-release, so it is never the latest release. Only the PM cuts the trio's alpha tags, and only the beta owner its beta tags, under the owner's grant. Release candidate tags are the owner's alone (AGENTS.md, rule 7), each approved by the owner on its exact commit once its gates are met. Release candidates were refused at first (the owner, 2026-11-25: no rc stage). The owner's two answers of 2026-11-29 on release candidates replace that one (tehas-8d's ruling, 2026-11-29). The stages are in `scripts/release-version.sh`, and `scripts/pack-release_test.sh` fails when `release.yml`'s tag filter lists others. An alpha may carry the vendored tehas files unsigned, from one exact commit on tehas's v2 branch, checked against that commit fetched again (`scripts/tehas.py check --branch --again`); a beta or a final needs a signed tehas release (the owner, 2026-11-24), and so does a release candidate (tehas-8d's ruling, 2026-11-29). It runs the gate
 (`check.yml`), checks that the tag is the version in `crates/obeya/Cargo.toml`,
 pulls the vendored tehas release again and compares, builds `tehas-obeya`
-static (musl) for x86_64 and aarch64, packs and signs each, and publishes
-the tag's release with these assets:
+static (musl) for x86_64 and aarch64, packs and signs each, writes and
+signs the requires file once, and publishes the tag's release with these
+assets:
 
 | Asset | What |
 | --- | --- |
 | `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz` | `tehas-obeya` alone, at the top, 0755, owned by root |
 | `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.sha256` | its hash, for `sha256sum -c` |
 | `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig` | its minisign signature |
+| `tehas-obeya-vX.Y.Z-requires.json` | once per release: the industry API versions this Obeya needs and serves, the x86_64 program's own `tehas-obeya requires --json`, one line and its newline |
+| `tehas-obeya-vX.Y.Z-requires.json.minisig` | its minisign signature |
 
 ARCH is `x86_64` or `aarch64`. Each signature's trusted comment is
-`tehas-obeya <tag> <file>`. `industry annex apply obeya` downloads the
-three files of the tag its settings pin, checks the signature and the
+`tehas-obeya <tag> <file>`, where `<file>` is the asset's full name: the
+requires file's is `tehas-obeya <tag> tehas-obeya-<tag>-requires.json`,
+the form industry's `verify_obeya` already checks.
+`industry annex apply obeya` downloads the three files of each
+architecture of the tag its settings pin, checks the signature and the
 trusted comment with Obeya's public key, and unpacks `tehas-obeya` by
-that name.
+that name. The requires file is there for industry to read before it
+installs a release (tehas-app/tehas-industry#2105, step 3); Obeya's
+`NEEDS` and `SERVES`, in `crates/adapters/src/industry/needs.rs`, are its
+content, and its shape is `{"requires":1,"apis":{...},"serves":{...}}`
+with all three keys always present.
 The release carries the program alone: what it answers with is inside it.
 
 The scripts the workflow runs, which also run by hand:
 
 - `scripts/pack-release.sh TAG DIST ARCH PROGRAM` packs one architecture.
+  The x86_64 pack also writes the requires file from `PROGRAM requires
+  --json`, and stops with 1 when the program fails, says nothing, or says
+  anything but one line starting `{"requires":1,`.
 - `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
-  each tarball of TAG in DIST and checks each signature.
+  each tarball of TAG in DIST, and its requires file, which must be there,
+  and checks each signature.
+- After signing, the workflow runs the built x86_64 program's
+  `requires --json` again, compares it byte for byte with the signed
+  requires file, and checks that file's signature with the public key.
 - `scripts/pack-release_test.sh` checks both, and also the version and tag
   forms, which tehas check a version's kit gets, and the stage comparison:
   that `release.yml`'s tag filter lists the final and the stages of
@@ -37,9 +54,12 @@ The scripts the workflow runs, which also run by hand:
   every `    tags: [...]` line of the workflow, not only the push filter,
   reads no `tags-ignore`, and reads `release_stage`, not what the
   functions accept, so a decoy line, a `tags-ignore` or a function widened
-  past `release_stage` can pass it. With `minisign` on PATH it
-  signs with a throwaway key made in a temporary directory and removed
-  after. The gate runs it.
+  past `release_stage` can pass it. It packs a stub program that answers
+  `requires --json`: the x86_64 pack writes that answer byte for byte,
+  the aarch64 pack none, and a stub that fails or answers wrongly stops
+  the pack. With `minisign` on PATH it signs with a throwaway key made in
+  a temporary directory and removed after, and checks each trusted
+  comment, the requires file's included. The gate runs it.
 
 ## The owner's one-time steps
 
