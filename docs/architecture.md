@@ -54,14 +54,15 @@ These are tehas-industry's hard rules (its `AGENTS.md`), applied here.
    network, clock or files inside them.
 5. **No secrets in the repository,** and no tokens in command lines, logs or
    pages.
-6. **Removable.** Turning Obeya off for a factory removes its menu item and
-   nothing else. It writes nothing into a factory's `live/`, so nothing is
+6. **Removable.** Turning Obeya off for a factory removes its place on the
+   factory's dashboard (its ticket notes, and its menu item while it has
+   one) and nothing else. It writes nothing into a factory's `live/`, so nothing is
    left behind pointing at a service that is gone.
 
 ## The pieces
 
 ```
-  person ──► factory dashboard (tehas) ── menu item "Obeya" ──┐
+  person ──► factory dashboard (tehas) ── (menu item later) ──┐
                ▲ menu, ticket notes (host bridge,              │
                │ merged by industry's workshop)                ▼
                          ┌──────────────── tehas-obeya ────────────────┐
@@ -745,7 +746,7 @@ move, the frozen list, is written out under "Contract" below.
 | The clock (`App.clock`, with `App::with_clock` and `App::now`, `src/web.rs`; the store's, `SqliteStore::open(root, clock)`; the fixture world's, `World::with_clock`) and randomness (the `Random` port, `crates/port/src/random.rs`, since OB-61; `App.random`, handed to `Sessions::start` and to `random::bytes` and `random::id`, `src/random.rs`, since OB-62a) | `now()`; `Random::fill`, answering `random::Failed` | `SystemTime` in `src/clock.rs`; `ring`'s system source in `src/random.rs` (`random::System`), the app's by default | the clock is set in tests; a test hands `App::with_random` a source that pins an id or fails (`tests/it/random.rs`) | yes; a source that fails starts no session and makes no id | none | done (the clock O7.2g, randomness OB-61: no bypass left) |
 | The config (`config::load` and `config::problems`, `src/config.rs`) | `load`, `problems` | serde from the file | industry's sample `config.json` | yes | none | none |
 | Secrets (`src/secrets.rs` since O7.2f; the `Secret` type in `crates/port/src/lib.rs` since O7.5) | `group_secret`, `obeya_key`, the environment | `std::fs`, `std::env` | tests write files with modes | yes | none | done (O7.2f, O7.5) |
-| The host bridge out (`bridge::fragment`, `crates/core/src/bridge.rs`) | `fragment`, `notes_fresh`, `note_of` | `App::bridge`, `src/web.rs` | pure; `fragment.json` sample | yes | none: returns `bridge::Fragment`, written by Serialize in the sample's order and checked byte for byte against `fragment.json` | done (O6.11) |
+| The host bridge out (`bridge::fragment`, `crates/core/src/bridge.rs`) | `fragment`, `notes_fresh`, `note_of` | `App::bridge`, `src/web.rs` | pure; `fragment.json` sample | yes | none: returns `bridge::Fragment`, written by Serialize in the sample's order and checked byte for byte against `fragment.json` with the sample's menu item set aside (Obeya's menu is empty since 2.0.0-rc.2) | done (O6.11) |
 | The fixture's control (`web::Fixture`, in `src/web.rs`, since O7.2h) | `login`, `experimental`, `choice_time`, `news_start`, `reset_from(body, now)`, `seed(stores, memory, first, now)`; `App` holds an `Arc<dyn Fixture>` | `World` (`src/fixture/world.rs`); main.rs and the tests build it and call `fixture::seed` (`src/fixture/model.rs`) | it is the fake | no; the shell names only the trait (`program-fixture`, `fixture-web`, R7, R8) | none since OB-10c: `World::filed() -> Vec<ReportAsk>` | O2, O7 (done O7.2h) |
 | The page files (`src/assets.rs`), until the 2.0 alpha page rip-out | `find`, `href`, `shell`, `live` | `build.rs`; the filesystem in live mode | none | yes | none | ended with the page rip-out, which took the module, `build.rs` and the page files: the row names nothing left in the tree |
 | The page's client (the asks, `ask.<name>` in `assets/obeya-routes.js` since O8.3, handed on as `P.ask` since O8.4; the client under them, `call`, private to the module since O8.5b) | each ask answers `{ok: true, body}` or `{ok: false, why, said, body}`; `why` is `unanswered` for a request that could not be made, and `down` with DOWN for a 2xx that is not JSON (a press's too since OB-67) | the kit's `press` | `assets/test/routes.test.mjs` and `data.test.mjs` fake `fetch` | no | `body: unknown` from `call` since O8.13e; every caller branches on `ok` and `why` since O8.5b | O8 (O8.13) |
