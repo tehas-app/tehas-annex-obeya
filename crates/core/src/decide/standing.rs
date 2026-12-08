@@ -56,3 +56,19 @@ pub fn gate(can_read: bool) -> Result<(), Shut> {
         Err(Shut::NotReader)
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// The gate opens exactly for those who may read, and the refusal
+    /// for the rest names reading.
+    #[kani::proof]
+    fn gate_lets_in_readers_only() {
+        let can_read: bool = kani::any();
+        assert_eq!(gate(can_read).is_ok(), can_read);
+        if !can_read {
+            assert_eq!(gate(can_read), Err(Shut::NotReader));
+        }
+    }
+}

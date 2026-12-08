@@ -306,4 +306,65 @@ mod proofs {
             assert!(may_keep(fewer_files, fewer_bytes, fewer_adding).is_ok());
         }
     }
+
+    /// An upload's read never ends before the quiet window, and never
+    /// later than the whole size limit taken at the rate: the end sits
+    /// between the two bounds the rules are built from.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn upload_end_within_body_ms_and_cap() {
+        let data_at: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let max: u64 = kani::any();
+        let (end, _cut) = upload_end(data_at, bytes, max);
+        assert!(end >= BODY_MS);
+        let at_rate = |n: u64| n.saturating_mul(1000) / UPLOAD_RATE;
+        assert!(end <= BODY_MS.saturating_add(at_rate(max)));
+    }
+
+    /// The end is the earliest of the three rule times, and a tie goes
+    /// to the earlier rule: Quiet, then Slow, then Cap.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn upload_end_first_rule_wins() {
+        let data_at: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let max: u64 = kani::any();
+        let (end, cut) = upload_end(data_at, bytes, max);
+        let at_rate = |n: u64| n.saturating_mul(1000) / UPLOAD_RATE;
+        let quiet = data_at.saturating_add(BODY_MS);
+        let slow = BODY_MS.saturating_add(at_rate(bytes));
+        let cap = BODY_MS.saturating_add(at_rate(max));
+        assert_eq!(end, quiet.min(slow).min(cap));
+        match cut {
+            UploadCut::Quiet => assert_eq!(end, quiet),
+            UploadCut::Slow => {
+                assert_eq!(end, slow);
+                assert!(quiet > slow);
+            }
+            UploadCut::Cap => {
+                assert_eq!(end, cap);
+                assert!(quiet > cap && slow > cap);
+            }
+        }
+    }
+
+    /// Later data or more bytes never ends the read sooner: raising
+    /// either input on its own can only push the end back.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn upload_end_later_never_sooner() {
+        let data_at: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let max: u64 = kani::any();
+        let later_data: u64 = kani::any();
+        let more_bytes: u64 = kani::any();
+        let (end, _cut) = upload_end(data_at, bytes, max);
+        kani::assume(later_data >= data_at);
+        let (end_later, _cut) = upload_end(later_data, bytes, max);
+        assert!(end_later >= end);
+        kani::assume(more_bytes >= bytes);
+        let (end_more, _cut) = upload_end(data_at, more_bytes, max);
+        assert!(end_more >= end);
+    }
 }
