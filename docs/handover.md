@@ -450,7 +450,9 @@ first:
   `cargo test`, and the oracle (`npm test` in `prototype/oracle`). A
   behaviour change updates the prototype, its scenario and
   `docs/decisions.md` together.
-- Nothing merges on its own; the owner merges, tags and deploys.
+- Nothing merges on its own. The programme manager tags alphas, betas and
+  release candidates and approves their release environment; the owner tags
+  finals. Deploys stay the owner's.
 
 ## The owner's preferences, seen in these sessions
 
