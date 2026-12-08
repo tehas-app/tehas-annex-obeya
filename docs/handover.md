@@ -1,5 +1,8 @@
 # Handover: Obeya, merged and ready to release
 
+The repository is tehas-app/tehas-annex-obeya, the first annex on the factory
+and industry core; the program keeps the name `tehas-obeya`.
+
 > **2026-12-07: the pages were ripped out for the 2.0 alpha line.** The
 > shell that shows the work is industry's. The program keeps the chats,
 > the store, each person's memory, the JSON API, the bridge fragment, the

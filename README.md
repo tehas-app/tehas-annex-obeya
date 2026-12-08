@@ -9,6 +9,9 @@ Obeya is a pluggable piece of tehas and tehas-industry. Industry runs it and
 turns it on per factory; it reaches factories only through industry. See
 `docs/architecture.md`.
 
+The repository is tehas-app/tehas-annex-obeya, the first annex on the factory
+and industry core; the program keeps the name `tehas-obeya`.
+
 ## Status
 
 A clickable prototype, the decisions behind it, its behaviour as an
