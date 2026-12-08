@@ -1,18 +1,17 @@
 //! What `tehas-obeya serve` reads before it starts anything: its
-//! `config.json`, written by `industry obeya create`. The file comes from
+//! `config.json`, written by `industry annex apply obeya`. The file comes from
 //! industry's settings on another machine, so what industry checked is
 //! checked again here. Anything missing or malformed is refused, every
 //! problem at once, and Obeya does not start (AGENTS rule 4).
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::net::SocketAddr;
 use std::path::Path;
-use std::str::FromStr;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use obeya_adapters::origin::{authority, host_port, names_default_port, url_authority};
+use obeya_core::decide::apis::ApiVersion;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,45 +33,6 @@ pub struct Config {
         deserialize_with = "industry_apis"
     )]
     pub industry_apis: BTreeMap<String, ApiVersion>,
-}
-
-/// An API's version, `major.minor`: two whole numbers joined by one dot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ApiVersion {
-    pub major: u32,
-    pub minor: u32,
-}
-
-impl FromStr for ApiVersion {
-    type Err = ();
-
-    /// Digits only on each side, no sign, space or leading zero, so the
-    /// value written back is the one read.
-    fn from_str(s: &str) -> Result<ApiVersion, ()> {
-        let number = |part: &str| {
-            let plain = !part.is_empty()
-                && part.bytes().all(|b| b.is_ascii_digit())
-                && (part == "0" || !part.starts_with('0'));
-            plain.then(|| part.parse::<u32>().ok()).flatten().ok_or(())
-        };
-        let (major, minor) = s.split_once('.').ok_or(())?;
-        Ok(ApiVersion {
-            major: number(major)?,
-            minor: number(minor)?,
-        })
-    }
-}
-
-impl fmt::Display for ApiVersion {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}", self.major, self.minor)
-    }
-}
-
-impl Serialize for ApiVersion {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_str(self)
-    }
 }
 
 /// `industry_apis`, refused with the rest of the file when it is not a map
