@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Pack one architecture of a release: the program alone at the top of a
-# tarball, and its sha256 file, named as tehas-industry's `industry obeya
-# create` reads them.
+# tarball, and its sha256 file, named as tehas-industry's `industry annex
+# apply obeya` reads them. The x86_64 pack also writes the release's one
+# requires file, the program's own `requires --json`.
 #
 #   scripts/pack-release.sh TAG DIST ARCH PROGRAM
 #
@@ -9,12 +10,17 @@
 # aarch64, PROGRAM the built tehas-obeya. The tarball is
 # tehas-obeya-TAG-linux-ARCH.tar.gz and holds one file, tehas-obeya, which
 # industry unpacks by that name. The release carries the program alone:
-# what it answers with is inside it. The signature is the release workflow's.
+# what it answers with is inside it. The x86_64 pack, the architecture the
+# release runs on, runs PROGRAM requires --json and writes its answer as
+# tehas-obeya-TAG-requires.json: the industry API versions this Obeya needs
+# and serves. A program that fails, says nothing, or says anything but one
+# line starting {"requires":1, stops the pack. The signature is the release
+# workflow's.
 #
 # Exit: 0 packed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,14p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,20p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 arch=$3 program=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
@@ -24,6 +30,16 @@ case $arch in x86_64 | aarch64) ;; *) echo "not an architecture: $arch" >&2; exi
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
+if [ "$arch" = x86_64 ]; then
+  "$program" requires --json >"$stage/requires.json" ||
+    { echo "$program requires --json failed" >&2; exit 1; }
+  [ -s "$stage/requires.json" ] || { echo "$program requires --json said nothing" >&2; exit 1; }
+  # One line with its newline: one newline in all, and it is the last byte.
+  first=$(head -n 1 "$stage/requires.json")
+  [ "$(wc -l <"$stage/requires.json")" -eq 1 ] && [ -z "$(tail -c 1 "$stage/requires.json")" ] &&
+    [[ $first == '{"requires":1,'* ]] ||
+    { echo "$program requires --json is not one line starting {\"requires\":1,: $first" >&2; exit 1; }
+fi
 install -m 0755 "$program" "$stage/tehas-obeya"
 mkdir -p "$dist"
 name=tehas-obeya-$tag-linux-$arch.tar.gz
@@ -33,3 +49,8 @@ tar --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' --sort=name \
   -czf "$dist/$name" -C "$stage" tehas-obeya
 (cd "$dist" && sha256sum "$name" >"$name.sha256")
 echo "$dist/$name"
+if [ "$arch" = x86_64 ]; then
+  requires=tehas-obeya-$tag-requires.json
+  install -m 0644 "$stage/requires.json" "$dist/$requires"
+  echo "$dist/$requires"
+fi
