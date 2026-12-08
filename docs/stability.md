@@ -1,11 +1,118 @@
-# Stability statement for 1.0
+# Stability statement for Obeya 2.0
+
+Date: 2026-12-08. Read at `main` after the release assets gained the
+signed requires file (#576). Part of the 2.0 epic, #470, part 6.
+
+This page says which terms Obeya 2.0 keeps for the programs around it:
+industry, which installs it, writes its `config.json`, gives it its
+key and calls its bridge; the model gateway it asks; and the release
+assets industry's installer reads. Each row says what is true at
+`main` today. Code is named by its file and symbol, not by line. What
+each term is in full stays written once, in `docs/architecture.md`,
+section "Contract"; where that section and this page differ, the code
+decides and both are fixed.
+
+The stability clock restarts at 2.0. Obeya 2.0 is the latest 1.x with
+backwards compatibility removed (#470): what 1.x had and 2.0 does not
+is listed under "Removed in 2.0", with no alias kept for any of it.
+The 1.0 statement follows this one, kept as it was signed, as
+history. The owner's amendment of 2026-12-07, its item 14 at the end
+of this page, holds beside this statement for the 2.1 trio's upgrade
+path.
+
+## The terms Obeya 2.0 keeps
+
+| Term | At 2.0 |
+| --- | --- |
+| Industry's routes, as Obeya calls them | Stable. Obeya calls industry only at its annex door, `/annex/obeya/` (`DOOR`, `crates/adapters/src/industry/http.rs`), and no route under 1.x's `/obeya/` prefix; the routes are listed below. Every call names the annex in `x-industry-annex: obeya` (`NAME_HEADER`, `NAME`), carries Obeya's key in `x-industry-annex-key` (`KEY_HEADER`) and sends the landing's authority as `Host`; a call made for a person adds `x-industry-session` (`SESSION_HEADER`); all in `HttpIndustry::request`. Obeya matches three of industry's sentences, `KEY_REFUSED`, `NOT_READER` and `NO_RELEASES` (`crates/adapters/src/industry/read.rs`). Industry serves these routes at its annex door from 2.1 (tehas-industry #2263), so Obeya 2.0 runs beside industry 2.1 and not beside industry 2.0. |
+| The industry API versions Obeya needs | Stable in shape. `tehas-obeya requires --json` prints one JSON line, today `{"requires":1,"apis":{"gateway":"2.0","obeya":"2.0"},"serves":{}}`: it needs the `gateway` and `obeya` APIs at 2.0 and serves none (`Declaration`, `NEEDS`, `SERVES` and `REQUIRES`, `crates/adapters/src/industry/needs.rs`; held byte for byte by `the_declaration_is_these_exact_bytes` there and by `requires_json_prints_the_declaration_and_is_0`, `crates/obeya/tests/it/serve.rs`). It reads no config, secret or environment (`requires`, `crates/obeya/src/main.rs`). The three keys are always present; a map grows only by a new name, and an entry moves up only in the change that first uses what a later minor of that API added. |
+| The gateway's wire | Stable. `POST <gateway_url>/<pool>/v1/chat/completions` with `Authorization: Bearer` and the gateway key (`Gateway`, `crates/adapters/src/gateway.rs`); a 429 or a 503 reads as busy (`Failure::Busy`). The request and answer fields are the Contract's "The gateway's wire", held by the samples in `crates/obeya/tests/gateway-samples/` and the gateway's recorded answers in `crates/obeya/tests/gateway-answers/`. |
+| `config.json` | Stable. Written by `industry annex apply obeya`. Every table refuses a key it does not know (`deny_unknown_fields` on `Config`, `Obeya`, `Limits`, `WorkshopReach` and `Factory`, `crates/obeya/src/config.rs`). A file that does not read, or any problem `problems` finds, stops Obeya with 78, every problem named at once (`load`). An https `workshop.url` is refused, as since 1.0.0-beta.5, and `obeya.memory = "vipune"` is refused, as in 1.x. `industry_apis` is optional today: a map of industry API names to `major.minor` versions, absent from an older industry's file; a name Obeya does not know is kept, a version that is not `major.minor` is refused with the rest of the file, and nothing reads the versions yet (`Config::industry_apis` and the `industry_apis` reader). |
+| The legacy keys `industry_version` and `factories.<f>.dashboard` | Accepted and ignored through 2.x, never read (the owner's rule: settings removed in 2.0 stay ignored through 2.x). Both are still fields of the file's types (`Config::industry_version`, `Factory::dashboard`), so a file that carries them is not refused as having an unknown key, and no code reads either value: their shape checks left with the pages. |
+| The command line | Stable. Two verbs (`usage` and `parse`, `crates/obeya/src/main.rs`): `tehas-obeya serve --config FILE --state DIR --secrets DIR`, which industry's unit runs; `tehas-obeya serve --fixture --state DIR [--listen ADDR]`, with `--gateway URL --pool NAME --model ID --secrets DIR` all four or none, the sample world for tests; and `tehas-obeya requires --json`. Any other form, a flag given twice or a flag without its value is a bad argument: 64, with the usage (`bad_arguments_are_64`, `requires_in_any_other_form_is_64_with_the_usage`). `--live` is gone (see "Removed in 2.0"). |
+| The exit codes | Stable: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong, or a store written by a newer Obeya (`usage` and `main`, `crates/obeya/src/main.rs`). 0: a serve stopped by SIGTERM (`served`), and `requires --json` that printed its line. 1: a store that cannot be opened though no newer Obeya wrote it, a listen address that cannot be bound (`bind`), a fixture that cannot be seeded, a stop that cannot be listened for (`terminated`, `watch_stop`), or a requires line that cannot be written. 64: a bad argument. 78: `ready` refuses a setting or secret before anything is made, and `open_stores` refuses a newer store. Each is pinned in `crates/obeya/tests/it/serve.rs` (`every_missing_setting_is_named_and_is_78`, `a_store_a_newer_obeya_wrote_is_78`, `a_failure_that_is_not_a_setting_is_1`, `a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0`, `a_stop_while_it_starts_is_0`). |
+| The environment and the secret file | Stable. Industry's key for Obeya is `INDUSTRY_ANNEX_OBEYA_KEY`, read from the environment only, one word of 32 characters or more (`OBEYA_KEY`, `KEY_MIN` and `obeya_key`, `crates/obeya/src/secrets.rs`). Obeya 1.x read `INDUSTRY_OBEYA_KEY`; 2.0 reads that name nowhere, and a host that sets only the old name stops with 78 naming the new one (`the_20_key_variable_alone_is_no_key`, `crates/obeya/tests/it/serve.rs`). The gateway key is the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT` in `--secrets`, not empty, mode 600, or 640 and root's (`GATEWAY_KEY_FILE`, `group_secret`). The scrub: a program Obeya starts, today the vipune memory's, gets no `INDUSTRY_*KEY*` variable and not Obeya's key (`scrubbed`; `the_scrub_leaves_no_key_of_industrys`). A refusal names the variable or the file, never what is in it. |
+| `GET /health` | Stable. The `health` arm of `App::handle` (`crates/obeya/src/web.rs`): 200, `text/plain; charset=utf-8` (`kinds::TXT`), `ok` (`health_and_plain_answers`, `crates/obeya/tests/it/web.rs`). |
+| The bridge fragment | Stable. `GET /bridge/<f>.json`, the `bridge` arm of `App::handle`, answered by `App::bridge` (`crates/obeya/src/web.rs`). Only a request carrying Obeya's key in `x-industry-annex-key` is admitted (`with_bridge_header(KEY_HEADER)` in `serve_real`, `crates/obeya/src/main.rs`); any other gets 401, and a factory the config does not name gets 404. The body is `bridge::fragment` (`crates/core/src/bridge.rs`), at most 200 notes of 60 characters (`NOTES_MAX`, `NOTE_CHARS`), held by `crates/obeya/tests/industry-samples/fragment.json`. Its menu link still names `<obeya url>/f/<f>/` (`page_base`, `crates/core/src/decide/refs.rs`), an address Obeya answers with 404 since the pages left. |
+| The stores' schema, with the stored JSON | Stable, unchanged from 1.0. The shared file `obeya.db` is at version 1 and each person's file under `people/` at 3, kept in SQLite's `user_version` (`SHARED_VERSION`, `PERSON_VERSION` and `PERSON_STEPS`, `crates/store/src/lib.rs`; `SqliteStore::open` and `SqliteStore::person`, `crates/store/src/shared.rs`). An older file is brought forward in one transaction, and a newer one is refused (`migrate`, `OpenError::newer`) with 78 (`open_stores`, `crates/obeya/src/main.rs`). The stored JSON's types are in `crates/port/src/store.rs`. |
+| The release assets | Stable. For each of x86_64 and aarch64: `tehas-obeya-<tag>-linux-<arch>.tar.gz`, holding `tehas-obeya` alone, its `.sha256` and its `.minisig`. Once per release, since #576: `tehas-obeya-<tag>-requires.json`, the x86_64 program's own `requires --json`, one line and its newline, and its `.minisig`. Each signature's trusted comment is `tehas-obeya <tag> <file>`, with the file's full name. `scripts/pack-release.sh` packs and writes the requires file, `scripts/sign-release.sh` signs, and `scripts/pack-release_test.sh` holds the names, the hash and the comments; the gate and the release workflow run it. `industry annex apply obeya` reads them (`docs/releasing.md`). |
+| The library paths tehas-e2e reads | Trio internal, as for 1.0 (item 8 below): not a term an adopter relies on. The paths are the owning crates' own, `obeya-core`, `obeya-port` and `obeya-adapters`, pinned by `crates/obeya/tests/it/e2e_seam.rs`. |
+
+### Industry's routes Obeya calls
+
+All under `/annex/obeya/`, from `HttpIndustry` in
+`crates/adapters/src/industry/http.rs`. The bodies are the Contract's
+table, "Industry's `/annex/obeya/*` routes, as Obeya calls them".
+
+| Obeya calls | Route |
+| --- | --- |
+| POST | `/annex/obeya/take`, `/annex/obeya/signout` |
+| GET | `/annex/obeya/who`, with or without `?factory=<f>` |
+| GET | `/annex/obeya/f/<f>/events`, `/tickets`, `/releases` |
+| POST | `/annex/obeya/f/<f>/releases/plan`, `/apply`, `/move`, `/prepare`, `/release` |
+| GET | `/annex/obeya/f/<f>/ticket/<n>`, `/ticket/<n>/session[?offset=<o>]`, `/ticket/<n>/debug` |
+| POST | `/annex/obeya/f/<f>/ticket/<n>/act`, `/text`, `/change`, `/comment` |
+| POST | `/annex/obeya/f/<f>/file` |
+| GET and POST | `/annex/obeya/f/<f>/report`; GET `/annex/obeya/f/<f>/skills` |
+
+## Not a frozen term: the page API
+
+| Term | At 2.0 |
+| --- | --- |
+| The `/api/*` page API | Not a frozen term in 2.0. Every route under `/api/` (`api::route`, `crates/obeya/src/web/api.rs`), the live stream `/api/f/<f>/live` and the sign-in trade `POST /api/session` among them, is between Obeya and the page it ships, and may change in any 2.x release: its routes, bodies, answer codes and sentences. Nothing else may rely on it. |
+
+## Removed in 2.0
+
+Each of these was part of 1.x and is gone in 2.0, with no alias.
+
+| What 1.x had | At 2.0 |
+| --- | --- |
+| The page addresses `/f/<f>`, `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>`, and the page files under `/assets/` | Removed. Obeya serves no page: the shell that shows the work is industry's. Each address falls through `App::handle` to `not_found` and answers 404, `Not found.` (`health_and_plain_answers`, `crates/obeya/tests/it/web.rs`). |
+| Industry's sign-in hand-off, as Obeya's page opened it | Removed from Obeya. The page that opened `<landing>/auth/frame` (`obeya-signin.js`) went with the pages, and no code of Obeya's names `/auth/frame`. What is left is the trade of the hand-off's code and verifier at `/annex/obeya/take`, made by `POST /api/session`: the trade is one of industry's routes above, and `/api/session` is the page API, not a frozen term. |
+| `--live`, the fixture reading the pages live | Removed with the pages. It is now a bad argument: 64, with the usage (`parse_serve`, `crates/obeya/src/main.rs`). |
+| Industry 2.0's prefix `/obeya/`, its header `x-industry-obeya` and the variable `INDUSTRY_OBEYA_KEY` | Removed. Obeya uses each nowhere; it calls the annex door with the annex key and header (the first row above), and reads `INDUSTRY_ANNEX_OBEYA_KEY`. |
+
+## Upgrading from 1.x to 2.0
+
+What an adopter changes, in order:
+
+1. Run industry 2.1 or later. Obeya 2.0 calls industry only at its
+   annex door, `/annex/obeya/`, which industry 2.0 does not serve.
+2. Give Obeya its key as `INDUSTRY_ANNEX_OBEYA_KEY`, the name industry
+   2.1 keeps it under in its Secrets (tehas-industry #2263). If you set
+   `INDUSTRY_OBEYA_KEY` yourself anywhere, in a drop-in or a script,
+   rename it. With only the old name set, Obeya 2.0 stops with 78 and
+   names the new one.
+3. Pin the Obeya 2.0 release in industry's settings
+   (`[annex.obeya.release] tag`) and install it with
+   `sudo industry annex apply obeya`.
+4. Keep your `config.json` as industry writes it. `industry_version`
+   and `factories.<f>.dashboard` are accepted and ignored, so a file
+   that carries them still loads.
+5. Open the work in industry's shell. Links and bookmarks to Obeya's
+   own pages, `<obeya url>/f/...` and `<obeya url>/assets/...`, answer
+   404 now.
+6. Drop `--live` from any fixture command line: 2.0 refuses it with 64.
+7. Do not build on `/api/*`. It is the page's own API and may change
+   in any 2.x release.
+
+The state directory needs nothing: the stores' schema is the same as
+in 1.x, and Obeya 2.0 opens a 1.x store as it is.
+
+---
+
+# The stability statement for 1.0, as signed
+
+History. Kept as signed for Obeya 1.0, with the four text fixes of
+#396; its cites name the code and the lines of its time. What holds for
+2.0 is above.
 
 Date: 2026-11-25. Lane OB-24a of the beta plan. Read at main dbdb3d3.
 Each item below says whether it holds for 1.0 as it stands, or what
 changes and in which lane. What each frozen term is stays written once,
-in `docs/architecture.md` "Contract" (line 1430), and this page does
-not restate it. Part two (OB-24b), below, adds the eleventh term, the
-library paths tehas-e2e reads, industry's settled items and the beta's
+in `docs/architecture.md`, section "Contract", and this page does
+not restate it. Part two (OB-24b), below, adds one of the eleven terms,
+the library paths tehas-e2e reads, industry's settled items and the beta's
 decisions. The beta's readiness report (OB-28) carries this statement
 as the beta's.
 
@@ -46,7 +153,7 @@ did at beta.4.
 | The stores' schema, with the stored JSON | Stable. The shared file is at version 1 and a person's at 3 (`crates/store/src/lib.rs:135-136`, the steps at `:141-161` for a person's file and `crates/store/src/shared.rs:23` for the shared one). A newer file is refused (`lib.rs:303-312`) with 78 (`crates/obeya/src/main.rs:210`). No beta lane changes the schema or the stored JSON: the rules forbid it. |
 | `GET /health` | Stable. The `health` arm of `App::handle` (`crates/obeya/src/web.rs`): 200, `text/plain; charset=utf-8`, `ok`. |
 | Industry's sign-in hand-off | Stable on Obeya's side: `signIn` at `crates/obeya/assets/obeya-signin.js:61-81` opens `<landing>/auth/frame` with `origin` and `challenge` (`:65`). On industry's side the route is promised: `route GET /auth/frame` is line 1153 of `api/surface-2.0.txt` at rc.1, and the contract lists it public from industry 2.0.0 (industry `docs/contract.md:147` at rc.1), landed by #1786 (IND-B76, item 10). Pages stay internal beside it (`docs/contract.md:146`). Nothing changes in Obeya. |
-| The page addresses | Stable. The `f` arms of `App::handle` (`crates/obeya/src/web.rs`), each page answered by `App::page`: `/f/<f>` (a 308), `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>`. |
+| The page addresses | Stable. The `f` arms of `App::handle` (`crates/obeya/src/web.rs`), the three pages answered by `App::page`, `/f/<f>/`, `/f/<f>/c/<cid>` and `/f/<f>/t/<n>`, and `/f/<f>`, which the route arm answers with a 308 itself. |
 | The release assets | Stable, with one additive change. `scripts/pack-release.sh` packs the tarball and writes its hash, `scripts/sign-release.sh` signs each tarball, and `scripts/pack-release_test.sh` holds the names, the hash and the trusted comment: the gate (`.github/workflows/check.yml`) runs it, and the release workflow runs it before signing. `industry annex apply obeya` downloads the three files of each architecture of the tag its settings pin (`docs/releasing.md`). Added: one signed `tehas-obeya-<tag>-requires.json` per release, the x86_64 program's `requires --json` (`NEEDS` and `SERVES` in `crates/adapters/src/industry/needs.rs`), with the trusted comment `tehas-obeya <tag> tehas-obeya-<tag>-requires.json`, which industry's `verify_obeya` reads unchanged. Its shape `{"requires":1,"apis":{...},"serves":{...}}` keeps all three keys and only grows by a new name in a map. |
 
 ## 2. D31 to D34, against SPEC revision 4
@@ -240,7 +347,7 @@ The R4 and store chains no longer gate beta.1: they go on in a beta.N,
 add-only (plan 1138). "Conformant" in the grade applies at the final
 only.
 
-## 8. The eleventh term, the library paths tehas-e2e reads
+## 8. One of the eleven terms: the library paths tehas-e2e reads
 
 | Term | Statement |
 | --- | --- |
