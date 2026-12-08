@@ -4,9 +4,11 @@
 # kit gets, that release.yml's tag filter lists the stages that
 # release-version.sh does (within the limits written at same_stages), and
 # that a pack holds the program alone, at the top, executable and owned by
-# root, with a hash that holds, and bad arguments are refused.
-# With minisign on PATH it also signs a pack with a throwaway key made in a
-# temporary directory, removed after, and checks the trusted comment.
+# root, with a hash that holds, that the x86_64 pack writes the program's
+# own requires --json and the aarch64 pack none, and bad arguments are
+# refused. With minisign on PATH it also signs the packs and the requires
+# file with a throwaway key made in a temporary directory, removed after,
+# and checks each trusted comment.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -98,7 +100,14 @@ sed '/^release_stage=/d' "$forms" >"$tmp/none.sh"
 [ "$(same_stages "$tmp/none.yml" "$forms")" = "no tag filter in the workflow" ] || fail "no filter passes the stage check"
 [ "$(same_stages "$workflow" "$tmp/none.sh")" = "no stages in the script" ] || fail "no stages pass the stage check"
 
-printf '#!/bin/sh\necho obeya\n' >"$tmp/program"
+# stub ANSWER: a program that answers requires --json with the shell code
+# ANSWER, and anything else with a word.
+stub() {
+  printf '#!/bin/sh\nif [ "$*" = "requires --json" ]; then %s; fi\necho obeya\n' "$1" >"$tmp/$2"
+  chmod 0755 "$tmp/$2"
+}
+declared='{"requires":1,"apis":{"gateway":"2.0","obeya":"2.0"},"serves":{}}'
+stub "echo '$declared'; exit 0" program
 "$root/scripts/pack-release.sh" v0.0.1 "$tmp/dist" x86_64 "$tmp/program" >/dev/null
 "$root/scripts/pack-release.sh" v0.0.1 "$tmp/dist" aarch64 "$tmp/program" >/dev/null
 for arch in x86_64 aarch64; do
@@ -113,8 +122,31 @@ mkdir "$tmp/x"
 tar -xzf "$tmp/dist/tehas-obeya-v0.0.1-linux-x86_64.tar.gz" -C "$tmp/x" --no-same-owner tehas-obeya
 cmp -s "$tmp/program" "$tmp/x/tehas-obeya" || fail "the program is not packed as given"
 left=$(cd "$tmp/dist" && printf '%s ' *)
-[ "$left" = "tehas-obeya-v0.0.1-linux-aarch64.tar.gz tehas-obeya-v0.0.1-linux-aarch64.tar.gz.sha256 tehas-obeya-v0.0.1-linux-x86_64.tar.gz tehas-obeya-v0.0.1-linux-x86_64.tar.gz.sha256 " ] ||
-  fail "the packs are not the four files of a release: $left"
+[ "$left" = "tehas-obeya-v0.0.1-linux-aarch64.tar.gz tehas-obeya-v0.0.1-linux-aarch64.tar.gz.sha256 tehas-obeya-v0.0.1-linux-x86_64.tar.gz tehas-obeya-v0.0.1-linux-x86_64.tar.gz.sha256 tehas-obeya-v0.0.1-requires.json " ] ||
+  fail "the packs are not the five files of a release: $left"
+# The requires file is the program's own answer, byte for byte.
+"$tmp/program" requires --json >"$tmp/declared.json"
+cmp -s "$tmp/declared.json" "$tmp/dist/tehas-obeya-v0.0.1-requires.json" ||
+  fail "the requires file is not the program's requires --json"
+[ "$(cat "$tmp/declared.json")" = "$declared" ] || fail "the stub does not answer its declaration"
+# The aarch64 pack alone writes none.
+"$root/scripts/pack-release.sh" v0.0.1 "$tmp/arm" aarch64 "$tmp/program" >/dev/null
+left=$(cd "$tmp/arm" && printf '%s ' *)
+[ "$left" = "tehas-obeya-v0.0.1-linux-aarch64.tar.gz tehas-obeya-v0.0.1-linux-aarch64.tar.gz.sha256 " ] ||
+  fail "the aarch64 pack writes more than its two files: $left"
+# A program that fails, says nothing, or says anything but one line
+# starting {"requires":1, stops the x86_64 pack with 1, and no requires
+# file is left.
+for answer in "echo '$declared'; exit 3" "exit 0" "echo '{\"requires\":2,\"apis\":{},\"serves\":{}}'; exit 0" \
+  "echo ' $declared'; exit 0" "echo '$declared'; echo '$declared'; exit 0" "printf '%s' '$declared'; exit 0" \
+  "echo; echo '$declared'; exit 0"; do
+  stub "$answer" bad
+  rm -rf "$tmp/bad-dist"
+  rc=0
+  "$root/scripts/pack-release.sh" v0.0.1 "$tmp/bad-dist" x86_64 "$tmp/bad" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] || fail "a program answering requires --json with: $answer packs with $rc, not 1"
+  [ ! -e "$tmp/bad-dist/tehas-obeya-v0.0.1-requires.json" ] || fail "a requires file is left after: $answer"
+done
 
 "$root/scripts/pack-release.sh" v0.0.1-alpha.2 "$tmp/alpha" x86_64 "$tmp/program" >/dev/null ||
   fail "an alpha tag is refused"
@@ -146,12 +178,15 @@ fi
 if command -v minisign >/dev/null; then
   minisign -G -W -f -p "$tmp/key.pub" -s "$tmp/key.sec" >/dev/null
   env -u OBEYA_MINISIGN_PASSWORD "$root/scripts/sign-release.sh" v0.0.1 "$tmp/dist" "$tmp/key.sec" "$tmp/key.pub" >/dev/null
-  for arch in x86_64 aarch64; do
-    name=tehas-obeya-v0.0.1-linux-$arch.tar.gz
+  for name in tehas-obeya-v0.0.1-linux-x86_64.tar.gz tehas-obeya-v0.0.1-linux-aarch64.tar.gz tehas-obeya-v0.0.1-requires.json; do
     [ -f "$tmp/dist/$name.minisig" ] || fail "$name.minisig is not there after signing"
     minisign -V -p "$tmp/key.pub" -m "$tmp/dist/$name" | grep -qx "Trusted comment: tehas-obeya v0.0.1 $name" ||
       fail "$name.minisig does not carry the trusted comment industry checks"
   done
+  # A release without its requires file is not signed.
+  if "$root/scripts/sign-release.sh" v0.0.1 "$tmp/arm" "$tmp/key.sec" "$tmp/key.pub" >/dev/null 2>&1; then
+    fail "a release without its requires file was signed"
+  fi
   minisign -G -W -f -p "$tmp/other.pub" -s "$tmp/other.sec" >/dev/null
   if "$root/scripts/sign-release.sh" v0.0.1 "$tmp/dist" "$tmp/key.sec" "$tmp/other.pub" >/dev/null 2>&1; then
     fail "a signature was taken as good with another public key"

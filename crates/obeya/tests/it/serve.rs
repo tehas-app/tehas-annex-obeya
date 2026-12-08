@@ -74,6 +74,7 @@ fn bad_arguments_are_64() {
 const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
        tehas-obeya serve --fixture --state DIR [--listen ADDR]
                          [--gateway URL --pool NAME --model ID --secrets DIR]
+       tehas-obeya requires --json
   serve   the Obeya API and the bridge fragment
           --config   its config.json, written by industry
           --state    where it keeps the people's chats, mode 0700
@@ -83,6 +84,9 @@ const USAGE: &str = "usage: tehas-obeya serve --config FILE --state DIR --secret
           --gateway  with --fixture: the chats and helpers ask this model
                      gateway, in --pool, for --model, with the key in
                      --secrets, instead of the canned answers
+  requires --json
+          the industry API versions this Obeya needs and serves, as one
+          JSON line: what its release's requires asset holds
   Industry's key for Obeya is INDUSTRY_ANNEX_OBEYA_KEY in the environment, never
   on a command line.
 exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong,
@@ -93,6 +97,52 @@ exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong
 fn help_is_64_with_the_same_usage() {
     for args in [&["--help"][..], &[], &["start"]] {
         assert_eq!(run(args, None), (64, USAGE.to_owned()), "{args:?}");
+    }
+}
+
+/// `requires --json` prints the declaration, one line and its newline, and
+/// exits 0. It reads no config, secret or environment: with none of them,
+/// and with a working folder that holds nothing, it says the same bytes.
+#[test]
+fn requires_json_prints_the_declaration_and_is_0() {
+    let dir = TestDir::new();
+    let out = Command::new(BIN)
+        .args(["requires", "--json"])
+        .env_clear()
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "{\"requires\":1,\"apis\":{\"gateway\":\"2.0\",\"obeya\":\"2.0\"},\"serves\":{}}\n"
+    );
+    assert!(
+        out.stderr.is_empty(),
+        "{:?}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// Any other form of `requires` is a bad argument: 64 with the usage, and
+/// nothing on stdout.
+#[test]
+fn requires_in_any_other_form_is_64_with_the_usage() {
+    for args in [
+        &["requires"][..],
+        &["requires", "--json", "--json"],
+        &["requires", "--json", "x"],
+        &["requires", "json"],
+        &["requires", "--JSON"],
+        &["requires", "--json="],
+        &["requires", ""],
+        &["--json", "requires"],
+        &["serve", "requires", "--json"],
+    ] {
+        let out = Command::new(BIN).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(64), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), USAGE, "{args:?}");
     }
 }
 

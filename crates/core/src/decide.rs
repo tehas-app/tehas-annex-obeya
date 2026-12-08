@@ -5,6 +5,7 @@
 //! The release rules (Auto release, the refill, epics as one, the cap of
 //! ten) are not here: they are industry's, in its `queue` crate.
 
+pub mod apis;
 pub mod blueprint;
 pub mod choices;
 pub mod closing;

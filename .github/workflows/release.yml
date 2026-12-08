@@ -1,8 +1,8 @@
 # The release of a tag: the gate, the program for x86_64 and aarch64 built
 # static (musl), packed, signed with Obeya's own key, checked, and published
-# as the tag's release. tehas-industry's `industry obeya create` downloads
-# the assets of the tag its settings pin and checks them with the public
-# half of that key, which the owner keeps in the settings repository.
+# as the tag's release. tehas-industry's `industry annex apply obeya`
+# downloads the assets of the tag its settings pin and checks them with the
+# public half of that key, which the owner keeps in the settings repository.
 #
 # Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N, a beta
 # vX.Y.Z-beta.N or a release candidate vX.Y.Z-rc.N, each published as a
@@ -10,6 +10,11 @@
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz          tehas-obeya, alone, at the top
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.sha256   its hash, for sha256sum -c
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig  its signature
+# and once per release:
+#   tehas-obeya-vX.Y.Z-requires.json              the industry API versions
+#                                                 it needs and serves, the
+#                                                 program's requires --json
+#   tehas-obeya-vX.Y.Z-requires.json.minisig      its signature
 #
 # Each signature's trusted comment is "tehas-obeya <tag> <file>", which
 # industry checks, so a signed file of another tag or product is refused.
@@ -120,6 +125,20 @@ jobs:
           printf '%s\n' "$OBEYA_MINISIGN_SECRET_KEY" >"$key"
           printf '%s\n' "$OBEYA_MINISIGN_PUBLIC_KEY" >"$pub"
           scripts/sign-release.sh "$TAG" "$DIST" "$key" "$pub"
+      - name: the requires file is the built program's own answer, and its signature holds
+        env:
+          OBEYA_MINISIGN_PUBLIC_KEY: ${{ vars.OBEYA_MINISIGN_PUBLIC_KEY }}
+        run: |
+          requires=$DIST/tehas-obeya-$TAG-requires.json
+          program=$RUNNER_TEMP/target/x86_64-unknown-linux-musl/release/tehas-obeya
+          "$program" requires --json | cmp -s - "$requires" ||
+            { echo "$requires is not $program requires --json, byte for byte" >&2; exit 1; }
+          pub=$(mktemp "$RUNNER_TEMP/pub.XXXXXX")
+          trap 'rm -f "$pub"' EXIT
+          printf '%s\n' "$OBEYA_MINISIGN_PUBLIC_KEY" >"$pub"
+          said=$(minisign -V -p "$pub" -m "$requires") &&
+            grep -qx "Trusted comment: tehas-obeya $TAG tehas-obeya-$TAG-requires.json" <<<"$said" ||
+            { echo "$requires: the signature does not hold with the public key" >&2; exit 1; }
       - name: publish the release
         env:
           GH_TOKEN: ${{ github.token }}
