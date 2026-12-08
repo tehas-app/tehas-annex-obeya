@@ -96,11 +96,24 @@ fn the_manifest_names_industrys_commit_and_every_sample_whole() {
         assert_eq!(got, sum, "{name} was changed after it was copied");
         named.insert(name.to_owned());
     }
-    let there: BTreeSet<String> = std::fs::read_dir(DIR)
+    let mut there: BTreeSet<String> = std::fs::read_dir(DIR)
         .unwrap()
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.ends_with(".json") || n.ends_with(".sse"))
         .collect();
+    // Industry's records of the API versions, one folder for each API.
+    for api in std::fs::read_dir(Path::new(DIR).join("api-versions")).unwrap() {
+        let api = api.unwrap();
+        let name = api.file_name().into_string().unwrap();
+        for record in std::fs::read_dir(api.path()).unwrap() {
+            let record = record.unwrap().file_name().into_string().unwrap();
+            there.insert(format!("api-versions/{name}/{record}"));
+        }
+    }
+    assert!(
+        there.iter().any(|n| n.starts_with("api-versions/")),
+        "industry's API records are here"
+    );
     assert_eq!(there, named, "every sample is in the manifest, and no more");
 }
 
