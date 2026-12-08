@@ -111,7 +111,8 @@ the kit is repinned.
   own.
 - To deploy: review and merge the pull requests, make Obeya's signing key,
   tag a release, pin it in the settings repository, cut an industry
-  release, and run `obeya create`. The steps are below.
+  release, and run `obeya create` (since industry 2.1, `industry annex
+  apply obeya`). The steps are below.
 
 ## The pull requests, in merge order
 
@@ -318,8 +319,9 @@ On a test factory, after the first deploy:
 4. Sign out in one window; another window stops hearing news.
 5. Stop industry for a minute: your chats stay readable, the factory's
    tickets show as unreadable and presses are refused.
-6. `sudo industry obeya create` with the key file removed from the
-   settings: it stops with 78 before touching anything.
+6. `sudo industry obeya create` (since industry 2.1, `sudo industry
+   annex apply obeya`) with the key file removed from the settings: it
+   stops with 78 before touching anything.
 7. When a release completes, the next release is refilled once, and the
    chats about the moved tickets say so.
 8. Once tehas ships page items and industry pulls them: the menu item
@@ -332,7 +334,7 @@ Done: every pull request merged; industry's samples refreshed against
 (tehas-settings#92, checked with industry's own settings load: its one
 problem is the key file step 2 adds). Industry's GitHub App (`tehas-app`)
 is installed on all of the organisation's repositories, so `obeya create`
-can read tehas-obeya's releases.
+(since industry 2.1, `annex apply obeya`) can read tehas-obeya's releases.
 
 1. Make Obeya's release key and store it in tehas-obeya's settings on
    GitHub: `scripts/make-release-key.sh` (needs minisign 0.12 and `gh`).
