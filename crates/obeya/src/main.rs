@@ -460,7 +460,8 @@ async fn serve_fixture(
 }
 
 /// `requires --json`: the declaration, one line and its newline, on
-/// stdout. It reads no config, secret or environment.
+/// stdout. It reads no config, secret or environment: `main` answers it
+/// before any runtime is built, so not even the runtime's settings reach it.
 fn requires() -> ExitCode {
     let written = Declaration::now()
         .line()
@@ -480,8 +481,11 @@ fn requires() -> ExitCode {
     }
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+/// Reads the verb first: `requires` and a bad argument are answered before
+/// any runtime is built. Only `serve` builds one, the runtime
+/// `#[tokio::main]` would give (a thread per core, all its drivers), and
+/// drops it after the serve.
+fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let serve = match parse(&args) {
         Ok(Verb::Serve(s)) => s,
@@ -491,6 +495,17 @@ async fn main() -> ExitCode {
             return ExitCode::from(64);
         }
     };
+    match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime.block_on(serve_until_stopped(serve)),
+        Err(e) => failed(e),
+    }
+}
+
+/// The serve, with the stop watched and SIGTERM heard from the start.
+async fn serve_until_stopped(serve: Serve) -> ExitCode {
     // The watch listens first: a SIGTERM that comes before the app's own
     // listener is set up is then still bounded by the watch.
     if let Err(code) = watch_stop() {
@@ -514,5 +529,27 @@ async fn main() -> ExitCode {
             listen,
             gateway,
         } => serve_fixture(state, listen, gateway, stop).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FIXTURE_LISTEN, Serve, Verb, parse};
+
+    /// `serve --fixture` without `--listen` listens at the stated default,
+    /// and the default is the loopback.
+    #[test]
+    fn the_fixture_without_listen_takes_the_loopback_default() {
+        let args = ["serve", "--fixture", "--state", "s"].map(String::from);
+        assert_eq!(
+            parse(&args),
+            Ok(Verb::Serve(Serve::Fixture {
+                state: "s".into(),
+                listen: FIXTURE_LISTEN.to_owned(),
+                gateway: None,
+            }))
+        );
+        let default: std::net::SocketAddr = FIXTURE_LISTEN.parse().unwrap();
+        assert!(default.ip().is_loopback(), "{default}");
     }
 }
