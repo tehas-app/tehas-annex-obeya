@@ -157,6 +157,8 @@ pub(super) async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &B
     let ask = CommentAsk {
         text: text.to_owned(),
         answers_ask,
+        // A comment of its own presses every time: no key.
+        key: None,
     };
     let on = On {
         session: &who.industry,
@@ -192,6 +194,12 @@ pub(super) async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &B
             });
             json_reply(StatusCode::CONFLICT, &said)
         }
+        // A comment with no key is never on its way, as industry says
+        // that only of a key; the arm keeps the match whole.
+        Ok(Comment::OnWay) => json_reply(
+            StatusCode::CONFLICT,
+            &super::super::Said::why("That comment is already on its way. Try again in a moment."),
+        ),
         // Refused for another reason, as work under way takes no comment.
         Err(f) => app.failed(who, f, "That is not allowed now."),
     }

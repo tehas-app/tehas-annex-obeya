@@ -2028,7 +2028,8 @@ async fn a_comment_on_an_open_ask_is_held_back() {
         sent[1].sent,
         Sent::Comment(CommentAsk {
             text: "per account".to_owned(),
-            answers_ask: true
+            answers_ask: true,
+            key: None,
         })
     );
 }

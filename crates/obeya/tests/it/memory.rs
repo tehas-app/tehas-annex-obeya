@@ -8,12 +8,13 @@ use hyper::Method;
 use serde_json::json;
 
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
+use obeya_core::outcomes::Down;
 use obeya_port::memory::{Doc, Fail, Index, Memory};
 use obeya_port::store::{Chat, ChatKind, Chats, Fail as StoreFail, Shared};
 use obeya_store::SqliteStore;
 
 use crate::common::{
-    Ask, FakeIndex, FakeStore, MemoryPlay, StorePlay, TestDir, World, calls, results,
+    Ask, FakeIndex, FakeStore, MemoryPlay, Sent, StorePlay, TestDir, World, calls, results,
 };
 
 const F: &str = "/api/f/acme";
@@ -659,12 +660,12 @@ async fn a_store_that_fails_a_removal_after_memory_says_the_lines_are_gone() {
     assert!(heard_gone(&mut live, &cid).await);
 }
 
-/// Today's order, a departure (R6, OB-82): the logbook entry is posted
-/// before memory and the store remove the chat, so a removal retried after
-/// the store failed posts it again. Industry's comment takes no entry id
-/// to dedup on yet; this pins the order so that changing it is deliberate.
+/// One key per removal: the logbook entry is posted before memory and the
+/// store remove the chat, and a removal retried after the store failed
+/// sends the same key, so industry answers the first press's url and the
+/// entry is posted once.
 #[tokio::test]
-async fn a_logged_removal_retried_after_the_store_failed_posts_the_entry_twice() {
+async fn a_logged_removal_retried_after_the_store_failed_posts_the_entry_once() {
     let w = World::new();
     let alice = w.sign_in("alice").await;
     let r = w
@@ -683,7 +684,85 @@ async fn a_logged_removal_retried_after_the_store_failed_posts_the_entry_twice()
     let r = w.remove_chat(&alice, &cid, true).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["logged"], "https://t/431#c");
+    let calls = w.industry.calls(&Ask::Comment(431));
+    assert_eq!(calls.len(), 2, "the first press and the retry");
+    let key = |i: usize| match &calls[i].sent {
+        Sent::Comment(a) => a.key.clone(),
+        other => panic!("a comment, not {other:?}"),
+    };
+    assert_eq!(key(0), Some(format!("chat-removal {cid}")));
+    assert_eq!(key(0), key(1), "a retry sends the same key");
+    assert_eq!(w.industry.comment_posts(431), 1, "one logbook entry");
+}
+
+/// Ticket 431's chat, with one line of the person's in it.
+async fn ticket_said(w: &World, cookie: &str) -> String {
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(cookie))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    let v = r.body["chat"]["version"].clone();
+    w.model.says("It is on track for 0.9.");
+    w.call(
+        Method::POST,
+        &format!("{F}/chats/{cid}/say"),
+        Some(json!({"text": "Is dark mode on track", "files": [], "version": v})),
+        Some(cookie),
+    )
+    .await;
+    w.app.settled().await;
+    cid
+}
+
+/// Industry's answer that a press of the removal's key is already on its
+/// way is read as done: the retry posts nothing new, the chat is removed,
+/// and the removal answers success with no url to tell.
+#[tokio::test]
+async fn a_removal_whose_key_is_on_its_way_is_done_and_posts_nothing_new() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let cid = ticket_said(&w, &alice).await;
+    assert!(still_reads(&w, &alice, &cid).await);
+    // The first press went out and no answer came back.
+    w.industry.fail(Ask::Comment(431), Down::Unheard);
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_ne!(r.status, 200, "{}", r.body);
+    assert!(still_reads(&w, &alice, &cid).await, "the chat stays");
+    // Industry still holds that press: the retry is on its way.
+    w.industry.comment_on_way(431);
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["removed"], true, "{}", r.body);
+    assert!(r.body["logged"].is_null(), "{}", r.body);
+    assert!(!still_reads(&w, &alice, &cid).await, "the chat is gone");
     assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), 2);
+    assert_eq!(w.industry.comment_posts(431), 0, "nothing new posted");
+}
+
+/// A server error is never told as logged: the chat stays, and the retry
+/// with the same key posts the entry once.
+#[tokio::test]
+async fn a_removal_whose_logbook_post_meets_a_server_error_is_not_told_it_was_logged() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let cid = ticket_said(&w, &alice).await;
+    w.industry.fail(Ask::Comment(431), Down::Unreachable);
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_eq!(r.status, 502, "{}", r.body);
+    assert!(
+        r.body.get("logged").is_none_or(|v| v.is_null()),
+        "{}",
+        r.body
+    );
+    assert!(still_reads(&w, &alice, &cid).await, "the chat stays");
+    w.industry
+        .set(Ask::Comment(431), json!({"url": "https://t/431#c"}));
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["logged"], "https://t/431#c");
+    assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), 2);
+    assert_eq!(w.industry.comment_posts(431), 1, "one logbook entry");
 }
 
 #[tokio::test]
