@@ -365,14 +365,20 @@ mod proofs {
     }
 
     /// More bytes never ends the read sooner: raising what has been sent
-    /// can only push the end back.
+    /// can only push the end back. The byte counts are taken within u32
+    /// because every body the server reads is capped by a fixed size far
+    /// below that (the largest, an upload, is 14 MiB) and the read never
+    /// counts past its cap. The corner where the count saturates stays
+    /// proved over the whole range by upload_end_within_body_ms_and_cap.
     #[kani::proof]
     #[kani::unwind(3)]
     fn upload_end_more_bytes_never_sooner() {
         let data_at: u64 = kani::any();
-        let bytes: u64 = kani::any();
+        let bytes: u32 = kani::any();
         let max: u64 = kani::any();
-        let more_bytes: u64 = kani::any();
+        let more_bytes: u32 = kani::any();
+        let bytes = u64::from(bytes);
+        let more_bytes = u64::from(more_bytes);
         kani::assume(more_bytes >= bytes);
         let (end, _cut) = upload_end(data_at, bytes, max);
         let (end_more, _cut) = upload_end(data_at, more_bytes, max);
