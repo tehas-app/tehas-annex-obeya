@@ -26,7 +26,9 @@ ROOT=$(git rev-parse --show-toplevel) || exit 2
 cd "$ROOT" || exit 2
 HEAD=$(git rev-parse HEAD)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
-LOG=${1:-${TMPDIR:-/tmp}/gate-$BRANCH-$HEAD.log}
+# A slash in the branch name would ask for a folder that is not there,
+# so the default log path keeps the branch as one name, with dashes.
+LOG=${1:-${TMPDIR:-/tmp}/gate-${BRANCH//\//-}-$HEAD.log}
 BASE=${2:-origin/main}
 CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
 export CARGO_TARGET_DIR
@@ -122,6 +124,13 @@ else
 fi
 echo "EXIT_vendoredagain=$CODE"
 EXIT_vendoredagain=$CODE
+# The pack test signs only when minisign is on the PATH: say which way
+# this run goes before it starts, so EXIT_pack says what it covered.
+if command -v minisign >/dev/null 2>&1; then
+    echo "== minisign: on the PATH: the pack test signs"
+else
+    echo "== minisign: not on the PATH: the signing half of the pack test is skipped"
+fi
 # Every script parses, then the pack test runs. The inner bash expands f,
 # so its dollar signs are escaped here.
 run pack bash -c "for f in scripts/*.sh; do bash -n \"\$f\" || exit 1; done && scripts/pack-release_test.sh"
