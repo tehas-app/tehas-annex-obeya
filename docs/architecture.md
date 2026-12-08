@@ -1153,7 +1153,7 @@ industry's comment key:
   and posts nothing more. While a press of the key is still on its way,
   industry answers 409 with its own sentence (`KEY_ON_WAY`,
   `crates/adapters/src/industry/read.rs`), read as `Comment::OnWay`;
-  the removal answers 409 with that sentence and keeps the removal
+  the removal answers 409 with Obeya's own sentence and keeps the removal
   pending: nothing is posted and the chat stays, so the person tries
   again. The end this note waited for, industry's optional
   client entry id (IND-P1, reserved as IND-B77), is in industry's 2.1

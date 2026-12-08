@@ -716,7 +716,7 @@ async fn ticket_said(w: &World, cookie: &str) -> String {
 }
 
 /// Industry's answer that a press of the removal's key is already on its
-/// way keeps the removal pending: 409 with industry's sentence, the chat
+/// way keeps the removal pending: 409 with Obeya's own sentence, the chat
 /// kept and nothing posted. The person tries again, and once industry
 /// posts the key the retry gets its url, removes the chat and posts no
 /// second entry.
@@ -737,7 +737,7 @@ async fn a_removal_whose_key_is_on_its_way_stays_pending_and_posts_nothing_new()
     assert_eq!(r.status, 409, "{}", r.body);
     assert_eq!(
         r.body["error"],
-        "The comment with that key is already on its way."
+        "The logbook entry is already on its way to the ticket. Try removing the chat again in a moment."
     );
     assert!(r.body.get("removed").is_none(), "{}", r.body);
     assert!(still_reads(&w, &alice, &cid).await, "the chat is kept");

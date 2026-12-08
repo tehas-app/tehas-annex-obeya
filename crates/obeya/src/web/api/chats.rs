@@ -484,10 +484,6 @@ fn as_comment(login: &str, c: &Chat, lines: &[Line]) -> String {
     decide::logbook::logbook(login, &said)
 }
 
-/// Industry's own sentence for a keyed comment whose press is still on
-/// its way, said to the person as industry says it.
-const KEY_ON_WAY: &str = "The comment with that key is already on its way.";
-
 /// A chat removed: whether it goes to its ticket's logbook first, and
 /// whether that entry answers the millwright's ask.
 #[derive(Deserialize)]
@@ -540,7 +536,14 @@ pub(super) async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
             // once that press lands gets its url from industry; once
             // industry no longer holds it as fresh, the retry posts the
             // entry once.
-            Ok(Comment::OnWay) => return error(StatusCode::CONFLICT, KEY_ON_WAY),
+            Ok(Comment::OnWay) => {
+                return json_reply(
+                    StatusCode::CONFLICT,
+                    &super::super::Said::why(
+                        "The logbook entry is already on its way to the ticket. Try removing the chat again in a moment.",
+                    ),
+                );
+            }
             Ok(Comment::AskWaits(w)) => {
                 let mut said = super::super::Said::why(
                     "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",
