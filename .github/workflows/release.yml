@@ -44,8 +44,90 @@ jobs:
   gate:
     uses: ./.github/workflows/check.yml
 
+  kind:
+    # Whether the tag may be released without the Kani proofs: an alpha or
+    # a beta alone, as scripts/release-version.sh tells. Any other tag
+    # needs them, and a tag it cannot read releases nothing.
+    runs-on: [self-hosted, tehas]
+    timeout-minutes: 5
+    outputs:
+      proofs: ${{ steps.kind.outputs.proofs }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: the tag's stage
+        id: kind
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          . scripts/release-version.sh
+          release_tag "$TAG" || { echo "not a release tag: $TAG" >&2; exit 1; }
+          if proofs_optional "$TAG"; then proofs=false; else proofs=true; fi
+          echo "proofs=$proofs" >>"$GITHUB_OUTPUT"
+          echo "$TAG: proofs=$proofs"
+
+  proofs:
+    # Every Kani proof of the cfg(kani) modules, at the pinned Kani, on the
+    # tag's commit, started only once the gate has passed (std4, repository
+    # conventions section 7). Skipped for an alpha or a beta; pull requests
+    # never run it.
+    needs: [gate, kind]
+    if: needs.kind.outputs.proofs == 'true'
+    runs-on: [self-hosted, tehas]
+    timeout-minutes: 90
+    env:
+      KANI_VERSION: 0.68.0
+      # The sha256 of kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz,
+      # as the release lists it. Change both together.
+      KANI_BUNDLE_SHA256: 32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3
+      # Every crate with code under cfg(kani); pack-release_test.sh checks it.
+      KANI_CRATES: obeya-core
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Kani at the pinned version
+        run: |
+          # Kept on the runner; installed again only when the pin moves.
+          if ! cargo kani --version 2>/dev/null | grep -qx "Kani Rust Verifier $KANI_VERSION (cargo plugin)"; then
+            cargo install --locked kani-verifier --version "$KANI_VERSION"
+            bundle=$RUNNER_TEMP/kani-$KANI_VERSION.tar.gz
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bundle" \
+              "https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+            echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
+            cargo kani setup --use-local-bundle "$bundle"
+          fi
+          cargo kani --version
+      - name: the proofs
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/kani-target
+        run: |
+          # Each crate is listed from its own folder, where cargo kani
+          # names that crate alone: at the workspace root it reads every
+          # crate, and one that cannot build under Kani would stop the run.
+          for crate in $KANI_CRATES; do
+            dir=$(cargo metadata --no-deps --format-version 1 |
+              jq -r --arg p "$crate" '.packages[] | select(.name == $p).manifest_path')
+            [ -n "$dir" ] || { echo "cargo metadata knows no crate $crate" >&2; exit 1; }
+            dir=$(dirname "$dir")
+            # A run that finds no proof proves nothing: it fails here.
+            (cd "$dir" && cargo kani list --format json >/dev/null)
+            found=$(jq '.totals["standard-harnesses"]' "$dir/kani-list.json")
+            rm -f "$dir/kani-list.json"
+            [ "$found" -gt 0 ] || { echo "no Kani proof found in $crate" >&2; exit 1; }
+            (cd "$dir" && cargo kani --output-format=terse)
+          done
+
   release:
-    needs: gate
+    # A final or a release candidate waits for every proof; an alpha or a
+    # beta, whose proofs job is skipped, does not. A failed gate or kind
+    # job releases nothing.
+    needs: [gate, kind, proofs]
+    if: >-
+      ${{ !cancelled() && needs.gate.result == 'success' && needs.kind.result == 'success' &&
+      (needs.proofs.result == 'success' ||
+      (needs.proofs.result == 'skipped' && needs.kind.outputs.proofs == 'false')) }}
     # The org's own runner, as the gate and industry's release run: GitHub's
     # hosted runners bill the account, and 0.6.5's release was refused there.
     runs-on: [self-hosted, tehas]

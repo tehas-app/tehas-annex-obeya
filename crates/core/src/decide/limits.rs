@@ -369,7 +369,9 @@ mod proofs {
     /// because every body the server reads is capped by a fixed size far
     /// below that (the largest, an upload, is 14 MiB) and the read never
     /// counts past its cap. The corner where the count saturates stays
-    /// proved over the whole range by upload_end_within_body_ms_and_cap.
+    /// proved: upload_end_first_rule_wins pins the end to the exact
+    /// saturating formula over the whole range, and
+    /// upload_end_within_body_ms_and_cap proves its bounds there.
     #[kani::proof]
     #[kani::unwind(3)]
     fn upload_end_more_bytes_never_sooner() {

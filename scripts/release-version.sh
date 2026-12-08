@@ -13,6 +13,14 @@
 alpha_stage='-alpha\.[0-9]+'
 release_stage='-(alpha|beta|rc)\.[0-9]+'
 
+# The stages that may be released without the Kani proofs (std4,
+# repository conventions section 7): an alpha and a beta. A release
+# candidate and a final need a run in which every proof passed.
+unproved_stage='-(alpha|beta)\.[0-9]+'
+
+# Whether the tag or version $1 may be released without the proofs.
+proofs_optional() { [[ $1 =~ $unproved_stage$ ]]; }
+
 # Whether $1 is a release version, with no v.
 release_version() { [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+($release_stage)?$ ]]; }
 
