@@ -26,14 +26,11 @@ pub struct Config {
     pub industry_version: (),
     pub factories: BTreeMap<String, Factory>,
     /// The API versions industry serves, by the API's name (issue #559).
-    /// Absent from an older industry's file. A name Obeya does not know is
-    /// kept, so industry may add an API without stopping a running Obeya;
-    /// nothing reads the versions yet.
-    #[serde(
-        default,
-        skip_serializing_if = "BTreeMap::is_empty",
-        deserialize_with = "industry_apis"
-    )]
+    /// Required: a file without it is refused with the file's other
+    /// problems, and `serve` checks the versions against what this Obeya
+    /// needs before it starts. A name Obeya does not know is kept, so
+    /// industry may add an API without stopping a running Obeya.
+    #[serde(deserialize_with = "industry_apis")]
     pub industry_apis: BTreeMap<String, ApiVersion>,
 }
 

@@ -261,15 +261,29 @@ fn a_config_with_industry_apis_starts() {
     );
 }
 
-/// An older industry does not write the key.
+/// The key is required: a file without it is refused, and the message
+/// names the file and the key. An empty map is no stand in for it.
 #[test]
-fn a_config_without_industry_apis_starts() {
+fn a_config_without_industry_apis_is_refused_and_named() {
     let dir = TestDir::new();
     let path = dir.path().join("config.json");
-    let v = good_config();
-    assert!(v.get("industry_apis").is_none());
+    let mut v = good_config();
+    v.as_object_mut().unwrap().remove("industry_apis");
     std::fs::write(&path, v.to_string()).unwrap();
-    assert!(config::load(&path).unwrap().industry_apis.is_empty());
+    let e = config::load(&path).unwrap_err();
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(e[0].starts_with(&path.display().to_string()), "{e:?}");
+    assert!(e[0].contains("missing field `industry_apis`"), "{e:?}");
+    // An empty map reads, and is written back as it came: what it lacks is
+    // the start check's to say.
+    v["industry_apis"] = json!({});
+    std::fs::write(&path, v.to_string()).unwrap();
+    let c = config::load(&path).unwrap();
+    assert!(c.industry_apis.is_empty());
+    assert_eq!(
+        serde_json::to_value(&c).unwrap()["industry_apis"],
+        json!({})
+    );
 }
 
 /// A malformed `industry_apis` is refused with the rest of the file, and the
