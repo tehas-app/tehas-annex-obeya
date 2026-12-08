@@ -43,7 +43,7 @@ use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
-use crate::common::{Script, TestDir};
+use crate::common::{APIS_HEADER, APIS_SERVED, Script, TestDir};
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/industry-samples");
 const FACTORY: &str = "acme-web";
@@ -96,11 +96,24 @@ fn the_manifest_names_industrys_commit_and_every_sample_whole() {
         assert_eq!(got, sum, "{name} was changed after it was copied");
         named.insert(name.to_owned());
     }
-    let there: BTreeSet<String> = std::fs::read_dir(DIR)
+    let mut there: BTreeSet<String> = std::fs::read_dir(DIR)
         .unwrap()
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.ends_with(".json") || n.ends_with(".sse"))
         .collect();
+    // Industry's records of the API versions, one folder for each API.
+    for api in std::fs::read_dir(Path::new(DIR).join("api-versions")).unwrap() {
+        let api = api.unwrap();
+        let name = api.file_name().into_string().unwrap();
+        for record in std::fs::read_dir(api.path()).unwrap() {
+            let record = record.unwrap().file_name().into_string().unwrap();
+            there.insert(format!("api-versions/{name}/{record}"));
+        }
+    }
+    assert!(
+        there.iter().any(|n| n.starts_with("api-versions/")),
+        "industry's API records are here"
+    );
     assert_eq!(there, named, "every sample is in the manifest, and no more");
 }
 
@@ -716,6 +729,15 @@ fn the_config_industry_writes_is_one_obeya_starts_with() {
     let c = config::load(&path).unwrap_or_else(|p| panic!("{p:?}"));
     assert_eq!(c.obeya.url, "http://obeya.tehas");
     assert!(c.factories.contains_key(FACTORY));
+    // The versions it says are the ones each answer's header says.
+    let said: Vec<String> = c
+        .industry_apis
+        .iter()
+        .map(|(api, v)| format!("{api}={v}"))
+        .collect();
+    let mut header: Vec<&str> = APIS_SERVED.split(',').collect();
+    header.sort_unstable();
+    assert_eq!(said, header);
 }
 
 /// The unit's command line, the key's file and variable and the gateway
@@ -788,9 +810,15 @@ struct Asked {
     session: bool,
     content_type: Option<String>,
     body: Vec<u8>,
+    /// The names of the industry headers it carried, `x-industry-*`.
+    industry_headers: Vec<String>,
 }
 
 type Heard = Arc<Mutex<Vec<Asked>>>;
+
+/// What the stand-in says in the API versions header of each answer from
+/// now on, or that it sends none.
+type Says = Arc<Mutex<Option<String>>>;
 
 /// What the stand-in answers: each route its sample, the same with the
 /// stream of event envelopes for the stream, or one answer to every call,
@@ -867,7 +895,23 @@ fn route(method: &Method, path: &str) -> Option<&'static str> {
     })
 }
 
+/// The stand-in's answer to `req`, with the API versions header `says`
+/// holds, as industry's door puts it on every answer.
 async fn answer(
+    req: Request<Incoming>,
+    heard: Heard,
+    plays: Plays,
+    says: Says,
+) -> Result<Response<Either<Full<Bytes>, Open>>, Infallible> {
+    let apis = says.lock().unwrap().clone();
+    let mut answer = played(req, heard, plays).await?;
+    if let Some(v) = apis {
+        answer.headers_mut().insert(APIS_HEADER, v.parse().unwrap());
+    }
+    Ok(answer)
+}
+
+async fn played(
     req: Request<Incoming>,
     heard: Heard,
     plays: Plays,
@@ -891,6 +935,12 @@ async fn answer(
         && header(KEY_HEADER_20).is_none();
     let session = req.headers().contains_key(industry::http::SESSION_HEADER);
     let content_type = header("content-type");
+    let industry_headers = req
+        .headers()
+        .keys()
+        .map(|n| n.as_str().to_owned())
+        .filter(|n| n.starts_with("x-industry-"))
+        .collect();
     let body = req
         .into_body()
         .collect()
@@ -905,6 +955,7 @@ async fn answer(
         session,
         content_type,
         body,
+        industry_headers,
     });
     let r = match plays {
         Plays::Never => std::future::pending().await,
@@ -961,8 +1012,20 @@ async fn stand_in(heard: Heard) -> String {
     serve(heard, Plays::Samples).await
 }
 
-/// A stand-in industry that plays `plays`. Its address.
+/// A stand-in industry that plays `plays`, from an industry this Obeya
+/// fits. Its address.
 async fn serve(heard: Heard, plays: Plays) -> String {
+    serve_saying(
+        heard,
+        plays,
+        Arc::new(Mutex::new(Some(APIS_SERVED.to_owned()))),
+    )
+    .await
+}
+
+/// A stand-in industry that plays `plays`, and says the API versions
+/// `says` holds at each answer. Its address.
+async fn serve_saying(heard: Heard, plays: Plays, says: Says) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -970,9 +1033,11 @@ async fn serve(heard: Heard, plays: Plays) -> String {
             let Ok((stream, _)) = listener.accept().await else {
                 return;
             };
-            let (heard, plays) = (Arc::clone(&heard), plays.clone());
+            let (heard, plays, says) = (Arc::clone(&heard), plays.clone(), Arc::clone(&says));
             tokio::spawn(async move {
-                let svc = service_fn(move |req| answer(req, Arc::clone(&heard), plays.clone()));
+                let svc = service_fn(move |req| {
+                    answer(req, Arc::clone(&heard), plays.clone(), Arc::clone(&says))
+                });
                 let _ = http1::Builder::new()
                     .serve_connection(TokioIo::new(stream), svc)
                     .await;
@@ -2317,6 +2382,7 @@ async fn a_call_reaches_the_annex_door_with_the_name_and_the_key() {
         let body = body("who.json").to_string();
         let answer = format!(
             "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+             {APIS_HEADER}: {APIS_SERVED}\r\n\
              content-length: {}\r\nconnection: close\r\n\r\n{body}",
             body.len()
         );
@@ -2677,6 +2743,102 @@ async fn each_named_method_sends_todays_bytes() {
                 assert_eq!(a.content_type, None, "{at}");
             }
         }
+    }
+    in_obeyas_record(&heard);
+}
+
+/// The lines of industry's record of `api` at the version this Obeya
+/// needs (`NEEDS`), as `refresh.sh` copied it from industry.
+fn record_at_needs(api: &str) -> BTreeSet<String> {
+    let (_, version) = industry::needs::NEEDS
+        .iter()
+        .find(|(name, _)| *name == api)
+        .unwrap_or_else(|| panic!("this Obeya needs no {api}"));
+    text(&format!("api-versions/{api}/{version}.txt"))
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A route as industry's record writes it: no query, the factory as
+/// `<factory>` and a ticket's number as `<n>`.
+fn as_recorded(path: &str) -> String {
+    let path = path.split('?').next().unwrap_or("");
+    let mut out = Vec::new();
+    let mut after_f = false;
+    for part in path.split('/') {
+        out.push(if after_f {
+            "<factory>"
+        } else if !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()) {
+            "<n>"
+        } else {
+            part
+        });
+        after_f = part == "f";
+    }
+    out.join("/")
+}
+
+/// Each route the calls in `heard` asked, and each industry header they
+/// carried, beside the one each answer says the served versions in, is in
+/// industry's record of its obeya API at the version this Obeya needs. A
+/// call to a route or a header that industry added in a later minor turns
+/// this red until `NEEDS` moves with it.
+fn in_obeyas_record(heard: &[Asked]) {
+    let record = record_at_needs("obeya");
+    let mut asked: BTreeSet<String> = heard
+        .iter()
+        .map(|a| format!("route {} {}", a.method, as_recorded(&a.path)))
+        .collect();
+    asked.extend(
+        heard
+            .iter()
+            .flat_map(|a| a.industry_headers.iter())
+            .chain([&APIS_HEADER.to_owned()])
+            .map(|h| format!("header {h}")),
+    );
+    let missing: Vec<&String> = asked.iter().filter(|l| !record.contains(*l)).collect();
+    assert!(missing.is_empty(), "not in industry's record: {missing:?}");
+    assert!(asked.len() >= 20, "every method was asked: {asked:?}");
+}
+
+/// The records `refresh.sh` copied are industry's own: one for each API
+/// this Obeya needs at the version it needs it, the headers Obeya names in
+/// the obeya record, and the gateway's route and key header in the gateway
+/// record. The config industry writes says a version of each needed API
+/// that fits, and each version it says has its record here.
+#[test]
+fn obeyas_needs_are_in_industrys_records() {
+    let obeya = record_at_needs("obeya");
+    for header in [
+        NAME_HEADER,
+        KEY_HEADER,
+        industry::http::SESSION_HEADER,
+        APIS_HEADER,
+    ] {
+        assert!(obeya.contains(&format!("header {header}")), "{header}");
+    }
+    let gateway = record_at_needs("gateway");
+    for line in [
+        "gateway-route ANY /<pool>/v1/<path>",
+        "gateway-header authorization",
+    ] {
+        assert!(gateway.contains(line), "{line}");
+    }
+    let c = json_of("config.json");
+    let served: BTreeMap<String, obeya_core::decide::apis::ApiVersion> = c["industry_apis"]
+        .as_object()
+        .expect("industry writes industry_apis")
+        .iter()
+        .map(|(api, v)| (api.clone(), v.as_str().unwrap().parse().unwrap()))
+        .collect();
+    assert_eq!(
+        obeya_core::decide::apis::fits(&served, industry::needs::NEEDS),
+        Ok(())
+    );
+    for (api, version) in &served {
+        let record = Path::new(DIR).join(format!("api-versions/{api}/{version}.txt"));
+        assert!(record.is_file(), "{}", record.display());
     }
 }
 
@@ -3182,9 +3344,10 @@ async fn an_answer_that_may_be_recorded_says_so() {
             use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
             let mut buf = [0u8; 4096];
             let _ = stream.read(&mut buf).await;
-            let _ = stream
-                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{\"n\"")
-                .await;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\n{APIS_HEADER}: {APIS_SERVED}\r\ncontent-length: 100\r\n\r\n{{\"n\""
+            );
+            let _ = stream.write_all(head.as_bytes()).await;
             drop(stream);
         }
     });
@@ -3398,4 +3561,157 @@ fn everyones_presses_are_read_from_the_tickets_chat() {
         ]
     );
     assert!(doc_of(&json!({})).presses().is_empty());
+}
+
+// ------------------------------------- the API versions industry serves
+
+/// A value of the API versions header that does not fit this Obeya:
+/// industry serves its obeya API at a major below the one Obeya needs.
+const MISFIT: &str = "obeya=1.0,view-list=2.0,a2ui=2.0,gateway=2.0";
+/// The line Obeya writes the first time it hears [`MISFIT`].
+const MISFIT_LINE: &str = "tehas-obeya: the served API versions are \
+    \"obeya=1.0,view-list=2.0,a2ui=2.0,gateway=2.0\"; this Obeya needs \
+    gateway=2.0,obeya=2.0: industry serves obeya 1.0, this Obeya needs obeya 2.0";
+const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
+
+/// Obeya as a person meets it, on a stand-in industry that says the API
+/// versions `says` holds, signed in while it fits: the app and the
+/// person's cookie.
+async fn signed_in_saying(says: &Says, dir: &TestDir) -> (Arc<App>, String) {
+    let base = serve_saying(Arc::default(), Plays::Samples, Arc::clone(says)).await;
+    let stores: Arc<dyn Store> =
+        Arc::new(SqliteStore::open(&dir.path().join("state"), obeya::clock::now_ms).unwrap());
+    let app = Arc::new(App::new(
+        site(),
+        Arc::new(HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap()),
+        |i| Arc::new(Keeper::new(i)),
+        Arc::new(Script::default()),
+        Arc::new(LocalMemory::new(stores.clone())),
+        stores,
+        Some(Secret::new(KEY)),
+    ));
+    let (status, b, h) = call(
+        &app,
+        Method::POST,
+        "/api/session",
+        Some(json!({"code": "abc", "verifier": "v".repeat(43)})),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{b}");
+    let cookie = h["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    (app, cookie)
+}
+
+/// Industry upgraded under a running Obeya to versions that do not fit:
+/// each read of the factory is Obeya's plain "not available", 502 with its
+/// DOWN sentence, never a guess at the room. Versions that fit again read
+/// again. The line it writes is counted by the test below, which runs this
+/// one again with its output left uncaptured.
+#[tokio::test]
+async fn a_misfit_api_header_is_502_down_on_each_answer() {
+    let says: Says = Arc::new(Mutex::new(Some(APIS_SERVED.to_owned())));
+    let dir = TestDir::new();
+    let (app, cookie) = signed_in_saying(&says, &dir).await;
+    let c = Some(cookie.as_str());
+    let tickets = format!("/api/f/{FACTORY}/tickets");
+    *says.lock().unwrap() = Some(MISFIT.to_owned());
+    for answer in ["first", "second"] {
+        let (status, b, _) = call(&app, Method::GET, &tickets, None, c).await;
+        assert_eq!((status, b["error"].as_str()), (502, Some(DOWN)), "{answer}");
+    }
+    *says.lock().unwrap() = Some(APIS_SERVED.to_owned());
+    let (status, b, _) = call(&app, Method::GET, &tickets, None, c).await;
+    assert_eq!(status, 200, "{b}");
+}
+
+/// The misfit above writes one line over its two answers, and the line
+/// names what industry serves, what this Obeya needs and the misfit. The
+/// test runs in this test program again, with its output uncaptured.
+#[test]
+fn a_misfit_api_header_is_logged_once_over_two_answers() {
+    let name = "industry_samples::a_misfit_api_header_is_502_down_on_each_answer";
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--nocapture", "--test-threads=1"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}\n{err}");
+    assert!(said.contains("1 passed"), "{said}");
+    let lines: Vec<&str> = err
+        .lines()
+        .filter(|l| l.starts_with("tehas-obeya: the served API versions are"))
+        .collect();
+    assert_eq!(lines, [MISFIT_LINE], "{err}");
+}
+
+/// An answer with no API versions header is no older industry let
+/// through: industry sends the header on every answer, so its absence is
+/// a misfit. Each named method is unreadable, and the stream is out of
+/// reach; once the header comes and fits, they read.
+#[tokio::test]
+async fn an_answer_without_the_api_header_is_a_misfit() {
+    let says: Says = Arc::new(Mutex::new(None));
+    let base = serve_saying(Arc::default(), Plays::Samples, Arc::clone(&says)).await;
+    let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
+    assert_eq!(i.me(ON.session).await.map(drop), Err(Fail::Unreadable));
+    assert_eq!(i.tickets(ON).await.map(drop), Err(Fail::Unreadable));
+    assert_eq!(i.hints(ON).await.map(drop), Err(Down::Unreachable));
+    *says.lock().unwrap() = Some(APIS_SERVED.to_owned());
+    assert_eq!(
+        i.me(ON.session).await.map(|m| m.login),
+        Ok("jules".to_owned())
+    );
+    assert!(i.hints(ON).await.is_ok());
+}
+
+/// A refusal says the API versions too, and one that does not fit is a
+/// misfit before it is a refusal: a 401 on a misfit is unreadable, not a
+/// lost sign-in. So is a value that does not read, or one said twice.
+#[tokio::test]
+async fn a_misfit_comes_before_the_status_and_a_value_must_read() {
+    for value in [
+        MISFIT,
+        "",
+        "obeya=2.0, gateway=2.0",
+        "obeya=2.0,gateway=2.0,obeya=2.0",
+    ] {
+        let says: Says = Arc::new(Mutex::new(Some(value.to_owned())));
+        let plays = Plays::One {
+            status: 401,
+            body: Bytes::from(r#"{"error":"The session is over."}"#),
+            sse: false,
+        };
+        let base = serve_saying(Arc::default(), plays, says).await;
+        let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
+        assert_eq!(
+            i.tickets(ON).await.map(drop),
+            Err(Fail::Unreadable),
+            "{value:?}"
+        );
+    }
+    // The same 401 from an industry that fits still says to sign in.
+    let (i, _) = answering(401, br#"{"error":"The session is over."}"#, false).await;
+    assert_eq!(i.tickets(ON).await.map(drop), Err(Fail::Down(Down::SignIn)));
+}
+
+/// The stream opened by an industry whose versions do not fit is out of
+/// reach, and is not read: the keeper asks again on its own policy, and
+/// no hint of it reaches a page.
+#[tokio::test]
+async fn a_stream_opened_with_a_misfit_is_out_of_reach() {
+    let says: Says = Arc::new(Mutex::new(Some(MISFIT.to_owned())));
+    let base = serve_saying(Arc::default(), Plays::Samples, Arc::clone(&says)).await;
+    let i = HttpIndustry::new(&base, LANDING, Secret::new(KEY)).unwrap();
+    assert_eq!(i.hints(ON).await.map(drop), Err(Down::Unreachable));
+    *says.lock().unwrap() = Some(APIS_SERVED.to_owned());
+    let mut rx = i.hints(ON).await.expect("the stream opens once it fits");
+    assert!(rx.recv().await.is_some(), "its hints come");
 }

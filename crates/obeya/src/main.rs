@@ -22,8 +22,9 @@ use obeya::web::App;
 use obeya_adapters::gateway::Gateway;
 use obeya_adapters::industry::http::HttpIndustry;
 use obeya_adapters::industry::link::Keeper;
-use obeya_adapters::industry::needs::Declaration;
+use obeya_adapters::industry::needs::{Declaration, NEEDS};
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
+use obeya_core::decide::apis::{ApiVersion, fits};
 use obeya_port::Secret;
 use obeya_port::memory::Memory;
 use obeya_port::model::Model;
@@ -192,9 +193,16 @@ struct Ready {
     obeya_key: String,
 }
 
+/// What is wrong with the settings and the secrets, every problem at
+/// once: the config's, each API version industry serves that does not fit
+/// what this Obeya needs (`NEEDS`), and each secret's.
 fn ready(config: &std::path::Path, secrets: &std::path::Path) -> Result<Ready, Vec<String>> {
     let mut problems = Vec::new();
+    let at = config.display().to_string();
     let config = config::load(config).map_err(|p| problems.extend(p)).ok();
+    if let Some(c) = &config {
+        problems.extend(misfits(&at, &c.industry_apis, NEEDS));
+    }
     let gateway_key = obeya::secrets::group_secret(&secrets.join(GATEWAY_KEY_FILE))
         .map_err(|e| problems.push(e))
         .unwrap_or_default();
@@ -209,6 +217,21 @@ fn ready(config: &std::path::Path, secrets: &std::path::Path) -> Result<Ready, V
         }),
         _ => Err(problems),
     }
+}
+
+/// Each API that `needs` names and industry does not serve as it needs it,
+/// by `served`, the config's `industry_apis`, said with the config's path.
+fn misfits(
+    at: &str,
+    served: &BTreeMap<String, ApiVersion>,
+    needs: &[(&str, ApiVersion)],
+) -> Vec<String> {
+    fits(served, needs)
+        .err()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| format!("{at}: industry_apis: {m}"))
+        .collect()
 }
 
 /// The stores, brought to this Obeya's schema, with any turn a restart cut
@@ -534,7 +557,53 @@ async fn serve_until_stopped(serve: Serve) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{FIXTURE_LISTEN, Serve, Verb, parse};
+    use super::{ApiVersion, FIXTURE_LISTEN, Serve, Verb, misfits, parse};
+
+    /// Each start case of a version industry serves, against needs with a
+    /// minor above 0, which `NEEDS` does not have yet: a lower minor, another
+    /// major above or below and an absent API are each one problem, said
+    /// with the path; a higher minor and an equal one fit.
+    #[test]
+    fn each_misfit_is_one_problem_with_the_path() {
+        let needs = [
+            ("gateway", ApiVersion::new(2, 0)),
+            ("obeya", ApiVersion::new(2, 1)),
+        ];
+        let served = |obeya: Option<ApiVersion>| {
+            let mut m: std::collections::BTreeMap<String, ApiVersion> =
+                [("gateway".to_owned(), ApiVersion::new(2, 0))].into();
+            if let Some(v) = obeya {
+                m.insert("obeya".to_owned(), v);
+            }
+            m
+        };
+        for fit in [ApiVersion::new(2, 1), ApiVersion::new(2, 7)] {
+            assert_eq!(
+                misfits("c", &served(Some(fit)), &needs),
+                Vec::<String>::new()
+            );
+        }
+        for (got, want) in [
+            (
+                Some(ApiVersion::new(2, 0)),
+                "c: industry_apis: industry serves obeya 2.0, this Obeya needs obeya 2.1",
+            ),
+            (
+                Some(ApiVersion::new(3, 1)),
+                "c: industry_apis: industry serves obeya 3.1, this Obeya needs obeya 2.1",
+            ),
+            (
+                Some(ApiVersion::new(1, 9)),
+                "c: industry_apis: industry serves obeya 1.9, this Obeya needs obeya 2.1",
+            ),
+            (
+                None,
+                "c: industry_apis: industry does not serve obeya, this Obeya needs obeya 2.1",
+            ),
+        ] {
+            assert_eq!(misfits("c", &served(got), &needs), [want], "{got:?}");
+        }
+    }
 
     /// `serve --fixture` without `--listen` listens at the stated default,
     /// and the default is the loopback.

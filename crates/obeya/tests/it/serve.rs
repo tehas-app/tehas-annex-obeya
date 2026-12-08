@@ -277,6 +277,124 @@ fn the_20_key_variable_alone_is_no_key() {
     assert!(!dir.path().join("s").exists());
 }
 
+/// `serve` as industry starts it on the good config with `industry_apis`
+/// set to `apis`, or left out when none, and good secrets: its exit code,
+/// its lines, and whether it made its state.
+fn started_with_apis(apis: Option<serde_json::Value>) -> (Option<i32>, Vec<String>, bool) {
+    let dir = TestDir::new();
+    let cfg = dir.path().join("config.json");
+    let mut v = good_config();
+    match apis {
+        Some(a) => v["industry_apis"] = a,
+        None => {
+            v.as_object_mut().unwrap().remove("industry_apis");
+        }
+    }
+    std::fs::write(&cfg, v.to_string()).unwrap();
+    let key = dir.path().join("INDUSTRY_GATEWAY_KEY_MILLWRIGHT");
+    std::fs::write(&key, "gateway-secret-value").unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let state = dir.path().join("s");
+    // Bounded: an Obeya that let the versions pass would serve, not stop.
+    let child = Command::new(BIN)
+        .args(["serve", "--config"])
+        .arg(&cfg)
+        .arg("--state")
+        .arg(&state)
+        .arg("--secrets")
+        .arg(dir.path())
+        .env("INDUSTRY_ANNEX_OBEYA_KEY", KEY)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (status, err) = ended(child);
+    let at = format!("{}: ", cfg.display());
+    let lines = err.lines().map(|l| l.replace(&at, "CONFIG: ")).collect();
+    (status.code(), lines, state.exists())
+}
+
+/// Each start case of the API versions industry serves stops `serve` with
+/// 78 before it opens a store or serves a page, and names each problem:
+/// no `industry_apis`, one that is malformed, a needed API absent, at
+/// another major above or below, or at a minor below the need. Two
+/// misfits are both named. A minor below a need of minor 0 cannot be
+/// written, so that case runs for each need above minor 0; while every
+/// need is at minor 0, main.rs's unit test holds it with needs of its own.
+#[test]
+fn each_api_version_problem_at_start_is_named_and_is_78() {
+    use obeya_adapters::industry::needs::NEEDS;
+    use serde_json::json;
+    let all = |obeya: &str, gateway: &str| json!({"obeya": obeya, "view-list": "2.0", "a2ui": "2.0", "gateway": gateway});
+    let mut cases: Vec<(Option<serde_json::Value>, Vec<String>)> = vec![
+        (
+            None,
+            vec!["missing field `industry_apis` at line 1 column".to_owned()],
+        ),
+        (
+            Some(json!("obeya=2.0,gateway=2.0")),
+            vec!["industry_apis is not a map of API names to versions".to_owned()],
+        ),
+        (
+            Some(json!({"obeya": "2", "gateway": "2.0"})),
+            vec![r#"industry_apis: a version is not major.minor: "obeya" is "2""#.to_owned()],
+        ),
+        (
+            Some(json!({"gateway": "2.0", "view-list": "2.0"})),
+            vec![
+                "CONFIG: industry_apis: industry does not serve obeya, this Obeya needs obeya 2.0"
+                    .to_owned(),
+            ],
+        ),
+        (
+            Some(all("3.0", "2.0")),
+            vec![
+                "CONFIG: industry_apis: industry serves obeya 3.0, this Obeya needs obeya 2.0"
+                    .to_owned(),
+            ],
+        ),
+        (
+            Some(all("1.9", "2.0")),
+            vec![
+                "CONFIG: industry_apis: industry serves obeya 1.9, this Obeya needs obeya 2.0"
+                    .to_owned(),
+            ],
+        ),
+        (
+            Some(json!({"gateway": "3.0"})),
+            vec![
+                "CONFIG: industry_apis: industry serves gateway 3.0, this Obeya needs gateway 2.0"
+                    .to_owned(),
+                "CONFIG: industry_apis: industry does not serve obeya, this Obeya needs obeya 2.0"
+                    .to_owned(),
+            ],
+        ),
+    ];
+    for &(api, need) in NEEDS.iter().filter(|(_, v)| v.minor > 0) {
+        let mut apis = all("2.0", "2.0");
+        apis[api] = json!(format!("{}.{}", need.major, need.minor - 1));
+        cases.push((
+            Some(apis),
+            vec![format!(
+                "CONFIG: industry_apis: industry serves {api} {}.{}, this Obeya needs {api} {need}",
+                need.major,
+                need.minor - 1
+            )],
+        ));
+    }
+    for (apis, want) in cases {
+        let case = format!("{apis:?}");
+        let (code, lines, made) = started_with_apis(apis);
+        assert_eq!(code, Some(78), "{case}: {lines:?}");
+        assert_eq!(lines.len(), want.len(), "{case}: {lines:?}");
+        for (line, want) in lines.iter().zip(&want) {
+            assert!(line.starts_with("tehas-obeya: "), "{case}: {line}");
+            assert!(line.contains(want.as_str()), "{case}: {line} lacks {want}");
+        }
+        assert!(!made, "{case}: nothing is made before the versions fit");
+    }
+}
+
 /// The scrub removes the Obeya key from a child's environment, even one set
 /// on the command, and leaves what is not a key. (The inherited
 /// `INDUSTRY_*KEY*` variables go too; the tests do not set the process's.)
@@ -293,7 +411,7 @@ fn the_scrub_leaves_no_key_of_industrys() {
 
 /// The program's end, or a panic if it is still serving after a while: the
 /// cases below stop before they serve a page.
-fn ended(mut child: Child) -> (ExitStatus, String) {
+pub(crate) fn ended(mut child: Child) -> (ExitStatus, String) {
     let started = Instant::now();
     let status = loop {
         if let Some(s) = child.try_wait().unwrap() {

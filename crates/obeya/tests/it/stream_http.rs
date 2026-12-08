@@ -16,7 +16,7 @@ use tokio::runtime::Builder;
 use tokio::sync::watch;
 use tokio::time::advance;
 
-use crate::common::{FakeIndustry, KEY, World};
+use crate::common::{APIS_HEADER, APIS_SERVED, FakeIndustry, KEY, World};
 use crate::stream_asker::{A, limited, limited_on, me, page, secs, sign_in, sign_ins};
 use crate::web::{Live, said_in};
 
@@ -42,6 +42,13 @@ async fn asked(listener: &TcpListener) -> TcpStream {
         head.push(conn.read_u8().await.unwrap());
     }
     conn
+}
+
+/// An answer's head of `status`, with `rest` after its first line, from an
+/// industry this Obeya fits: it says the API versions it serves, as
+/// industry's door does on every answer.
+fn head(status: &str, rest: &str) -> String {
+    format!("HTTP/1.1 {status}\r\n{APIS_HEADER}: {APIS_SERVED}\r\n{rest}")
 }
 
 /// Keeps the paused clock where the test puts it, so that a wait for a
@@ -75,7 +82,7 @@ async fn pass(n: u64) {
 async fn stall(conn: &mut TcpStream, status: &str, polls: &mut watch::Receiver<usize>) {
     settle().await;
     polls.borrow_and_update();
-    let head = format!("HTTP/1.1 {status}\r\ncontent-length: 10\r\n\r\n");
+    let head = head(status, "content-length: 10\r\n\r\n");
     conn.write_all(head.as_bytes()).await.unwrap();
     polls.changed().await.unwrap();
     settle().await;
@@ -127,7 +134,7 @@ fn a_refusal_whose_body_drips_has_one_minute_in_all() {
         let mut conn = asked(&listener).await;
         settle().await;
         polls.borrow_and_update();
-        let head = "HTTP/1.1 401 Unauthorized\r\ncontent-length: 100\r\n\r\n";
+        let head = head("401 Unauthorized", "content-length: 100\r\n\r\n");
         conn.write_all(head.as_bytes()).await.unwrap();
         polls.changed().await.unwrap();
         settle().await;
@@ -156,7 +163,7 @@ fn a_401_whose_body_is_cut_short_still_says_to_sign_in() {
         let (listener, http) = served().await;
         let ask = tokio::spawn(async move { http.hints(ON).await.map(|_| ()) });
         let mut conn = asked(&listener).await;
-        let head = "HTTP/1.1 401 Unauthorized\r\ncontent-length: 10\r\n\r\nabc";
+        let head = head("401 Unauthorized", "content-length: 10\r\n\r\nabc");
         conn.write_all(head.as_bytes()).await.unwrap();
         drop(conn);
         let answer = tokio::time::timeout(secs(5), ask).await;
@@ -255,9 +262,11 @@ async fn let_go() -> TcpStream {
     let (listener, http) = served().await;
     let ask = tokio::spawn(async move { http.hints(ON).await });
     let mut conn = asked(&listener).await;
-    conn.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n: keep\n\n")
-        .await
-        .unwrap();
+    let opened = head(
+        "200 OK",
+        "content-type: text/event-stream\r\n\r\n: keep\n\n",
+    );
+    conn.write_all(opened.as_bytes()).await.unwrap();
     drop(ask.await.unwrap().expect("the stream opens"));
     conn
 }
