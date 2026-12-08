@@ -11,7 +11,7 @@ pub struct Move {
     pub urgent: bool,
 }
 
-/// R3 `POST /obeya/f/<f>/releases/apply`.
+/// R3 `POST /annex/obeya/f/<f>/releases/apply`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Applied {
     pub ok: bool,
@@ -19,7 +19,7 @@ pub struct Applied {
     pub moved: u64,
 }
 
-/// R4 `POST /obeya/f/<f>/releases/move`.
+/// R4 `POST /annex/obeya/f/<f>/releases/move`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Placed {
     pub ok: bool,

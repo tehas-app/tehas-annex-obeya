@@ -20,4 +20,4 @@ pub struct SentReported {
 }
 
 /// The one repository a debug output is filed in, as industry names it.
-pub const REPORT_REPO: &str = "tehas-app/tehas-obeya";
+pub const REPORT_REPO: &str = "tehas-app/tehas-annex-obeya";

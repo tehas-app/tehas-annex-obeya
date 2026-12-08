@@ -137,7 +137,7 @@ impl Offers {
     }
 }
 
-/// R5 `POST /obeya/f/<f>/releases/prepare` and R6 `.../releases/release`.
+/// R5 `POST /annex/obeya/f/<f>/releases/prepare` and R6 `.../releases/release`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ReleasePressed {
     pub ok: bool,

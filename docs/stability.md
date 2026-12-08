@@ -142,6 +142,13 @@ does not call: `/activity` (1158), `/queue` GET and POST (1160, 1175),
 gateway's 429 and the sign-in hand-off, closed with IND-B76 at rc.1
 (items 1 and 10).
 
+This table is industry 2.0 at rc.1. Industry 2.1 serves the same routes
+under its annex door, `/annex/obeya/`, and nowhere else, with the key in
+`x-industry-annex-key` beside `x-industry-annex: obeya`, and the key's
+variable is `INDUSTRY_ANNEX_OBEYA_KEY` (tehas-industry #2263). Obeya moved
+to them in one change: it no longer sends or answers 2.0's prefix,
+header or variable, so this Obeya talks to industry 2.1 and not to 2.0.
+
 ## 5. SPEC part 4's grants against Obeya's plugin-answer rules
 
 Stable. Part 4 makes `phase:<id>`, with a policy of `pass` or `hold`,

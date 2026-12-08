@@ -170,6 +170,42 @@ fn the_secrets_keep_industrys_names() {
     assert_eq!(obeya::secrets::KEY_MIN, 32);
 }
 
+/// Industry 2.0's variable for the key is read nowhere: set alone, with a
+/// key that would do, Obeya stops on the annex key's variable, and the
+/// sentence names it and not 2.0's.
+#[test]
+fn the_20_key_variable_alone_is_no_key() {
+    let dir = TestDir::new();
+    let cfg = dir.path().join("config.json");
+    std::fs::write(&cfg, good_config().to_string()).unwrap();
+    let key = dir.path().join("INDUSTRY_GATEWAY_KEY_MILLWRIGHT");
+    std::fs::write(&key, "gateway-secret-value").unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    // Bounded: an Obeya that took 2.0's variable would serve, not stop.
+    let child = Command::new(BIN)
+        .args(["serve", "--config"])
+        .arg(&cfg)
+        .arg("--state")
+        .arg(dir.path().join("s"))
+        .arg("--secrets")
+        .arg(dir.path())
+        .env_remove("INDUSTRY_ANNEX_OBEYA_KEY")
+        .env("INDUSTRY_OBEYA_KEY", KEY)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (status, err) = ended(child);
+    assert_eq!(status.code(), Some(78), "{err}");
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(
+        lines,
+        ["tehas-obeya: INDUSTRY_ANNEX_OBEYA_KEY is not set"],
+        "{err}"
+    );
+    assert!(!dir.path().join("s").exists());
+}
+
 /// The scrub removes the Obeya key from a child's environment, even one set
 /// on the command, and leaves what is not a key. (The inherited
 /// `INDUSTRY_*KEY*` variables go too; the tests do not set the process's.)

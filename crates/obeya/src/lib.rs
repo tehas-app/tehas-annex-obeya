@@ -3,8 +3,8 @@
 //! A person signs in through industry, asks how the work stands, talks it
 //! through with a helper and makes the presses that move the work. Obeya
 //! never touches a factory or the tracker: every read and write of a ticket
-//! goes to industry's `/obeya/*` routes as the person, and every model call
-//! goes through industry's gateway. What a person says stays in their own
+//! goes to industry's `/annex/obeya/*` routes as the person, and every model
+//! call goes through industry's gateway. What a person says stays in their own
 //! store, one database per login.
 
 // A handler's refusal is the HTTP answer itself, made once and sent as it
