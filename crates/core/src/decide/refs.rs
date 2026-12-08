@@ -82,9 +82,11 @@ pub fn exact_only(words: &str) -> bool {
     (!w.is_empty() && w.bytes().all(|b| b.is_ascii_digit())) || is_chat_id(w)
 }
 
-/// A factory's address as the bridge fragment's menu link carries it,
-/// industry's contract. Obeya answers Not found there since the 2.0 alpha
-/// page rip-out; the address is written here alone.
+/// A factory's base address, the form industry's bridge fragment menu link
+/// carries, industry's contract. Obeya answers Not found there since the
+/// 2.0 alpha page rip-out and the fragment's menu has been empty since
+/// 2.0.0-rc.2; the address is kept for the menu item that returns in 2.1,
+/// and is written here alone.
 pub fn page_base(factory: &str) -> String {
     format!("/f/{factory}/")
 }

@@ -685,9 +685,25 @@ async fn each_envelope_reaches_the_page_byte_for_byte() {
     assert_eq!(got, want);
 }
 
+/// Obeya's fragment is industry's sample whole, field for field and byte
+/// for byte, but for the menu: Obeya's menu has been empty since
+/// 2.0.0-rc.2, while industry's own sample still shows the one Obeya item
+/// until tehas-app/tehas-industry#2528. Industry's reader takes an empty
+/// menu as no entry: `find_map` in `crates/workshop/src/fragment.rs` at
+/// tehas-industry v2.1 looks for the item of the exact id, label and url,
+/// and an absent item simply leaves the dashboard without an Obeya line.
 #[test]
 fn obeyas_fragment_is_the_one_industry_takes_whole() {
     let want = json_of("fragment.json");
+    // The sample still carries the item: id, label and the address the
+    // pages left behind. Obeya sends no menu item to answer it.
+    assert_eq!(want["menu"].as_array().unwrap().len(), 1);
+    assert_eq!(want["menu"][0]["id"], "obeya");
+    assert_eq!(want["menu"][0]["label"], "Obeya");
+    assert_eq!(want["menu"][0]["url"], "http://obeya.tehas/f/acme-web/");
+    assert_eq!(want["menu"][0]["open"], "page");
+    let mut want_no_item = want.clone();
+    want_no_item["menu"] = json!([]);
     let places = crate::common::places_in(&body("releases.json"));
     let (mut list, _) = crate::common::tickets_in(&body("tickets.json"), &places).unwrap();
     // The fragment's two notes: a question on 418, a stop on 431.
@@ -704,16 +720,12 @@ fn obeyas_fragment_is_the_one_industry_takes_whole() {
     stop.is_epic = false;
     list.extend([q, stop]);
     // 2026-11-18T12:00:00Z.
-    let got = bridge::fragment(
-        FACTORY,
-        "http://obeya.tehas",
-        1_795_003_200_000,
-        Some(&list),
-    );
-    assert_eq!(serde_json::to_value(&got).unwrap(), want);
+    let got = bridge::fragment(FACTORY, 1_795_003_200_000, Some(&list));
+    assert_eq!(serde_json::to_value(&got).unwrap(), want_no_item);
     // As bytes too: a `Value` compares its keys in any order, and the
-    // sample is read in its own order.
-    let bytes = serde_json::to_string(&want).unwrap();
+    // sample is read in its own order. Everything but the item's list is
+    // whole: the notes, the factory, the time, the field order.
+    let bytes = serde_json::to_string(&want_no_item).unwrap();
     assert!(
         bytes.starts_with(r#"{"fragment":1,"factory":"acme-web","time":"#),
         "the sample is read in its order: {bytes}"

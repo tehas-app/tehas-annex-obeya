@@ -1036,12 +1036,7 @@ impl App {
             .get(factory)
             .filter(|c| bridge::notes_fresh(now - c.at, watched))
             .map(|c| c.list.as_slice());
-        ok(&bridge::fragment(
-            factory,
-            &self.config.obeya.url,
-            self.now(),
-            tickets,
-        ))
+        ok(&bridge::fragment(factory, self.now(), tickets))
     }
 
     /// The fixture's world reset as `asked`, what it changed forgotten,
