@@ -158,7 +158,9 @@ impl HttpIndustry {
                 .map(|(api, v)| format!("{api}={v}"))
                 .collect::<Vec<_>>()
                 .join(",");
-            eprintln!("tehas-obeya: industry serves {said}; this Obeya needs {needs}: {why}");
+            eprintln!(
+                "tehas-obeya: the served API versions are {said}; this Obeya needs {needs}: {why}"
+            );
         }
         *served = Served {
             heard: Some(value),

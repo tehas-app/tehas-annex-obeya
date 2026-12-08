@@ -753,17 +753,11 @@ fn logs_carry_no_message_text_login_or_session() {
         "industry", "cookie", "id", "key", "secret", "token", "draft", "title", "doc", "words",
         "query", "q", "raw", "headers",
     ];
-    // The one line that says the word as text, not as a name: the API
-    // versions industry serves, which hold nothing of a person's
-    // (crates/adapters/src/industry/http.rs). Only its fixed opening is
-    // let through; any name in the rest of it is still read.
-    let versions_line = "\"tehas-obeya: industry serves {said};";
     let mut seen = 0;
     for (path, text) in &files {
         for call in log_calls(text) {
             seen += 1;
             assert!(!call.starts_with("dbg!"), "{path}: {call}");
-            let call = call.replacen(versions_line, "\"{said};", 1);
             for word in call.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
                 assert!(
                     !forbidden.contains(&word),

@@ -3569,7 +3569,7 @@ fn everyones_presses_are_read_from_the_tickets_chat() {
 /// industry serves its obeya API at a major below the one Obeya needs.
 const MISFIT: &str = "obeya=1.0,view-list=2.0,a2ui=2.0,gateway=2.0";
 /// The line Obeya writes the first time it hears [`MISFIT`].
-const MISFIT_LINE: &str = "tehas-obeya: industry serves \
+const MISFIT_LINE: &str = "tehas-obeya: the served API versions are \
     \"obeya=1.0,view-list=2.0,a2ui=2.0,gateway=2.0\"; this Obeya needs \
     gateway=2.0,obeya=2.0: industry serves obeya 1.0, this Obeya needs obeya 2.0";
 const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
@@ -3647,7 +3647,7 @@ fn a_misfit_api_header_is_logged_once_over_two_answers() {
     assert!(said.contains("1 passed"), "{said}");
     let lines: Vec<&str> = err
         .lines()
-        .filter(|l| l.starts_with("tehas-obeya: industry serves"))
+        .filter(|l| l.starts_with("tehas-obeya: the served API versions are"))
         .collect();
     assert_eq!(lines, [MISFIT_LINE], "{err}");
 }
