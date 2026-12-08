@@ -20,8 +20,8 @@ annex on the factory and industry core; the program keeps the name
 
 ## Hard rules
 
-1. **The prototype is the oracle.** `prototype/index.html` is the reference
-   for how Obeya behaves and looks. `prototype/oracle/scenarios.js` holds its
+1. **The prototype is the oracle.** `plugin/room/prototype/index.html` is the reference
+   for how Obeya behaves and looks. `plugin/room/prototype/oracle/scenarios.js` holds its
    behaviour as named scenarios with checks. The built Obeya served pages of
    its own until the 2.0 alpha line ripped them out: the shell that shows
    the work is industry's, and the program underneath keeps answering the
@@ -92,7 +92,7 @@ person moves to another chat.
 The owner's method for changing the interface, in three steps:
 
 1. **Bring the prototype up to the code first, if it is behind.** Where the
-   built Obeya has moved on, make `prototype/index.html` show it as built,
+   built Obeya has moved on, make `plugin/room/prototype/index.html` show it as built,
    so the design starts from what people see.
 2. **Design in the prototype, fast.** Make the interface change there and
    show it to the owner over the LAN, round after round. Do not stop for
@@ -154,10 +154,10 @@ branch, and every one from `v2` on, against the questions in
 
 ## Running things
 
-- The prototype: open `prototype/index.html`, or serve it. Dev servers bind
+- The prototype: open `plugin/room/prototype/index.html`, or serve it. Dev servers bind
   to `0.0.0.0`, so the owner can open them over the LAN:
-  `python3 -m http.server 8765 --bind 0.0.0.0 --directory prototype`.
-- The oracle on the prototype: `cd prototype/oracle && npm install && npm
+  `python3 -m http.server 8765 --bind 0.0.0.0 --directory plugin/room/prototype`.
+- The oracle on the prototype: `cd plugin/room/prototype/oracle && npm install && npm
   test`. One scenario waits about 40 seconds for the sample news; the
   whole run takes about two minutes.
 - The sample world: `cargo run -- serve --fixture --state DIR [--listen

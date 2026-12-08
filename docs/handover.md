@@ -225,7 +225,7 @@ Worktree `/mnt/bulk/work/wt/obeya-proto`, tip `b5657ba`.
   #435 and #440 a preview. The news scenario checks both lines, its name
   now "the news: comments wait for the work, and a ticket ready to merge
   says to try it".
-- Tests: `npm test` in `prototype/oracle`, 15 of 15 scenarios.
+- Tests: `npm test` in `plugin/room/prototype/oracle`, 15 of 15 scenarios.
 
 ### 11. tehas-obeya: `program`
 
@@ -308,7 +308,7 @@ In the fixture, before any deploy:
    Remove that chat with "Add to logbook": it asks whether to post it as
    the answer.
 6. Remove a chat and search for a word from it: nothing comes back.
-7. Compare each view with `prototype/index.html` by eye, at 390 px wide
+7. Compare each view with `plugin/room/prototype/index.html` by eye, at 390 px wide
    and on a wide screen.
 
 On a test factory, after the first deploy:
@@ -424,7 +424,7 @@ first:
 
 1. `AGENTS.md`: the rules here.
 2. The prototype, in a browser, with the oracle's scenarios
-   (`prototype/oracle/scenarios.js`) beside you; each names a behaviour.
+   (`plugin/room/prototype/oracle/scenarios.js`) beside you; each names a behaviour.
 3. `docs/decisions.md`: every decision, the assumptions and the open
    questions.
 4. `docs/specs/2026-11-18-obeya.md`: the spec, as built.
@@ -447,7 +447,7 @@ first:
   URL of each view (section 3), and `docs/decisions.md` maps the two
   forms.
 - Every pull request: `cargo fmt --check`, clippy with `-D warnings`,
-  `cargo test`, and the oracle (`npm test` in `prototype/oracle`). A
+  `cargo test`, and the oracle (`npm test` in `plugin/room/prototype/oracle`). A
   behaviour change updates the prototype, its scenario and
   `docs/decisions.md` together.
 - Nothing merges on its own. The programme manager tags alphas, betas and

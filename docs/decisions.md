@@ -2,7 +2,7 @@
 
 Date: 2026-11-18. Status: notes from the mockup sessions with the owner, the
 input for the spec (`docs/specs/2026-11-18-obeya.md`). Prototype:
-`prototype/index.html`. The open questions were settled for now by
+`plugin/room/prototype/index.html`. The open questions were settled for now by
 assumptions, listed under "Assumed, for the owner to confirm" at the end.
 
 ## What it is

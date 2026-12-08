@@ -5,7 +5,8 @@
 #
 # There is no scripts/verify.sh here: this mirrors the jobs of
 # .github/workflows/check.yml (the rust job: format, lints, tests and the
-# release's build line; the pages job: the oracle on the prototype, when
+# release's build line; the pages job: the oracle on the room plugin's
+# prototype, when
 # node is on the PATH; the architecture job: the two script tests and the
 # architecture test; the release job: its checks that need no secrets), so
 # a detached run carries what CI will run and the log tells the whole
@@ -96,9 +97,9 @@ echo "EXIT_version=$CODE"
 EXIT_version=$CODE
 
 if command -v node >/dev/null 2>&1; then
-    run pages bash -c 'cd prototype/oracle && npm ci && npm test'
+    run pages bash -c 'cd plugin/room/prototype/oracle && npm ci && npm test'
 else
-    echo "== pages: node is not on the PATH: the oracle on the prototype was skipped"
+    echo "== pages: node is not on the PATH: the oracle on the room plugin's prototype was skipped"
     echo "EXIT_pages=skipped"
     EXIT_pages=skipped
 fi

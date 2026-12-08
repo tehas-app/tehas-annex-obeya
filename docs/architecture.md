@@ -27,8 +27,8 @@ through industry.
 
 ## The oracle
 
-The prototype (`prototype/index.html`) is the reference for how Obeya
-behaves and looks, and `prototype/oracle/scenarios.js` holds that behaviour as
+The prototype (`plugin/room/prototype/index.html`) is the reference for how Obeya
+behaves and looks, and `plugin/room/prototype/oracle/scenarios.js` holds that behaviour as
 named scenarios with checks. The built Obeya's end-to-end tests replay the
 same scenarios against its pages. A behaviour changes in the prototype, its
 scenario and `decisions.md` first, then in the build.
@@ -1958,7 +1958,7 @@ second.
   until it is back" runs on the prototype: the note within the first
   wait, a passing note over it and the reason again after, and its end,
   which it waits for up to `REACH.out` plus `DEADLINE`
-  (`prototype/oracle/scenarios.js`).
+  (`plugin/room/prototype/oracle/scenarios.js`).
   OB-98 closed a gap the review of OB-68 found: a stream that was steady
   and then opened and dropped at once, again and again, was never told,
   as each ask opened it. A connection now counts as steady only once it

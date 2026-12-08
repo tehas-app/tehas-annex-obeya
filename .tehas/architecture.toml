@@ -889,8 +889,8 @@ why = "Added by O6.14b (branch obeya-v2-o6-14b) at 0. Before it the pattern coun
 # to read; issue 476 retires the stream, the last of that side, and
 # takes the stubs with it. The kit files stay under vendor/tehas, held to
 # their MANIFEST by scripts/tehas.py until the owner says what becomes of
-# them. prototype/ is the design oracle, never
-# served or shipped, so R11 to R13 do not read it.
+# them. plugin/room/prototype/ is the design
+# oracle, never served or shipped, so R11 to R13 do not read it.
 
 [[check]]
 id = "kit-solid-import"

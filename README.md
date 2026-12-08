@@ -22,9 +22,9 @@ shell that shows the work is industry's. Issue 476 carries the live
 stream's retirement, the one thing left of that side. Start with
 `docs/handover.md`.
 
-- `prototype/index.html`: the prototype, one file with sample data. It is
+- `plugin/room/prototype/index.html`: the prototype, one file with sample data. It is
   the oracle: the reference for how Obeya behaves and looks.
-- `prototype/oracle/`: the prototype's behaviour as named scenarios with
+- `plugin/room/prototype/oracle/`: the prototype's behaviour as named scenarios with
   checks, run headless.
 - `docs/decisions.md`: what was decided with the owner, and what is open.
 - `docs/architecture.md`: how it plugs into tehas and industry.
@@ -33,16 +33,16 @@ stream's retirement, the one thing left of that side. Start with
 
 ## Viewing the prototype
 
-Open `prototype/index.html` in a browser, or serve the folder:
+Open `plugin/room/prototype/index.html` in a browser, or serve the folder:
 
 ```sh
-python3 -m http.server 8765 --bind 0.0.0.0 --directory prototype
+python3 -m http.server 8765 --bind 0.0.0.0 --directory plugin/room/prototype
 ```
 
 Run the oracle:
 
 ```sh
-cd prototype/oracle && npm install && npm test
+cd plugin/room/prototype/oracle && npm install && npm test
 ```
 
 The name: Obeya is the Toyota "big room", where people see the state of
