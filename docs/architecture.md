@@ -678,8 +678,8 @@ move, the frozen list, is written out under "Contract" below.
 | The gateway's chat wire (messages, roles, `tool_calls`, `tool_call_id`, an answer's `choices[0]`, `finish_reason`, `usage.total_tokens`) | gateway | `crates/adapters/src/gateway.rs`: private wire structs write the request from the port's `Message`, and `read` reads the answer | none since O5.9; the fixture is counted. At the fork `gateway-wire` counted 43: 10 the wire in turn.rs and 7 in `FixtureModel` (`role` and `tool_call_id`); 26 a line's or an answer's `"choices"`, which the narrowed pattern no longer counts. The tests name the wire only in the contract tests on the recorded samples (`tests/it/gateway_samples.rs`, `tests/it/gateway_port.rs`; `tests-gateway-wire`) | `gateway-wire`, `tests-gateway-wire` | done (O5) |
 | The gateway's tool wire (`type: function`, `function`, `arguments`, `parameters`, `properties`, `additionalProperties`, `minItems`, `maxItems`) | gateway | `crates/adapters/src/gateway.rs`: the wire structs write a call and a tool's schema from the port's `ToolCall` and `ToolSpec` | none since O5.5; the fixture is counted. At the fork 6: tools.rs 4, turn.rs 2, and the test model read `t["function"]["name"]` | `gateway-tools-wire` | done (O5) |
 | The gateway's route, auth and busy statuses | gateway | `crates/adapters/src/gateway.rs:65,92,106` | none | `gateway-route` | none |
-| The industry API versions Obeya needs (`gateway`, `obeya`) and serves (none yet), each `major.minor`, and the declaration that says them, `{"requires":1,"apis":{...},"serves":{...}}` | industry | `crates/adapters/src/industry/needs.rs`: `NEEDS`, `SERVES` and `Declaration`, written by `tehas-obeya requires --json` (`src/main.rs`) and the release's signed requires file; the version form `ApiVersion` and the fit rule `fits`, with its `Misfit`, are the core's, `crates/core/src/decide/apis.rs` | none: `src/config.rs` reads `industry_apis` into the core's `ApiVersion`; nothing calls `fits` yet | none | none |
-| `config.json` keys | industry writes it | `src/config.rs`, the one owner since O6.14b, tested on industry's sample: `Config` and its tables, with the optional `industry_apis` (API names to the core's `ApiVersion`, `major.minor`, in `crates/core/src/decide/apis.rs`, #559), and `Limits::MESSAGES` and `Limits::TOKENS`, the two limit keys' names, held equal to serde's by a test | none since O6.14b: `App` holds the parsed `config::Config` (`App::config`), `main.rs` hands the loaded one over, the fixture builds its own in `fixture::site` (`src/fixture/model.rs`), and main.rs's `fixture_config` sets only the `--gateway` model on it (O7.2h), and `web/api/chats.rs` `limit_word` reads `Limits::MESSAGES` and `TOKENS`. Before O6.14b `web::Site` restated the fields (`src/web.rs:57-69`), copied field by field at `src/main.rs:274-286`, and `limit_word` wrote two key names again; the check counted 6 then | `config-keys` | done (O6.14b) |
+| The industry API versions Obeya needs (`gateway`, `obeya`) and serves (none yet), each `major.minor`, and the declaration that says them, `{"requires":1,"apis":{...},"serves":{...}}` | industry | `crates/adapters/src/industry/needs.rs`: `NEEDS`, `SERVES` and `Declaration`, written by `tehas-obeya requires --json` (`src/main.rs`) and the release's signed requires file; the version form `ApiVersion` and the fit rule `fits`, with its `Misfit`, are the core's, `crates/core/src/decide/apis.rs` | none: `src/config.rs` reads `industry_apis` into the core's `ApiVersion`; `fits` is called twice, at start by `ready` in `src/main.rs` against `industry_apis`, and on every answer by `HttpIndustry::fit` in `crates/adapters/src/industry/http.rs` against the `x-industry-apis` header, read by `read::served_apis`; the header's name is written in `http.rs` alone | `industry-headers`, `exit-codes` | none |
+| `config.json` keys | industry writes it | `src/config.rs`, the one owner since O6.14b, tested on industry's sample: `Config` and its tables, with the required `industry_apis` (API names to the core's `ApiVersion`, `major.minor`, in `crates/core/src/decide/apis.rs`, #559, required since #443), and `Limits::MESSAGES` and `Limits::TOKENS`, the two limit keys' names, held equal to serde's by a test | none since O6.14b: `App` holds the parsed `config::Config` (`App::config`), `main.rs` hands the loaded one over, the fixture builds its own in `fixture::site` (`src/fixture/model.rs`), and main.rs's `fixture_config` sets only the `--gateway` model on it (O7.2h), and `web/api/chats.rs` `limit_word` reads `Limits::MESSAGES` and `TOKENS`. Before O6.14b `web::Site` restated the fields (`src/web.rs:57-69`), copied field by field at `src/main.rs:274-286`, and `limit_word` wrote two key names again; the check counted 6 then | `config-keys` | done (O6.14b) |
 | The `serve` command line and exit codes | industry's unit | `src/main.rs` | none | `cli-flags`, `exit-codes` | none |
 | Environment and secrets: `INDUSTRY_ANNEX_OBEYA_KEY`, the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT`, the `INDUSTRY_*KEY*` scrub | industry's install | `src/secrets.rs` since O7.2f: the three names, `KEY_MIN`, `scrubbed`, `group_secret` and the key's rule `obeya_key`, named by `obeya::secrets` since OB-62a (re-exported from lib.rs before it); before it split, names in `src/lib.rs:42-61`, rules in `src/main.rs:179-192` | none since O7.2f: `VipuneMemory::new` takes the scrub, handed in by main.rs; before it `src/memory.rs` called `lib::scrubbed` | none | done (O7.2f) |
 | State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>.files-lock`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/shared.rs` (`SqliteStore::person` names the person's database, its `files` folder and `files-lock` beside it; `SqliteStore::open` the shared `obeya.db`; the crate root only says this in its own text) | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself); `file` in `src/web/api/files.rs` leans on the key's form for a draft id | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
@@ -2142,8 +2142,8 @@ grade. They are frozen too, eleven in all:
 | The library paths tehas-e2e reads Obeya through | The library paths tehas-e2e reads | `obeya-core` (`answers/`, `decide/`, `outcomes.rs`), `obeya-port` (`lib.rs` for `Secret`, `industry.rs`), `obeya-adapters` (`industry/`), the owning crates; `tests/it/e2e_seam.rs` pins them |
 | `GET /health` | `GET /health` | the route in `App::handle`, `src/web.rs`; `health_and_plain_answers` (`tests/it/web.rs`) and `nothing_obeya_answers_may_be_framed` (`tests/it/robust.rs`) |
 | Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `POST /api/session` in `src/web/api.rs`, which trades the message's `code` at industry's `/annex/obeya/take`; `sign_in_keeps_a_host_only_cookie` and `a_bad_code_or_verifier_is_sign_in_again` (`tests/it/web.rs`). The page that opened the pop-up went with the 2.0 alpha page rip-out |
-| The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | since the 2.0 alpha page rip-out, Obeya answers Not found at each (`App::handle`, `src/web.rs`; `health_and_plain_answers`, `tests/it/web.rs`); `/f/<f>/` lives on as the bridge fragment's menu link, industry's contract (`page_base`, `crates/core/src/decide/refs.rs`) |
-| The release assets: `tehas-obeya-TAG-linux-ARCH.tar.gz` holding `tehas-obeya`, with its `.sha256` and its `.minisig` signature | The release assets | `scripts/pack-release.sh`, `scripts/sign-release.sh`; the names, the hash and the trusted comment held by `scripts/pack-release_test.sh`, run by the gate and by the release workflow |
+| The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | frozen through 1.x and not a frozen term of 2.0, which removed them (`docs/stability.md`, "Removed in 2.0"): since the 2.0 alpha page rip-out, Obeya answers Not found at each (`App::handle`, `src/web.rs`; `health_and_plain_answers`, `tests/it/web.rs`); `/f/<f>/` lives on as the bridge fragment's menu link, industry's contract (`page_base`, `crates/core/src/decide/refs.rs`) |
+| The release assets: `tehas-obeya-TAG-linux-ARCH.tar.gz` holding `tehas-obeya`, with its `.sha256` and its `.minisig` signature, and once per release the signed requires file `tehas-obeya-TAG-requires.json` with its `.minisig` | The release assets | `scripts/pack-release.sh`, `scripts/sign-release.sh`; the names, the hash and the trusted comment held by `scripts/pack-release_test.sh`, run by the gate and by the release workflow |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
 rules for what a later Obeya or a plugin may add, decided since the
@@ -2172,8 +2172,17 @@ the release that first had each route, under either prefix. Industry's answers a
 in `tests/industry-samples/`. Obeya reads 401 as
 "sign in" and a 403 with `NOT_READER` as "cannot read this factory",
 and matches the sentences `KEY_REFUSED`, `NOT_READER` and
-`NO_RELEASES`. The samples are copied again as industry moves, with
+`NO_RELEASES`. Every answer, refusals included, and the stream's
+opening answer say the API versions industry serves in
+`x-industry-apis`, `obeya=2.0,view-list=2.0,a2ui=2.0,gateway=2.0`; one
+that does not fit `NEEDS`, does not read or is not there makes the
+answer unreadable and the stream out of reach, logged once per value
+(`HttpIndustry::fit`, since #443). The samples are copied again as industry moves, with
 `refresh.sh --at <commit>`, and their `MANIFEST` names the commit: last
+at the merge of tehas-industry #2503, the change where industry writes
+`industry_apis` into `config.json`; `refresh.sh` also copies industry's
+record of each served API version beside them, into `api-versions/`,
+and `MANIFEST` hashes those too. Earlier
 at industry 4047d9e0 (its #1871, by OB-125, #325), whose only change to
 them was a made-up login in place of a real one; before it at industry
 e19c62cb (#1731), and at 931237ec (#1780) for
@@ -2269,6 +2278,7 @@ Written by industry; every table refuses unknown keys (the `deny_unknown_fields`
 | `workshop.landing` | origin, http or https | v0.1.0 |
 | `industry_version` | any value, and it may be left out: a setting removed in 2.0, accepted and ignored through 2.x (owner rule), never read and never written back (`a_config_without_industry_version_starts`, `the_removed_settings_still_load_and_change_nothing`, `tests/it/config.rs`); until 2.0 a required string, `X.Y.Z`, `-beta.N` and `-rc.N` from v0.5.2, `-alpha.N` from v1.0.0, additively | v0.1.0 |
 | `factories.<f>.dashboard` | a string or null, and it may be left out: a setting removed in 2.0, accepted and ignored through 2.x (owner rule), never read; until 2.0 an origin or null | v0.1.0 |
+| `industry_apis` | a map of industry API names to `major.minor` versions, each as a string; a name Obeya does not know is kept. Required since v2.0.0-beta.1 (#443): a file without it is refused with 78 and the key named (`a_config_without_industry_apis_is_refused_and_named`, `tests/it/config.rs`), and `ready` stops with 78 for each API of `NEEDS` it does not serve as needed (`each_api_version_problem_at_start_is_named_and_is_78`, `tests/it/serve.rs`). Optional and unread from v2.0.0-alpha.2 (#561); making it required is a narrowing of the frozen term, taken on the 2.0 line before its first release candidate and recorded in `docs/stability.md` | v2.0.0-alpha.2 |
 
 `industry_version` takes an industry alpha, `X.Y.Z-alpha.N`, from
 v1.0.0 (decided by the owner, 2026-11-25). Without it Obeya 1.0 would
@@ -2295,12 +2305,18 @@ words, `alpha`, `beta` and `rc`, still name Obeya's own releases, in
 
 The exit codes as `src/main.rs` gives them (its `usage`), each
 pinned in `tests/it/serve.rs`. 78: `ready` refuses a setting or secret
-before anything is made, and `open_stores` refuses a store
+before anything is made, an `industry_apis` that is missing or does not
+fit `NEEDS` among them; `serve_real` refuses a landing that
+`HttpIndustry::new` does not take or a gateway that `Gateway::new` does
+not take; `serve_fixture` refuses its gateway key file or its gateway;
+and `open_stores` refuses a store
 a newer Obeya wrote (`OpenError::newer`, from the store's `migrate`),
 from `serve` and the fixture alike, the shared file or a person's. 1: a
+runtime that cannot be built (`main`), a
 store that cannot be opened though no newer Obeya wrote it, a restart's
-recovery that fails, a listen address that cannot be bound (`bind`), a fixture that cannot be seeded, or a stop that cannot be
-listened for (`terminated` or `watch_stop`). 64: a bad
+recovery that fails, a listen address that cannot be bound (`bind`), a fixture that cannot be seeded, a stop that cannot be
+listened for (`terminated` or `watch_stop`), or a requires line that
+cannot be written (`requires`). 64: a bad
 argument. 0 is "done", and a serve is done when SIGTERM stops it
 (decided by the owner, 2026-11-25; until v1.0.0 no signal was handled
 and a stop was the signal's, with no exit code). `main.rs` sets up the
@@ -2476,7 +2492,10 @@ they were served:
 | `/f/<f>/c/<cid>` | a chat, `<cid>` in `decide::refs::is_chat_id`'s form |
 | `/f/<f>/t/<n>` | a ticket, `<n>` a number as `decide::refs::ticket_number` reads it |
 
-Links that people keep and share point at these, so they are frozen.
+Links that people kept and shared pointed at these, and through 1.x
+they were frozen. 2.0 removed them (`docs/stability.md`, "Removed in
+2.0"), so they are not a frozen term of 2.0, and nor is the page API
+under `/api/` that replaced the pages' own calls.
 The query and the fragment after them were the page's own state
 (`assets/obeya-route.js`), not frozen. `tests/it/web.rs` holds the
 server's half now, the Not found at each (`health_and_plain_answers`);
@@ -2484,7 +2503,13 @@ the page's half, `assets/test/route.test.mjs`, went with the pages.
 
 ### The release assets
 
-First in v0.1.0. Each architecture of a release carries three files:
+First in v0.1.0. Each release carries, once, since #576, the signed
+requires file: `tehas-obeya-TAG-requires.json`, the x86_64 program's own
+`tehas-obeya requires --json`, one line and its newline, and
+`tehas-obeya-TAG-requires.json.minisig`, whose trusted comment is
+`tehas-obeya <tag> tehas-obeya-TAG-requires.json`; `industry annex apply
+obeya` checks it and refuses a release it does not fit, or one without
+it (tehas-industry #2503). Each architecture of a release carries three files:
 `tehas-obeya-TAG-linux-ARCH.tar.gz`, holding `tehas-obeya` alone at the
 top, `tehas-obeya-TAG-linux-ARCH.tar.gz.sha256`, its hash for
 `sha256sum -c`, and `tehas-obeya-TAG-linux-ARCH.tar.gz.minisig`, its
