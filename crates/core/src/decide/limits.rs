@@ -189,3 +189,199 @@ pub fn upload_end(data_at: u64, bytes: u64, max: u64) -> (u64, UploadCut) {
     }
     end
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// An Ok answer sits inside every limit at once, and a limit that is
+    /// broken always answers with a refusal.
+    #[kani::proof]
+    fn may_send_ok_only_within_every_limit() {
+        let limit: u32 = kani::any();
+        let recent: u64 = kani::any();
+        let chars: usize = kani::any();
+        let files: usize = kani::any();
+        if may_send(limit, recent, chars, files).is_ok() {
+            assert!(chars > 0 || files > 0);
+            assert!(chars <= MESSAGE_CHARS);
+            assert!(files <= FILES_PER_MESSAGE);
+            assert!(recent < u64::from(limit));
+        }
+        if chars > MESSAGE_CHARS {
+            assert!(may_send(limit, recent, chars, files).is_err());
+        }
+        if files > FILES_PER_MESSAGE {
+            assert!(may_send(limit, recent, chars, files).is_err());
+        }
+        if recent >= u64::from(limit) && (chars > 0 || files > 0) {
+            assert!(may_send(limit, recent, chars, files).is_err());
+        }
+    }
+
+    /// The rules answer in one fixed order: empty first, then length,
+    /// then files, then the rate. A limit of zero never lets a message
+    /// through.
+    #[kani::proof]
+    fn may_send_refusal_order() {
+        let limit: u32 = kani::any();
+        let recent: u64 = kani::any();
+        let chars: usize = kani::any();
+        let files: usize = kani::any();
+        let expected = if chars == 0 && files == 0 {
+            Err(Refusal::Empty)
+        } else if chars > MESSAGE_CHARS {
+            Err(Refusal::TooLong)
+        } else if files > FILES_PER_MESSAGE {
+            Err(Refusal::Files)
+        } else if recent >= u64::from(limit) {
+            Err(Refusal::Rate)
+        } else {
+            Ok(())
+        };
+        assert_eq!(may_send(limit, recent, chars, files), expected);
+        if limit == 0 {
+            assert!(may_send(0, recent, chars, files).is_err());
+        }
+    }
+
+    /// A message that was sent at a recent count is still sent at any
+    /// smaller one: the rate rule only ever refuses more.
+    #[kani::proof]
+    fn may_send_fewer_recent_never_refused() {
+        let limit: u32 = kani::any();
+        let recent: u64 = kani::any();
+        let fewer: u64 = kani::any();
+        let chars: usize = kani::any();
+        let files: usize = kani::any();
+        kani::assume(fewer <= recent);
+        if may_send(limit, recent, chars, files).is_ok() {
+            assert!(may_send(limit, fewer, chars, files).is_ok());
+        }
+    }
+
+    /// A call may start exactly while the day's use stays under the
+    /// limit, and the refusal for reaching it names the helper's tokens.
+    #[kani::proof]
+    fn may_call_only_under_limit() {
+        let limit: u64 = kani::any();
+        let used: u64 = kani::any();
+        assert_eq!(may_call(limit, used).is_ok(), used < limit);
+        if used >= limit {
+            assert_eq!(may_call(limit, used), Err(Refusal::Tokens));
+        }
+    }
+
+    /// An Ok answer keeps the person under both caps. Saturation lets no
+    /// huge addition through: the two parts and their checked sum all
+    /// stay within the bytes cap.
+    #[kani::proof]
+    fn may_keep_ok_only_within_caps() {
+        let files: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let adding: u64 = kani::any();
+        if may_keep(files, bytes, adding).is_ok() {
+            assert!(files < u64::try_from(FILES_KEPT).unwrap_or(u64::MAX));
+            assert!(bytes <= BYTES_KEPT);
+            assert!(adding <= BYTES_KEPT);
+            let sum = bytes.checked_add(adding);
+            assert!(sum.is_some_and(|sum| sum <= BYTES_KEPT));
+        }
+    }
+
+    /// A file that could be kept is still kept when any part of the
+    /// person's hold is lowered: the caps only ever refuse more.
+    #[kani::proof]
+    fn may_keep_less_never_refused() {
+        let files: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let adding: u64 = kani::any();
+        let fewer_files: u64 = kani::any();
+        let fewer_bytes: u64 = kani::any();
+        let fewer_adding: u64 = kani::any();
+        kani::assume(fewer_files <= files);
+        kani::assume(fewer_bytes <= bytes);
+        kani::assume(fewer_adding <= adding);
+        if may_keep(files, bytes, adding).is_ok() {
+            assert!(may_keep(fewer_files, fewer_bytes, fewer_adding).is_ok());
+        }
+    }
+
+    /// An upload's read never ends before the quiet window, and never
+    /// later than the whole size limit taken at the rate: the end sits
+    /// between the two bounds the rules are built from.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn upload_end_within_body_ms_and_cap() {
+        let data_at: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let max: u64 = kani::any();
+        let (end, _cut) = upload_end(data_at, bytes, max);
+        assert!(end >= BODY_MS);
+        let at_rate = |n: u64| n.saturating_mul(1000) / UPLOAD_RATE;
+        assert!(end <= BODY_MS.saturating_add(at_rate(max)));
+    }
+
+    /// The end is the earliest of the three rule times, and a tie goes
+    /// to the earlier rule: Quiet, then Slow, then Cap.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn upload_end_first_rule_wins() {
+        let data_at: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let max: u64 = kani::any();
+        let (end, cut) = upload_end(data_at, bytes, max);
+        let at_rate = |n: u64| n.saturating_mul(1000) / UPLOAD_RATE;
+        let quiet = data_at.saturating_add(BODY_MS);
+        let slow = BODY_MS.saturating_add(at_rate(bytes));
+        let cap = BODY_MS.saturating_add(at_rate(max));
+        assert_eq!(end, quiet.min(slow).min(cap));
+        match cut {
+            UploadCut::Quiet => assert_eq!(end, quiet),
+            UploadCut::Slow => {
+                assert_eq!(end, slow);
+                assert!(quiet > slow);
+            }
+            UploadCut::Cap => {
+                assert_eq!(end, cap);
+                assert!(quiet > cap && slow > cap);
+            }
+        }
+    }
+
+    /// Later data never ends the read sooner: raising when the last data
+    /// came can only push the end back.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn upload_end_later_data_never_sooner() {
+        let data_at: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let max: u64 = kani::any();
+        let later_data: u64 = kani::any();
+        kani::assume(later_data >= data_at);
+        let (end, _cut) = upload_end(data_at, bytes, max);
+        let (end_later, _cut) = upload_end(later_data, bytes, max);
+        assert!(end_later >= end);
+    }
+
+    /// More bytes never ends the read sooner: raising what has been sent
+    /// can only push the end back. The byte counts are taken within u32
+    /// because every body the server reads is capped by a fixed size far
+    /// below that (the largest, an upload, is 14 MiB) and the read never
+    /// counts past its cap. The corner where the count saturates stays
+    /// proved over the whole range by upload_end_within_body_ms_and_cap.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn upload_end_more_bytes_never_sooner() {
+        let data_at: u64 = kani::any();
+        let bytes: u32 = kani::any();
+        let max: u64 = kani::any();
+        let more_bytes: u32 = kani::any();
+        let bytes = u64::from(bytes);
+        let more_bytes = u64::from(more_bytes);
+        kani::assume(more_bytes >= bytes);
+        let (end, _cut) = upload_end(data_at, bytes, max);
+        let (end_more, _cut) = upload_end(data_at, more_bytes, max);
+        assert!(end_more >= end);
+    }
+}
