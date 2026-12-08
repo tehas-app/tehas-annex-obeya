@@ -71,8 +71,8 @@ pub struct Fragment {
 /// one item named `<obeya url>/f/<f>/`, an address Obeya answers with 404
 /// since the pages left. The type and the field stay so the fragment's
 /// shape is unchanged; industry takes an absent item as no entry, and the
-/// item returns in 2.1 as the shell's framed view of Obeya's embedded UI
-/// plugin. The fields are public so the type reads whole even while
+/// item returns when industry's shell frames Obeya's embedded UI plugin.
+/// The fields are public so the type reads whole even while
 /// nothing on Obeya's side builds one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MenuItem {
