@@ -2520,7 +2520,7 @@ pub fn site() -> Config {
             url: "http://industry.example.org".to_owned(),
             landing: "http://industry.example.org".to_owned(),
         },
-        industry_version: "0.36.1".to_owned(),
+        industry_version: (),
         industry_apis: Default::default(),
         factories: [
             ("acme".to_owned(), Factory { dashboard: None }),

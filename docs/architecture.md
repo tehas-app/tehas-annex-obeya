@@ -2266,8 +2266,8 @@ Written by industry; every table refuses unknown keys (the `deny_unknown_fields`
 | `gateway_url` | http(s) URL | v0.1.0 |
 | `workshop.url` | http URL with a host, and no user, query or fragment; an https URL is refused with 78 since v1.0.0-beta.5 (#362), as the industry client speaks no TLS (`problems`, `src/config.rs`; `an_https_workshop_url_is_refused`, `tests/it/config.rs`), a narrowing of the frozen term, accepted for 1.0.0 by tehas-a6's ruling of 2026-11-29T21:10Z | v0.1.0 |
 | `workshop.landing` | origin, http or https | v0.1.0 |
-| `industry_version` | a string, a legacy key: accepted and ignored since the 2.0 alpha page rip-out, removed by issue #476; until then `X.Y.Z`, `-beta.N` and `-rc.N` from v0.5.2, `-alpha.N` from v1.0.0, additively | v0.1.0 |
-| `factories.<f>.dashboard` | a string or null, a legacy key: accepted and ignored since the 2.0 alpha page rip-out, removed by issue #476; until then an origin or null | v0.1.0 |
+| `industry_version` | any value, and it may be left out: a setting removed in 2.0, accepted and ignored through 2.x (owner rule), never read and never written back (`a_config_without_industry_version_starts`, `the_removed_settings_still_load_and_change_nothing`, `tests/it/config.rs`); until 2.0 a required string, `X.Y.Z`, `-beta.N` and `-rc.N` from v0.5.2, `-alpha.N` from v1.0.0, additively | v0.1.0 |
+| `factories.<f>.dashboard` | a string or null, and it may be left out: a setting removed in 2.0, accepted and ignored through 2.x (owner rule), never read; until 2.0 an origin or null | v0.1.0 |
 
 `industry_version` takes an industry alpha, `X.Y.Z-alpha.N`, from
 v1.0.0 (decided by the owner, 2026-11-25). Without it Obeya 1.0 would
@@ -2275,7 +2275,9 @@ stop with 78 against an industry alpha, and its canary would wait for
 industry's beta. It widens a frozen contract additively: every
 `industry_version` an older Obeya took, this one takes too.
 Since the 2.0 alpha page rip-out nothing in Obeya reads
-`industry_version`, so its shape check left with it. The three stage
+`industry_version`, so its shape check left with it, and since it is
+ignored through 2.x a file without it starts too; an unknown key is
+still refused with 78 (`an_unknown_key_is_still_refused_with_78`). The three stage
 words, `alpha`, `beta` and `rc`, still name Obeya's own releases, in
 `scripts/release-version.sh`.
 

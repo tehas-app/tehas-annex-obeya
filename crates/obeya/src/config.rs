@@ -19,9 +19,11 @@ pub struct Config {
     pub obeya: Obeya,
     pub gateway_url: String,
     pub workshop: WorkshopReach,
-    /// A legacy key, accepted and ignored since the 2.0 alpha page rip-out,
-    /// removed by issue #476.
-    pub industry_version: String,
+    /// A setting removed in 2.0: accepted and ignored through 2.x (owner
+    /// rule), never read. A file with it starts, and so does one without
+    /// it; whatever it holds is dropped, and it is never written back.
+    #[serde(default, skip_serializing, deserialize_with = "ignored")]
+    pub industry_version: (),
     pub factories: BTreeMap<String, Factory>,
     /// The API versions industry serves, by the API's name (issue #559).
     /// Absent from an older industry's file. A name Obeya does not know is
@@ -33,6 +35,11 @@ pub struct Config {
         deserialize_with = "industry_apis"
     )]
     pub industry_apis: BTreeMap<String, ApiVersion>,
+}
+
+/// A removed setting's value, taken whatever it holds and dropped.
+fn ignored<'de, D: Deserializer<'de>>(d: D) -> Result<(), D::Error> {
+    serde::de::IgnoredAny::deserialize(d).map(|_| ())
 }
 
 /// `industry_apis`, refused with the rest of the file when it is not a map
@@ -131,8 +138,8 @@ pub struct WorkshopReach {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Factory {
-    /// A legacy key, accepted and ignored since the 2.0 alpha page rip-out,
-    /// removed by issue #476.
+    /// A setting removed in 2.0: accepted and ignored through 2.x (owner
+    /// rule), never read. It may be left out.
     pub dashboard: Option<String>,
 }
 
