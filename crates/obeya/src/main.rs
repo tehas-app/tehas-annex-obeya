@@ -9,8 +9,10 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::process::ExitCode;
 use std::sync::{Arc, mpsc};
+use std::task::{Context, Waker};
 use std::time::Duration;
 
 use obeya::config::{self, Config, MemoryKind};
@@ -284,6 +286,12 @@ fn watch_stop() -> Result<(), ExitCode> {
     set.recv().unwrap_or_else(|e| Err(failed(e)))
 }
 
+/// Whether `stop` has come already: polled once, never waited for.
+fn come(stop: Pin<&mut impl Future<Output = ()>>) -> bool {
+    stop.poll(&mut Context::from_waker(Waker::noop()))
+        .is_ready()
+}
+
 /// Serves until `stop`, then lets what is open finish within `STOP_GRACE`:
 /// done, 0. A stop that came while Obeya started ends the serve at once.
 /// `watch_stop` ends the process when this, or the runtime's drop after it,
@@ -412,6 +420,13 @@ async fn serve_fixture(
         Ok(s) => s,
         Err(code) => return code,
     };
+    // A stop that came while the stores opened ends the start here, before
+    // the fixture binds and seeds: its seed is many writes, each its own
+    // sync to disk, that would only hold the stop up.
+    let mut stop = std::pin::pin!(stop);
+    if come(stop.as_mut()) {
+        return ExitCode::SUCCESS;
+    }
     // Bound first, so a port of 0 names the one the system gave.
     let listener = match bind(&listen).await {
         Ok(l) => l,
