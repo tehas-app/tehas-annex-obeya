@@ -14,7 +14,9 @@ Tehas obeya: a factory's big room. A person sits in, asks how the work
 stands, talks it through, and decides where it goes. It is a pluggable piece
 of tehas (the factory, `tehas-app/tehas-factory`) and tehas-industry (which runs
 several factories, `tehas-app/tehas-industry`). Start a session with
-`docs/handover.md`.
+`docs/handover.md`. The repository is tehas-app/tehas-annex-obeya, the first
+annex on the factory and industry core; the program keeps the name
+`tehas-obeya`.
 
 ## Hard rules
 
@@ -48,8 +50,9 @@ several factories, `tehas-app/tehas-industry`). Start a session with
    epics as one, the cap of ten) belong in industry's `queue` crate.
 6. **No secrets in the repository,** and no tokens in command lines, logs or
    answers.
-7. **Nothing merges on its own.** Open a pull request and stop. Tags,
-   releases and deploys are the owner's.
+7. **Nothing merges on its own.** Open a pull request and stop. The
+   programme manager tags alphas, betas and release candidates and approves
+   their release environment; the owner tags finals. Deploys stay the owner's.
 
 ## Style
 
