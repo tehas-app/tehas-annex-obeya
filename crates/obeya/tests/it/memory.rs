@@ -716,10 +716,12 @@ async fn ticket_said(w: &World, cookie: &str) -> String {
 }
 
 /// Industry's answer that a press of the removal's key is already on its
-/// way is read as done: the retry posts nothing new, the chat is removed,
-/// and the removal answers success with no url to tell.
+/// way keeps the removal pending: 409 with industry's sentence, the chat
+/// kept and nothing posted. The person tries again, and once industry
+/// posts the key the retry gets its url, removes the chat and posts no
+/// second entry.
 #[tokio::test]
-async fn a_removal_whose_key_is_on_its_way_is_done_and_posts_nothing_new() {
+async fn a_removal_whose_key_is_on_its_way_stays_pending_and_posts_nothing_new() {
     let w = World::new();
     let alice = w.sign_in("alice").await;
     let cid = ticket_said(&w, &alice).await;
@@ -732,12 +734,25 @@ async fn a_removal_whose_key_is_on_its_way_is_done_and_posts_nothing_new() {
     // Industry still holds that press: the retry is on its way.
     w.industry.comment_on_way(431);
     let r = w.remove_chat(&alice, &cid, true).await;
-    assert_eq!(r.status, 200, "{}", r.body);
-    assert_eq!(r.body["removed"], true, "{}", r.body);
-    assert!(r.body["logged"].is_null(), "{}", r.body);
-    assert!(!still_reads(&w, &alice, &cid).await, "the chat is gone");
+    assert_eq!(r.status, 409, "{}", r.body);
+    assert_eq!(
+        r.body["error"],
+        "The comment with that key is already on its way."
+    );
+    assert!(r.body.get("removed").is_none(), "{}", r.body);
+    assert!(still_reads(&w, &alice, &cid).await, "the chat is kept");
     assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), 2);
     assert_eq!(w.industry.comment_posts(431), 0, "nothing new posted");
+    // Industry posts the key: the next retry gets that url.
+    w.industry
+        .set(Ask::Comment(431), json!({"url": "https://t/431#c"}));
+    let r = w.remove_chat(&alice, &cid, true).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["removed"], true, "{}", r.body);
+    assert_eq!(r.body["logged"], "https://t/431#c");
+    assert!(!still_reads(&w, &alice, &cid).await, "the chat is gone");
+    assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), 3);
+    assert_eq!(w.industry.comment_posts(431), 1, "one logbook entry");
 }
 
 /// A server error is never told as logged: the chat stays, and the retry

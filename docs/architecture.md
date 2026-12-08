@@ -1153,11 +1153,12 @@ industry's comment key:
   and posts nothing more. While a press of the key is still on its way,
   industry answers 409 with its own sentence (`KEY_ON_WAY`,
   `crates/adapters/src/industry/read.rs`), read as `Comment::OnWay`;
-  the removal takes it as done, posts nothing new and removes the chat,
-  with no url to tell. The end this note waited for, industry's optional
+  the removal answers 409 with that sentence and keeps the removal
+  pending: nothing is posted and the chat stays, so the person tries
+  again. The end this note waited for, industry's optional
   client entry id (IND-P1, reserved as IND-B77), is in industry's 2.1
   contract. `a_logged_removal_retried_after_the_store_failed_posts_the_entry_once`
-  and `a_removal_whose_key_is_on_its_way_is_done_and_posts_nothing_new`
+  and `a_removal_whose_key_is_on_its_way_stays_pending_and_posts_nothing_new`
   (`tests/it/memory.rs`) hold it.
 
 #### Departures (R4, in obeya-core)
