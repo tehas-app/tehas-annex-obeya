@@ -411,7 +411,7 @@ fn the_scrub_leaves_no_key_of_industrys() {
 
 /// The program's end, or a panic if it is still serving after a while: the
 /// cases below stop before they serve a page.
-fn ended(mut child: Child) -> (ExitStatus, String) {
+pub(crate) fn ended(mut child: Child) -> (ExitStatus, String) {
     let started = Instant::now();
     let status = loop {
         if let Some(s) = child.try_wait().unwrap() {

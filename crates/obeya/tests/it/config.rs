@@ -114,6 +114,8 @@ fn the_removed_settings_still_load_and_change_nothing() {
         (json!("2.0.0-alpha.1"), json!("nope")),
         (json!(7), json!(null)),
         (json!(null), json!(null)),
+        (json!(true), json!(null)),
+        (json!(["0.36", 2]), json!(null)),
         (json!({"any": ["shape"]}), json!(null)),
     ] {
         let mut v = without.clone();
@@ -149,7 +151,9 @@ fn an_unknown_key_is_still_refused_with_78() {
     std::fs::write(&key, "gateway-secret-value").unwrap();
     std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
     let state = dir.path().join("s");
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tehas-obeya"))
+    // Bounded: a refusal that broke would serve, and the deadline kills it
+    // and fails the test rather than hang it.
+    let child = std::process::Command::new(env!("CARGO_BIN_EXE_tehas-obeya"))
         .args(["serve", "--config"])
         .arg(&cfg)
         .arg("--state")
@@ -157,10 +161,12 @@ fn an_unknown_key_is_still_refused_with_78() {
         .arg("--secrets")
         .arg(dir.path())
         .env("INDUSTRY_ANNEX_OBEYA_KEY", KEY)
-        .output()
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .unwrap();
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(78), "{err}");
+    let (status, err) = crate::serve::ended(child);
+    assert_eq!(status.code(), Some(78), "{err}");
     let lines: Vec<&str> = err.lines().collect();
     assert_eq!(lines.len(), 1, "{err}");
     assert!(lines[0].contains("unknown field `colour`"), "{err}");
