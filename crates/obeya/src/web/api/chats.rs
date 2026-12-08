@@ -516,13 +516,34 @@ pub(super) async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
         let text = as_comment(&who.login, &c, &lines);
         // Where the millwright asks, the logbook entry is its answer only
         // when the person has said so (A15).
-        let ask = CommentAsk { text, answers_ask };
+        let ask = CommentAsk {
+            text,
+            answers_ask,
+            // One key per removal, the chat's own id: every retry of it
+            // sends the same key, so industry posts the entry once and
+            // answers a repeat with the first press's url.
+            key: Some(format!("chat-removal {cid}")),
+        };
         let on = On {
             session: &who.industry,
             factory: f,
         };
         match app.industry.comment(on, n, &ask).await {
             Ok(Comment::Posted(c)) => logged = Some(c.url),
+            // An earlier press of this removal is already on its way:
+            // nothing is posted and nothing of the chat is touched, so the
+            // removal stays pending and the person presses again. A retry
+            // once that press lands gets its url from industry; once
+            // industry no longer holds it as fresh, the retry posts the
+            // entry once.
+            Ok(Comment::OnWay) => {
+                return json_reply(
+                    StatusCode::CONFLICT,
+                    &super::super::Said::why(
+                        "The logbook entry is already on its way to the ticket. Try removing the chat again in a moment.",
+                    ),
+                );
+            }
             Ok(Comment::AskWaits(w)) => {
                 let mut said = super::super::Said::why(
                     "The millwright waits for an answer here. This logbook entry will be taken as your answer, and it is posted on the ticket where the millwright keeps it.",

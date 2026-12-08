@@ -1426,6 +1426,7 @@ fn commented(c: &Comment) -> &'static str {
     match c {
         Comment::Posted(_) => "posted",
         Comment::AskWaits(_) => "ask waits",
+        Comment::OnWay => "on way",
     }
 }
 
@@ -1486,10 +1487,12 @@ async fn the_fixture_answers_in_industrys_shapes() {
     let merge = CommentAsk {
         text: "Merge it.".into(),
         answers_ask: false,
+        key: None,
     };
     let fine = CommentAsk {
         text: "Fine.".into(),
         answers_ask: false,
+        key: None,
     };
     let change = ChangeAsk {
         title: "Ticket page shows who asked".into(),
@@ -2185,6 +2188,7 @@ async fn each_named_method_reads_industrys_samples() {
     let ask = CommentAsk {
         text: "A comment.".to_owned(),
         answers_ask: false,
+        key: None,
     };
     let c = playing("comment.json")
         .await
@@ -2587,11 +2591,25 @@ async fn each_named_method_sends_todays_bytes() {
         let ask = CommentAsk {
             text: text.to_owned(),
             answers_ask: body["answers_ask"] == json!(true),
+            key: None,
         };
         let _ = i.comment(ON, 432, &ask).await;
         let today = json!({"text": text, "answers_ask": body["answers_ask"] == json!(true)});
         want.push(("POST", f("ticket/432/comment"), true, Some(today)));
     }
+    // web/api/chats.rs, remove with log: the removal's key beside the text.
+    let ask = CommentAsk {
+        text: "A comment.".to_owned(),
+        answers_ask: false,
+        key: Some("chat-removal c1".to_owned()),
+    };
+    let _ = i.comment(ON, 432, &ask).await;
+    want.push((
+        "POST",
+        f("ticket/432/comment"),
+        true,
+        Some(json!({"text": "A comment.", "answers_ask": false, "key": "chat-removal c1"})),
+    ));
     // web/api.rs, file: the draft, its kept sub-tickets, and its epic or null.
     for (epic, subs) in [
         (Some(405), vec![("A part", "Its text."), ("Another", "")]),
@@ -2968,6 +2986,33 @@ fn a_problem_says_its_title_not_its_error() {
         (r.why, r.said.as_deref()),
         (Why::Conflict, Some("The title is the sentence."))
     );
+}
+
+/// A keyed comment's 409 whose sentence says a press of the key is on its
+/// way reads as that, never as a refusal or as posted; the same 409 with
+/// another sentence stays a refusal. Industry's body as its keyed route
+/// answers it: a conflict problem whose title is the sentence.
+#[test]
+fn a_comment_whose_key_is_on_its_way_reads_as_on_way() {
+    let said = "The comment with that key is already on its way.";
+    let on_way = json!({
+        "type": "urn:tehas:industry:conflict",
+        "title": said,
+        "status": 409,
+        "error": said,
+    })
+    .to_string();
+    assert_eq!(read::comment(409, on_way.as_bytes()), Ok(Comment::OnWay));
+    let other = json!({
+        "type": "urn:tehas:industry:conflict",
+        "title": "Something else.",
+        "status": 409,
+    })
+    .to_string();
+    assert_eq!(why(read::comment(409, other.as_bytes())), Why::Conflict);
+    // Under any other status the sentence is a refusal, as it is not
+    // industry's on its way answer.
+    assert_eq!(why(read::comment(400, on_way.as_bytes())), Why::Invalid);
 }
 
 /// A problem with no title says nothing: its `error` is no fallback for

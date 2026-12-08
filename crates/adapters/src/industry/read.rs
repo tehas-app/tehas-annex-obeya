@@ -21,6 +21,9 @@ pub const KEY_REFUSED: &str = "Obeya's key is missing or wrong";
 pub const NOT_READER: &str = "Your account cannot read this factory's repository.";
 /// Industry's 404 on a factory's releases when it plans none.
 pub const NO_RELEASES: &str = "This factory plans no releases.";
+/// Industry's 409 on a keyed comment while a press of the same key is
+/// still on its way: nothing more was posted.
+const KEY_ON_WAY: &str = "The comment with that key is already on its way.";
 
 /// Who made the call: nobody (the one call made with no session), a
 /// person, or a person on one of a factory's routes.
@@ -233,11 +236,17 @@ pub fn change(status: u16, bytes: &[u8]) -> Result<Changed, Fail> {
     factory(status, bytes)
 }
 
-/// A 409 that names the millwright's open ask is that ask, read here from
-/// its bytes, since a refusal keeps none; any other 409 is a refusal.
+/// A 409 that says a press of the same key is on its way is that, a 409
+/// that names the millwright's open ask is that ask, read here from its
+/// bytes, since a refusal keeps none; any other 409 is a refusal.
 pub fn comment(status: u16, bytes: &[u8]) -> Result<Comment, Fail> {
     match factory::<Commented>(status, bytes) {
         Ok(c) => Ok(Comment::Posted(c)),
+        Err(Fail::Refused(r))
+            if r.why == Why::Conflict && r.said.as_deref() == Some(KEY_ON_WAY) =>
+        {
+            Ok(Comment::OnWay)
+        }
         Err(Fail::Refused(r)) if r.why == Why::Conflict => {
             match Verbatim::parse(bytes)
                 .ok()

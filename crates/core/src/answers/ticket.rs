@@ -81,4 +81,7 @@ pub enum Comment {
     Posted(Commented),
     /// The millwright waits on an answer this comment would be taken as.
     AskWaits(AskWaits),
+    /// A press of the same key is already on its way: industry posted
+    /// nothing more for this one, and answers no url.
+    OnWay,
 }

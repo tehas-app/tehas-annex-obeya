@@ -438,6 +438,7 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
             let fine = CommentAsk {
                 text: "Fine.".into(),
                 answers_ask: false,
+                key: None,
             };
             drop(fx.comment(o, 432, &fine).await);
         }
@@ -445,6 +446,7 @@ async fn asked(name: &str) -> (u16, Vec<u8>) {
             let merge = CommentAsk {
                 text: "Merge it.".into(),
                 answers_ask: false,
+                key: None,
             };
             drop(fx.comment(o, 435, &merge).await);
         }
