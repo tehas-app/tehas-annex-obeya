@@ -678,7 +678,6 @@ fn refusal(status: u16, kind: &str, why: String, ask: Option<SentAsk>) -> Said {
         kind: problem_type(kind),
         title: why.clone(),
         status,
-        error: why.clone(),
         ask,
     };
     Said {
@@ -870,7 +869,6 @@ impl World {
                 kind: problem_type(CONFLICT),
                 title: why,
                 status: 409,
-                error: why,
             };
             return Said {
                 error: Some(why.into()),
