@@ -6,6 +6,7 @@
 //! the 2.0 alpha line; the shell that shows the work is industry's.
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -19,6 +20,7 @@ use obeya::web::App;
 use obeya_adapters::gateway::Gateway;
 use obeya_adapters::industry::http::HttpIndustry;
 use obeya_adapters::industry::link::Keeper;
+use obeya_adapters::industry::needs::Declaration;
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
 use obeya_port::Secret;
 use obeya_port::memory::Memory;
@@ -33,6 +35,7 @@ fn usage() -> String {
         "usage: tehas-obeya serve --config FILE --state DIR --secrets DIR
        tehas-obeya serve --fixture --state DIR [--listen ADDR]
                          [--gateway URL --pool NAME --model ID --secrets DIR]
+       tehas-obeya requires --json
   serve   the Obeya API and the bridge fragment
           --config   its config.json, written by industry
           --state    where it keeps the people's chats, mode 0700
@@ -42,6 +45,9 @@ fn usage() -> String {
           --gateway  with --fixture: the chats and helpers ask this model
                      gateway, in --pool, for --model, with the key in
                      --secrets, instead of the canned answers
+  requires --json
+          the industry API versions this Obeya needs and serves, as one
+          JSON line: what its release's requires asset holds
   Industry's key for Obeya is {OBEYA_KEY} in the environment, never
   on a command line.
 exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong,
@@ -58,6 +64,14 @@ const STOP_GRACE: Duration = Duration::from_secs(9);
 /// ends by itself. The rest of the 10 s is for the watch to see SIGTERM and
 /// for the process to end.
 const STOP_LIMIT: Duration = Duration::from_millis(9500);
+
+/// What the command line asks.
+#[derive(Debug, PartialEq, Eq)]
+enum Verb {
+    Serve(Serve),
+    /// `requires --json`: print the declaration and exit.
+    Requires,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum Serve {
@@ -82,13 +96,15 @@ struct RealModel {
     secrets: PathBuf,
 }
 
-fn parse(args: &[String]) -> Result<Serve, String> {
-    let [verb, rest @ ..] = args else {
-        return Err(usage());
-    };
-    if verb != "serve" {
-        return Err(usage());
+fn parse(args: &[String]) -> Result<Verb, String> {
+    match args {
+        [verb, rest @ ..] if verb == "serve" => parse_serve(rest).map(Verb::Serve),
+        [verb, flag] if verb == "requires" && flag == "--json" => Ok(Verb::Requires),
+        _ => Err(usage()),
     }
+}
+
+fn parse_serve(rest: &[String]) -> Result<Serve, String> {
     let mut flags: BTreeMap<&str, &str> = BTreeMap::new();
     let mut fixture = false;
     let mut it = rest.iter();
@@ -428,11 +444,33 @@ async fn serve_fixture(
     served(app, listener, stop).await
 }
 
+/// `requires --json`: the declaration, one line and its newline, on
+/// stdout. It reads no config, secret or environment.
+fn requires() -> ExitCode {
+    let written = Declaration::now()
+        .line()
+        .map_err(|e| e.to_string())
+        .and_then(|line| {
+            let mut out = std::io::stdout().lock();
+            writeln!(out, "{line}")
+                .and_then(|()| out.flush())
+                .map_err(|e| e.to_string())
+        });
+    match written {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("tehas-obeya: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let serve = match parse(&args) {
-        Ok(s) => s,
+        Ok(Verb::Serve(s)) => s,
+        Ok(Verb::Requires) => return requires(),
         Err(e) => {
             eprintln!("{e}");
             return ExitCode::from(64);
