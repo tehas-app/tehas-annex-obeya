@@ -151,6 +151,18 @@ fn unknown_fields_are_refused_and_no_key_is_taken() {
     let mut v = good_config();
     v["factories"]["beta"]["repo"] = json!("acme/beta");
     assert!(parse(&v).is_err());
+    // Every table refuses a key it does not know, the limits' too: the
+    // annex era's names (a grant list, the annex key) are industry's, and
+    // none is taken here.
+    let mut v = good_config();
+    v["obeya"]["limits"]["grants"] = json!(["person"]);
+    assert!(parse(&v).is_err(), "obeya.limits.grants was taken");
+    for (at, field) in [("", "annex"), ("obeya", "grants"), ("obeya", "annex_key")] {
+        let mut v = good_config();
+        let target = if at.is_empty() { &mut v } else { &mut v[at] };
+        target[field] = json!("x");
+        assert!(parse(&v).is_err(), "{at}.{field} was taken");
+    }
 }
 
 /// Industry says which API versions it serves in `industry_apis` (issue

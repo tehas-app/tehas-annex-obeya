@@ -24,13 +24,13 @@ pub struct Act {
     pub at: Option<i64>,
 }
 
-/// N7 `POST /obeya/f/<f>/ticket/<n>/comment`.
+/// N7 `POST /annex/obeya/f/<f>/ticket/<n>/comment`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Commented {
     pub url: String,
 }
 
-/// N7 `POST /obeya/f/<f>/ticket/<n>/text`: a point added to the ticket's
+/// N7 `POST /annex/obeya/f/<f>/ticket/<n>/text`: a point added to the ticket's
 /// text, as the person.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct TextAdded {
@@ -38,7 +38,7 @@ pub struct TextAdded {
     pub url: String,
 }
 
-/// `POST /obeya/f/<f>/ticket/<n>/change`: the ticket's title and text
+/// `POST /annex/obeya/f/<f>/ticket/<n>/change`: the ticket's title and text
 /// changed, as the person.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Changed {
@@ -53,7 +53,7 @@ pub struct AskWaits {
     pub ask: Ask,
 }
 
-/// N13 `POST /obeya/f/<f>/file`. Sub-tickets filed into an epic join it
+/// N13 `POST /annex/obeya/f/<f>/file`. Sub-tickets filed into an epic join it
 /// with no parent: then `number` and `url` are the epic's.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Filed {

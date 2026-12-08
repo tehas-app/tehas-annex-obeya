@@ -97,41 +97,57 @@ These are tehas-industry's hard rules (its `AGENTS.md`), applied here.
 
 ### 2. Settings in industry
 
-Beside `[wizard]` in industry's settings (`crates/settings`), as built on
-`obeya/access` and `obeya/install`:
+Industry 2.1 holds Obeya's settings as an annex entry, `[annex.obeya]`,
+with its plant's own table beside it (tehas-industry #2263; 2.0 wrote
+them as `[obeya]` and `[workshop] obeya`, which 2.1 refuses):
 
 ```toml
-[obeya]
-listen = "0.0.0.0:8493"
+[workshop]
+annexes = ["obeya"]            # Obeya on for every factory; [] for none (A17)
+
+[annex.obeya]
 url = "http://obeya.tehas"     # an origin, not on any dashboard's host
+listen = "0.0.0.0:8493"        # where Obeya listens in its container
+grants = ["person", "tickets.read", "tickets.write", "releases.read",
+          "releases.write", "events"]
+
+[annex.obeya.plant]            # written into Obeya's config.json
 model = "…"                    # a model of industry's models.json
 pool = "main"                  # the millwright's pool: Obeya shares its gateway key
 attachments = true             # optional, false by default
 memory = "local"               # optional; "vipune" once its adapter is built (Obeya
-                               # refuses it until then; industry can already write it:
-                               # tehas-industry #1936)
+                               # refuses it until then; industry can already write it)
 # experimental: the debug output (D17). Obeya reads it from its
-# config.json, but industry cannot write it yet: its [obeya]
-# section refuses the key (tehas-industry #1936)
+# config.json, but industry cannot write it yet (tehas-industry #1936)
 
-[obeya.release]                # industry's alone; never in Obeya's config.json
+[annex.obeya.release]          # industry's alone; never in Obeya's config.json
 tag = "v0.1.0"                 # the release of tehas-obeya to run, vX.Y.Z
 key = "obeya-minisign.pub"     # Obeya's public key, a file in the settings repository
 
-[obeya.limits]                 # optional; defaults in the code
+[annex.obeya.limits]           # optional; defaults in the code
 messages_per_10_minutes = 30   # per person
 tokens_per_person_per_day = 2000000
-
-[workshop]
-obeya = true                   # optional, false by default (A17)
 ```
 
-A factory's own `factory.toml` may set `[workshop] obeya` to override
+The grants are what Obeya asks of a person's factory, today's calls and
+no more: `person`, `tickets.read`, `tickets.write`, `releases.read`,
+`releases.write` and `events`. Obeya calls no queue route, so it asks
+for no `queue.read` or `queue.write`, and it reads nothing as itself, so
+it needs no `factory.read`. Industry 2.1 refuses a route the grants do
+not hold with 403 (tehas-industry #2271).
+
+The `config.json` industry writes from these is the same as before, every
+table refusing a key it does not know (`crates/obeya/src/config.rs`):
+`obeya` holds `listen`, `url` and the plant's settings, beside
+`gateway_url`, `workshop`, `industry_version`, `industry_apis` and
+`factories`.
+
+A factory's own `factory.toml` may set `[workshop] annexes` to override
 industry's, as `[workshop] wizard` works today. Industry has no
 `[factories.<name>]` table.
 
 A malformed value is refused and stops the command before it touches a
-factory. Obeya needs a host of its own: industry refuses an `[obeya] url`
+factory. Obeya needs a host of its own: industry refuses an `[annex.obeya] url`
 on the landing site's host, a dashboard's or the wizard's, as cookies go
 by host. `memory = "vipune"` passes industry's check, but Obeya refuses it
 until its adapter is finished.
@@ -188,7 +204,7 @@ only that way.
 
 - The person signs in through industry's GitHub sign-in, as on the ticket
   page and in the wizard. Obeya holds a session of its own, made from
-  industry's one-use frame hand-off (`/auth/frame`, then `/obeya/take`),
+  industry's one-use frame hand-off (`/auth/frame`, then `/annex/obeya/take`),
   kept in memory behind a host-only cookie, `obeya_session`, so a reload
   keeps the view (A5). Every call it makes to industry names the person,
   so GitHub decides what their account may do.
@@ -196,9 +212,10 @@ only that way.
 
 ### 5. Talking to industry
 
-- Obeya calls the workshop's routes with a key of its own
-  (`INDUSTRY_ANNEX_OBEYA_KEY` in industry's Secrets) and the person's session,
-  as the wizard calls `/wizard/` routes today.
+- Obeya calls the workshop's routes at its annex door, `/annex/obeya/`,
+  with a key of its own (`INDUSTRY_ANNEX_OBEYA_KEY` in industry's Secrets)
+  and the person's session, as the wizard calls `/wizard/` routes today
+  (tehas-industry #2263).
 - What it reads: the factory's queue and its states, the releases and their
   order, a ticket's text, comments and progress, the live stream of changes.
 - What it asks: a press on a ticket (try again, approve, answer), a move in
@@ -217,10 +234,10 @@ only that way.
   view shares and takes no outside context, and the wizard has no service
   API; the person's conversation must stay in the person's own store. So
   Obeya runs the turn, with the wizard's and the assistant's rules in its
-  prompts, and tools that call industry's `/obeya/*` routes.
+  prompts, and tools that call industry's `/annex/obeya/*` routes.
 - Obeya still grows no second wizard or assistant where it counts: filing
-  goes through industry's filing code (`/obeya/f/<f>/file`), and every
-  press is industry's ticket press (`/obeya/f/<f>/ticket/<n>/act`), the one
+  goes through industry's filing code (`/annex/obeya/f/<f>/file`), and every
+  press is industry's ticket press (`/annex/obeya/f/<f>/ticket/<n>/act`), the one
   the ticket page makes, so the factory and the millwright see an ordinary
   person's press.
 - Model calls go through industry's gateway, with the millwright's gateway
@@ -645,10 +662,10 @@ move, the frozen list, is written out under "Contract" below.
 
 | Name | Supplier | Owner | Known elsewhere | Check | Step |
 | --- | --- | --- | --- | --- | --- |
-| Industry's routes `/obeya/take`, `/obeya/who[?factory=]`, `/obeya/signout`, `/obeya/f/<f>/events`, the prefix `/obeya/f/<f>/` | industry | `crates/adapters/src/industry/http.rs`, `HttpIndustry`'s methods, since O4.9 | none since O4.9. At the fork 2: `src/web.rs:174` (the Ending decorator parsed the path back, `factory_of`), `src/web/api.rs:396` (`pass` built it from the page's path); `src/fixture.rs` 25 (`FixtureIndustry` matched the path segments; 0 since O2.1); the integration tests 115 (`FakeIndustry` keyed by method and path; 0 since O2.3, the contract tests on the samples the exception) | `industry-routes`, `fixture-routes`, `tests-industry-paths` | done (O4, O2) |
+| Industry's routes `/annex/obeya/take`, `/annex/obeya/who[?factory=]`, `/annex/obeya/signout`, `/annex/obeya/f/<f>/events`, the prefix `/annex/obeya/f/<f>/` (under `/obeya/` before the annex door) | industry | `crates/adapters/src/industry/http.rs`, `HttpIndustry`'s methods, since O4.9 | none since O4.9. At the fork 2: `src/web.rs:174` (the Ending decorator parsed the path back, `factory_of`), `src/web/api.rs:396` (`pass` built it from the page's path); `src/fixture.rs` 25 (`FixtureIndustry` matched the path segments; 0 since O2.1); the integration tests 115 (`FakeIndustry` keyed by method and path; 0 since O2.3, the contract tests on the samples the exception) | `industry-routes`, `fixture-routes`, `tests-industry-paths` | done (O4, O2) |
 | Industry's route rests: `tickets`, `releases`, `releases/{plan,apply,move,prepare,release}`, `ticket/<n>[/session,/debug,/act,/text,/change,/comment]`, `file`, `report`, `skills` | industry | `crates/adapters/src/industry/http.rs` since O4.9 | none since O4.6. At the fork 26: web/api.rs 14, web/chat.rs 6, tools.rs 4, turn.rs 1, web.rs 1 | `industry-rests` | done (O4) |
 | The transport helpers `industry::get`, `post`, `take`, `who`, `signout`, `skills`, and the port's `call` and `events` | industry | gone in O4.9: the port is one named method per ask, and `HttpIndustry::send` (private) is the transport | none since O4.9. At the fork 28 calls: web/api.rs 11, web/chat.rs 7, web.rs 4, tools.rs 4, turn.rs 2; and `call` made directly at `src/web/api.rs:400` (`pass`) and `src/web.rs:141` (`Ending`), 30 in the check | `industry-calls` | done (O4) |
-| Headers `x-industry-obeya`, `x-industry-session`; `Host` is the landing's authority | industry | `crates/adapters/src/industry/http.rs` names `KEY_HEADER` and `SESSION_HEADER` and makes the request, since O4.9; since DRY-R1 `src/main.rs` hands `KEY_HEADER` to the program (`App::with_bridge_header`), which reads it on the inbound bridge call | none since DRY-R1 (`src/web.rs` read `industry::http::KEY_HEADER`, an adapter's name, until then); `src/config.rs:81` documents the landing's origin; `crates/adapters/src/origin.rs` (obeya-adapters since OB-61, obeya-port from O7.5) reads its `authority` as a `Host` header, for the config's check and the adapter alike, since O7.2d | `industry-headers` | done (O4) |
+| Headers `x-industry-annex`, `x-industry-annex-key`, `x-industry-session` (`x-industry-obeya` before the annex door); `Host` is the landing's authority | industry | `crates/adapters/src/industry/http.rs` names `KEY_HEADER` and `SESSION_HEADER` and makes the request, since O4.9; since DRY-R1 `src/main.rs` hands `KEY_HEADER` to the program (`App::with_bridge_header`), which reads it on the inbound bridge call | none since DRY-R1 (`src/web.rs` read `industry::http::KEY_HEADER`, an adapter's name, until then); `src/config.rs:81` documents the landing's origin; `crates/adapters/src/origin.rs` (obeya-adapters since OB-61, obeya-port from O7.5) reads its `authority` as a `Host` header, for the config's check and the adapter alike, since O7.2d | `industry-headers` | done (O4) |
 | What industry's statuses mean (400, 401, 403, 404, 409, 413, 5xx, 504) | industry | `crates/adapters/src/industry/read.rs`: the status table maps them to `Down`, `Why` and the named answers; the stream's refusal too (`stream_refused`), since O4.9; the one table of a status for each `Why` (`STATUSES`, read by `why_of_status`) beside it since OB-77g (#351), in `crates/core/src/outcomes.rs` from OB-13b until then, so the core's outcomes name no status | none since O4.7. At the fork 26 places by the old reading, a `match` counted once: web/api.rs 15, web/chat.rs 6, web.rs 3, turn.rs 2 (27 by today's checks) | `industry-statuses` | done (O4) |
 | Industry's sentences `KEY_REFUSED`, `NOT_READER`, `NO_RELEASES` | industry | `crates/adapters/src/industry/read.rs` | none since O2.1. At the fork `NO_RELEASES` at `src/web/api.rs:384`, compared at 424, and `src/fixture.rs:206` | `industry-sentences` | done (O4, O2) |
 | Industry's answer shapes (N1 to N13, R1 to R6, D17, skills) | industry | `crates/core/src/answers/` (since OB-16a, #326, which split `answers.rs` by what each part reads, behind the one `answers::` path), typed, tested on industry's samples in `tests/industry-samples/` (70 at industry 4047d9e0; 51 at 9e2458b0 when first written) | the ticket view read raw by key: 0, and read by its own types since #316 (OB-10e): `answers::View`, `ViewState`, `Question`, `Action` and `Entry` answer the shell's reads in `tools.rs` (was 11), `turn.rs` (was 3) and `web/chat/presses.rs` (was 2), and one that does not read is unreadable, never a default (A6, OB-46); `decide::offers::press_checked` checks a press against the whole view read, from the ticket as the caller got it, and offers reads no `Value` (OB-17, reworked by #316: `Verbatim::listed` and `question` are gone); what passes through whole is only the R4 pass-through list below and the edge's `Verbatim::progress`, `presses` and `finished`, tested on industry's samples; none in decide or web.rs (O6.5 typed `millwright_news`; O6.10 moved `others_pressed`'s, `took`'s and `progress_facts`' reading, and web.rs's done test, into those three); the releases answer and the list read typed by `decide::releases::Places::from_releases` and `decide::tickets::tickets_from` since O4.4; industry's sentences in a view and an answer made plain by `Verbatim::plain_view` and `plain_answer` (O6.11), so `view[` is 0 in the core; at the fork parsed to check and then used raw at tools.rs:356, web/api.rs:458-463,717,1278, web/chat.rs:471,600,817,946; the session piece typed as `decide::console::Shown` since O6.9; the flow events read through `Fields` by name since OB-10e; the flow's kind words owned by `answers::FlowKind` (`of`, `word`) since OB-77g, the debug output matching its variants and never one of industry's words; a written floor, named by the rc.2 re-grade: `src/fixture/sent/` writes industry's answer shapes field by field, one module per answer since #456 (the module re-exports its items at `pub(super)`, the width they had as one file), the fixture's play of the supplier, its bytes read back through `industry::read` as the app reads every answer the fixture sends, so the writer and the reader agree (`fixture-adapters` 0) | `untyped-signatures`, `untyped-fields` | O4, O6 |
@@ -2106,7 +2123,7 @@ grade. They are frozen too, eleven in all:
 
 | Frozen | Section below | Held by |
 | --- | --- | --- |
-| Industry's `/obeya/*` routes: what Obeya sends and what it expects | Industry's `/obeya/*` routes, as Obeya calls them | `crates/adapters/src/industry/http.rs`, `crates/core/src/asks.rs`, `crates/core/src/answers/`; the samples in `tests/industry-samples/`, read by `tests/it/industry_samples.rs` |
+| Industry's `/annex/obeya/*` routes: what Obeya sends and what it expects | Industry's `/annex/obeya/*` routes, as Obeya calls them | `crates/adapters/src/industry/http.rs`, `crates/core/src/asks.rs`, `crates/core/src/answers/`; the samples in `tests/industry-samples/`, read by `tests/it/industry_samples.rs` |
 | The gateway's wire | The gateway's wire | `crates/adapters/src/gateway.rs`, the tools in `src/tools.rs`; the samples in `tests/gateway-samples/`, read by `tests/it/gateway_samples.rs` and `tests/it/gateway_port.rs`; the gateway's answers, recorded by industry, in `tests/gateway-answers/`, read by `tests/it/gateway_port.rs` |
 | `config.json` | `config.json` | `src/config.rs`; `tests/it/config.rs` on industry's sample |
 | The `tehas-obeya serve` command line and exit codes | The `tehas-obeya serve` command line and exit codes | `src/main.rs`; `tests/it/serve.rs`: 64 (`bad_arguments_are_64`), 78 for a setting or secret (`every_missing_setting_is_named_and_is_78`, `a_secret_readable_by_others_is_refused_without_its_value`) and for a newer store (`a_store_a_newer_obeya_wrote_is_78`), 1 (`a_failure_that_is_not_a_setting_is_1`), and how a serve ends (`a_serve_runs_until_it_is_stopped_and_a_stop_by_sigterm_is_0`, `an_open_live_stream_does_not_delay_the_stop`, `a_request_open_at_the_stop_is_answered_before_the_exit`, `a_stop_while_it_starts_is_0`, with stuck work `a_stop_with_its_work_stuck_is_0_within_10_s`, `a_stop_with_its_only_worker_stuck_is_0_within_10_s` and `a_full_stderr_does_not_hold_up_a_stuck_stop`, and in process `a_request_still_open_at_the_grace_is_cut_and_the_serve_returns` and `the_stop_lets_a_turn_finish_within_the_grace_and_no_longer` (`tests/it/robust.rs`)) |
@@ -2114,7 +2131,7 @@ grade. They are frozen too, eleven in all:
 | The stores' schema | The stores' schema | `crates/store/src/` (the tables and their steps in `lib.rs` and `shared.rs`), the stored JSON's types in `crates/port/src/store.rs` since #337; `tests/it/store.rs` |
 | The library paths tehas-e2e reads Obeya through | The library paths tehas-e2e reads | `obeya-core` (`answers/`, `decide/`, `outcomes.rs`), `obeya-port` (`lib.rs` for `Secret`, `industry.rs`), `obeya-adapters` (`industry/`), the owning crates; `tests/it/e2e_seam.rs` pins them |
 | `GET /health` | `GET /health` | the route in `App::handle`, `src/web.rs`; `health_and_plain_answers` (`tests/it/web.rs`) and `nothing_obeya_answers_may_be_framed` (`tests/it/robust.rs`) |
-| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `POST /api/session` in `src/web/api.rs`, which trades the message's `code` at industry's `/obeya/take`; `sign_in_keeps_a_host_only_cookie` and `a_bad_code_or_verifier_is_sign_in_again` (`tests/it/web.rs`). The page that opened the pop-up went with the 2.0 alpha page rip-out |
+| Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `POST /api/session` in `src/web/api.rs`, which trades the message's `code` at industry's `/annex/obeya/take`; `sign_in_keeps_a_host_only_cookie` and `a_bad_code_or_verifier_is_sign_in_again` (`tests/it/web.rs`). The page that opened the pop-up went with the 2.0 alpha page rip-out |
 | The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | since the 2.0 alpha page rip-out, Obeya answers Not found at each (`App::handle`, `src/web.rs`; `health_and_plain_answers`, `tests/it/web.rs`); `/f/<f>/` lives on as the bridge fragment's menu link, industry's contract (`page_base`, `crates/core/src/decide/refs.rs`) |
 | The release assets: `tehas-obeya-TAG-linux-ARCH.tar.gz` holding `tehas-obeya`, with its `.sha256` and its `.minisig` signature | The release assets | `scripts/pack-release.sh`, `scripts/sign-release.sh`; the names, the hash and the trusted comment held by `scripts/pack-release_test.sh`, run by the gate and by the release workflow |
 
@@ -2130,11 +2147,17 @@ O1.
 This section stays the one owner of what each term is. Whether a term
 holds for 1.0 as it stands is in `docs/stability.md`.
 
-### Industry's `/obeya/*` routes, as Obeya calls them
+### Industry's `/annex/obeya/*` routes, as Obeya calls them
 
-Every call carries `x-industry-obeya` (Obeya's key) and, as a person,
+Every call carries `x-industry-annex: obeya` (the annex calling),
+`x-industry-annex-key` (Obeya's key) and, as a person,
 `x-industry-session`; `Host` is the landing's authority; bodies are
-JSON. Industry's answers are those `crates/core/src/answers/` types, as recorded
+JSON. Industry 2.1 serves these routes under its annex door,
+`/annex/obeya/`, and nowhere else, with the key in that header alone
+(tehas-industry #2263); Obeya moved to them in one change, with no
+alias, and 2.0's prefix `/obeya/`, header `x-industry-obeya` and variable
+`INDUSTRY_OBEYA_KEY` are used nowhere since. The "First in" column names
+the release that first had each route, under either prefix. Industry's answers are those `crates/core/src/answers/` types, as recorded
 in `tests/industry-samples/`. Obeya reads 401 as
 "sign in" and a 403 with `NOT_READER` as "cannot read this factory",
 and matches the sentences `KEY_REFUSED`, `NOT_READER` and
@@ -2154,29 +2177,29 @@ one.
 
 | Method | Route | What Obeya sends | First in |
 | --- | --- | --- | --- |
-| POST | `/obeya/take` | `{code, verifier}` | v0.1.0 |
-| GET | `/obeya/who`, `/obeya/who?factory=<f>` | | v0.1.0 |
-| POST | `/obeya/signout` | `{}` | v0.1.0 |
-| GET | `/obeya/f/<f>/events` | the stream: `event:` and `data:` lines; kinds `queue`, `tickets`, `releases`, `ticket`, `chat`, `refill`, `signed_out` | v0.1.0 |
-| GET | `/obeya/f/<f>/events`, the factory's events | on the same stream, industry 2.0's nine event envelopes, each under its name, its data one line of a JSON object: `cycle.started`, `cycle.parked`, `question.asked`, `cycle.ended`, `change.offered`, `factory.limit-changed`, `ticket.acted`, `ticket.closed`, `change.merged`. Obeya passes one on to the person's pages as it came and passes over any other (`answers::FACTORY_EVENTS`, `industry::read::hint_of`, D30) | not yet released: on this branch since O8.9 (ce29a30), recorded in the samples at industry e305947 (a47431b, #143); first in v1.0.0 |
-| GET | `/obeya/f/<f>/tickets` | | v0.1.0 |
-| GET | `/obeya/f/<f>/releases` | | v0.1.0 |
-| POST | `/obeya/f/<f>/releases/plan` | `{}` | v0.1.0 |
-| POST | `/obeya/f/<f>/releases/apply` | `{basis}` | v0.1.0 |
-| POST | `/obeya/f/<f>/releases/move` | `{pin: {issue} or {epic}, to: current, next or backlog, at?, basis?}` | v0.1.0 |
-| POST | `/obeya/f/<f>/releases/prepare`, `/releases/release` | `{kind: minor or patch}` | v0.6.0 |
-| GET | `/obeya/f/<f>/ticket/<n>` | | v0.1.0 |
-| GET | `/obeya/f/<f>/ticket/<n>/session[?offset=<o>]` | | v0.6.0 |
-| GET | `/obeya/f/<f>/ticket/<n>/debug` | only with `[obeya] experimental` | v0.6.2 |
-| POST | `/obeya/f/<f>/ticket/<n>/act` | a press `{kind, ...}`; a close `{kind: close, reason, of?, note?}` (v0.6.2); an answer `{issue, choice, by}`, in place of `{kind: answer, choice: <label>}`, industry 2.0's answer press (AP, D26, the owner's change) | v0.1.0 |
-| POST | `/obeya/f/<f>/ticket/<n>/text` | `{append}` | v0.1.5 |
-| POST | `/obeya/f/<f>/ticket/<n>/change` | `{title, body}` | v0.6.0 |
-| POST | `/obeya/f/<f>/ticket/<n>/comment` | `{text, answers_ask}` | v0.1.0 |
-| POST | `/obeya/f/<f>/file` | `{draft, kind, title, body, epic?, subs?}` | v0.1.0 |
-| GET, POST | `/obeya/f/<f>/report` | POST `{title, expected, instead, body}` | v0.6.2 |
-| GET | `/obeya/f/<f>/skills` | | v0.6.2 |
+| POST | `/annex/obeya/take` | `{code, verifier}` | v0.1.0 |
+| GET | `/annex/obeya/who`, `/annex/obeya/who?factory=<f>` | | v0.1.0 |
+| POST | `/annex/obeya/signout` | `{}` | v0.1.0 |
+| GET | `/annex/obeya/f/<f>/events` | the stream: `event:` and `data:` lines; kinds `queue`, `tickets`, `releases`, `ticket`, `chat`, `refill`, `signed_out` | v0.1.0 |
+| GET | `/annex/obeya/f/<f>/events`, the factory's events | on the same stream, industry 2.0's nine event envelopes, each under its name, its data one line of a JSON object: `cycle.started`, `cycle.parked`, `question.asked`, `cycle.ended`, `change.offered`, `factory.limit-changed`, `ticket.acted`, `ticket.closed`, `change.merged`. Obeya passes one on to the person's pages as it came and passes over any other (`answers::FACTORY_EVENTS`, `industry::read::hint_of`, D30) | not yet released: on this branch since O8.9 (ce29a30), recorded in the samples at industry e305947 (a47431b, #143); first in v1.0.0 |
+| GET | `/annex/obeya/f/<f>/tickets` | | v0.1.0 |
+| GET | `/annex/obeya/f/<f>/releases` | | v0.1.0 |
+| POST | `/annex/obeya/f/<f>/releases/plan` | `{}` | v0.1.0 |
+| POST | `/annex/obeya/f/<f>/releases/apply` | `{basis}` | v0.1.0 |
+| POST | `/annex/obeya/f/<f>/releases/move` | `{pin: {issue} or {epic}, to: current, next or backlog, at?, basis?}` | v0.1.0 |
+| POST | `/annex/obeya/f/<f>/releases/prepare`, `/releases/release` | `{kind: minor or patch}` | v0.6.0 |
+| GET | `/annex/obeya/f/<f>/ticket/<n>` | | v0.1.0 |
+| GET | `/annex/obeya/f/<f>/ticket/<n>/session[?offset=<o>]` | | v0.6.0 |
+| GET | `/annex/obeya/f/<f>/ticket/<n>/debug` | only with `obeya.experimental` in its `config.json` | v0.6.2 |
+| POST | `/annex/obeya/f/<f>/ticket/<n>/act` | a press `{kind, ...}`; a close `{kind: close, reason, of?, note?}` (v0.6.2); an answer `{issue, choice, by}`, in place of `{kind: answer, choice: <label>}`, industry 2.0's answer press (AP, D26, the owner's change) | v0.1.0 |
+| POST | `/annex/obeya/f/<f>/ticket/<n>/text` | `{append}` | v0.1.5 |
+| POST | `/annex/obeya/f/<f>/ticket/<n>/change` | `{title, body}` | v0.6.0 |
+| POST | `/annex/obeya/f/<f>/ticket/<n>/comment` | `{text, answers_ask}` | v0.1.0 |
+| POST | `/annex/obeya/f/<f>/file` | `{draft, kind, title, body, epic?, subs?}` | v0.1.0 |
+| GET, POST | `/annex/obeya/f/<f>/report` | POST `{title, expected, instead, body}` | v0.6.2 |
+| GET | `/annex/obeya/f/<f>/skills` | | v0.6.2 |
 
-`/obeya/serves` is in the samples but Obeya does not call it, so it is
+`/annex/obeya/serves` is in the samples but Obeya does not call it, so it is
 not frozen here.
 
 What a `/tickets` or `/releases` answer may carry, as Obeya 1.0 reads it
@@ -2229,7 +2252,7 @@ Written by industry; every table refuses unknown keys (the `deny_unknown_fields`
 | `obeya.limits.messages_per_10_minutes`, `obeya.limits.tokens_per_person_per_day` | numbers above 0 | v0.1.0 |
 | `obeya.attachments` | bool, default false | v0.1.0 |
 | `obeya.memory` | `local` (`vipune` refused in 1.0: Departures (R7); industry can already write it: tehas-industry #1936), default `local` | v0.1.0 |
-| `obeya.experimental` | bool, default false; industry cannot set it yet, its `[obeya]` section refuses the key (tehas-industry #1936) | v0.6.2 |
+| `obeya.experimental` | bool, default false; industry cannot write it yet (tehas-industry #1936) | v0.6.2 |
 | `gateway_url` | http(s) URL | v0.1.0 |
 | `workshop.url` | http URL with a host, and no user, query or fragment; an https URL is refused with 78 since v1.0.0-beta.5 (#362), as the industry client speaks no TLS (`problems`, `src/config.rs`; `an_https_workshop_url_is_refused`, `tests/it/config.rs`), a narrowing of the frozen term, accepted for 1.0.0 by tehas-a6's ruling of 2026-11-29T21:10Z | v0.1.0 |
 | `workshop.landing` | origin, http or https | v0.1.0 |
@@ -2345,7 +2368,8 @@ The 10 s are an aim, with these limits:
 ### The bridge fragment
 
 First in v0.1.0. `GET /bridge/<factory>.json` with Obeya's key in
-`x-industry-obeya`; 401 without it, 404 for a factory not served
+`x-industry-annex-key` (`x-industry-obeya` before the annex door); 401
+without it or with the key in `x-industry-obeya`, 404 for a factory not served
 (the route in `App::handle` and `App::bridge`, both in `src/web.rs`).
 
 ```
@@ -2417,7 +2441,7 @@ the pop-up at `<landing>/auth/frame` (`signIn`, in
 `code` from its message. Since it Obeya keeps its own side alone:
 `POST /api/session` (`session` in `src/web/api.rs`) takes
 `{code, verifier}`, the verifier the PKCE one whose challenge the
-landing was given, and trades them at industry's `/obeya/take`
+landing was given, and trades them at industry's `/annex/obeya/take`
 (above). The route and its message are industry's; a change to the
 body Obeya is sent is made in parallel steps with industry (R9).
 
@@ -2503,7 +2527,7 @@ their tests (D34; not yet tagged at 03641eb, and no v0.6 tag has
 itself comes from tehas 2.1 (D34). A plugin may answer a question as the factory's
 bot. tehas's answer record then carries `how` "plugin", `by` the bot's
 login and an optional `plugin`, `{name, commit}`. Industry passes it on
-in its `/obeya/*` answers as a logbook entry and as an item of the
+in its `/annex/obeya/*` answers as a logbook entry and as an item of the
 ticket view's `chat`. The rules for 1.x:
 
 - Obeya types no `how`. A logbook entry is read for `who`, `kind` and

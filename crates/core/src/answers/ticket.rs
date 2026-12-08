@@ -51,7 +51,7 @@ pub enum Board {
     NotPlanned { said: String },
 }
 
-/// `GET /obeya/who?factory=<f>`.
+/// `GET /annex/obeya/who?factory=<f>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Access {
     Granted(Standing),
@@ -61,7 +61,7 @@ pub enum Access {
     Hidden,
 }
 
-/// N2 `GET /obeya/serves`.
+/// N2 `GET /annex/obeya/serves`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Serves {
     pub factories: Vec<String>,

@@ -257,7 +257,7 @@ async fn the_bridge_fragment_holds_no_login_and_no_chat_words() {
         .await;
     let req = hyper::Request::builder()
         .uri("/bridge/acme.json")
-        .header("x-industry-obeya", KEY)
+        .header("x-industry-annex-key", KEY)
         .body(http_body_util::Full::new(bytes::Bytes::new()))
         .unwrap();
     let r = std::sync::Arc::clone(&w.app).handle(req).await;

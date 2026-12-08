@@ -3,8 +3,8 @@ use serde::Deserialize;
 
 use super::*;
 
-/// N6 `GET /obeya/f/<f>/ticket/<n>`, and N7 act's answer: the ticket page's
-/// view with Obeya's parts. Only what Obeya reads is named.
+/// N6 `GET /annex/obeya/f/<f>/ticket/<n>`, and N7 act's answer: the ticket
+/// page's view with Obeya's parts. Only what Obeya reads is named.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct View {
     pub issue: u64,
