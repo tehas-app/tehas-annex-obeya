@@ -531,3 +531,25 @@ async fn serve_until_stopped(serve: Serve) -> ExitCode {
         } => serve_fixture(state, listen, gateway, stop).await,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{FIXTURE_LISTEN, Serve, Verb, parse};
+
+    /// `serve --fixture` without `--listen` listens at the stated default,
+    /// and the default is the loopback.
+    #[test]
+    fn the_fixture_without_listen_takes_the_loopback_default() {
+        let args = ["serve", "--fixture", "--state", "s"].map(String::from);
+        assert_eq!(
+            parse(&args),
+            Ok(Verb::Serve(Serve::Fixture {
+                state: "s".into(),
+                listen: FIXTURE_LISTEN.to_owned(),
+                gateway: None,
+            }))
+        );
+        let default: std::net::SocketAddr = FIXTURE_LISTEN.parse().unwrap();
+        assert!(default.ip().is_loopback(), "{default}");
+    }
+}
