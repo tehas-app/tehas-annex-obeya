@@ -17,7 +17,7 @@
 # variables. Exit: 0 done, 1 a step failed, 64 bad use.
 set -euo pipefail
 
-repo=tehas-app/tehas-obeya
+repo=tehas-app/tehas-annex-obeya
 dir=${1:-$HOME/.minisign}
 [ $# -le 1 ] || { echo "usage: scripts/make-release-key.sh [KEY_DIR]" >&2; exit 64; }
 
