@@ -189,3 +189,121 @@ pub fn upload_end(data_at: u64, bytes: u64, max: u64) -> (u64, UploadCut) {
     }
     end
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// An Ok answer sits inside every limit at once, and a limit that is
+    /// broken always answers with a refusal.
+    #[kani::proof]
+    fn may_send_ok_only_within_every_limit() {
+        let limit: u32 = kani::any();
+        let recent: u64 = kani::any();
+        let chars: usize = kani::any();
+        let files: usize = kani::any();
+        if may_send(limit, recent, chars, files).is_ok() {
+            assert!(chars > 0 || files > 0);
+            assert!(chars <= MESSAGE_CHARS);
+            assert!(files <= FILES_PER_MESSAGE);
+            assert!(recent < u64::from(limit));
+        }
+        if chars > MESSAGE_CHARS {
+            assert!(may_send(limit, recent, chars, files).is_err());
+        }
+        if files > FILES_PER_MESSAGE {
+            assert!(may_send(limit, recent, chars, files).is_err());
+        }
+        if recent >= u64::from(limit) && (chars > 0 || files > 0) {
+            assert!(may_send(limit, recent, chars, files).is_err());
+        }
+    }
+
+    /// The rules answer in one fixed order: empty first, then length,
+    /// then files, then the rate. A limit of zero never lets a message
+    /// through.
+    #[kani::proof]
+    fn may_send_refusal_order() {
+        let limit: u32 = kani::any();
+        let recent: u64 = kani::any();
+        let chars: usize = kani::any();
+        let files: usize = kani::any();
+        let expected = if chars == 0 && files == 0 {
+            Err(Refusal::Empty)
+        } else if chars > MESSAGE_CHARS {
+            Err(Refusal::TooLong)
+        } else if files > FILES_PER_MESSAGE {
+            Err(Refusal::Files)
+        } else if recent >= u64::from(limit) {
+            Err(Refusal::Rate)
+        } else {
+            Ok(())
+        };
+        assert_eq!(may_send(limit, recent, chars, files), expected);
+        if limit == 0 {
+            assert!(may_send(0, recent, chars, files).is_err());
+        }
+    }
+
+    /// A message that was sent at a recent count is still sent at any
+    /// smaller one: the rate rule only ever refuses more.
+    #[kani::proof]
+    fn may_send_fewer_recent_never_refused() {
+        let limit: u32 = kani::any();
+        let recent: u64 = kani::any();
+        let fewer: u64 = kani::any();
+        let chars: usize = kani::any();
+        let files: usize = kani::any();
+        kani::assume(fewer <= recent);
+        if may_send(limit, recent, chars, files).is_ok() {
+            assert!(may_send(limit, fewer, chars, files).is_ok());
+        }
+    }
+
+    /// A call may start exactly while the day's use stays under the
+    /// limit, and the refusal for reaching it names the helper's tokens.
+    #[kani::proof]
+    fn may_call_only_under_limit() {
+        let limit: u64 = kani::any();
+        let used: u64 = kani::any();
+        assert_eq!(may_call(limit, used).is_ok(), used < limit);
+        if used >= limit {
+            assert_eq!(may_call(limit, used), Err(Refusal::Tokens));
+        }
+    }
+
+    /// An Ok answer keeps the person under both caps. Saturation lets no
+    /// huge addition through: the two parts and their checked sum all
+    /// stay within the bytes cap.
+    #[kani::proof]
+    fn may_keep_ok_only_within_caps() {
+        let files: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let adding: u64 = kani::any();
+        if may_keep(files, bytes, adding).is_ok() {
+            assert!(files < u64::try_from(FILES_KEPT).unwrap_or(u64::MAX));
+            assert!(bytes <= BYTES_KEPT);
+            assert!(adding <= BYTES_KEPT);
+            let sum = bytes.checked_add(adding);
+            assert!(sum.is_some_and(|sum| sum <= BYTES_KEPT));
+        }
+    }
+
+    /// A file that could be kept is still kept when any part of the
+    /// person's hold is lowered: the caps only ever refuse more.
+    #[kani::proof]
+    fn may_keep_less_never_refused() {
+        let files: u64 = kani::any();
+        let bytes: u64 = kani::any();
+        let adding: u64 = kani::any();
+        let fewer_files: u64 = kani::any();
+        let fewer_bytes: u64 = kani::any();
+        let fewer_adding: u64 = kani::any();
+        kani::assume(fewer_files <= files);
+        kani::assume(fewer_bytes <= bytes);
+        kani::assume(fewer_adding <= adding);
+        if may_keep(files, bytes, adding).is_ok() {
+            assert!(may_keep(fewer_files, fewer_bytes, fewer_adding).is_ok());
+        }
+    }
+}
