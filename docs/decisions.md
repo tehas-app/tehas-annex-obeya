@@ -1781,6 +1781,25 @@ found, the dialog says the ticket is not open here.
   rename, if one comes, is a 3.0 question. The programme manager's ruling
   on the owner's delegation, 2026-12-08.
 
+- D46. The prototype and its oracle scenarios are the room UI plugin's
+  specification. One check runs the same scenarios against the prototype
+  and against the built plugin, and a difference on either side fails the
+  gate: a scenario the prototype passes and the built plugin fails is
+  drift in the code, and one the built plugin passes and the prototype
+  fails is a change to the design made without its record. The prototype
+  belongs to its UI plugin, in that plugin's own root, since not every
+  annex has a UI and an annex may carry more than one plugin; Obeya's room
+  plugin's root is `plugin/room/`, so its prototype is
+  `plugin/room/prototype/`. The room plugin is the page inside the
+  shell's frame: where the shell draws something itself, the prototype
+  changes first, or the scenario is marked designed with its reason. As a
+  written departure: the standard's repository tool (`dot_tehas`) still
+  pins the oracle kit at `prototype/oracle` only, so until the standard
+  learns an embedded plugin root, the kit's own hash check in CI holds the
+  kit, and this departure ends when the standard's tool learns that root.
+  The owner's decisions 430 to 433, 2026-12-08, with the programme
+  manager's approval of the plan.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a

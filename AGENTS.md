@@ -22,7 +22,8 @@ annex on the factory and industry core; the program keeps the name
 
 1. **The prototype is the oracle.** `plugin/room/prototype/index.html` is the reference
    for how Obeya behaves and looks. `plugin/room/prototype/oracle/scenarios.js` holds its
-   behaviour as named scenarios with checks. The built Obeya served pages of
+   behaviour as named scenarios with checks. The prototype and its
+   scenarios are the room plugin's specification, in its own root (D46). The built Obeya served pages of
    its own until the 2.0 alpha line ripped them out: the shell that shows
    the work is industry's, and the program underneath keeps answering the
    same through its API. The prototype stays the design the built line
