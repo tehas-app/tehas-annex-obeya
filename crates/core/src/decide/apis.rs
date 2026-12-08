@@ -175,6 +175,20 @@ mod tests {
         }
     }
 
+    /// Another major at a lower minor is a major misfit, never a minor one:
+    /// the major is weighed before the minor.
+    #[test]
+    fn another_major_at_a_lower_minor_is_a_major_misfit() {
+        assert_eq!(
+            fits(&served(&[("gateway", V(2, 1))]), &[("gateway", V(1, 4))]),
+            Err(vec![Misfit::Major {
+                api: "gateway".into(),
+                served: V(2, 1),
+                needs: V(1, 4),
+            }])
+        );
+    }
+
     #[test]
     fn an_absent_api_is_a_misfit() {
         assert_eq!(
