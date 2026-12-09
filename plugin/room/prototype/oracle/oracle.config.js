@@ -75,4 +75,28 @@ export default {
       },
     };
   },
+  // The built target: dist/view/ (from `npm run build` in plugin/room)
+  // served under /app by built/serve.mjs, the view played under fake F2
+  // FakeRelayHost (built/page.mjs). The skeleton view speaks only on the
+  // port its host hands it, so the built run needs no Obeya program yet:
+  // no `tehas-obeya serve --fixture` starts, and `built.reset` stays out
+  // until the view asks its annex (P6, with the U1 relay);
+  // built/serve.mjs keeps the reset hook named until then.
+  built: {
+    base: "/app",
+    fixture: {
+      command: "node",
+      args: ["./built/serve.mjs"],
+      ready: /the fixture serves (http:\/\/127\.0\.0\.1:[0-9]+)\//,
+    },
+    page: {
+      module: "./built/page.mjs",
+      export: "Page",
+      start: (Page, o) => Page.start(o),
+    },
+    // The view opens no stream: it talks only on the port the host gives
+    // it. The U1 relay brings `subscribe` and its live stream (P6), whose
+    // address names itself here then.
+    live: () => false,
+  },
 };
