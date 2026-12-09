@@ -78,8 +78,9 @@ jobs:
         working-directory: plugin/room/prototype/oracle
         env:
           # The kit checks itself against this list and refuses to run
-          # when a kit file differs from it; with no list set it would
-          # check nothing.
+          # when a kit file differs from it. Without the variable it
+          # falls back to the vendored list; naming it here also makes
+          # the run refuse when that list is missing.
           ORACLE_KIT_HASHES: ${{ github.workspace }}/plugin/room/prototype/oracle/kit.sha256
         run: npm ci && npm run test:both
 

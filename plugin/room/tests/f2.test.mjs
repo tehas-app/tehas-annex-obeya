@@ -4,7 +4,9 @@
 // `{type: "port", v: 1}` message, keeps what the view answers on it, and
 // refuses what the skeleton must not send yet by name. The tests drive it
 // on a window of their own, as the kit's built driver does in jsdom. The
-// oracle's `npm run test:both` runs the same fake on every scenario.
+// oracle's `npm run test:both` runs the same fake for every scenario run
+// on the built view; while the skeleton draws nothing, every scenario is
+// designed in the prototype only, so none runs there yet.
 import test from "node:test";
 import assert from "node:assert/strict";
 
