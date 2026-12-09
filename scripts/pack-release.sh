@@ -22,13 +22,14 @@
 # manifest that claims another requires.obeya, or names a dist/ file that
 # is not on that list, stops the pack, and so does a link anywhere under
 # dist/ (dist/ itself among them) or anything there but a regular file or
-# a folder; a tree without plugin/room packs the program alone and says
-# the plugin was left out. The signatures are the release workflow's.
+# a folder, or a dot file or folder in what the asset carries; a tree
+# without plugin/room packs the program alone and says the plugin was left
+# out. The signatures are the release workflow's.
 #
 # Exit: 0 packed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,28p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,29p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 arch=$3 program=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
@@ -99,7 +100,8 @@ if not os.path.isdir(os.path.join(root, "dist")):
 # The asset's list: dist/ and the folders and files under it, less the
 # left out names, each path relative to plugin/room. Nothing under dist/,
 # left out or not, may be a link or anything but a regular file or a
-# folder: os.walk does not follow links, and lstat sees each one.
+# folder: os.walk does not follow links, and lstat sees each one. A dot
+# file or folder on the list is refused rather than left out.
 folders, files = ["dist"], []
 for top, subs, names in os.walk(os.path.join(root, "dist")):
     rel = os.path.relpath(top, root)
@@ -110,6 +112,8 @@ for top, subs, names in os.walk(os.path.join(root, "dist")):
             sys.exit(f"plugin/room/{rel}/{name} is a link, and the plugin asset holds regular files and folders alone.")
         if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
             sys.exit(f"plugin/room/{rel}/{name} is not a regular file or a folder, and the plugin asset holds those alone.")
+        if kept and name not in LEFT_OUT and name.startswith("."):
+            sys.exit(f"plugin/room/{rel}/{name} is a dot file or folder, which the plugin asset never carries.")
         if kept and name not in LEFT_OUT:
             (folders if stat.S_ISDIR(mode) else files).append(f"{rel}/{name}")
     subs.sort()

@@ -214,7 +214,8 @@ held=$(tar -tzf "$asset" | LC_ALL=C sort | tr '\n' ' ')
 tar -tvzf "$asset" | grep -qv ' 0/0 ' && fail "the plugin asset holds a file not owned by root"
 fake_plugin "$tmp/stray"
 mkdir -p "$tmp/stray/plugin/room/dist/prototype" "$tmp/stray/plugin/room/dist/view/node_modules/y" "$tmp/stray/plugin/room/dist/tests"
-touch "$tmp/stray/plugin/room/dist/prototype/index.html" "$tmp/stray/plugin/room/dist/view/node_modules/y/index.js" "$tmp/stray/plugin/room/dist/tests/a.test.mjs"
+touch "$tmp/stray/plugin/room/dist/prototype/index.html" "$tmp/stray/plugin/room/dist/view/node_modules/y/index.js" "$tmp/stray/plugin/room/dist/tests/a.test.mjs" \
+  "$tmp/stray/plugin/room/dist/view/node_modules/.package-lock.json"
 "$tmp/stray/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/stray-dist" x86_64 "$tmp/program" >/dev/null ||
   fail "a plugin with strays in dist/ does not pack"
 held=$(tar -tzf "$tmp/stray-dist/tehas-obeya-v2.0.0-rc.2-plugin.tgz" | LC_ALL=C sort | tr '\n' ' ')
@@ -269,6 +270,15 @@ refused fifo dist/view/pipe
 fake_plugin "$tmp/socket"
 python3 -I -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$tmp/socket/plugin/room/dist/sock"
 refused socket dist/sock
+# A dot file or a dot folder in what the asset carries is refused, not
+# left out; one inside a left out folder is never read.
+fake_plugin "$tmp/dotfile"
+echo 'SECRET=1' >"$tmp/dotfile/plugin/room/dist/.env"
+refused dotfile dist/.env
+fake_plugin "$tmp/dotdir"
+mkdir -p "$tmp/dotdir/plugin/room/dist/view/.cache"
+touch "$tmp/dotdir/plugin/room/dist/view/.cache/x"
+refused dotdir dist/view/.cache
 # claim ASSET: the requires object of the manifest packed in ASSET.
 claim() { tar -xOzf "$1" tehas-plugin.json | python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get("requires"), sort_keys=True))'; }
 # The packed manifest claims the annex the tag is, as <major>.<minor>, a

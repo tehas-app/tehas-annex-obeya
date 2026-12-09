@@ -61,7 +61,10 @@ The scripts the workflow runs, which also run by hand:
   manifest that claims another `requires.obeya` or names a `dist/` file
   that is not on that list stops it with 1, and so does a link anywhere
   under `dist/`, `dist/` itself among them, or anything there but a
-  regular file or a folder (a FIFO, a socket, a device); a tree without `plugin/room` packs the program alone and
+  regular file or a folder (a FIFO, a socket, a device). A dot file or
+  dot folder in what the asset carries (`dist/.env`) is refused, not left
+  out, so the asset holds `tehas-plugin.json` and the regular, non dot
+  files under `dist/` alone; a tree without `plugin/room` packs the program alone and
   says the plugin was left out.
 - `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
   each tarball of TAG in DIST, and its requires file, which must be there,
