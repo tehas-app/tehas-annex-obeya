@@ -60,6 +60,12 @@ vendored() (
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# A tree with the release scripts and no plugin/room: the packs below
+# never read the real plugin, built or not.
+bare=$tmp/bare
+mkdir -p "$bare/scripts"
+cp "$root/scripts/pack-release.sh" "$root/scripts/release-version.sh" "$bare/scripts/"
+pack=$bare/scripts/pack-release.sh
 
 # same_stages WORKFLOW SCRIPT: "same" when WORKFLOW's tag filter is a final
 # and each stage of SCRIPT, and nothing else; if not, what differs: "<" is
@@ -130,8 +136,13 @@ stub() {
 }
 declared='{"requires":1,"apis":{"gateway":"2.0","obeya":"2.0"},"serves":{}}'
 stub "echo '$declared'; exit 0" program
-"$root/scripts/pack-release.sh" v0.0.1 "$tmp/dist" x86_64 "$tmp/program" >/dev/null
-"$root/scripts/pack-release.sh" v0.0.1 "$tmp/dist" aarch64 "$tmp/program" >/dev/null
+# A tree with no plugin/room packs as before, and the x86_64 pack says
+# the plugin was left out.
+said=$("$pack" v0.0.1 "$tmp/dist" x86_64 "$tmp/program" 2>&1 >/dev/null)
+[ "$said" = "no plugin/room in this tree: the plugin was left out" ] ||
+  fail "a pack without plugin/room does not say the plugin was left out: $said"
+said=$("$pack" v0.0.1 "$tmp/dist" aarch64 "$tmp/program" 2>&1 >/dev/null)
+[ -z "$said" ] || fail "the aarch64 pack speaks of the plugin: $said"
 for arch in x86_64 aarch64; do
   name=tehas-obeya-v0.0.1-linux-$arch.tar.gz
   [ -f "$tmp/dist/$name" ] || fail "no $name"
@@ -152,7 +163,7 @@ cmp -s "$tmp/declared.json" "$tmp/dist/tehas-obeya-v0.0.1-requires.json" ||
   fail "the requires file is not the program's requires --json"
 [ "$(cat "$tmp/declared.json")" = "$declared" ] || fail "the stub does not answer its declaration"
 # The aarch64 pack alone writes none.
-"$root/scripts/pack-release.sh" v0.0.1 "$tmp/arm" aarch64 "$tmp/program" >/dev/null
+"$pack" v0.0.1 "$tmp/arm" aarch64 "$tmp/program" >/dev/null
 left=$(cd "$tmp/arm" && printf '%s ' *)
 [ "$left" = "tehas-obeya-v0.0.1-linux-aarch64.tar.gz tehas-obeya-v0.0.1-linux-aarch64.tar.gz.sha256 " ] ||
   fail "the aarch64 pack writes more than its two files: $left"
@@ -165,35 +176,35 @@ for answer in "echo '$declared'; exit 3" "exit 0" "echo '{\"requires\":2,\"apis\
   stub "$answer" bad
   rm -rf "$tmp/bad-dist"
   rc=0
-  "$root/scripts/pack-release.sh" v0.0.1 "$tmp/bad-dist" x86_64 "$tmp/bad" >/dev/null 2>&1 || rc=$?
+  "$pack" v0.0.1 "$tmp/bad-dist" x86_64 "$tmp/bad" >/dev/null 2>&1 || rc=$?
   [ "$rc" -eq 1 ] || fail "a program answering requires --json with: $answer packs with $rc, not 1"
   [ ! -e "$tmp/bad-dist/tehas-obeya-v0.0.1-requires.json" ] || fail "a requires file is left after: $answer"
 done
 
-"$root/scripts/pack-release.sh" v0.0.1-alpha.2 "$tmp/alpha" x86_64 "$tmp/program" >/dev/null ||
+"$pack" v0.0.1-alpha.2 "$tmp/alpha" x86_64 "$tmp/program" >/dev/null 2>&1 ||
   fail "an alpha tag is refused"
-"$root/scripts/pack-release.sh" v0.0.1-beta.1 "$tmp/beta" x86_64 "$tmp/program" >/dev/null ||
+"$pack" v0.0.1-beta.1 "$tmp/beta" x86_64 "$tmp/program" >/dev/null 2>&1 ||
   fail "a beta tag is refused"
 [ -f "$tmp/beta/tehas-obeya-v0.0.1-beta.1-linux-x86_64.tar.gz" ] || fail "a beta tag packs under another name"
-if "$root/scripts/pack-release.sh" v0.0.1-beta "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
+if "$pack" v0.0.1-beta "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
   fail "a beta tag without its number was packed"
 fi
-"$root/scripts/pack-release.sh" v0.0.1-rc.1 "$tmp/rc" x86_64 "$tmp/program" >/dev/null ||
+"$pack" v0.0.1-rc.1 "$tmp/rc" x86_64 "$tmp/program" >/dev/null 2>&1 ||
   fail "a release candidate tag is refused"
 [ -f "$tmp/rc/tehas-obeya-v0.0.1-rc.1-linux-x86_64.tar.gz" ] || fail "a release candidate tag packs under another name"
 for t in v0.0.1-rc v0.0.1-dev.1; do
-  if "$root/scripts/pack-release.sh" "$t" "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then fail "$t was packed"; fi
+  if "$pack" "$t" "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then fail "$t was packed"; fi
 done
-if "$root/scripts/pack-release.sh" 0.0.1 "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
+if "$pack" 0.0.1 "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
   fail "a tag without v was packed"
 fi
-if "$root/scripts/pack-release.sh" v0.0.1 "$tmp/y" i686 "$tmp/program" 2>/dev/null; then
+if "$pack" v0.0.1 "$tmp/y" i686 "$tmp/program" 2>/dev/null; then
   fail "an architecture other than x86_64 and aarch64 was packed"
 fi
-if "$root/scripts/pack-release.sh" v0.0.1 "$tmp/y" x86_64 "$tmp/none" 2>/dev/null; then
+if "$pack" v0.0.1 "$tmp/y" x86_64 "$tmp/none" 2>/dev/null; then
   fail "a pack without a program was made"
 fi
-if "$root/scripts/pack-release.sh" v0.0.1 "$tmp/y" x86_64 2>/dev/null; then
+if "$pack" v0.0.1 "$tmp/y" x86_64 2>/dev/null; then
   fail "a pack was made from too few arguments"
 fi
 

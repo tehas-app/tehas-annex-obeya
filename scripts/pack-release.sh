@@ -40,6 +40,12 @@ if [ "$arch" = x86_64 ]; then
     [[ $first == '{"requires":1,'* ]] ||
     { echo "$program requires --json is not one line starting {\"requires\":1,: $first" >&2; exit 1; }
 fi
+# The room plugin, beside the program: a tree without plugin/room packs
+# the program as before and says the plugin was left out.
+plugin=$(dirname "$(dirname "$(readlink -f "$0")")")/plugin/room
+if [ "$arch" = x86_64 ] && [ ! -e "$plugin" ]; then
+  echo "no plugin/room in this tree: the plugin was left out" >&2
+fi
 install -m 0755 "$program" "$stage/tehas-obeya"
 mkdir -p "$dist"
 name=tehas-obeya-$tag-linux-$arch.tar.gz
