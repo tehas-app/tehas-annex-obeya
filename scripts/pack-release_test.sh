@@ -8,9 +8,13 @@
 # that a pack holds the program alone, at the top, executable and owned by
 # root, with a hash that holds, that the x86_64 pack writes the program's
 # own requires --json and the aarch64 pack none, and bad arguments are
-# refused. With minisign on PATH it also signs the packs and the requires
-# file with a throwaway key made in a temporary directory, removed after,
-# and checks each trusted comment.
+# refused; that the x86_64 pack of a tree with a fake room plugin writes
+# tehas-obeya-TAG-plugin.tgz, the built plugin alone with requires.obeya
+# set to the tag's <major>.<minor>, refuses another claim, and that a tree
+# without plugin/room packs as before and says so. With minisign on PATH it
+# also signs the packs, the requires file and the plugin asset with a
+# throwaway key made in a temporary directory, removed after, and checks
+# each trusted comment.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 

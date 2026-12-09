@@ -25,6 +25,8 @@ assets:
 | `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig` | its minisign signature |
 | `tehas-obeya-vX.Y.Z-requires.json` | once per release: the industry API versions this Obeya needs and serves, the x86_64 program's own `tehas-obeya requires --json`, one line and its newline |
 | `tehas-obeya-vX.Y.Z-requires.json.minisig` | its minisign signature |
+| `tehas-obeya-vX.Y.Z-plugin.tgz` | once per release, when the tree has `plugin/room`: the room plugin, its `tehas-plugin.json` claiming `requires.obeya` as `X.Y` and its built `dist/`, owned by root |
+| `tehas-obeya-vX.Y.Z-plugin.tgz.minisig` | its minisign signature |
 
 ARCH is `x86_64` or `aarch64`. Each signature's trusted comment is
 `tehas-obeya <tag> <file>`, where `<file>` is the asset's full name: the
@@ -50,10 +52,16 @@ The scripts the workflow runs, which also run by hand:
 - `scripts/pack-release.sh TAG DIST ARCH PROGRAM` packs one architecture.
   The x86_64 pack also writes the requires file from `PROGRAM requires
   --json`, and stops with 1 when the program fails, says nothing, or says
-  anything but one line starting `{"requires":1,`.
+  anything but one line starting `{"requires":1,`. It also packs the room
+  plugin as `tehas-obeya-TAG-plugin.tgz`: `plugin/room/tehas-plugin.json`
+  with `requires.obeya` set to the tag's `<major>.<minor>`, and the built
+  `plugin/room/dist/`, which the workflow builds first. A manifest that
+  claims another `requires.obeya` or names a `dist/` file that is not built
+  stops it with 1; a tree without `plugin/room` packs the program alone and
+  says the plugin was left out.
 - `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
   each tarball of TAG in DIST, and its requires file, which must be there,
-  and checks each signature.
+  and its plugin asset when there is one, and checks each signature.
 - After signing, the workflow runs the built x86_64 program's
   `requires --json` again, compares it byte for byte with the signed
   requires file, and checks that file's signature with the public key.
