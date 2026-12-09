@@ -224,6 +224,33 @@ rc=0
 "$tmp/unbuilt/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/unbuilt-dist" x86_64 "$tmp/program" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 1 ] || fail "a plugin whose named entry is not built packs with $rc, not 1"
 [ ! -e "$tmp/unbuilt-dist" ] || fail "a pack refused for an unbuilt plugin leaves files"
+# claim ASSET: the requires object of the manifest packed in ASSET.
+claim() { tar -xOzf "$1" tehas-plugin.json | python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get("requires"), sort_keys=True))'; }
+# The packed manifest claims the annex the tag is, as <major>.<minor>, a
+# release candidate's included; a source that claims the same value, with
+# other parts beside it, packs with those kept.
+[ "$(claim "$asset")" = '{"obeya": "2.0"}' ] ||
+  fail "the packed manifest of v2.0.0-rc.2 does not claim requires.obeya 2.0: $(claim "$asset")"
+"$tmp/tree/scripts/pack-release.sh" v0.3.1 "$tmp/final-dist" x86_64 "$tmp/program" >/dev/null
+[ "$(claim "$tmp/final-dist/tehas-obeya-v0.3.1-plugin.tgz")" = '{"obeya": "0.3"}' ] ||
+  fail "the packed manifest of v0.3.1 does not claim requires.obeya 0.3"
+fake_plugin "$tmp/same" "${room_manifest%\}},\"requires\":{\"industry\":\"2.1\",\"obeya\":\"2.0\"}}"
+"$tmp/same/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/same-dist" x86_64 "$tmp/program" >/dev/null ||
+  fail "a manifest that already claims requires.obeya 2.0 is refused for v2.0.0-rc.2"
+[ "$(claim "$tmp/same-dist/tehas-obeya-v2.0.0-rc.2-plugin.tgz")" = '{"industry": "2.1", "obeya": "2.0"}' ] ||
+  fail "the packed manifest does not keep the other parts it requires"
+# A source that claims another annex, a three part value or a prerelease
+# tail stops the pack with 1 and one sentence, and nothing is left.
+for wrong in 2.1 2.0.0 2.0-rc.2 3.0; do
+  fake_plugin "$tmp/wrong" "${room_manifest%\}},\"requires\":{\"obeya\":\"$wrong\"}}"
+  rm -rf "$tmp/wrong-dist"
+  rc=0
+  said=$("$tmp/wrong/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/wrong-dist" x86_64 "$tmp/program" 2>&1 >/dev/null) || rc=$?
+  [ "$rc" -eq 1 ] || fail "a manifest claiming requires.obeya $wrong packs v2.0.0-rc.2 with $rc, not 1"
+  [ "$(wc -l <<<"$said")" -eq 1 ] && [[ $said == *"$wrong"* ]] ||
+    fail "the refusal of requires.obeya $wrong is not one line naming it: $said"
+  [ ! -e "$tmp/wrong-dist" ] || fail "a pack refused for requires.obeya $wrong leaves files"
+done
 
 # A program that fails, says nothing, or says anything but one line
 # starting {"requires":1, stops the x86_64 pack with 1, and no requires

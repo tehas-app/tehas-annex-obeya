@@ -14,13 +14,19 @@
 # release runs on, runs PROGRAM requires --json and writes its answer as
 # tehas-obeya-TAG-requires.json: the industry API versions this Obeya needs
 # and serves. A program that fails, says nothing, or says anything but one
-# line starting {"requires":1, stops the pack. The signature is the release
-# workflow's.
+# line starting {"requires":1, stops the pack. The x86_64 pack also packs
+# the room plugin, plugin/room beside this script's folder, as
+# tehas-obeya-TAG-plugin.tgz: its tehas-plugin.json, with requires.obeya
+# set to the tag's <major>.<minor>, and its built dist/, with no
+# node_modules, prototype or tests. A manifest that claims another
+# requires.obeya, or names a dist/ file that is not built, stops the pack;
+# a tree without plugin/room packs the program alone and says the plugin
+# was left out. The signatures are the release workflow's.
 #
 # Exit: 0 packed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,20p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,26p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 arch=$3 program=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
@@ -48,11 +54,18 @@ if [ "$arch" = x86_64 ] && [ ! -e "$plugin" ]; then
 elif [ "$arch" = x86_64 ]; then
   mkdir "$stage/plugin"
   # The manifest is read before anything is written: every dist/ path it
-  # names must be built. It is copied into the asset as read.
-  python3 -I - "$plugin/tehas-plugin.json" "$stage/plugin/tehas-plugin.json" <<'PY' || exit 1
+  # names must be built. Its copy in the asset claims the annex it belongs
+  # to, requires.obeya, as the tag's <major>.<minor> (2.0 for v2.0.0-rc.2),
+  # the form the plugin manifest schema and industry's host take; a source
+  # that already claims another value, a three part one or a prerelease
+  # tail among them, stops the pack.
+  annex=${tag#v}
+  annex=${annex%%-*}
+  annex=${annex%.*}
+  python3 -I - "$plugin/tehas-plugin.json" "$stage/plugin/tehas-plugin.json" "$annex" "$tag" <<'PY' || exit 1
 import json, os, sys
 
-src, dst = sys.argv[1:]
+src, dst, annex, tag = sys.argv[1:]
 root = os.path.dirname(src)
 try:
     with open(src, encoding="utf-8") as f:
@@ -75,6 +88,13 @@ def named(value):
 for path in named(manifest):
     if ".." in path.split("/") or not os.path.isfile(os.path.join(root, path)):
         sys.exit(f"plugin/room/tehas-plugin.json names {path}, which is not built in plugin/room/dist.")
+requires = manifest.setdefault("requires", {})
+if not isinstance(requires, dict):
+    sys.exit("plugin/room/tehas-plugin.json has a requires that is not an object.")
+claimed = requires.get("obeya", annex)
+if claimed != annex:
+    sys.exit(f"plugin/room/tehas-plugin.json claims requires.obeya {json.dumps(claimed)}, not \"{annex}\", the <major>.<minor> of {tag}.")
+requires["obeya"] = annex
 with open(dst, "w", encoding="utf-8") as f:
     json.dump(manifest, f, indent=2, ensure_ascii=False)
     f.write("\n")
