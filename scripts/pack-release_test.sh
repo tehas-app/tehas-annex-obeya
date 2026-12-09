@@ -243,6 +243,32 @@ fake_plugin "$tmp/dropped" "${room_manifest/dist\/view\/index.html/dist/view/tes
 mkdir -p "$tmp/dropped/plugin/room/dist/view/tests"
 echo '<!doctype html>' >"$tmp/dropped/plugin/room/dist/view/tests/index.html"
 refused dropped dist/view/tests/index.html
+# A link anywhere under dist/, or dist/ itself a link, is refused, and so
+# is anything not a regular file or a folder: the asset holds those alone.
+fake_plugin "$tmp/linkfile"
+ln -s /etc/passwd "$tmp/linkfile/plugin/room/dist/view/passwd"
+refused linkfile dist/view/passwd
+fake_plugin "$tmp/linkentry"
+mv "$tmp/linkentry/plugin/room/dist/view/index.html" "$tmp/linkentry/plugin/room/dist/view/real.html"
+ln -s real.html "$tmp/linkentry/plugin/room/dist/view/index.html"
+refused linkentry dist/view/index.html
+fake_plugin "$tmp/linkdir"
+ln -s /etc "$tmp/linkdir/plugin/room/dist/etc"
+refused linkdir dist/etc
+fake_plugin "$tmp/linkleft"
+mkdir -p "$tmp/linkleft/plugin/room/dist/node_modules"
+ln -s /etc "$tmp/linkleft/plugin/room/dist/node_modules/etc"
+refused linkleft dist/node_modules/etc
+fake_plugin "$tmp/linkdist"
+mv "$tmp/linkdist/plugin/room/dist" "$tmp/linkdist/plugin/room/built"
+ln -s built "$tmp/linkdist/plugin/room/dist"
+refused linkdist plugin/room/dist
+fake_plugin "$tmp/fifo"
+mkfifo "$tmp/fifo/plugin/room/dist/view/pipe"
+refused fifo dist/view/pipe
+fake_plugin "$tmp/socket"
+python3 -I -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$tmp/socket/plugin/room/dist/sock"
+refused socket dist/sock
 # claim ASSET: the requires object of the manifest packed in ASSET.
 claim() { tar -xOzf "$1" tehas-plugin.json | python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get("requires"), sort_keys=True))'; }
 # The packed manifest claims the annex the tag is, as <major>.<minor>, a

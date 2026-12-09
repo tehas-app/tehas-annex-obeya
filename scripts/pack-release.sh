@@ -20,14 +20,15 @@
 # set to the tag's <major>.<minor>, and its built dist/, with no
 # node_modules, prototype or tests, packed from one list of its files. A
 # manifest that claims another requires.obeya, or names a dist/ file that
-# is not on that list, stops the pack;
-# a tree without plugin/room packs the program alone and says the plugin
-# was left out. The signatures are the release workflow's.
+# is not on that list, stops the pack, and so does a link anywhere under
+# dist/ (dist/ itself among them) or anything there but a regular file or
+# a folder; a tree without plugin/room packs the program alone and says
+# the plugin was left out. The signatures are the release workflow's.
 #
 # Exit: 0 packed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,27p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,28p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 arch=$3 program=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
@@ -67,7 +68,7 @@ elif [ "$arch" = x86_64 ]; then
   annex=${annex%%-*}
   annex=${annex%.*}
   python3 -I - "$plugin/tehas-plugin.json" "$stage/plugin" "$annex" "$tag" <<'PY' || exit 1
-import json, os, shutil, sys
+import json, os, shutil, stat, sys
 
 src, out, annex, tag = sys.argv[1:]
 root = os.path.dirname(src)
@@ -91,16 +92,27 @@ def named(value):
         yield value
 
 
+if os.path.islink(os.path.join(root, "dist")):
+    sys.exit("plugin/room/dist is a link, and the plugin asset holds regular files and folders alone.")
 if not os.path.isdir(os.path.join(root, "dist")):
     sys.exit("plugin/room/dist is not built.")
 # The asset's list: dist/ and the folders and files under it, less the
-# left out names, each path relative to plugin/room.
+# left out names, each path relative to plugin/room. Nothing under dist/,
+# left out or not, may be a link or anything but a regular file or a
+# folder: os.walk does not follow links, and lstat sees each one.
 folders, files = ["dist"], []
 for top, subs, names in os.walk(os.path.join(root, "dist")):
     rel = os.path.relpath(top, root)
-    subs[:] = sorted(d for d in subs if d not in LEFT_OUT)
-    folders += [f"{rel}/{d}" for d in subs]
-    files += [f"{rel}/{n}" for n in sorted(names) if n not in LEFT_OUT]
+    kept = not LEFT_OUT & set(rel.split("/"))
+    for name in sorted(subs + names):
+        mode = os.lstat(os.path.join(top, name)).st_mode
+        if stat.S_ISLNK(mode):
+            sys.exit(f"plugin/room/{rel}/{name} is a link, and the plugin asset holds regular files and folders alone.")
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            sys.exit(f"plugin/room/{rel}/{name} is not a regular file or a folder, and the plugin asset holds those alone.")
+        if kept and name not in LEFT_OUT:
+            (folders if stat.S_ISDIR(mode) else files).append(f"{rel}/{name}")
+    subs.sort()
 for path in named(manifest):
     if path not in files:
         sys.exit(f"plugin/room/tehas-plugin.json names {path}, which is not a built file the plugin asset carries.")
