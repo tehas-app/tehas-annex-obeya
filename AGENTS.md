@@ -158,9 +158,13 @@ branch, and every one from `v2` on, against the questions in
 - The prototype: open `plugin/room/prototype/index.html`, or serve it. Dev servers bind
   to `0.0.0.0`, so the owner can open them over the LAN:
   `python3 -m http.server 8765 --bind 0.0.0.0 --directory plugin/room/prototype`.
-- The oracle on the prototype: `cd plugin/room/prototype/oracle && npm install && npm
-  test`. One scenario waits about 40 seconds for the sample news; the
-  whole run takes about two minutes.
+- The oracle: `cd plugin/room/prototype/oracle && npm install && npm test` runs
+  the scenarios on the prototype; `npm run test:both` runs the same
+  scenarios on the prototype and on the built room view under its fake
+  host, so first `npm ci && npm run build` in `plugin/room`. A scenario
+  the built view cannot pass yet is marked designed with its reason; the
+  run lists each. One scenario waits about 40 seconds for the sample news;
+  the whole run takes about two minutes.
 - The sample world: `cargo run -- serve --fixture --state DIR [--listen
   ADDR]` runs the whole API over the sample factory, for the tests and for
   looking around. The pages the fixture used to show were ripped out with

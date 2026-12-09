@@ -29,9 +29,14 @@ through industry.
 
 The prototype (`plugin/room/prototype/index.html`) is the reference for how Obeya
 behaves and looks, and `plugin/room/prototype/oracle/scenarios.js` holds that behaviour as
-named scenarios with checks. The built Obeya's end-to-end tests replay the
-same scenarios against its pages. A behaviour changes in the prototype, its
-scenario and `decisions.md` first, then in the build.
+named scenarios with checks. The std4 oracle kit runs them, on the
+prototype and, as `npm run test:both` in that folder, on the built room
+view under its fake host (the oracle's `built/page.mjs`, fake F2
+FakeRelayHost): the same scenarios on both, so a difference on either
+side is drift (decision D46). A scenario the built view cannot pass yet
+is marked designed with its reason, and the run lists each; the kit's
+hash list (`kit.sha256`) holds the kit itself. A behaviour changes in
+the prototype, its scenario and `decisions.md` first, then in the build.
 
 ## The rules it keeps
 
