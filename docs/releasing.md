@@ -64,7 +64,10 @@ The scripts the workflow runs, which also run by hand:
   regular file or a folder (a FIFO, a socket, a device). A dot file or
   dot folder in what the asset carries (`dist/.env`) is refused, not left
   out, so the asset holds `tehas-plugin.json` and the regular, non dot
-  files under `dist/` alone; a tree without `plugin/room` packs the program alone and
+  files under `dist/` alone. A path the manifest gives, a view's or a
+  hook's entry, the driver, a skill or a module's path or source, that is
+  not under `dist/`, or that climbs (`..`) or starts with `/`, stops it
+  with 1 too, as the asset carries `dist/` alone; a tree without `plugin/room` packs the program alone and
   says the plugin was left out.
 - `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
   each tarball of TAG in DIST, and its requires file, which must be there,

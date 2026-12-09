@@ -279,6 +279,18 @@ fake_plugin "$tmp/dotdir"
 mkdir -p "$tmp/dotdir/plugin/room/dist/view/.cache"
 touch "$tmp/dotdir/plugin/room/dist/view/.cache/x"
 refused dotdir dist/view/.cache
+# A path the manifest gives that is not under dist/, a skill's or a
+# module's source among them, or that climbs or is absolute, is refused:
+# the asset carries dist/ alone.
+n=0
+for extra in '"skills":["skills/plan/SKILL.md"]' '"wasm":{"m":{"path":"dist/view/index.html","source":"src/m/"}}' \
+  '"driver":"/etc/passwd"' '"driver":"../dist/view/index.html"' '"driver":"dist/view/../view/index.html"'; do
+  n=$((n + 1))
+  fake_plugin "$tmp/path$n" "${room_manifest%\}},$extra}"
+  # The refusal names the last path value of EXTRA.
+  value=${extra%\"*}
+  refused "path$n" "${value##*\"}"
+done
 # claim ASSET: the requires object of the manifest packed in ASSET.
 claim() { tar -xOzf "$1" tehas-plugin.json | python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get("requires"), sort_keys=True))'; }
 # The packed manifest claims the annex the tag is, as <major>.<minor>, a

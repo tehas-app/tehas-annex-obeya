@@ -22,14 +22,15 @@
 # manifest that claims another requires.obeya, or names a dist/ file that
 # is not on that list, stops the pack, and so does a link anywhere under
 # dist/ (dist/ itself among them) or anything there but a regular file or
-# a folder, or a dot file or folder in what the asset carries; a tree
-# without plugin/room packs the program alone and says the plugin was left
-# out. The signatures are the release workflow's.
+# a folder, a dot file or folder in what the asset carries, or a path the
+# manifest gives (a view's entry, a skill, a module's source) that is not
+# under dist/; a tree without plugin/room packs the program alone and
+# says the plugin was left out. The signatures are the release workflow's.
 #
 # Exit: 0 packed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,29p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,30p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 arch=$3 program=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
@@ -80,6 +81,8 @@ try:
         manifest = json.load(f)
 except (OSError, ValueError) as e:
     sys.exit(f"plugin/room/tehas-plugin.json cannot be read as JSON: {e}")
+if not isinstance(manifest, dict):
+    sys.exit("plugin/room/tehas-plugin.json is not a JSON object.")
 
 
 def named(value):
@@ -117,6 +120,36 @@ for top, subs, names in os.walk(os.path.join(root, "dist")):
         if kept and name not in LEFT_OUT:
             (folders if stat.S_ISDIR(mode) else files).append(f"{rel}/{name}")
     subs.sort()
+def paths(manifest):
+    """The values the plugin manifest schema gives as paths, wherever they point."""
+    def items(value):
+        return value if isinstance(value, list) else []
+
+    def entries(value):
+        return value.values() if isinstance(value, dict) else []
+
+    yield manifest.get("driver")
+    adapter = manifest.get("adapter")
+    if isinstance(adapter, dict):
+        yield adapter.get("component")
+    for key in ("views", "hooks"):
+        yield from (v.get("entry") for v in items(manifest.get(key)) if isinstance(v, dict))
+    yield from items(manifest.get("skills"))
+    for key in ("wasm", "view_wasm"):
+        for module in entries(manifest.get(key)):
+            if isinstance(module, dict):
+                yield module.get("path")
+                yield module.get("source")
+
+
+# Every path value is under dist/, as the asset carries dist/ alone, with
+# no climbing, empty or dot part and no leading slash.
+for path in paths(manifest):
+    if path is None:
+        continue
+    parts = path.split("/") if isinstance(path, str) else []
+    if len(parts) < 2 or parts[0] != "dist" or any(p in ("", ".", "..") for p in parts):
+        sys.exit(f"plugin/room/tehas-plugin.json gives the path {json.dumps(path)}, which is not under dist/, and the plugin asset carries dist/ alone.")
 for path in named(manifest):
     if path not in files:
         sys.exit(f"plugin/room/tehas-plugin.json names {path}, which is not a built file the plugin asset carries.")
