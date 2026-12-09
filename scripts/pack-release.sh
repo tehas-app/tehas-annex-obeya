@@ -47,7 +47,38 @@ if [ "$arch" = x86_64 ] && [ ! -e "$plugin" ]; then
   echo "no plugin/room in this tree: the plugin was left out" >&2
 elif [ "$arch" = x86_64 ]; then
   mkdir "$stage/plugin"
-  cp "$plugin/tehas-plugin.json" "$stage/plugin/tehas-plugin.json"
+  # The manifest is read before anything is written: every dist/ path it
+  # names must be built. It is copied into the asset as read.
+  python3 -I - "$plugin/tehas-plugin.json" "$stage/plugin/tehas-plugin.json" <<'PY' || exit 1
+import json, os, sys
+
+src, dst = sys.argv[1:]
+root = os.path.dirname(src)
+try:
+    with open(src, encoding="utf-8") as f:
+        manifest = json.load(f)
+except (OSError, ValueError) as e:
+    sys.exit(f"plugin/room/tehas-plugin.json cannot be read as JSON: {e}")
+
+
+def named(value):
+    if isinstance(value, dict):
+        for v in value.values():
+            yield from named(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from named(v)
+    elif isinstance(value, str) and value.startswith("dist/"):
+        yield value
+
+
+for path in named(manifest):
+    if ".." in path.split("/") or not os.path.isfile(os.path.join(root, path)):
+        sys.exit(f"plugin/room/tehas-plugin.json names {path}, which is not built in plugin/room/dist.")
+with open(dst, "w", encoding="utf-8") as f:
+    json.dump(manifest, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
   cp -R "$plugin/dist" "$stage/plugin/dist"
 fi
 install -m 0755 "$program" "$stage/tehas-obeya"
@@ -67,6 +98,7 @@ fi
 if [ -d "$stage/plugin" ]; then
   asset=tehas-obeya-$tag-plugin.tgz
   tar --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' --sort=name \
+    --exclude=node_modules --exclude=prototype --exclude=tests \
     -czf "$dist/$asset" -C "$stage/plugin" tehas-plugin.json dist
   echo "$dist/$asset"
 fi

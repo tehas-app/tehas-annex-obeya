@@ -200,6 +200,30 @@ name=tehas-obeya-v2.0.0-rc.2-linux-x86_64.tar.gz
 left=$(cd "$tmp/tree-arm" && printf '%s ' *)
 [ "$left" = "tehas-obeya-v2.0.0-rc.2-linux-aarch64.tar.gz tehas-obeya-v2.0.0-rc.2-linux-aarch64.tar.gz.sha256 " ] ||
   fail "the aarch64 pack with a plugin writes more than its two files: $left"
+# The asset holds the built plugin alone, owned by root: the manifest and
+# dist/, which the host reads; no source, prototype, node_modules or test,
+# even one left inside dist/.
+asset=$tmp/tree-dist/tehas-obeya-v2.0.0-rc.2-plugin.tgz
+held=$(tar -tzf "$asset" | LC_ALL=C sort | tr '\n' ' ')
+[ "$held" = "dist/ dist/view/ dist/view/index.html tehas-plugin.json " ] ||
+  fail "the plugin asset holds more or less than the built plugin: $held"
+tar -tvzf "$asset" | grep -qv ' 0/0 ' && fail "the plugin asset holds a file not owned by root"
+fake_plugin "$tmp/stray"
+mkdir -p "$tmp/stray/plugin/room/dist/prototype" "$tmp/stray/plugin/room/dist/view/node_modules/y" "$tmp/stray/plugin/room/dist/tests"
+touch "$tmp/stray/plugin/room/dist/prototype/index.html" "$tmp/stray/plugin/room/dist/view/node_modules/y/index.js" "$tmp/stray/plugin/room/dist/tests/a.test.mjs"
+"$tmp/stray/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/stray-dist" x86_64 "$tmp/program" >/dev/null ||
+  fail "a plugin with strays in dist/ does not pack"
+held=$(tar -tzf "$tmp/stray-dist/tehas-obeya-v2.0.0-rc.2-plugin.tgz" | LC_ALL=C sort | tr '\n' ' ')
+[ "$held" = "dist/ dist/view/ dist/view/index.html tehas-plugin.json " ] ||
+  fail "the plugin asset carries a prototype, node_modules or tests from dist/: $held"
+# A plugin whose manifest names a file that is not built stops the pack
+# with 1, and nothing is left.
+fake_plugin "$tmp/unbuilt"
+rm "$tmp/unbuilt/plugin/room/dist/view/index.html"
+rc=0
+"$tmp/unbuilt/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/unbuilt-dist" x86_64 "$tmp/program" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || fail "a plugin whose named entry is not built packs with $rc, not 1"
+[ ! -e "$tmp/unbuilt-dist" ] || fail "a pack refused for an unbuilt plugin leaves files"
 
 # A program that fails, says nothing, or says anything but one line
 # starting {"requires":1, stops the x86_64 pack with 1, and no requires
