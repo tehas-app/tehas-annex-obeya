@@ -45,6 +45,11 @@ Run the oracle:
 cd plugin/room/prototype/oracle && npm install && npm test
 ```
 
+`npm run test:both` runs the same scenarios on the prototype and on the
+built room view under its fake host; build the plugin first with `npm ci
+&& npm run build` in `plugin/room`. A scenario the built view cannot pass
+yet is marked designed with its reason, and the run lists each.
+
 The name: Obeya is the Toyota "big room", where people see the state of
 the work, talk it through and decide its direction. It sits beside
 yokoten, from the same vocabulary.

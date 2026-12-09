@@ -1,7 +1,11 @@
-// Waiting for what a check needs, rather than for a fixed time. The page
-// answers on its own clock: the prototype's helper thinks for a while, and
-// a slow machine stretches it. A fixed wait either races it or makes every
-// run slow, so the oracle polls for the state it is about to read or press.
+// Copyright 2026 Jani Tarvainen
+// SPDX-License-Identifier: Apache-2.0
+
+// Waiting for what a check needs, rather than for a fixed time. The pages
+// answer on their own clock: the prototype may stand in for a slow answer,
+// the built pages' fixture answers after its own delays, and a slow machine
+// stretches both. A fixed wait either races them or makes every run slow,
+// so the oracle polls for the state it is about to read or press.
 
 /** How long a state may take to show before the check reads it as it is. */
 export const DEADLINE = 20000;
@@ -51,13 +55,15 @@ export async function untilAsync(cond, ms = DEADLINE) {
  * The waits a page `p` gets from a driver, built on its `d`, `all` and
  * `byText`, and on `heard`, when the page last heard from its server (now,
  * while a call is out). The prototype has no server and no `heard`, so it
- * is always quiet.
- * @param {any} p
+ * is always quiet. `busy` is the product's selector for "still loading",
+ * beside `body[aria-busy="true"]`.
+ * @param {any} p @param {string} [busy]
  */
-export function waits(p) {
+export function waits(p, busy = "") {
   /** Once the page has no call out and has heard nothing new for a moment. */
   const quiet = () => until(() => Date.now() - (p.heard ?? 0) >= QUIET);
   const enabled = (sel, text) => p.all(sel).find((e) => e.textContent.includes(text) && !e.disabled);
+  const loading = 'body[aria-busy="true"]' + (busy ? ", " + busy : "");
   return {
     until,
     quiet,
@@ -65,9 +71,7 @@ export function waits(p) {
      * Presses the first enabled element matching `sel` whose text includes
      * `text`, once there is one and the page is quiet, and resolves with it.
      * A press acts on the page as it stands, so it waits until the page has
-     * heard what the server said last: the built page sends the version of
-     * the chat it knows, and for every press but a choice one a moment old
-     * is refused.
+     * heard what the server said last.
      */
     async press(sel, text = "") {
       await until(() => enabled(sel, text));
@@ -81,36 +85,20 @@ export function waits(p) {
     find: (sel, text = "") => until(() => p.byText(sel, text)),
     /** The first element matching `sel`, once there is one. */
     one: (sel) => until(() => p.d.querySelector(sel)),
-    /**
-     * The helper's answer to the person's last message that includes `text`:
-     * resolves with the last bot message once one follows that message and
-     * the helper has stopped thinking.
-     */
-    reply: (text) => until(() => {
-      const me = p.all(".obeya-msg.obeya-me").filter((m) => m.textContent.includes(text)).pop();
-      const bots = p.all(".obeya-say.obeya-bot");
-      const after = me && bots.filter((b) => me.compareDocumentPosition(b) & 4 /* follows */);
-      const thinking = p.d.getElementById("obeya-thinking");
-      if (!after || !after.length || (thinking && !thinking.hidden)) return null;
-      const last = after[after.length - 1];
-      return last.querySelector(".obeya-msg") || last;
-    }),
     /** Once nothing on the page is drawn as loading. */
-    drawn: () => until(() => !p.d.querySelector('.obeya-skel-wrap, body[aria-busy="true"]')),
-    /**
-     * Searches for `word` and resolves with the hits once the results for it
-     * are drawn: "Searching…" shows while the words settle.
-     */
-    async search(word) {
-      const q = p.d.getElementById("obeya-q");
-      q.value = word; q.dispatchEvent(new p.w.Event("input"));
-      // The page draws "Searching…" first; results drawn before it are the last words'.
-      await until(() => p.d.getElementById("obeya-results").querySelector(".obeya-searching"));
-      await until(() => {
-        const res = p.d.getElementById("obeya-results");
-        return !res.hidden && res.childElementCount > 0 && !res.querySelector(".obeya-searching");
-      });
-      return p.all("#obeya-results .obeya-hit");
-    },
+    drawn: () => until(() => !p.d.querySelector(loading)),
   };
+}
+
+/**
+ * Types `text` into the field at `sel` of page `p`, as a person would: the
+ * value, the caret at its end, then an input event.
+ * @param {any} p @param {string} sel @param {string} text
+ */
+export function typeInto(p, sel, text) {
+  const b = p.d.querySelector(sel);
+  if (!b) throw new Error("nothing to type into at " + sel);
+  b.value = text;
+  if (typeof b.setSelectionRange === "function") b.setSelectionRange(text.length, text.length);
+  b.dispatchEvent(new p.w.Event("input"));
 }

@@ -3,9 +3,11 @@
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
-  "description": "Runs the prototype's scenarios headless: the design the built line must answer to.",
+  "description": "Runs the room plugin's scenarios headless: the design the built line must answer to, on the prototype and on the built view.",
   "scripts": {
-    "test": "node run.js"
+    "test": "node kit/run.js --prototype",
+    "test:built": "node kit/run.js --built",
+    "test:both": "node kit/run.js --both"
   },
   "devDependencies": {
     "jsdom": "24.1.3"
