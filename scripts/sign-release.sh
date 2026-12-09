@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Sign each tarball of a release, and its requires file, with Obeya's key,
+# Sign each tarball of a release, its requires file, and its plugin asset
+# tehas-obeya-<tag>-plugin.tgz when there is one, with Obeya's key,
 # and check each signature with the public half before anything is
 # published.
 #
@@ -17,7 +18,7 @@
 # Exit: 0 signed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,17p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,18p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 secret=$3 public=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
@@ -29,7 +30,10 @@ tarballs=("$dist"/tehas-obeya-"$tag"-linux-*.tar.gz)
 [ ${#tarballs[@]} -gt 0 ] || { echo "no tarball of $tag in $dist" >&2; exit 1; }
 requires=$dist/tehas-obeya-$tag-requires.json
 [ -s "$requires" ] || { echo "no requires file of $tag in $dist" >&2; exit 1; }
-for f in "${tarballs[@]}" "$requires"; do
+# The room plugin's asset, when the release carries one.
+plugins=()
+[ ! -e "$dist/tehas-obeya-$tag-plugin.tgz" ] || plugins=("$dist/tehas-obeya-$tag-plugin.tgz")
+for f in "${tarballs[@]}" "$requires" "${plugins[@]}"; do
   name=$(basename "$f")
   # minisign reads the password, if any, on standard input; with none it
   # reads an empty one, which only a key without a password takes.

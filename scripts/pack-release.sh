@@ -45,6 +45,10 @@ fi
 plugin=$(dirname "$(dirname "$(readlink -f "$0")")")/plugin/room
 if [ "$arch" = x86_64 ] && [ ! -e "$plugin" ]; then
   echo "no plugin/room in this tree: the plugin was left out" >&2
+elif [ "$arch" = x86_64 ]; then
+  mkdir "$stage/plugin"
+  cp "$plugin/tehas-plugin.json" "$stage/plugin/tehas-plugin.json"
+  cp -R "$plugin/dist" "$stage/plugin/dist"
 fi
 install -m 0755 "$program" "$stage/tehas-obeya"
 mkdir -p "$dist"
@@ -59,4 +63,10 @@ if [ "$arch" = x86_64 ]; then
   requires=tehas-obeya-$tag-requires.json
   install -m 0644 "$stage/requires.json" "$dist/$requires"
   echo "$dist/$requires"
+fi
+if [ -d "$stage/plugin" ]; then
+  asset=tehas-obeya-$tag-plugin.tgz
+  tar --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' --sort=name \
+    -czf "$dist/$asset" -C "$stage/plugin" tehas-plugin.json dist
+  echo "$dist/$asset"
 fi

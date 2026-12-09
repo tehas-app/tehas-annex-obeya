@@ -167,6 +167,40 @@ cmp -s "$tmp/declared.json" "$tmp/dist/tehas-obeya-v0.0.1-requires.json" ||
 left=$(cd "$tmp/arm" && printf '%s ' *)
 [ "$left" = "tehas-obeya-v0.0.1-linux-aarch64.tar.gz tehas-obeya-v0.0.1-linux-aarch64.tar.gz.sha256 " ] ||
   fail "the aarch64 pack writes more than its two files: $left"
+# fake_plugin DIR [MANIFEST]: a tree with the release scripts and a fake
+# room plugin, never the real one: the manifest (MANIFEST, or one naming
+# no annex), the one built file it names, and what a checkout holds
+# beside them that the asset leaves out.
+room_manifest='{"plugin":2,"spec":"2.0.0-r8","name":"room","label":"Obeya","asks":["view:room"],"views":[{"id":"room","entry":"dist/view/index.html","open":"page"}]}'
+fake_plugin() {
+  local room=$1/plugin/room
+  mkdir -p "$1/scripts" "$room/dist/view" "$room/src/view" "$room/prototype" "$room/node_modules/x" "$room/tests"
+  cp "$root/scripts/pack-release.sh" "$root/scripts/release-version.sh" "$1/scripts/"
+  printf '%s\n' "${2:-$room_manifest}" >"$room/tehas-plugin.json"
+  echo '<!doctype html><title>room</title>' >"$room/dist/view/index.html"
+  echo 'export {};' >"$room/src/view/view.ts"
+  echo '<!doctype html>' >"$room/prototype/index.html"
+  echo 'module.exports = 1;' >"$room/node_modules/x/index.js"
+  echo 'import "node:test";' >"$room/tests/a.test.mjs"
+  echo '{}' >"$room/package.json"
+}
+# With plugin/room, the x86_64 pack writes the plugin asset beside the
+# program tarball, and the program tarball stays as before; the aarch64
+# pack writes no plugin asset.
+fake_plugin "$tmp/tree"
+"$tmp/tree/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/tree-dist" x86_64 "$tmp/program" >/dev/null ||
+  fail "a tree with a built plugin does not pack"
+left=$(cd "$tmp/tree-dist" && printf '%s ' *)
+[ "$left" = "tehas-obeya-v2.0.0-rc.2-linux-x86_64.tar.gz tehas-obeya-v2.0.0-rc.2-linux-x86_64.tar.gz.sha256 tehas-obeya-v2.0.0-rc.2-plugin.tgz tehas-obeya-v2.0.0-rc.2-requires.json " ] ||
+  fail "the x86_64 pack with a plugin is not the program's three files and the plugin asset: $left"
+name=tehas-obeya-v2.0.0-rc.2-linux-x86_64.tar.gz
+[ "$(tar -tzf "$tmp/tree-dist/$name")" = tehas-obeya ] || fail "with a plugin, $name holds more or less than tehas-obeya"
+(cd "$tmp/tree-dist" && sha256sum -c "$name.sha256" >/dev/null) || fail "with a plugin, $name.sha256 does not hold"
+"$tmp/tree/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/tree-arm" aarch64 "$tmp/program" >/dev/null
+left=$(cd "$tmp/tree-arm" && printf '%s ' *)
+[ "$left" = "tehas-obeya-v2.0.0-rc.2-linux-aarch64.tar.gz tehas-obeya-v2.0.0-rc.2-linux-aarch64.tar.gz.sha256 " ] ||
+  fail "the aarch64 pack with a plugin writes more than its two files: $left"
+
 # A program that fails, says nothing, or says anything but one line
 # starting {"requires":1, stops the x86_64 pack with 1, and no requires
 # file is left.
@@ -216,6 +250,12 @@ if command -v minisign >/dev/null; then
     minisign -V -p "$tmp/key.pub" -m "$tmp/dist/$name" | grep -qx "Trusted comment: tehas-obeya v0.0.1 $name" ||
       fail "$name.minisig does not carry the trusted comment industry checks"
   done
+  # The plugin asset is signed as the tarballs are, with the same key and
+  # the same trusted comment form.
+  "$root/scripts/sign-release.sh" v2.0.0-rc.2 "$tmp/tree-dist" "$tmp/key.sec" "$tmp/key.pub" >/dev/null
+  name=tehas-obeya-v2.0.0-rc.2-plugin.tgz
+  minisign -V -p "$tmp/key.pub" -m "$tmp/tree-dist/$name" | grep -qx "Trusted comment: tehas-obeya v2.0.0-rc.2 $name" ||
+    fail "$name.minisig does not carry the trusted comment the tarballs carry"
   # A release without its requires file is not signed.
   if "$root/scripts/sign-release.sh" v0.0.1 "$tmp/arm" "$tmp/key.sec" "$tmp/key.pub" >/dev/null 2>&1; then
     fail "a release without its requires file was signed"
