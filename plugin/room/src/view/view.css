@@ -1,0 +1,218 @@
+/* The room view's base and tokens, ported from the prototype's own style
+   (index.html, lines 21 to about 200, plus the parts this view draws: the
+   hello, the rows, the buttons, the dialogs, the toast and the busy
+   sign). The tokens are beesknees26's and the stage colours follow
+   business.css, as the prototype says. Each later unit carries its own
+   stylesheet beside this one. */
+:root {
+  color-scheme: light;
+  --font: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-code: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --type-small: 10px; --radius: 6px;
+  --field: #f7f8f5; --surface: #fff; --surface-quiet: #f7f8f5;
+  --accent: #eaf4ec; --accent-soft: #edf6ef;
+  --text: #20231f; --text-quiet: #515850; --text-faint: #858c83; --text-cool: #286544;
+  --text-on-good: #fff;
+  --line: #e2e5dd; --rule: #e9ebe6; --edge: 1px; --frame: var(--edge) solid var(--line); --focus: 2px solid var(--good);
+  --bar: #fff; --bar-text: #20231f; --bar-quiet: #636c62;
+  --good: #387953; --bad: #c45342;
+  --shadow-card: 0 4px 20px rgb(27 45 30 / 0.035), 0 1px 3px rgb(27 45 30 / 0.025);
+  --shadow-card-up: 0 1px 0 rgb(27 45 30 / 0.04), 0 8px 24px rgb(27 45 30 / 0.08);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--good) 18%, transparent);
+  --stripe: 0 1px 0 var(--rule);
+  --stage-proto: #7566a8; --stage-proto-soft: #f3f0fa;
+  --stage-line: #526a87; --stage-line-soft: #f0f4fa;
+  --stage-build: #348260; --stage-build-soft: #edf7f0;
+  --stage-review: #a56b2c; --stage-review-soft: #fff6e9;
+  --stage-stop: #bd5b4b; --stage-stop-soft: #fff1ed;
+  --stage-ship: #5573aa; --stage-ship-soft: #eef3fb;
+}
+/* No motion but the dots of an answer being thought (theme-industry.css). */
+*, *::before, *::after { animation: none !important; transition: none !important; box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--field); color: var(--text); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p { margin: 0; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: var(--focus); outline-offset: 2px; }
+code { font: 0.92em var(--font-code); background: var(--surface-quiet); border: var(--edge) solid var(--rule); border-radius: 4px; padding: 0 5px; }
+.obeya-num { font: 500 12px var(--font-code); color: var(--text-cool); white-space: nowrap; }
+
+.obeya-s-idea { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
+.obeya-s-queue { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); }
+.obeya-s-plan { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
+.obeya-s-build { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft); }
+.obeya-s-review { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
+.obeya-s-stop { --obeya-c: var(--stage-stop); --obeya-c-soft: var(--stage-stop-soft); }
+.obeya-s-ship { --obeya-c: var(--stage-ship); --obeya-c-soft: var(--stage-ship-soft); }
+.obeya-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--obeya-c, var(--text-faint)); box-shadow: 0 0 0 3px var(--obeya-c-soft, transparent); }
+
+body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.topbar { grid-row: 1; } .obeya-dock { grid-row: 2; } .obeya-page { grid-row: 3; } body > .foot { grid-row: 4; }
+/* The foot, as the dashboard's (business.css) in the slim form of the
+   workshop's full-height pages (chat.css): the release, one quiet line. */
+:root { --obeya-foot-slim: 32px; }
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; border-top: var(--edge) solid var(--rule); color: var(--text-faint); font-size: max(var(--type-small), 12px); }
+.foot a { text-underline-offset: 3px; }
+.foot.slim { margin: 0 clamp(16px, 2.4vw, 32px); padding-block: 0; height: var(--obeya-foot-slim); line-height: calc(var(--obeya-foot-slim) - var(--edge)); }
+
+/* Top bar */
+.topbar { display: flex; align-items: center; gap: 36px; min-height: 64px; padding: 0 28px; min-width: 0; background: var(--bar); color: var(--bar-text); box-shadow: var(--stripe); }
+.mark { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+/* Sizes from the theme (theme-beesknees26.css, .brand): a square logo, the
+   wordmark 28px tall, the product tag in small capitals. */
+.mark .obeya-logo { width: 44px; height: 44px; flex: none; }
+.mark .obeya-wordmark { width: auto; height: 26px; flex: none; }
+.mark small { font-size: var(--type-small); line-height: 1; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-quiet); }
+.mark .obeya-period { color: var(--good); }
+.obeya-mode { font-size: 12px; font-weight: 500; color: var(--bar-quiet); background: none; border: var(--frame); border-radius: 99px; padding: 6px 12px; cursor: pointer; }
+.obeya-mode:hover { border-color: var(--good); color: var(--text-cool); }
+
+/* The pipeline: soft stage pills joined by a dotted line. */
+/* The bar is the stages alone, centred. */
+/* The stages are the top bar's middle. */
+.obeya-pipe { flex: 1; min-width: 0; }
+.obeya-pipe-stages { display: flex; align-items: center; justify-content: center; padding: 10px 0; overflow-x: auto; scrollbar-width: none; }
+.obeya-pipe-stages > :first-child { margin-left: auto; }
+.obeya-pipe-stages > :last-child { margin-right: auto; }
+.obeya-stage { display: inline-flex; align-items: center; gap: 9px; padding: 6px 14px 6px 10px; border: var(--edge) solid transparent; border-radius: 99px; background: var(--obeya-c-soft); cursor: pointer; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--text-quiet); }
+.obeya-stage b { min-width: 22px; padding: 0 6px; border-radius: 99px; background: var(--surface); color: var(--obeya-c); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.obeya-stage .obeya-dot { box-shadow: none; }
+.obeya-stage:hover { border-color: color-mix(in srgb, var(--obeya-c) 35%, transparent); color: var(--text); }
+.obeya-stage[aria-expanded="true"] { border-color: var(--obeya-c); color: var(--text); }
+.obeya-join { flex: 0 1 40px; min-width: 14px; height: 0; border-top: 2px dotted var(--line); }
+.obeya-drop { position: fixed; z-index: 6; min-width: 320px; max-width: 400px; background: var(--surface); border: var(--frame); border-radius: 18px; box-shadow: var(--shadow-card-up); padding: 8px; }
+.obeya-drop-head { padding: 8px 12px 6px; font-size: 12px; color: var(--text-faint); }
+
+/* A row anything is picked from */
+.obeya-row { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; background: none; text-align: left; cursor: pointer; }
+.obeya-row:hover { background: var(--surface); box-shadow: var(--shadow-card); }
+.obeya-row[aria-current="true"] { background: var(--accent); box-shadow: none; }
+.obeya-row .obeya-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A ticket's or an epic's number in a column of its own, so it never runs
+   into the title; the title wraps to two lines rather than being cut. */
+.obeya-row.obeya-listed { align-items: flex-start; }
+.obeya-row.obeya-listed .obeya-t { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.4; }
+.obeya-row.obeya-listed .obeya-m, .obeya-row.obeya-listed .obeya-meter, .obeya-row.obeya-listed .obeya-x { margin-top: 1px; }
+.obeya-row.obeya-listed .obeya-meter { margin-top: 7px; }
+.obeya-id { flex: none; width: 46px; font: 500 12px/1.65 var(--font-code); color: var(--obeya-c, var(--text-cool)); white-space: nowrap; }
+.obeya-id.obeya-chip { width: auto; min-width: 46px; font: 600 10px/1.4 var(--font); letter-spacing: 0.06em; text-transform: uppercase; text-align: center; padding: 2px 0; margin-top: 1px; border-radius: 99px; background: var(--obeya-c-soft, var(--surface-quiet)); }
+.obeya-hit .obeya-snip .obeya-num { margin-right: 8px; }
+.obeya-row .obeya-sub { display: block; font-size: 11px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.obeya-row .obeya-m { flex: none; font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.obeya-row .obeya-badge { flex: none; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--obeya-c-soft, var(--surface-quiet)); color: var(--obeya-c, var(--text-faint)); font-size: 13px; font-weight: 700; }
+
+/* The page */
+.obeya-page { position: relative; display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); min-height: 0; }
+.obeya-side { overflow: auto; padding: 24px 8px 32px 20px; display: flex; flex-direction: column; }
+/* Rooms, pinned at the foot of the column; the list opens upward. */
+.obeya-rooms { position: sticky; bottom: -32px; margin: auto 0 -32px; padding: 10px 0 16px; background: var(--field); box-shadow: 0 -1px 0 var(--rule); z-index: 2; }
+.obeya-rooms-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: var(--frame); border-radius: 14px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.obeya-rooms-btn:hover { box-shadow: var(--shadow-card); }
+.obeya-rooms-btn > svg { width: 18px; height: 18px; flex: none; color: var(--text-quiet); }
+.obeya-rooms-word { flex: 1; text-align: left; }
+.obeya-rooms-btn .obeya-rooms-chev { width: 14px; height: 14px; transition: transform .18s; }
+.obeya-rooms-btn[aria-expanded="true"] .obeya-rooms-chev { transform: rotate(180deg); }
+.obeya-rooms-btn.obeya-unread .obeya-rooms-word::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: var(--good); vertical-align: 1px; }
+.obeya-rooms-btn .obeya-count { background: var(--accent); color: var(--text-cool); }
+.obeya-rooms-live { font-size: 12px; font-weight: 500; color: var(--text-cool); }
+.obeya-rooms-live::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--good); vertical-align: 1px; animation: obeya-breathe 1.6s ease-in-out infinite; }
+@keyframes obeya-breathe { 50% { opacity: .3; } }
+.obeya-rooms-pop { max-height: min(50vh, 420px); overflow: auto; margin-bottom: 8px; padding: 6px 0 0; border-bottom: var(--frame); }
+.obeya-rooms-how { margin: 8px 12px 10px; font-size: 12px; color: var(--text-faint); }
+.obeya-k-room { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); }
+.obeya-by { margin: 0 0 3px; font-size: 12px; color: var(--text-quiet); }
+.obeya-by b { color: var(--text); font-weight: 600; }
+.obeya-initial { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--stage-line-soft); color: var(--stage-line); font-weight: 600; }
+.obeya-room-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; color: var(--text-quiet); }
+.obeya-room-who a { color: var(--text-cool); }
+.obeya-room-lead { color: var(--text-faint); }
+.obeya-newchat { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 11px; border: 0; border-radius: 14px; background: var(--good); color: var(--text-on-good); font-weight: 600; cursor: pointer; box-shadow: var(--shadow-card); }
+.obeya-newchat:hover { filter: brightness(1.06); }
+.obeya-newchat span { font-size: 18px; line-height: 1; }
+/* What needs the person: one soft card, a short line each. */
+.obeya-needs { margin-top: 18px; padding: 14px 8px 8px; border-radius: 18px; background: var(--stage-stop-soft); }
+.obeya-needs-head { display: flex; align-items: center; gap: 8px; padding: 0 12px 6px; font-size: 13px; font-weight: 600; color: var(--stage-stop); }
+.obeya-needs .obeya-row:hover { background: var(--surface); }
+.obeya-needs.obeya-clear { background: var(--accent-soft); }
+.obeya-needs.obeya-clear .obeya-needs-head { color: var(--text-cool); }
+/* One list at a time: chats or epics. */
+.obeya-seg { display: flex; gap: 4px; margin: 26px 0 10px; padding: 4px; border-radius: 99px; background: var(--surface-quiet); border: var(--edge) solid var(--rule); }
+.obeya-seg button { flex: 1; padding: 7px 10px; border: 0; border-radius: 99px; background: none; font-size: 13px; font-weight: 500; color: var(--text-quiet); cursor: pointer; }
+.obeya-seg button:hover { color: var(--text); }
+.obeya-seg button[aria-selected="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-card); }
+.obeya-row .obeya-dot { box-shadow: none; }
+/* A labelled rule between the parts of the side */
+.obeya-sep { display: flex; align-items: center; gap: 10px; margin: 30px 12px 10px; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.obeya-sep::after { content: ""; flex: 1; border-top: var(--edge) solid var(--line); }
+.obeya-count { font-size: 11px; font-weight: 700; letter-spacing: 0; padding: 0 8px; border-radius: 99px; color: var(--stage-stop); background: var(--surface); }
+.obeya-count[data-obeya-n="0"] { display: none; }
+.obeya-group { margin: 12px 12px 4px; font-size: 11px; font-weight: 500; color: var(--text-faint); }
+.obeya-group b { color: var(--text-quiet); font-weight: 600; }
+.obeya-k-ask, .obeya-k-stop { --obeya-c: var(--stage-stop); --obeya-c-soft: var(--stage-stop-soft); }
+.obeya-k-approve { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
+.obeya-k-wizard { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
+.obeya-k-ticket { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); }
+.obeya-k-epic { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft); }
+.obeya-empty { padding: 6px 12px; font-size: 13px; color: var(--text-faint); }
+.obeya-meter { flex: none; width: 46px; height: 6px; border-radius: 99px; background: var(--rule); overflow: hidden; }
+.obeya-meter i { display: block; height: 100%; background: var(--good); border-radius: inherit; }
+
+/* The chat */
+.obeya-topic { display: flex; align-items: center; gap: 14px; padding: 16px clamp(20px, 3.5vw, 48px); border-bottom: var(--edge) solid var(--rule); background: var(--surface); }
+.obeya-topic-what { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; overflow: hidden; }
+.obeya-topic-what b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.obeya-topic-what small { font-size: 12px; color: var(--text-faint); white-space: nowrap; }
+.obeya-tag { flex: none; font-size: 11px; font-weight: 600; padding: 2px 10px; border-radius: 99px; color: var(--obeya-c); background: var(--obeya-c-soft); }
+.obeya-stream { flex: 1; min-height: 0; overflow: auto; padding: 32px clamp(20px, 3.5vw, 48px) 16px; background: var(--surface-quiet); }
+.obeya-inner { max-width: none; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; min-height: 100%; }
+.obeya-inner > :first-child { margin-top: auto; }
+
+/* The greeting at the top of a new conversation */
+.obeya-hello { display: grid; gap: 22px; padding: 8px 0 12px; }
+/* Alone, the greeting sits in the middle, a little above it so it looks
+   centred; once the chat has lines, they keep to the bottom by the box. */
+.obeya-inner > .obeya-hello:only-child { margin-block: auto; padding-bottom: 8vh; }
+.obeya-hello-face { width: 56px; height: 56px; }
+.obeya-hello h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1.1; letter-spacing: -0.05em; font-weight: 700; }
+.obeya-hello h1 .obeya-period { color: var(--good); }
+.obeya-hello p { font-size: 16px; color: var(--text-quiet); max-width: 52ch; }
+.obeya-btn { font-size: 13px; font-weight: 500; padding: 8px 15px; border: var(--frame); border-radius: 99px; background: var(--surface); cursor: pointer; }
+.obeya-btn:hover:not(:disabled) { border-color: var(--good); color: var(--text-cool); }
+.obeya-btn:disabled:not([aria-busy="true"]) { opacity: 0.45; cursor: default; box-shadow: none; }
+.obeya-btn.obeya-primary { background: var(--good); border-color: var(--good); color: var(--text-on-good); font-weight: 600; }
+.obeya-btn.obeya-primary:hover:not(:disabled) { color: var(--text-on-good); border-color: var(--good); filter: brightness(1.06); }
+.obeya-thinking { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 clamp(20px, 3.5vw, 48px) 10px; background: var(--surface-quiet); font-size: 13px; color: var(--text-quiet); }
+.obeya-dots { display: inline-flex; gap: 4px; }
+.obeya-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); animation: busy-dot 1.2s ease-in-out infinite !important; }
+.obeya-dots i:nth-child(2) { animation-delay: 0.15s !important; }
+.obeya-dots i:nth-child(3) { animation-delay: 0.3s !important; }
+@keyframes busy-dot { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .obeya-dots i { animation: none !important; opacity: 0.6; } }
+.obeya-composer { padding: 16px clamp(20px, 3.5vw, 48px) 0; background: var(--surface); border-top: var(--edge) solid var(--rule); }
+dialog.obeya-confirm { width: min(460px, calc(100vw - 32px)); padding: 26px 28px 22px; border: var(--frame); border-radius: 24px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-card-up); }
+dialog.obeya-confirm::backdrop { background: rgb(15 21 18 / 0.35); }
+dialog.obeya-confirm h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.03em; }
+dialog.obeya-confirm p { margin-top: 10px; font-size: 14px; line-height: 1.6; color: var(--text-quiet); }
+dialog.obeya-confirm .obeya-confirm-what { margin-top: 6px; font-weight: 600; color: var(--text); }
+dialog.obeya-confirm .obeya-confirm-note { padding: 10px 14px; border-radius: 12px; background: var(--surface-quiet); font-size: 13px; }
+.obeya-confirm-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.obeya-btn.obeya-danger { background: var(--stage-stop); border-color: var(--stage-stop); color: var(--text-on-good); font-weight: 600; }
+.obeya-btn.obeya-danger:hover { color: var(--text-on-good); filter: brightness(1.06); }
+.obeya-toast { position: fixed; z-index: 9; left: 50%; bottom: 28px; translate: -50% 0; padding: 10px 18px; border-radius: 99px; background: var(--text); color: var(--surface); font-size: 13px; box-shadow: var(--shadow-card-up); }
+button[aria-busy="true"] { cursor: progress; }
+button[aria-busy="true"]:disabled { opacity: 0.85; cursor: progress; }
+button[aria-busy="true"]::after { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-left: 0.5em; vertical-align: -0.1em; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: busy-turn 0.7s linear infinite !important; }
+@keyframes busy-turn { to { transform: rotate(360deg); } }
+.obeya-choice[aria-busy="true"], .obeya-choice.obeya-chosen { opacity: 1 !important; border-color: var(--good); color: var(--text-cool); background: var(--accent-soft); }
+.obeya-skel-wrap { display: grid; gap: 10px; padding: 10px 6px; }
+.obeya-skel { height: 14px; border-radius: 7px; background: var(--rule); animation: skel-pulse 1.2s ease-in-out infinite !important; }
+.obeya-skel:nth-child(3n) { width: 68%; }
+.obeya-skel:nth-child(3n + 1) { width: 88%; }
+.obeya-skel-wrap.obeya-tall .obeya-skel { height: 56px; border-radius: 12px; width: 100%; }
+.obeya-skel-wrap.obeya-head-skel .obeya-skel { height: 22px; width: 220px; margin-bottom: 14px; }
+.obeya-skel-wrap.obeya-list-skel { padding: 18px 28px; }
+@keyframes skel-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+.obeya-toast { display: flex; align-items: center; gap: 12px; }
+.obeya-toast-act { border: 0; border-radius: 99px; padding: 3px 12px; background: var(--good); color: var(--text-on-good); font-size: 12px; font-weight: 600; cursor: pointer; }
+.obeya-toast[hidden] { display: none !important; }
+.obeya-mention { color: var(--text-cool); font-weight: 600; }
