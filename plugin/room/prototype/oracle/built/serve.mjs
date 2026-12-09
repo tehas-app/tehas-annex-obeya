@@ -21,6 +21,10 @@
 // under it), and the foot names the release this serving side names for
 // it, as the 1.x page shell filled it in. The committed page keeps both
 // open: what it cannot read it shows as unread, never guessed (hard rule 4).
+//
+// The annex's live stream is passed on as it comes (P6), and a reset may
+// ask this side to stand in for an annex out of reach or refusing its
+// stream for a while (`cut` below), as the stream's scenarios need.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -162,14 +166,59 @@ const FIXTURE = startFixture().catch((e) => {
 });
 
 /**
+ * The annex this side stands in for, out of reach or refusing its stream,
+ * as the last reset asked (`{"annex": {"after": ms, "for": ms, "as":
+ * "down" | "refused"}}`, a key the program passes over): from `after` ms
+ * past the reset, for `for` ms or for good, the streams open then are cut
+ * and the program is not asked. "down" answers every /api call 502, the
+ * serving side's own outcome for a program out of reach; "refused"
+ * answers the stream alone 403, the annex's refusal of a read, and the
+ * rest as before. A reset without it ends any such time.
+ * @type {{ from: number, until: number, as: string, timer: ReturnType<typeof setTimeout> } | null}
+ */
+let cut = null;
+/** The event streams open now, each a response this side is passing on. */
+const streams = new Set();
+
+/** Reads the reset's ask for the annex's time out of reach or refusing. @param {string} body */
+function cutFrom(body) {
+  if (cut) clearTimeout(cut.timer);
+  cut = null;
+  let a = null;
+  try {
+    a = JSON.parse(body || "null")?.annex ?? null;
+  } catch {
+    a = null;
+  }
+  if (!a || (a.as !== "down" && a.as !== "refused")) return;
+  const from = Date.now() + Math.max(0, Number(a.after) || 0);
+  const until = Number(a.for) > 0 ? from + Number(a.for) : Infinity;
+  const timer = setTimeout(() => {
+    for (const res of [...streams]) res.destroy();
+  }, from - Date.now());
+  cut = { from, until, as: a.as, timer };
+}
+
+/** What this side answers for the annex now, or null when the program is asked. @param {string} pathname */
+function cutAnswer(pathname) {
+  const now = Date.now();
+  if (!cut || now < cut.from || now >= cut.until) return null;
+  if (cut.as === "down") return { status: 502, type: "text/plain", text: "the fixture would not answer: the annex is out of reach" };
+  if (/\/live$/.test(pathname)) return { status: 403, type: "application/json", text: JSON.stringify({ error: "You may not read this factory's live updates." }) };
+  return null;
+}
+
+/**
  * Forwards one call to the program and answers this server's caller with
  * what came back. `address` is the whole address it was called on, query
  * included: a search or a paging ask arrives whole. `origin` names the
- * address the program expects to hear.
+ * address the program expects to hear. `heard`, when given, is told the
+ * program's status before its caller is answered.
  * @param {string} base @param {import("node:http").IncomingMessage} req
  * @param {import("node:http").ServerResponse} res @param {string} address @param {string} [body]
+ * @param {(status: number) => void} [heard]
  */
-function forward(base, req, res, address, body) {
+function forward(base, req, res, address, body, heard) {
   const at = new URL(base);
   const send = http.request({
     hostname: at.hostname,
@@ -183,9 +232,22 @@ function forward(base, req, res, address, body) {
       ...(body === undefined ? {} : { "content-length": String(Buffer.byteLength(body)) }),
     },
   }, (up) => {
+    // A stream is passed on as it comes, not kept to its end: the annex's
+    // live stream stays open for minutes. Its caller going ends it.
+    if (String(up.headers["content-type"] || "").startsWith("text/event-stream")) {
+      res.writeHead(up.statusCode || 502, { "content-type": up.headers["content-type"], "cache-control": "no-store" });
+      streams.add(res);
+      res.on("close", () => {
+        streams.delete(res);
+        send.destroy();
+      });
+      up.pipe(res);
+      return;
+    }
     const chunks = [];
     up.on("data", (c) => chunks.push(c));
     up.on("end", () => {
+      heard?.(up.statusCode || 502);
       res.writeHead(up.statusCode || 502, { "content-type": up.headers["content-type"] || "application/json" });
       res.end(Buffer.concat(chunks));
     });
@@ -220,12 +282,21 @@ const server = http.createServer((req, res) => {
   const settled = pathname + search;
   const asked = () => FIXTURE.then((base) => {
     if (pathname === "/fixture/reset") {
+      // A reset is a POST alone, and its ask for the annex's time is
+      // taken only once the program has taken the reset.
+      if (req.method !== "POST") return res.writeHead(405, { allow: "POST" }).end();
       let body = "";
       req.on("data", (c) => (body += c));
-      req.on("end", () => forward(base, req, res, settled, body));
+      req.on("end", () => {
+        forward(base, req, res, settled, body, (status) => {
+          if (status >= 200 && status < 300) cutFrom(body);
+        });
+      });
       return;
     }
     if (!pathname.startsWith("/api/")) return res.writeHead(404).end();
+    const instead = cutAnswer(pathname);
+    if (instead) return res.writeHead(instead.status, { "content-type": instead.type }).end(instead.text);
     forward(base, req, res, settled);
   });
   if (pathname === "/fixture/reset" || pathname.startsWith("/api/")) {
