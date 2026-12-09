@@ -2,15 +2,22 @@
 // prototype/oracle/built/page.mjs), plays the host element around the
 // built view: on the load it hands the view one port in a
 // `{type: "port", v: 1}` message, keeps what the view answers on it, and
-// refuses what the skeleton must not send yet by name. The tests drive it
-// on a window of their own, as the kit's built driver does in jsdom. The
-// oracle's `npm run test:both` runs the same fake for every scenario run
-// on the built view; while the skeleton draws nothing, every scenario is
-// designed in the prototype only, so none runs there yet.
+// refuses what the view must not send yet by name. The relayed `request`
+// is answered through the shared relay module (built/relay.mjs) on the
+// fetch the driver hands the fake, paired by `at`; the host's answer to a
+// press is P4, and `subscribe` waits for the relay's second half (P6),
+// so both still fail the run by name. The tests drive it on a window of
+// their own, as the kit's built driver does in jsdom. The oracle's
+// `npm run test:both` runs the same fake for every scenario run on the
+// built view. No network, no clock: the fetch here is a stand-in.
+import { MessageChannel } from "node:worker_threads";
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { API_PREFIX, relayCall, replyMessage } from "../prototype/oracle/built/relay.mjs";
+
 const view = await import(new URL("../dist/view/view.js", import.meta.url).href);
+const source = await import(new URL("../dist/view/source.js", import.meta.url).href);
 const { Page } = await import(new URL("../prototype/oracle/built/page.mjs", import.meta.url).href);
 
 // Node has no ErrorEvent: the errors the fake reports on the window carry
@@ -51,12 +58,22 @@ async function until(cond, ms = 2000) {
   return cond();
 }
 
+/** A fetch that records its calls and answers what the test hands it. */
+function recorder(answer = { status: 200, text: "{}" }) {
+  const calls = [];
+  const fetchHere = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return { status: answer.status, text: async () => answer.text };
+  };
+  return { calls, fetchHere };
+}
+
 // One load of the built view under the fake: the view answers the port
 // with ready, and the fake keeps it.
-async function load() {
+async function load(fetchHere = async () => ({ status: 500, text: async () => "" })) {
   const window = fakeWindow();
   view.listen(window);
-  const page = Page.start({ window });
+  const page = Page.start({ window, fetch: fetchHere });
   // A port left open keeps Node's event loop up: a load that fails must
   // close the pair before it throws.
   if (!(await until(() => page.said.ready))) {
@@ -69,14 +86,14 @@ async function load() {
 
 test("fake F2 FakeRelayHost hands the view one port and keeps its ready", async () => {
   const { page } = await load();
-  assert.deepEqual(page.said.other, [], "the skeleton answers the port with ready and nothing else");
+  assert.deepEqual(page.said.other, [], "the view answers the port with ready and nothing else");
   page.stop();
 });
 
 test("fake F2 FakeRelayHost refuses a press before its hook is built", async () => {
   const { page, viewPort } = await load();
   try {
-    // The skeleton has no press yet: one that arrives anyway fails the
+    // The view has no press yet: one that arrives anyway fails the
     // run by name, naming the pull request that builds the host's answer.
     viewPort.postMessage({ type: "press", v: 1, action: "go", nonce: "n1" });
     assert.ok(await until(() => page.said.other.length), "the press is refused by name");
@@ -86,4 +103,163 @@ test("fake F2 FakeRelayHost refuses a press before its hook is built", async () 
   assert.equal(page.said.other.length, 1);
   assert.match(page.said.other[0], /press/);
   assert.match(page.said.other[0], /P4/);
+});
+
+test("fake F2 FakeRelayHost refuses a subscribe before the relay's second half", async () => {
+  const { page, viewPort } = await load();
+  try {
+    viewPort.postMessage({ type: "subscribe", v: 1, at: "s1", path: "/live" });
+    assert.ok(await until(() => page.said.other.length), "the subscribe is refused by name");
+  } finally {
+    page.stop();
+  }
+  assert.equal(page.said.other.length, 1);
+  assert.match(page.said.other[0], /subscribe/);
+  assert.match(page.said.other[0], /P6/);
+});
+
+test("fake F2 FakeRelayHost answers the view's request through the relay, paired by at", async () => {
+  const { calls, fetchHere } = recorder({ status: 200, text: '{"login":"alice"}' });
+  const { page, viewPort } = await load(fetchHere);
+  try {
+    const heard = new Promise((done, fail) => {
+      viewPort.onmessage = (event) => done(event.data);
+      setTimeout(() => fail(new Error("the host never answered the ask")), 2000);
+    });
+    viewPort.postMessage({ type: "request", v: 1, at: "r9", method: "GET", path: "/state" });
+    assert.deepEqual(await heard, { type: "reply", v: 1, at: "r9", status: 200, text: '{"login":"alice"}' });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "/api/f/acme-web/state", "the call goes under the annex's prefix");
+  } finally {
+    viewPort.onmessage = null;
+    page.stop();
+  }
+});
+
+test("the relay makes the call on the fetch it was given, and carries a body", async () => {
+  const { calls, fetchHere } = recorder({ status: 201, text: '{"ok":true}' });
+  const made = await relayCall(fetchHere, API_PREFIX, { method: "post", path: "/t/3/view", body: '{"board":"build"}' });
+  assert.equal(calls[0].url, "/api/f/acme-web/t/3/view");
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.body, '{"board":"build"}');
+  assert.deepEqual(calls[0].init.headers, { "content-type": "application/json" });
+  assert.deepEqual(made, { status: 201, text: '{"ok":true}' });
+});
+
+test("a call the host could not make answers as silence, status 0, and a method off the list is never made", async () => {
+  const made = await relayCall(
+    async () => {
+      throw new Error("no route");
+    },
+    API_PREFIX,
+    { method: "GET", path: "/state" },
+  );
+  assert.deepEqual(made, { status: 0, text: "" });
+  const quiet = recorder();
+  const refused = await relayCall(quiet.fetchHere, API_PREFIX, { method: "TRACE", path: "/state" });
+  assert.equal(quiet.calls.length, 0, "a method off the list is never made");
+  assert.deepEqual(refused, { status: 0, text: "" });
+});
+
+test("the relay keeps the ask's query, so a search or a paging ask arrives whole", async () => {
+  const { calls, fetchHere } = recorder({ status: 200, text: "[]" });
+  await relayCall(fetchHere, API_PREFIX, { method: "GET", path: "/search?q=track&in=chats" });
+  assert.equal(calls[0].url, "/api/f/acme-web/search?q=track&in=chats", "the query rides along");
+  await relayCall(fetchHere, API_PREFIX, { method: "GET", path: "/tickets?offset=50" });
+  assert.equal(calls[1].url, "/api/f/acme-web/tickets?offset=50");
+});
+
+test("the relay refuses an ask path that would leave the annex prefix", async () => {
+  const quiet = recorder();
+  const off = [
+    "/../../fixture/reset", // dot segments: up and out of the annex
+    "/../other-factory/state", // another factory's annex
+    "/%2e%2e/x", // encoded dots
+    "/.%2E/x", // encoded the other way
+    "x", // no leading slash: lands on a sibling prefix
+    "//api.example/x", // protocol-relative
+    "http://x/y", // an absolute URL
+    "/a//b", // a second slash
+  ];
+  for (const path of off) {
+    const made = await relayCall(quiet.fetchHere, API_PREFIX, { method: "POST", path });
+    assert.deepEqual(made, { status: 0, text: "" }, path + " is refused");
+  }
+  assert.equal(quiet.calls.length, 0, "an ask that would leave the annex is never made");
+});
+
+test("the relay refuses an ask that leaves the annex once its parser settles it", async () => {
+  // The kit's built driver resolves every relayed address with the
+  // WHATWG parser (new URL(url, SERVER), kit/driver-built.js), which
+  // folds a backslash to a slash and drops tabs and newlines: a dot
+  // segment can hide inside them, so these asks must be refused before
+  // the call, as their plain forms already are.
+  const quiet = recorder();
+  const off = [
+    "/.	./	./	./fixture/reset", // dots kept apart by tabs
+    "/.\n./\n./\n./fixture/reset", // and by newlines
+    "/.\r./\r./\r./fixture/reset", // and by carriage returns
+    "/\\..\\..\\..\\fixture/reset", // dot segments the backslash way
+    "/..\\..\\fixture/reset", // one short of the prefix, backslash form
+    "/%2e%2e/fixture/reset", // encoded dots, plain and hidden
+    "/.	%2e/fixture/reset", // an encoded dot behind a tab
+  ];
+  for (const path of off) {
+    const made = await relayCall(quiet.fetchHere, API_PREFIX, { method: "POST", path });
+    assert.deepEqual(made, { status: 0, text: "" }, JSON.stringify(path) + " is refused");
+  }
+  assert.equal(quiet.calls.length, 0, "an ask that would leave the annex is never made");
+  // A good ask with a query still passes: the guard reads the path, not
+  // the query, so what the query holds is the annex's own reading.
+  const { calls, fetchHere } = recorder({ status: 200, text: "[]" });
+  const made = await relayCall(fetchHere, API_PREFIX, { method: "GET", path: "/search?q=a//b&offset=20" });
+  assert.deepEqual(made, { status: 200, text: "[]" }, "a query with a double slash is the annex's to read");
+  assert.equal(calls[0].url, "/api/f/acme-web/search?q=a//b&offset=20");
+});
+
+test("the host's refusal settles the waiting ask closed, status 0 with no body", async () => {
+  // The vendored host element answers a message it does not know with
+  // {type: "error", v: 1, code, text} (host/fun/kit/plugin-view.js). A
+  // host that cannot relay must leave the view with a named outcome, not
+  // a page that stays busy forever (hard rule 4).
+  const { port1: hostSide, port2: viewSide } = new MessageChannel();
+  const src = source.createSource(viewSide);
+  hostSide.onmessage = (event) => {
+    if (event.data && event.data.type === "request") hostSide.postMessage({ type: "error", v: 1, code: "unknown", text: "no relay here" });
+  };
+  const answer = await Promise.race([
+    src.get("/state"),
+    new Promise((done) => setTimeout(() => done(null), 2000)),
+  ]);
+  hostSide.close();
+  viewSide.close();
+  assert.deepEqual(answer, { ok: false, status: 0, body: null }, "the refusal fails the ask closed");
+});
+
+test("the reply names the ask it answers, as the wire has it", () => {
+  assert.deepEqual(replyMessage({ at: "r7" }, { status: 200, text: "[]" }), {
+    type: "reply", v: 1, at: "r7", status: 200, text: "[]",
+  });
+});
+
+test("the view's ask and the host's relay meet on a port: request, then reply by at", async () => {
+  // The view end is the built source on its port; the host end plays the
+  // oracle's fake host: it hears the ask and answers through the relay.
+  const { port1: hostSide, port2: viewSide } = new MessageChannel();
+  const src = source.createSource(viewSide);
+  const { calls, fetchHere } = recorder({ status: 200, text: '{"factory":"acme-web"}' });
+  const answered = new Promise((done) => {
+    hostSide.onmessage = (event) => {
+      const ask = event.data;
+      void relayCall(fetchHere, API_PREFIX, ask).then((made) => hostSide.postMessage(replyMessage(ask, made)));
+      done(ask);
+    };
+  });
+  const answer = src.get("/state");
+  const ask = await answered;
+  assert.deepEqual(ask, { type: "request", v: 1, at: ask.at, method: "GET", path: "/state" });
+  assert.deepEqual(await answer, { ok: true, status: 200, body: { factory: "acme-web" } });
+  assert.equal(calls[0].url, "/api/f/acme-web/state");
+  hostSide.close();
+  viewSide.close();
 });

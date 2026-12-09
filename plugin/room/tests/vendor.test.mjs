@@ -40,3 +40,13 @@ test("the folder holds the MANIFEST and the listed files only", () => {
   const present = walk(vendor).map((f) => relative(vendor, f)).filter((f) => f !== "MANIFEST").sort();
   assert.deepEqual(present, [...listed.keys()].sort());
 });
+
+test("the view's own types for Solid are the vendored copy's types", () => {
+  // The MANIFEST says src/view/solid.d.ts is the vendored folder's own
+  // copy for the types: it must stay that, or the view types what it
+  // draws with against a library it does not load.
+  const vendored = readFileSync(join(vendor, "host", "fun", "kit", "vendor", "solid.d.ts"), "utf8");
+  const beside = readFileSync(join(room, "src", "view", "solid.d.ts"), "utf8");
+  const body = (t) => t.split("\n").filter((l) => !l.startsWith("//")).join("\n").trim();
+  assert.equal(body(beside), body(vendored), "src/view/solid.d.ts drifted from the vendored types");
+});

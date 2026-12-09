@@ -77,22 +77,59 @@ export default {
   },
   // The built target: dist/view/ (from `npm run build` in plugin/room)
   // served under /app by built/serve.mjs, the view played under fake F2
-  // FakeRelayHost (built/page.mjs). The skeleton view speaks only on the
-  // port its host hands it, so the built run needs no Obeya program yet:
-  // no `tehas-obeya serve --fixture` starts, and `built.reset` stays out
-  // until the view asks its annex (P6, with the U1 relay);
-  // built/serve.mjs keeps the reset hook named until then.
+  // FakeRelayHost (built/page.mjs). The view asks its annex through the
+  // port's `request` (the U1 half of the relay), so the built run needs
+  // the sample program too: built/serve.mjs starts
+  // `tehas-obeya serve --fixture` from OBEYA_BIN and proxies /api and
+  // /fixture to it. The U1 relay brings `subscribe` and its live stream
+  // (P6), whose address names itself here then.
   built: {
     base: "/app",
     fixture: {
       command: "node",
       args: ["./built/serve.mjs"],
       ready: /the fixture serves (http:\/\/127\.0\.0\.1:[0-9]+)\//,
+      // The kit starts the fixture from this very process: naming it lets
+      // the fixture end when the run is killed outright, even while the
+      // fixture is still booting (built/serve.mjs).
+      env: { OBEYA_SERVE_PARENT: String(process.pid) },
     },
     page: {
       module: "./built/page.mjs",
       export: "Page",
       start: (Page, o) => Page.start(o),
+    },
+    // The sample worlds, named as the fixture's ResetAsk reads them, as
+    // the 1.x built driver mapped them. A name the map does not know
+    // leaves the default world. REACH is the prototype's stream fact
+    // (index.html, the reach of the live line): the reset that loses the
+    // stream waits the reach out.
+    reset: {
+      path: "/fixture/reset",
+      body: (sample) => {
+        const REACH = { backoff: 1000, out: 10000 };
+        const worlds = {
+          "no-releases": { releases: "none" },
+          "first-sign-in": { person: "first-sign-in" },
+          "presses-unread": { presses: "unread" },
+          rolling: { roll: "prepare" },
+          rolled: { roll: "prepared" },
+          plugin: { skills: "plugin" },
+          blueprint: { blueprint: "on" },
+          "blueprint-stale": { blueprint: "stale" },
+          debug: { experimental: "on" },
+          "debug-nofile": { experimental: "on", report: "none" },
+          "labels-only": { kept: "labels" },
+          "search-unread": { search: "unread" },
+          "changes-unread": { changes: "unread" },
+          "left-out": { tickets: "left-out" },
+          "stream-lost": { lost: REACH.out },
+          "releases-unread": { releases: "unread" },
+          "board-refused": { board: "refused" },
+        };
+        const world = worlds[sample];
+        return world === undefined ? undefined : JSON.stringify(world);
+      },
     },
     // The view opens no stream: it talks only on the port the host gives
     // it. The U1 relay brings `subscribe` and its live stream (P6), whose

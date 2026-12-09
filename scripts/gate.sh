@@ -97,6 +97,9 @@ echo "EXIT_version=$CODE"
 EXIT_version=$CODE
 
 if command -v node >/dev/null 2>&1; then
+    # The oracle's built target starts the sample program: the fixture
+    # relay serves it. The build step above made it at this address.
+    export OBEYA_BIN="$CARGO_TARGET_DIR/debug/tehas-obeya"
     run pages bash -c 'cd plugin/room && npm ci && npm run build && cd prototype/oracle && npm ci && ORACLE_KIT_HASHES="$PWD/kit.sha256" npm run test:both'
     run room bash -c 'cd plugin/room && npm ci && npm run build && npm test'
 else

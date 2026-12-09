@@ -26,15 +26,19 @@ const ajv = new Ajv2020({ strict: false, allErrors: true });
 const validateReady = ajv.compile(readySchema);
 
 // A window of the tests' own: it keeps the message listeners the view
-// adds and lets the test hand it a message of its own.
+// adds and lets the test hand it a message of its own. `parent` stands
+// for the host's window: the view takes the port only from it, as it does
+// in the frame the host opens.
 function fakeWindow() {
   const listeners = [];
+  const parent = { name: "the host's window" };
   return {
+    parent,
     addEventListener(type, listener) {
       if (type === "message") listeners.push(listener);
     },
-    send(data, ports = []) {
-      for (const listener of listeners) listener({ data, ports });
+    send(data, ports = [], source = parent) {
+      for (const listener of listeners) listener({ data, ports, source });
     },
   };
 }
@@ -68,6 +72,39 @@ test("the view answers the host's port message on the port it brings", async () 
   assert.deepEqual(await nextMessage(port2), { type: "ready", v: 1 });
   port1.close();
   port2.close();
+});
+
+test("the view takes the port from its parent window only", async () => {
+  // A sibling plugin frame or an opener that holds a reference to this
+  // frame must not be able to hand the view its own port and become the
+  // host of the person's asks (source.ts: the view speaks only on the
+  // port the host handed this load).
+  const window = fakeWindow();
+  view.listen(window);
+  const { port1, port2 } = new MessageChannel();
+  window.send({ type: "port", v: 1 }, [port1], { name: "a stranger's window" });
+  assert.equal(await nextMessage(port2), undefined, "a port from another window is refused");
+  window.send({ type: "port", v: 1 }, [port1]);
+  assert.deepEqual(await nextMessage(port2), { type: "ready", v: 1 }, "the host's own port is taken");
+  port1.close();
+  port2.close();
+});
+
+test("the view takes one port per load: a second port message is refused", async () => {
+  // A second port would mount a second room fed by that sender: the load
+  // has one host, and the handshake answers once.
+  const window = fakeWindow();
+  view.listen(window);
+  const { port1, port2 } = new MessageChannel();
+  window.send({ type: "port", v: 1 }, [port1]);
+  assert.deepEqual(await nextMessage(port2), { type: "ready", v: 1 });
+  const { port1: second1, port2: second2 } = new MessageChannel();
+  window.send({ type: "port", v: 1 }, [second1]);
+  assert.equal(await nextMessage(second2), undefined, "the second port falls on deaf ears");
+  port1.close();
+  port2.close();
+  second1.close();
+  second2.close();
 });
 
 test("the view lets any other message pass without a word", async () => {

@@ -7,15 +7,17 @@
 // keeps, so a scenario can ask what the view sent; the skeleton view sends
 // `ready` and nothing else.
 //
-// The host side the skeleton does not need yet stays a named hook: a
-// message that arrives before its hook is built fails the run by name, so
+// The host side the view does not need yet stays a named hook: a message
+// that arrives before its hook is built fails the run by name, so
 // built-only behaviour cannot slip in without the oracle seeing it. The
-// host's `output`, `answer` and `error` are P4 and P5; the relayed
-// `request` and `subscribe` (the U1 gap) come with tehas-app/tehas-factory#4485
-// and tehas-app/tehas-industry#2528, and ride the driver's `fetch` to the
-// fixture, P6, so the kit's quiet waits count every relayed call. The same
-// relay will serve the Chromium frame tests of plugin/tests (hoststats's
-// pattern), so the oracle's fake host and the frame tests cannot diverge.
+// host's `output`, `answer` and `error` are P4 and P5; `subscribe` and the
+// live stream wait for the relay's second half (P6). The relayed `request`
+// is answered here through the shared relay module (built/relay.mjs), on
+// the driver's `fetch`, so the kit's quiet waits count every relayed call.
+// The plugin's own relay tests (tests/f2.test.mjs) ride the same relay
+// module, so the oracle's fake host and those tests cannot diverge.
+
+import { API_PREFIX, relayCall, replyMessage } from "./relay.mjs";
 
 // The view's entry listens on the window that is there while the oracle
 // imports this module, before the next page sets its own globals.
@@ -24,13 +26,12 @@ await import("../../../dist/view/view.js");
 /** The messages a view may send its host, each with its hook. */
 const VIEW_MESSAGES = {
   press: "the room view asks for a press, and the host's answer is P4",
-  request: "the view calls its annex, and the relay waits for U1 (P6)",
-  subscribe: "the view opens its stream, and the relay waits for U1 (P6)",
+  subscribe: "the view subscribes its stream, and the relay waits for U1 (P6)",
 };
 
 export const Page = {
   /** @param {{ window: any, document: any, fetch: typeof fetch }} o */
-  start({ window }) {
+  start({ window, fetch }) {
     const { port1: host, port2: view } = new MessageChannel();
     /** What the view has said: the fake's record, kept per page. */
     const said = { ready: null, other: [] };
@@ -52,6 +53,14 @@ export const Page = {
       const type = d && typeof d === "object" ? String(d.type) : String(d);
       if (type === "ready") {
         said.ready = d;
+        return;
+      }
+      if (type === "request") {
+        // The U1 half of the wire: the call goes out on the driver's
+        // fetch, and the answer comes back as a `reply` paired by `at`.
+        void relayCall(fetch, API_PREFIX, d || {}).then((made) => {
+          host.postMessage(replyMessage(d, made));
+        });
         return;
       }
       report(type in VIEW_MESSAGES

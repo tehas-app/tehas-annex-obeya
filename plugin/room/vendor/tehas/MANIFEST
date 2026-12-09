@@ -14,3 +14,13 @@ file adea49991ffd49286073f142bd98a7db79e0f3ccd7b978de92313387be61fb23 api/plugin
 file bae0bc0c1b66fd1860f67e1cbb733830f4c7df9de3c451c9f7ff04cb38a497e4 api/plugin-view-press.schema.json
 file 803c071a5f38c8aac99bd7c0992f0a06a302ca99ea88fd320a985dd943a085d7 api/plugin-view-ready.schema.json
 file 83d1cb3364cf3f2fdae8bacdb8a570e19330fe61c5c022a7f8fe4ea599cca6c7 host/fun/kit/plugin-view.js
+# The kit's page store (the interface state of a page, one store per view)
+# the room view keeps its state in, and Solid 2, the kit's vendored build,
+# the drawing library the view's render modules use (AGENTS.md). The same
+# tag, the same folders the lines above come from; the build copies
+# solid.js into dist/view, and src/view/solid.d.ts is that folder's own
+# copy for the types.
+file b369a912a152959844ee9061be48968450073d6aa503e177f6716134d6d8bded host/fun/kit/state.js
+file 335d7b7693bb192a060ca0e040c83ce1914709c12804ca854034daa16c9bbeda host/fun/kit/vendor/LICENSES
+file 220ab928d102d4bb715c43e6b9aac6817a6e33b98db0b6f29e6b97daa15a67be host/fun/kit/vendor/solid.d.ts
+file 9bbcf36bc1342fad0d661c8bc4ed4947d142cf1c8d50a68a30a9e1fa743cb70f host/fun/kit/vendor/solid.js

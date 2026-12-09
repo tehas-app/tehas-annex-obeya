@@ -71,6 +71,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: The sample program for the oracle's built target
+        run: |
+          # The oracle's built target starts `tehas-obeya serve --fixture`
+          # behind its relay, so the pages job answers with the program of
+          # its own. The same target directory as the rust job: the build
+          # is kept between runs, so this costs nothing when rust built it.
+          dir=$HOME/.cache/tehas-obeya-target/$RUNNER_NAME
+          mkdir -p "$dir"
+          CARGO_TARGET_DIR="$dir" cargo build --locked -p obeya --bin tehas-obeya
+          echo "OBEYA_BIN=$dir/debug/tehas-obeya" >> "$GITHUB_ENV"
       - name: The room plugin build for the oracle's built target
         working-directory: plugin/room
         run: npm ci && npm run build
@@ -87,7 +97,10 @@ jobs:
   room:
     # The room plugin: the built view and its tests against the vendored
     # contract. The manifest test, the handshake test, and the view's
-    # TypeScript through the pinned tsc, from the locked dev tools.
+    # TypeScript through the pinned tsc, from the locked dev tools. The
+    # view tests borrow the oracle's jsdom for a browser's window, so the
+    # oracle is installed first, from its lockfile and with no install
+    # scripts; under CI those tests fail rather than skip without it.
     runs-on: [self-hosted, tehas]
     timeout-minutes: 10
     steps:
@@ -95,6 +108,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: The oracle's window for the view tests
+        working-directory: plugin/room/prototype/oracle
+        run: npm ci --ignore-scripts
       - name: The room plugin build and tests
         working-directory: plugin/room
         run: npm ci && npm run build && npm test
