@@ -47,7 +47,7 @@
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
-// and the waits of poll.js. A scenario waits for the state it is about to
+// and the waits of the kit's poll.js. A scenario waits for the state it is about to
 // press or read, never for a fixed time: the pages answer on their own
 // clock, and a slow machine stretches it.
 //
@@ -64,32 +64,13 @@
 // A wait on the product's own clock (a hold, the tour's lag, the sample
 // news) takes its deadline from the product's constant, in product.js.
 //
-// driver-prototype.js runs them on ../index.html. The prototype is the
-// reference unless a decision in docs/decisions.md changes it first.
+// The std4 oracle kit runs them: the prototype in jsdom, and with
+// `npm run test:both` the built view under its fake host too. The prototype
+// is the reference unless a decision in docs/decisions.md changes it first.
 
-import { DEADLINE } from "./poll.js";
+import { scenario, designed, traverse } from "./kit/scenario.js";
+import { DEADLINE } from "./kit/poll.js";
 import { HOLD, LAG, REACH, newsAt } from "./product.js";
-
-/** @type {{ name: string, run: (p: any, check: (what: string, ok: boolean) => void) => Promise<void> }[]} */
-export const scenarios = [];
-const scenario = (name, run) => scenarios.push({ name, run });
-// A design the prototype shows that no built line has yet: it runs on the
-// prototype as any scenario does, and its name here says it is not built.
-const designed = (name, run) => scenarios.push({ name, run });
-/**
- * Goes back or forward with `go` and resolves once the page has had the
- * history's word of it, and is quiet: for a check of what that step did not
- * do, which has no state of its own to wait for.
- */
-async function traverse(p, go) {
-  const w = p.w;
-  let heard = false;
-  w.addEventListener("popstate", () => { heard = true; }, { once: true });
-  go();
-  await p.until(() => heard);
-  await new Promise((r) => setTimeout(r, 0));
-  await p.quiet();
-}
 
 
 // ---- The page ----
@@ -2867,7 +2848,7 @@ scenario("the chat log can be left out of what is filed", async (p, check) => {
 
 // ---- Rooms ----
 
-designed("rooms sit at the foot of the side and open upward", async (p, check) => {
+designed("rooms sit at the foot of the side and open upward", "the built view has no side and no rooms yet", async (p, check) => {
   await p.drawn();
   const side = p.d.getElementById("obeya-side"), rooms = p.d.getElementById("obeya-rooms");
   check("the rooms button is the last thing in the side", !!rooms && rooms.parentElement === side && side.lastElementChild === rooms);
@@ -2890,7 +2871,7 @@ designed("rooms sit at the foot of the side and open upward", async (p, check) =
   check("a reload lands in the room", await p.until(() => p.route() === "/r/rm7q2kx4b" && /@bobby/.test(p.d.getElementById("obeya-topic").textContent)));
 });
 
-designed("a room is opened from a chat, with a brief made from the tickets alone", async (p, check) => {
+designed("a room is opened from a chat, with a brief made from the tickets alone", "the built view opens no rooms yet", async (p, check) => {
   await p.press("#obeya-chats .obeya-row", "Dark mode");
   await p.until(() => p.route() === "/t/421");
   await p.say("This depends on #418, and the secret plan is ours");
@@ -2916,7 +2897,7 @@ designed("a room is opened from a chat, with a brief made from the tickets alone
   check("closed, it stays readable and stops", !!await p.find(".obeya-note", "closed the room") && p.d.getElementById("obeya-rooms-n").textContent === "2");
 });
 
-designed("/invite starts a room from a chat; in a room only /invite works", async (p, check) => {
+designed("/invite starts a room from a chat; in a room only /invite works", "the built view knows no /invite yet", async (p, check) => {
   await p.press("#obeya-chats .obeya-row", "Dark mode");
   await p.until(() => p.route() === "/t/421");
   await p.say("/invite #440 #423");
@@ -2932,7 +2913,7 @@ designed("/invite starts a room from a chat; in a room only /invite works", asyn
   check("more tickets can join", !!await p.find(".obeya-note", "@alice invited #449") && !!await p.find(".obeya-voice .obeya-by", "for epic #449"));
 });
 
-designed("rooms run with no one in them", async (p, check) => {
+designed("rooms run with no one in them", "the built view has no rooms to run empty yet", async (p, check) => {
   await p.drawn();
   const btn = p.d.getElementById("obeya-rooms-btn");
   check("no unread room at first", !btn.classList.contains("obeya-unread"));
