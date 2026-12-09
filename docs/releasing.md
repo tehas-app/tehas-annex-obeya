@@ -55,9 +55,11 @@ The scripts the workflow runs, which also run by hand:
   anything but one line starting `{"requires":1,`. It also packs the room
   plugin as `tehas-obeya-TAG-plugin.tgz`: `plugin/room/tehas-plugin.json`
   with `requires.obeya` set to the tag's `<major>.<minor>`, and the built
-  `plugin/room/dist/`, which the workflow builds first. A manifest that
-  claims another `requires.obeya` or names a `dist/` file that is not built
-  stops it with 1; a tree without `plugin/room` packs the program alone and
+  `plugin/room/dist/`, which the workflow builds first, less any
+  `node_modules`, `prototype` or `tests` in it. The asset is packed from
+  one list of dist/'s files, the list the manifest is checked against. A
+  manifest that claims another `requires.obeya` or names a `dist/` file
+  that is not on that list stops it with 1; a tree without `plugin/room` packs the program alone and
   says the plugin was left out.
 - `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
   each tarball of TAG in DIST, and its requires file, which must be there,

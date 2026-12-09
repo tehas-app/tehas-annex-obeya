@@ -18,15 +18,16 @@
 # the room plugin, plugin/room beside this script's folder, as
 # tehas-obeya-TAG-plugin.tgz: its tehas-plugin.json, with requires.obeya
 # set to the tag's <major>.<minor>, and its built dist/, with no
-# node_modules, prototype or tests. A manifest that claims another
-# requires.obeya, or names a dist/ file that is not built, stops the pack;
+# node_modules, prototype or tests, packed from one list of its files. A
+# manifest that claims another requires.obeya, or names a dist/ file that
+# is not on that list, stops the pack;
 # a tree without plugin/room packs the program alone and says the plugin
 # was left out. The signatures are the release workflow's.
 #
 # Exit: 0 packed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,26p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,27p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 arch=$3 program=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
@@ -53,8 +54,11 @@ if [ "$arch" = x86_64 ] && [ ! -e "$plugin" ]; then
   echo "no plugin/room in this tree: the plugin was left out" >&2
 elif [ "$arch" = x86_64 ]; then
   mkdir "$stage/plugin"
-  # The manifest is read before anything is written: every dist/ path it
-  # names must be built. Its copy in the asset claims the annex it belongs
+  # The manifest and dist/ are read before anything is written. The
+  # asset's file list is made once, from dist/ less any node_modules,
+  # prototype or tests in it, and every dist/ path the manifest names must
+  # be a file on that list; the list is what is copied and packed, so the
+  # asset holds exactly what was checked. The manifest's copy in the asset claims the annex it belongs
   # to, requires.obeya, as the tag's <major>.<minor> (2.0 for v2.0.0-rc.2),
   # the form the plugin manifest schema and industry's host take; a source
   # that already claims another value, a three part one or a prerelease
@@ -62,11 +66,13 @@ elif [ "$arch" = x86_64 ]; then
   annex=${tag#v}
   annex=${annex%%-*}
   annex=${annex%.*}
-  python3 -I - "$plugin/tehas-plugin.json" "$stage/plugin/tehas-plugin.json" "$annex" "$tag" <<'PY' || exit 1
-import json, os, sys
+  python3 -I - "$plugin/tehas-plugin.json" "$stage/plugin" "$annex" "$tag" <<'PY' || exit 1
+import json, os, shutil, sys
 
-src, dst, annex, tag = sys.argv[1:]
+src, out, annex, tag = sys.argv[1:]
 root = os.path.dirname(src)
+# The folders a checkout may hold inside dist/ that the asset never carries.
+LEFT_OUT = {"node_modules", "prototype", "tests"}
 try:
     with open(src, encoding="utf-8") as f:
         manifest = json.load(f)
@@ -85,9 +91,19 @@ def named(value):
         yield value
 
 
+if not os.path.isdir(os.path.join(root, "dist")):
+    sys.exit("plugin/room/dist is not built.")
+# The asset's list: dist/ and the folders and files under it, less the
+# left out names, each path relative to plugin/room.
+folders, files = ["dist"], []
+for top, subs, names in os.walk(os.path.join(root, "dist")):
+    rel = os.path.relpath(top, root)
+    subs[:] = sorted(d for d in subs if d not in LEFT_OUT)
+    folders += [f"{rel}/{d}" for d in subs]
+    files += [f"{rel}/{n}" for n in sorted(names) if n not in LEFT_OUT]
 for path in named(manifest):
-    if ".." in path.split("/") or not os.path.isfile(os.path.join(root, path)):
-        sys.exit(f"plugin/room/tehas-plugin.json names {path}, which is not built in plugin/room/dist.")
+    if path not in files:
+        sys.exit(f"plugin/room/tehas-plugin.json names {path}, which is not a built file the plugin asset carries.")
 requires = manifest.setdefault("requires", {})
 if not isinstance(requires, dict):
     sys.exit("plugin/room/tehas-plugin.json has a requires that is not an object.")
@@ -95,11 +111,19 @@ claimed = requires.get("obeya", annex)
 if claimed != annex:
     sys.exit(f"plugin/room/tehas-plugin.json claims requires.obeya {json.dumps(claimed)}, not \"{annex}\", the <major>.<minor> of {tag}.")
 requires["obeya"] = annex
-with open(dst, "w", encoding="utf-8") as f:
+with open(os.path.join(out, "tehas-plugin.json"), "w", encoding="utf-8") as f:
     json.dump(manifest, f, indent=2, ensure_ascii=False)
     f.write("\n")
+for path in folders:
+    os.mkdir(os.path.join(out, path))
+for path in files:
+    shutil.copyfile(os.path.join(root, path), os.path.join(out, path))
+    shutil.copymode(os.path.join(root, path), os.path.join(out, path))
+# The list tar packs, NUL separated, beside the staged plugin.
+with open(out + ".list", "wb") as f:
+    for path in ["tehas-plugin.json", *folders, *files]:
+        f.write(path.encode() + b"\0")
 PY
-  cp -R "$plugin/dist" "$stage/plugin/dist"
 fi
 install -m 0755 "$program" "$stage/tehas-obeya"
 mkdir -p "$dist"
@@ -118,7 +142,6 @@ fi
 if [ -d "$stage/plugin" ]; then
   asset=tehas-obeya-$tag-plugin.tgz
   tar --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' --sort=name \
-    --exclude=node_modules --exclude=prototype --exclude=tests \
-    -czf "$dist/$asset" -C "$stage/plugin" tehas-plugin.json dist
+    --no-recursion -czf "$dist/$asset" -C "$stage/plugin" --null -T "$stage/plugin.list"
   echo "$dist/$asset"
 fi

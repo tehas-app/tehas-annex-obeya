@@ -228,6 +228,21 @@ rc=0
 "$tmp/unbuilt/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/unbuilt-dist" x86_64 "$tmp/program" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 1 ] || fail "a plugin whose named entry is not built packs with $rc, not 1"
 [ ! -e "$tmp/unbuilt-dist" ] || fail "a pack refused for an unbuilt plugin leaves files"
+# refused NAME SAID: the x86_64 pack of the tree tmp/NAME stops with 1 and
+# one line holding SAID, and leaves nothing.
+refused() {
+  local rc=0 said
+  said=$("$tmp/$1/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/$1-dist" x86_64 "$tmp/program" 2>&1 >/dev/null) || rc=$?
+  [ "$rc" -eq 1 ] || fail "$1: the pack ends with $rc, not 1"
+  [ "$(wc -l <<<"$said")" -eq 1 ] && [[ $said == *"$2"* ]] || fail "$1: the refusal is not one line naming $2: $said"
+  [ ! -e "$tmp/$1-dist" ] || fail "$1: a refused pack leaves files"
+}
+# A named file the asset would leave out, under a tests, prototype or
+# node_modules folder of dist/, is refused: the asset is what is checked.
+fake_plugin "$tmp/dropped" "${room_manifest/dist\/view\/index.html/dist/view/tests/index.html}"
+mkdir -p "$tmp/dropped/plugin/room/dist/view/tests"
+echo '<!doctype html>' >"$tmp/dropped/plugin/room/dist/view/tests/index.html"
+refused dropped dist/view/tests/index.html
 # claim ASSET: the requires object of the manifest packed in ASSET.
 claim() { tar -xOzf "$1" tehas-plugin.json | python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get("requires"), sort_keys=True))'; }
 # The packed manifest claims the annex the tag is, as <major>.<minor>, a
