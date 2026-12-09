@@ -116,6 +116,16 @@ sed '/^release_stage=/d' "$forms" >"$tmp/none.sh"
 [ "$(same_stages "$workflow" "$tmp/dev.sh")" = "> $dev" ] || fail "a stage only in release-version.sh passes the stage check"
 [ "$(same_stages "$tmp/none.yml" "$forms")" = "no tag filter in the workflow" ] || fail "no filter passes the stage check"
 [ "$(same_stages "$workflow" "$tmp/none.sh")" = "no stages in the script" ] || fail "no stages pass the stage check"
+# The release job holds the signing secrets, so every npm ci in the
+# workflow runs no install scripts: the room plugin's lock holds no
+# package that needs one.
+npm_ci=$(grep -c 'npm ci' "$workflow" || true)
+[ "$npm_ci" -gt 0 ] || fail "release.yml runs no npm ci, and the plugin asset needs its build"
+[ "$(grep 'npm ci' "$workflow" | grep -c 'npm ci --ignore-scripts')" -eq "$npm_ci" ] ||
+  fail "release.yml runs npm ci with install scripts in the job that holds the release secrets"
+if grep -q '"hasInstallScript": true' "$root/plugin/room/package-lock.json" 2>/dev/null; then
+  fail "the room plugin's lock holds a package with an install script, which the release build does not run"
+fi
 # Every crate holding a file with code under cfg(kani) is named on
 # release.yml's KANI_CRATES line: proofs that no job names are proofs no
 # job runs. grep -z reads a file as one record, so an attribute rustfmt
