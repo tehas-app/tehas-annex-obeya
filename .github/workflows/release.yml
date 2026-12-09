@@ -205,9 +205,12 @@ jobs:
       - name: build the room plugin
         run: |
           # The x86_64 pack packs plugin/room's built dist/ as the plugin
-          # asset; a tree without plugin/room has nothing to build.
+          # asset; a tree without plugin/room has nothing to build. This
+          # job holds the signing secrets, so npm ci runs no install
+          # scripts: the build needs none (its lock holds no package that
+          # has one), and npm run build runs the plugin's own script alone.
           if [ -d plugin/room ]; then
-            cd plugin/room && npm ci && npm run build
+            cd plugin/room && npm ci --ignore-scripts && npm run build
           fi
       - name: build both architectures, static
         run: |
