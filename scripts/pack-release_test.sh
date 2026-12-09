@@ -291,6 +291,14 @@ for extra in '"skills":["skills/plan/SKILL.md"]' '"wasm":{"m":{"path":"dist/view
   value=${extra%\"*}
   refused "path$n" "${value##*\"}"
 done
+# A pack into a DIST that holds a plugin asset of the same tag, and its
+# signature, from an earlier run, removes both first: a tree without the
+# plugin, or a refused one, leaves no stale asset to be signed.
+"$tmp/tree/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/rerun" x86_64 "$tmp/program" >/dev/null
+touch "$tmp/rerun/tehas-obeya-v2.0.0-rc.2-plugin.tgz.minisig"
+"$pack" v2.0.0-rc.2 "$tmp/rerun" x86_64 "$tmp/program" >/dev/null 2>&1
+[ ! -e "$tmp/rerun/tehas-obeya-v2.0.0-rc.2-plugin.tgz" ] && [ ! -e "$tmp/rerun/tehas-obeya-v2.0.0-rc.2-plugin.tgz.minisig" ] ||
+  fail "a rerun without the plugin keeps the earlier plugin asset or its signature"
 # claim ASSET: the requires object of the manifest packed in ASSET.
 claim() { tar -xOzf "$1" tehas-plugin.json | python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get("requires"), sort_keys=True))'; }
 # The packed manifest claims the annex the tag is, as <major>.<minor>, a

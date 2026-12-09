@@ -67,7 +67,9 @@ The scripts the workflow runs, which also run by hand:
   files under `dist/` alone. A path the manifest gives, a view's or a
   hook's entry, the driver, a skill or a module's path or source, that is
   not under `dist/`, or that climbs (`..`) or starts with `/`, stops it
-  with 1 too, as the asset carries `dist/` alone; a tree without `plugin/room` packs the program alone and
+  with 1 too, as the asset carries `dist/` alone. The x86_64 pack first
+  removes a plugin asset of the same tag already in DIST, and its
+  `.minisig`, so a rerun that packs no plugin leaves none behind; a tree without `plugin/room` packs the program alone and
   says the plugin was left out.
 - `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
   each tarball of TAG in DIST, and its requires file, which must be there,

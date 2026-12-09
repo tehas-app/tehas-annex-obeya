@@ -25,12 +25,14 @@
 # a folder, a dot file or folder in what the asset carries, or a path the
 # manifest gives (a view's entry, a skill, a module's source) that is not
 # under dist/; a tree without plugin/room packs the program alone and
-# says the plugin was left out. The signatures are the release workflow's.
+# says the plugin was left out. A plugin asset of TAG already in DIST, and
+# its signature, are removed first. The signatures are the release
+# workflow's.
 #
 # Exit: 0 packed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,30p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,32p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 arch=$3 program=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
@@ -51,7 +53,12 @@ if [ "$arch" = x86_64 ]; then
     { echo "$program requires --json is not one line starting {\"requires\":1,: $first" >&2; exit 1; }
 fi
 # The room plugin, beside the program: a tree without plugin/room packs
-# the program as before and says the plugin was left out.
+# the program as before and says the plugin was left out. A plugin asset
+# of this tag already in DIST, and its signature, from an earlier run, go
+# first, so a pack that writes none leaves none to be signed.
+if [ "$arch" = x86_64 ]; then
+  rm -f "$dist/tehas-obeya-$tag-plugin.tgz" "$dist/tehas-obeya-$tag-plugin.tgz.minisig"
+fi
 plugin=$(dirname "$(dirname "$(readlink -f "$0")")")/plugin/room
 if [ "$arch" = x86_64 ] && [ ! -e "$plugin" ]; then
   echo "no plugin/room in this tree: the plugin was left out" >&2
