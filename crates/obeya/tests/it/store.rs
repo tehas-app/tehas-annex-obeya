@@ -563,13 +563,13 @@ fn a_clearing_that_cannot_take_its_files_fails_and_a_retry_clears_it() {
         .join(obeya_store::key_of("alice"))
         .join("files");
     std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o500)).unwrap();
-    assert_eq!(s.clear("alice"), Err(StoreFail::Unwritable));
+    assert_eq!(s.clear("alice", None), Err(StoreFail::Unwritable));
     // Nothing went: both chats and the bytes stand for a retry.
     assert_eq!(p.chats("acme").unwrap().len(), 1);
     assert_eq!(p.chats("beta").unwrap().len(), 1);
     assert!(files.join("f1").is_file());
     std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(s.clear("alice").unwrap().done.chats, 2);
+    assert_eq!(s.clear("alice", None).unwrap().done.chats, 2);
     assert!(p.chats("acme").unwrap().is_empty() && p.chats("beta").unwrap().is_empty());
     assert!(!files.join("f1").exists());
 }
@@ -605,7 +605,7 @@ fn clearing_keeps_anchors_commands_and_the_tour() {
         builtin: false,
     };
     p.save_command("acme", &cmd, 1).unwrap();
-    let out = s.clear("alice").unwrap().done;
+    let out = s.clear("alice", None).unwrap().done;
     assert_eq!((out.chats, out.drafts, out.pins, out.recent), (2, 1, 1, 1));
     assert!(p.chats("acme").unwrap().is_empty() && p.chats("beta").unwrap().is_empty());
     assert_eq!(p.anchors("acme").unwrap(), (true, false));
@@ -684,7 +684,7 @@ fn removed_words_are_not_left_in_any_file() {
         Vec::<String>::new()
     );
     assert!(!on_disk(dir.path(), b"wobblyaardvark").is_empty());
-    s.clear("alice").unwrap();
+    s.clear("alice", None).unwrap();
     assert_eq!(on_disk(dir.path(), b"wobblyaardvark"), Vec::<String>::new());
 }
 
@@ -1247,11 +1247,11 @@ fn a_clearing_that_fails_after_its_commit_is_still_done() {
     raw_shared(dir.path())
         .execute_batch("DROP TABLE watch;")
         .unwrap();
-    let r = s.clear("alice").unwrap();
+    let r = s.clear("alice", None).unwrap();
     assert_eq!(r.done.chats, 1);
     assert_eq!(r.after, Some(StoreFail::Unwritable));
     assert!(p.chats("acme").unwrap().is_empty());
-    assert_eq!(s.clear("alice").unwrap().done.chats, 0);
+    assert_eq!(s.clear("alice", None).unwrap().done.chats, 0);
 }
 
 /// A taken chat id makes no chat, and is no failure of the store.

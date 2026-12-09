@@ -131,7 +131,7 @@ fn local_memory_over_a_store_that_fails_is_a_failure_never_no_hits() {
     assert_eq!(opened(), 3);
     assert!(m.remove("alice", "acme", "aaaaaaaa1").is_err());
     assert_eq!(opened(), 4);
-    assert!(m.clear("alice").is_err());
+    assert!(m.clear("alice", None).is_err());
     assert_eq!(opened(), 5);
 }
 
@@ -152,7 +152,7 @@ fn local_memory_over_an_index_that_fails_is_a_failure_never_no_hits() {
     assert!(m.search_meaning("alice", "kept", 10).is_err());
     assert_eq!(heard(), 3);
     assert_eq!(m.remove("alice", "acme", "aaaaaaaa1"), Err(Fail::Down));
-    assert_eq!(m.clear("alice"), Err(Fail::Down));
+    assert_eq!(m.clear("alice", None), Err(Fail::Down));
     assert_eq!(heard(), 5);
 }
 
@@ -181,7 +181,7 @@ fn local_memory_asks_its_port_for_words_by_login() {
     m.remove("alice", "acme", "aaaaaaaa1").unwrap();
     assert!(m.search_words("alice", "slow", 10).unwrap().is_empty());
     assert_eq!(m.search_words("bob", "slow", 10).unwrap().len(), 1);
-    m.clear("alice").unwrap();
+    m.clear("alice", None).unwrap();
     assert_eq!(index.kept("alice"), Ok(vec![]));
 }
 
@@ -210,8 +210,45 @@ fn removal_and_clearing_reach_the_memory() {
     let hits = m.search_words("alice", "track", 10).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].cid, "aaaaaaaa2");
-    m.clear("alice").unwrap();
+    m.clear("alice", None).unwrap();
     assert!(m.search_words("alice", "track", 10).unwrap().is_empty());
+}
+
+/// Stores as [`stores`], with one more chat of alice's, in beta, and a
+/// line of hers kept there.
+fn stores_in_two(dir: &TestDir) -> Arc<SqliteStore> {
+    let s = stores(dir);
+    let mut c = chat("aaaaaaaa3");
+    c.factory = "beta".to_owned();
+    s.add_chat("alice", &c).unwrap();
+    s
+}
+
+fn in_beta(cid: &str, text: &str) -> Doc {
+    Doc {
+        factory: "beta".into(),
+        ..doc(cid, 1, text)
+    }
+}
+
+/// A clearing of one factory forgets that factory's lines of that person
+/// alone: another factory's, and another person's, are still found.
+#[test]
+fn a_factorys_clearing_forgets_that_factorys_lines_alone() {
+    let dir = TestDir::new();
+    let m = LocalMemory::new(stores_in_two(&dir));
+    m.add("alice", &doc("aaaaaaaa1", 1, "on track for 0.9"))
+        .unwrap();
+    m.add("alice", &in_beta("aaaaaaaa3", "beta on track"))
+        .unwrap();
+    m.add("bob", &doc("bbbbbbbb1", 1, "bob on track")).unwrap();
+    m.clear("alice", Some("acme")).unwrap();
+    let hits = m.search_words("alice", "track", 10).unwrap();
+    assert_eq!(
+        hits.iter().map(|h| h.cid.as_str()).collect::<Vec<_>>(),
+        ["aaaaaaaa3"]
+    );
+    assert_eq!(m.search_words("bob", "track", 10).unwrap().len(), 1);
 }
 
 /// A stand-in `vipune` that keeps what it is given in its home, one line
@@ -287,8 +324,34 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     m.remove("alice", "acme", "aaaaaaaa1").unwrap();
     let kept = std::fs::read_to_string(root.join("kept")).unwrap();
     assert!(!kept.contains("sluggish") && kept.contains("dark colours"));
-    m.clear("alice").unwrap();
+    m.clear("alice", None).unwrap();
     assert!(!root.join("kept").exists());
+}
+
+/// vipune's store, after a clearing of one factory, is refilled with the
+/// lines of every other factory, and of no other person.
+#[test]
+fn vipune_forgets_one_factory_by_refilling_with_the_rest() {
+    let dir = TestDir::new();
+    let bin = dir.path().join("vipune");
+    write_exe(&bin, VIPUNE);
+    let s = stores_in_two(&dir);
+    let m = VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed);
+    m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
+        .unwrap();
+    m.add("alice", &in_beta("aaaaaaaa3", "dark colours"))
+        .unwrap();
+    m.add("bob", &doc("bbbbbbbb1", 1, "bob's own words"))
+        .unwrap();
+    m.clear("alice", Some("acme")).unwrap();
+    let root = s
+        .person("alice")
+        .unwrap()
+        .root()
+        .join(VipuneMemory::PROGRAM);
+    let kept = std::fs::read_to_string(root.join("kept")).unwrap();
+    assert!(!kept.contains("sluggish") && kept.contains("dark colours"));
+    assert!(!kept.contains("bob"));
 }
 
 /// A `vipune` that ends without success, or prints what is not its JSON.
@@ -822,6 +885,54 @@ async fn a_store_that_fails_the_clearing_after_memory_says_the_lines_are_gone() 
     assert!(still_reads(&w, &alice, &cid).await);
     w.store.answers();
     let r = w.clear_history(&alice).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["removed"]["chats"], 1);
+    assert!(heard_gone(&mut live, &cid).await);
+}
+
+/// The clearing of factory acme alone, confirmed, as the embedded room
+/// view asks it.
+async fn clear_acme(w: &World, cookie: &str) -> crate::common::Got {
+    w.call(
+        Method::POST,
+        &format!("{F}/history/clear"),
+        Some(json!({"confirm": "clear"})),
+        Some(cookie),
+    )
+    .await
+}
+
+/// A factory's clearing fails as the whole one does: memory that refuses
+/// leaves everything, and a store that fails after memory leaves the
+/// chat, gone from search only; a retry clears it.
+#[tokio::test]
+async fn a_factorys_clearing_that_fails_midway_leaves_what_the_whole_one_leaves() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let cid = said(&w, &alice, "Is dark mode on track").await;
+    let mut live = crate::web::stream(&w, &alice).await;
+    w.memory.play(MemoryPlay::Refused);
+    let r = clear_acme(&w, &alice).await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    assert_eq!(
+        r.body["error"],
+        "Something went wrong on Obeya's side. Try again soon."
+    );
+    w.memory.answers();
+    assert!(still_reads(&w, &alice, &cid).await);
+    assert_eq!(found(&w, &alice, "track").await, 2);
+    w.store.play(StorePlay::Removal(StoreFail::Unwritable));
+    let r = clear_acme(&w, &alice).await;
+    assert_eq!(r.status, 500, "{}", r.body);
+    assert_eq!(
+        r.body["error"],
+        "Your history is gone from search, but it could not be cleared. Try again soon."
+    );
+    assert!(!heard_gone(&mut live, &cid).await);
+    assert_eq!(found(&w, &alice, "track").await, 0);
+    assert!(still_reads(&w, &alice, &cid).await);
+    w.store.answers();
+    let r = clear_acme(&w, &alice).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["removed"]["chats"], 1);
     assert!(heard_gone(&mut live, &cid).await);

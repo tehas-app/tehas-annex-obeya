@@ -1148,10 +1148,10 @@ impl Memory for FakeMemory {
         self.local.remove(login, factory, cid)
     }
 
-    fn clear(&self, login: &str) -> Result<(), memory::Fail> {
+    fn clear(&self, login: &str, factory: Option<&str>) -> Result<(), memory::Fail> {
         self.reach_forget();
         self.hear()?;
-        self.local.clear(login)
+        self.local.clear(login, factory)
     }
 }
 
@@ -1476,33 +1476,40 @@ impl FakeStore {
         Ok(c.chat.version)
     }
 
-    /// Everything of a history, out of the person's rows, and what it
-    /// removed. As the real clearing's one transaction: anchors and own
-    /// commands stay, without the chats they were made in.
-    fn clear_rows(rows: &mut OwnRows) -> Cleared {
+    /// Everything of a history, of every factory or of `factory` alone,
+    /// out of the person's rows: what it removed, and the chats it took.
+    /// As the real clearing's one transaction: anchors and own commands
+    /// stay, without the chats they were made in.
+    fn clear_rows(rows: &mut OwnRows, factory: Option<&str>) -> (Cleared, Vec<String>) {
+        let mine = |f: &str| factory.is_none_or(|want| f == want);
+        let chats: Vec<&Chat> = rows
+            .chats
+            .iter()
+            .map(|c| &c.chat)
+            .filter(|c| mine(&c.factory))
+            .collect();
         let out = Cleared {
-            chats: rows.chats.len() as u64,
-            drafts: rows
-                .chats
+            chats: chats.len() as u64,
+            drafts: chats
                 .iter()
-                .filter(|c| c.chat.draft.is_some() && c.chat.filed.is_none())
+                .filter(|c| c.draft.is_some() && c.filed.is_none())
                 .count() as u64,
-            pins: rows
-                .chats
-                .iter()
-                .filter(|c| c.chat.pinned_at.is_some())
-                .count() as u64,
-            recent: rows.recent.len() as u64,
+            pins: chats.iter().filter(|c| c.pinned_at.is_some()).count() as u64,
+            recent: rows.recent.iter().filter(|(f, ..)| mine(f)).count() as u64,
         };
-        rows.chats.clear();
-        rows.lines.clear();
-        rows.files.clear();
-        rows.memory.clear();
-        rows.recent.clear();
+        let gone: Vec<String> = chats.iter().map(|c| c.cid.clone()).collect();
+        let taken = |cid: &str| factory.is_none() || gone.iter().any(|g| g == cid);
+        rows.chats.retain(|c| !mine(&c.chat.factory));
+        rows.lines.retain(|cid, _| !taken(cid));
+        rows.files.retain(|_, (cid, ..)| !taken(cid));
+        rows.memory.retain(|d| !mine(&d.factory));
+        rows.recent.retain(|(f, ..)| !mine(f));
         for c in &mut rows.commands {
-            c.cid = None;
+            if c.cid.as_deref().is_some_and(taken) {
+                c.cid = None;
+            }
         }
-        out
+        (out, gone)
     }
 
     /// Every record of `login`, kept or to be read, out of the fake.
@@ -1570,9 +1577,11 @@ impl Index for FakeStore {
         Ok(())
     }
 
-    fn forget_all(&self, login: &str) -> Result<(), memory::Fail> {
+    fn forget_all(&self, login: &str, factory: Option<&str>) -> Result<(), memory::Fail> {
         self.ask(login, true).map_err(|_| memory::Fail::Down)?;
-        self.rows(login).memory.clear();
+        self.rows(login)
+            .memory
+            .retain(|d| factory.is_some_and(|want| d.factory != want));
         Ok(())
     }
 
@@ -1737,22 +1746,26 @@ impl Shared for FakeStore {
         Ok(self.after(Removal { done, after: None }))
     }
 
-    /// Clears `login`'s history in every factory, asking the fake's own
-    /// maps: what the real clearing takes and what it leaves is its
-    /// `clear_rows`; the watch rows and the record rows go with it.
-    fn clear(&self, login: &str) -> Result<Removal<Cleared>, StoreFail> {
+    /// Clears `login`'s history in every factory, or in `factory` alone,
+    /// asking the fake's own maps: what the real clearing takes and what
+    /// it leaves is its `clear_rows`; the watch rows and the record rows
+    /// go with it.
+    fn clear(&self, login: &str, factory: Option<&str>) -> Result<Removal<Cleared>, StoreFail> {
         self.removal(login)?;
-        let out = {
+        let (out, gone) = {
             let mut rows = self.rows(login);
-            FakeStore::clear_rows(&mut rows)
+            FakeStore::clear_rows(&mut rows, factory)
         };
-        self.drop_records(login, None);
+        match factory {
+            None => self.drop_records(login, None),
+            Some(_) => gone.iter().for_each(|c| self.drop_records(login, Some(c))),
+        }
         let key = login.to_lowercase();
         self.shared
             .lock()
             .unwrap()
             .watch
-            .retain(|(k, ..)| *k != key);
+            .retain(|(k, f, ..)| !(*k == key && factory.is_none_or(|want| f == want)));
         Ok(self.after(Removal {
             done: out,
             after: None,
@@ -2574,9 +2587,11 @@ impl Index for FakeIndex {
         Ok(())
     }
 
-    fn forget_all(&self, login: &str) -> Result<(), memory::Fail> {
+    fn forget_all(&self, login: &str, factory: Option<&str>) -> Result<(), memory::Fail> {
         self.hear()?;
-        self.lines.lock().unwrap().remove(&login.to_lowercase());
+        if let Some(l) = self.lines.lock().unwrap().get_mut(&login.to_lowercase()) {
+            l.retain(|d| factory.is_some_and(|want| d.factory != want));
+        }
         Ok(())
     }
 

@@ -4,7 +4,7 @@
 use hyper::Method;
 use serde_json::json;
 
-use crate::common::{KEY, World, calls, results};
+use crate::common::{Ask, KEY, World, calls, results};
 use crate::gateway_port::on_stand_in;
 use crate::gateway_samples::Ear;
 
@@ -32,10 +32,16 @@ async fn sent(w: &World) -> Vec<String> {
 }
 
 async fn alices_chat(w: &World, c: &str, text: &str) -> String {
+    chat_in(w, c, "acme", text).await
+}
+
+/// A chat of the person of cookie `c` in factory `f`, with `text` said
+/// and answered; its id.
+async fn chat_in(w: &World, c: &str, f: &str, text: &str) -> String {
     let r = w
         .call(
             Method::POST,
-            &format!("{F}/chats"),
+            &format!("/api/f/{f}/chats"),
             Some(json!({})),
             Some(c),
         )
@@ -45,7 +51,7 @@ async fn alices_chat(w: &World, c: &str, text: &str) -> String {
     w.model.says("It is on track for 0.9.");
     w.call(
         Method::POST,
-        &format!("{F}/chats/{cid}/say"),
+        &format!("/api/f/{f}/chats/{cid}/say"),
         Some(json!({"text": text, "files": [], "version": v})),
         Some(c),
     )
@@ -246,6 +252,158 @@ async fn clearing_history_removes_everything_personal() {
         )
         .await;
     assert!(found.body["messages"].as_array().unwrap().is_empty());
+}
+
+/// The person's clearing of factory `f`, as the embedded room view asks it
+/// through the host's relay, with `body`.
+async fn clear_in(w: &World, c: &str, f: &str, body: serde_json::Value) -> crate::common::Got {
+    w.call(
+        Method::POST,
+        &format!("/api/f/{f}/history/clear"),
+        Some(body),
+        Some(c),
+    )
+    .await
+}
+
+/// The ids of the chats the person of cookie `c` has in factory `f`.
+async fn chats_in(w: &World, c: &str, f: &str) -> Vec<String> {
+    let state = w
+        .call(Method::GET, &format!("/api/f/{f}/state"), None, Some(c))
+        .await;
+    assert_eq!(state.status, 200, "{}", state.text);
+    state.body["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["cid"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The factories of the memory lines `login` keeps, as the store has them.
+fn remembered(w: &World, login: &str) -> Vec<String> {
+    use obeya_port::memory::Index as _;
+    let mut kept: Vec<String> = w
+        .real()
+        .kept(login)
+        .unwrap()
+        .into_iter()
+        .map(|d| d.factory)
+        .collect();
+    kept.sort();
+    kept.dedup();
+    kept
+}
+
+#[tokio::test]
+async fn clearing_one_factorys_history_leaves_every_other_and_every_other_persons() {
+    let w = World::over_real_store();
+    let bob = w.sign_in("bob").await;
+    let bobs = chat_in(&w, &bob, "acme", "Bob asks if dark mode is on track").await;
+    let alice = w.sign_in("alice").await;
+    let gone = chat_in(&w, &alice, "acme", "Is dark mode on track").await;
+    let kept = chat_in(&w, &alice, "beta", "Is the beta on track").await;
+    assert_eq!(remembered(&w, "alice"), ["acme", "beta"]);
+    let r = clear_in(&w, &alice, "acme", json!({"confirm": "clear"})).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(
+        r.body["removed"],
+        json!({"chats": 1, "drafts": 0, "pins": 0, "recent": 0})
+    );
+    assert!(chats_in(&w, &alice, "acme").await.is_empty());
+    let gone_read = w
+        .call(
+            Method::GET,
+            &format!("{F}/chats/{gone}"),
+            None,
+            Some(&alice),
+        )
+        .await;
+    assert_eq!(gone_read.status, 404, "{}", gone_read.text);
+    // Her history in beta, and bob's in acme, are as they were.
+    assert_eq!(chats_in(&w, &alice, "beta").await, [kept]);
+    assert_eq!(remembered(&w, "alice"), ["beta"]);
+    let found = w
+        .call(Method::GET, "/api/f/beta/search?q=beta", None, Some(&alice))
+        .await;
+    assert!(!found.body["messages"].as_array().unwrap().is_empty());
+    assert_eq!(chats_in(&w, &bob, "acme").await, [bobs]);
+    assert_eq!(remembered(&w, "bob"), ["acme"]);
+}
+
+#[tokio::test]
+async fn a_factorys_clearing_needs_its_confirmation_as_the_whole_one_does() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let cid = alices_chat(&w, &alice, "Is dark mode on track").await;
+    for body in [json!({}), json!({"confirm": "yes"})] {
+        let r = clear_in(&w, &alice, "acme", body.clone()).await;
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (400, Some("Clearing needs its confirmation.")),
+            "{body}"
+        );
+    }
+    assert_eq!(chats_in(&w, &alice, "acme").await, [cid]);
+}
+
+#[tokio::test]
+async fn a_factorys_clearing_answers_an_unknown_factory_and_no_standing_as_its_routes_do() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    let cid = chat_in(&w, &alice, "beta", "Is the beta on track").await;
+    let confirmed = json!({"confirm": "clear"});
+    // Where the person stands, the route is there and clears.
+    let r = clear_in(&w, &alice, "acme", confirmed.clone()).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let r = clear_in(&w, &alice, "nope", confirmed.clone()).await;
+    let state = w
+        .call(Method::GET, "/api/f/nope/state", None, Some(&alice))
+        .await;
+    assert_eq!((r.status, &r.body), (404, &state.body));
+    w.industry.set_on(
+        "beta",
+        Ask::Access,
+        json!({"login": "alice", "can_read": false, "can_file": false,
+               "visibility": "private", "allowed": false}),
+    );
+    // A new sign-in, so industry is asked again, as a minute later.
+    let again = w.sign_in("alice").await;
+    let r = clear_in(&w, &again, "beta", confirmed.clone()).await;
+    let tickets = w
+        .call(Method::GET, "/api/f/beta/tickets", None, Some(&again))
+        .await;
+    assert_eq!((r.status, &r.body), (403, &tickets.body));
+    let r = w
+        .call(
+            Method::POST,
+            "/api/f/beta/history/clear",
+            Some(confirmed.clone()),
+            None,
+        )
+        .await;
+    assert_eq!((r.status, r.body["sign_in"].as_bool()), (401, Some(true)));
+    // Nothing of beta was cleared.
+    use obeya_port::store::Chats as _;
+    let kept = w.store.chats("alice", "beta").unwrap();
+    assert_eq!(
+        kept.iter().map(|c| c.cid.as_str()).collect::<Vec<_>>(),
+        [cid]
+    );
+}
+
+#[tokio::test]
+async fn the_persons_clearing_still_clears_every_factory() {
+    let w = World::over_real_store();
+    let alice = w.sign_in("alice").await;
+    chat_in(&w, &alice, "acme", "Is dark mode on track").await;
+    chat_in(&w, &alice, "beta", "Is the beta on track").await;
+    let r = w.clear_history(&alice).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(r.body["removed"]["chats"], 2);
+    assert!(chats_in(&w, &alice, "acme").await.is_empty());
+    assert!(chats_in(&w, &alice, "beta").await.is_empty());
+    assert!(remembered(&w, "alice").is_empty());
 }
 
 #[tokio::test]

@@ -3911,6 +3911,27 @@ async fn clearing_chats_that_cannot_be_read_removes_nothing() {
     assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
 }
 
+/// A factory's clearing reads that factory's chats first, as the whole
+/// one reads every factory's: one that cannot be read removes nothing.
+#[tokio::test]
+async fn a_factorys_clearing_of_chats_that_cannot_be_read_removes_nothing() {
+    let (w, c) = signed_in_real().await;
+    let (cid, _) = new_chat(&w, &c).await;
+    w.app.settled().await;
+    let stores = w.real();
+    crate::store::garble_chat(stores, "alice", &cid);
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/history/clear"),
+            Some(json!({"confirm": "clear"})),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert_eq!(crate::store::chats_kept(stores, "alice"), 1);
+}
+
 #[tokio::test]
 async fn a_new_chat_beside_chats_that_cannot_be_read_is_not_made() {
     let (w, c) = signed_in_real().await;

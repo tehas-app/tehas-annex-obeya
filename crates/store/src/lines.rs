@@ -353,8 +353,10 @@ impl Person {
     /// - by an older Obeya that shares the store, which takes no files lock
     ///   and does not delete them.
     ///
-    /// No row names such bytes to their chat's removal. A clearing takes
-    /// them with the folder, if it can.
+    /// No row names such bytes to their chat's removal. A clearing of
+    /// every factory takes them with the folder, if it can; a clearing of
+    /// one factory takes every file in the folder that no row of another
+    /// factory names, so such bytes too, whichever chat they were sent to.
     pub fn add_file(
         &self,
         cid: &str,
@@ -475,7 +477,7 @@ impl Person {
 
     /// What the person's chats hold: how many files, and the bytes the
     /// rows count. Bytes left with no row by a failed write are not in
-    /// it; a clearing takes them with the folder.
+    /// it; a clearing, of every factory or of one, takes them.
     pub fn holding(&self) -> Result<Holding, StoreFail> {
         self.read(|db| {
             db.query_row(
