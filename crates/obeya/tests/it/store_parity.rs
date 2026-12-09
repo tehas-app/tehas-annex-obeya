@@ -455,7 +455,9 @@ fn case_forget_removes_only_that_factorys_rows(store: &dyn StorePort, who: &str)
         vec![("other", cid(2).as_str())],
         "{who}: the forget removed its own factory's chat only"
     );
-    store.forget_all("alice").expect("the clearing answers");
+    store
+        .forget_all("alice", None)
+        .expect("the clearing answers");
     assert!(
         store
             .kept("alice")
@@ -857,7 +859,7 @@ fn case_an_upload_after_a_clearing_is_kept(store: &dyn StorePort, who: &str) {
     made(store, "acme", &cid(1), None, 100);
     assert_eq!(upload(store, &cid(1), "f1"), Ok(()), "{who}: the first");
     let out = store
-        .clear("alice")
+        .clear("alice", None)
         .unwrap_or_else(|e| panic!("{who}: the clearing answers: {e}"));
     assert_eq!(out.done.chats, 1, "{who}: the history is cleared");
     made(store, "acme", &cid(2), None, 200);
@@ -911,4 +913,141 @@ fn case_holding_counts_and_falls(store: &dyn StorePort, who: &str) {
 #[test]
 fn holding_counts_and_falls_alike() {
     ask_both(case_holding_counts_and_falls);
+}
+
+/// What a person keeps of `factory`, as the port reads it: chats, recent
+/// tickets, watched tickets and the memory lines of that factory, and
+/// the files of its chats.
+fn of_factory(
+    store: &dyn StorePort,
+    login: &str,
+    factory: &str,
+    who: &str,
+) -> (usize, usize, usize, usize, usize) {
+    let chats = store
+        .chats(login, factory)
+        .unwrap_or_else(|e| panic!("{who}: the chats read: {e}"));
+    let mut files = 0;
+    for c in &chats {
+        files += store
+            .files(
+                login,
+                &c.cid,
+                &["f1".to_owned(), "f2".to_owned(), "f3".to_owned()],
+            )
+            .unwrap_or_else(|e| panic!("{who}: the files read: {e}"))
+            .len();
+    }
+    let recent = store
+        .recent(login, factory)
+        .unwrap_or_else(|e| panic!("{who}: the recent read: {e}"));
+    let watched = store
+        .watched(login, factory)
+        .unwrap_or_else(|e| panic!("{who}: the watched read: {e}"));
+    let kept = store
+        .kept(login)
+        .unwrap_or_else(|e| panic!("{who}: the kept rows read: {e}"));
+    let lines = kept.iter().filter(|d| d.factory == factory).count();
+    (chats.len(), files, recent.len(), watched.len(), lines)
+}
+
+/// Some of everything a clearing removes, in `factory`, for `login`, in a
+/// chat `id` about ticket `issue`, with file `file`.
+fn history(store: &dyn StorePort, login: &str, factory: &str, id: &str, issue: u64, file: &str) {
+    let made = store
+        .make_chat(login, factory, id, ChatKind::Ticket, Some(issue), None, 100)
+        .expect("a chat can be made");
+    assert!(made.is_some(), "the chat {id} was made");
+    store
+        .add_file(login, id, file, "note.txt", "text/plain", b"bytes", 180)
+        .expect("the file is kept");
+    store
+        .keep(login, &doc(factory, id, "some words"))
+        .expect("the line is kept");
+    store
+        .opened(login, factory, issue, 100)
+        .expect("the ticket is opened");
+    store
+        .watch(login, factory, issue, id)
+        .expect("the ticket is watched");
+}
+
+/// A clearing of one factory takes that factory's history of that person
+/// alone: their history in another factory, and every other person's, is
+/// as it was. A clearing of every factory then takes the rest.
+fn case_a_factorys_clearing_takes_that_factory_alone(store: &dyn StorePort, who: &str) {
+    history(store, "alice", "acme", &cid(1), 431, "f1");
+    history(store, "alice", "beta", &cid(2), 432, "f2");
+    history(store, "bob", "acme", &cid(3), 431, "f3");
+    let out = store
+        .clear("alice", Some("acme"))
+        .unwrap_or_else(|e| panic!("{who}: the clearing answers: {e}"));
+    assert_eq!(
+        (out.done.chats, out.done.recent),
+        (1, 1),
+        "{who}: what the clearing removed"
+    );
+    assert_eq!(
+        of_factory(store, "alice", "acme", who),
+        (0, 0, 0, 0, 0),
+        "{who}: nothing of acme is left"
+    );
+    assert_eq!(
+        of_factory(store, "alice", "beta", who),
+        (1, 1, 1, 1, 1),
+        "{who}: beta is as it was"
+    );
+    assert_eq!(
+        of_factory(store, "bob", "acme", who),
+        (1, 1, 1, 1, 1),
+        "{who}: bob's acme is as it was"
+    );
+    let out = store
+        .clear("alice", None)
+        .unwrap_or_else(|e| panic!("{who}: the clearing answers: {e}"));
+    assert_eq!(out.done.chats, 1, "{who}: the whole clearing");
+    assert_eq!(
+        of_factory(store, "alice", "beta", who),
+        (0, 0, 0, 0, 0),
+        "{who}: nothing of beta is left"
+    );
+    assert_eq!(
+        of_factory(store, "bob", "acme", who),
+        (1, 1, 1, 1, 1),
+        "{who}: bob's acme is still as it was"
+    );
+}
+
+#[test]
+fn a_factorys_clearing_takes_that_factory_alone() {
+    ask_both(case_a_factorys_clearing_takes_that_factory_alone);
+}
+
+/// The memory index forgets one factory's lines whole, and keeps every
+/// other factory's and every other person's.
+fn case_forget_all_of_one_factory_keeps_the_others(store: &dyn StorePort, who: &str) {
+    history(store, "alice", "acme", &cid(1), 431, "f1");
+    history(store, "alice", "beta", &cid(2), 432, "f2");
+    history(store, "bob", "acme", &cid(3), 431, "f3");
+    store
+        .forget_all("alice", Some("acme"))
+        .expect("the forget answers");
+    let factories = |login: &str| {
+        store
+            .kept(login)
+            .unwrap_or_else(|e| panic!("{who}: the kept rows read: {e}"))
+            .into_iter()
+            .map(|d| d.factory)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(factories("alice"), ["beta"], "{who}: beta's line stands");
+    assert_eq!(factories("bob"), ["acme"], "{who}: bob's line stands");
+    store.forget_all("alice", None).expect("the forget answers");
+    assert!(factories("alice").is_empty(), "{who}: every line is gone");
+    assert_eq!(factories("bob"), ["acme"], "{who}: bob's still stands");
+}
+
+#[test]
+fn forget_all_of_one_factory_keeps_the_others() {
+    ask_both(case_forget_all_of_one_factory_keeps_the_others);
 }

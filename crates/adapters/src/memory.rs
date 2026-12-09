@@ -121,8 +121,8 @@ impl Memory for LocalMemory {
         self.index.forget(login, factory, cid)
     }
 
-    fn clear(&self, login: &str) -> Result<(), Fail> {
-        self.index.forget_all(login)
+    fn clear(&self, login: &str, factory: Option<&str>) -> Result<(), Fail> {
+        self.index.forget_all(login, factory)
     }
 }
 
@@ -356,8 +356,8 @@ impl Memory for VipuneMemory {
         self.refill(login)
     }
 
-    fn clear(&self, login: &str) -> Result<(), Fail> {
-        self.local.clear(login)?;
+    fn clear(&self, login: &str, factory: Option<&str>) -> Result<(), Fail> {
+        self.local.clear(login, factory)?;
         self.refill(login)
     }
 }

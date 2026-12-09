@@ -135,13 +135,16 @@ fn add(s: &SqliteStore, cid: &str, id: &str) -> Result<(), StoreFail> {
 enum Remove {
     Chat,
     All,
+    /// A clearing of the chat's factory alone.
+    Factory,
 }
 
 impl Remove {
     fn run(self, s: &SqliteStore) -> Result<bool, StoreFail> {
         match self {
             Remove::Chat => s.remove_chat("alice", "acme", CID).map(|r| r.done),
-            Remove::All => s.clear("alice").map(|r| r.done.chats == 1),
+            Remove::All => s.clear("alice", None).map(|r| r.done.chats == 1),
+            Remove::Factory => s.clear("alice", Some("acme")).map(|r| r.done.chats == 1),
         }
     }
 }
@@ -213,6 +216,11 @@ fn an_upload_beside_a_clearing_leaves_no_bytes() {
     an_upload_beside_a_removal_leaves_no_bytes(Remove::All);
 }
 
+#[test]
+fn an_upload_beside_a_factorys_clearing_leaves_no_bytes() {
+    an_upload_beside_a_removal_leaves_no_bytes(Remove::Factory);
+}
+
 /// A removal that cannot have the write lock has touched nothing: not a
 /// row, and not a byte.
 fn a_busy_removal_touches_nothing(how: Remove) {
@@ -239,6 +247,11 @@ fn a_busy_removal_of_a_chat_touches_nothing() {
 #[test]
 fn a_busy_clearing_touches_nothing() {
     a_busy_removal_touches_nothing(Remove::All);
+}
+
+#[test]
+fn a_busy_factorys_clearing_touches_nothing() {
+    a_busy_removal_touches_nothing(Remove::Factory);
 }
 
 // What each call answers, whatever the order of its steps: these hold the
@@ -369,7 +382,7 @@ fn an_upload_after_a_transaction_left_open_is_kept() {
 
 #[test]
 fn a_removal_after_a_transaction_left_open_is_kept() {
-    for how in [Remove::Chat, Remove::All] {
+    for how in [Remove::Chat, Remove::All, Remove::Factory] {
         let w = World::new();
         w.left_open();
         assert_eq!(how.run(&w.s), Ok(true), "{how:?}");
@@ -583,7 +596,7 @@ fn the_points_row_makes_sqlite_refuse_the_commit() {
 
 #[test]
 fn a_removal_whose_commit_fails_keeps_its_rows_and_a_retry_finishes() {
-    for how in [Remove::Chat, Remove::All] {
+    for how in [Remove::Chat, Remove::All, Remove::Factory] {
         let w = World::new();
         w.p.points.refuse_commit.store(true, Ordering::SeqCst);
         let said = how.run(&w.s);
@@ -667,7 +680,7 @@ fn an_upload_whose_commit_and_rollback_fail_leaves_its_bytes() {
 
 #[test]
 fn a_removal_whose_commit_and_rollback_fail_keeps_its_rows() {
-    for how in [Remove::Chat, Remove::All] {
+    for how in [Remove::Chat, Remove::All, Remove::Factory] {
         let w = World::new();
         w.p.points.refuse_commit.store(true, Ordering::SeqCst);
         w.refuse_rollback_at(&w.p.points.bytes_gone);
@@ -686,7 +699,7 @@ fn no_file_changes_while_a_transaction_left_open_cannot_be_rolled_back() {
     w.left_open();
     w.p.points.refuse_rollback.store(true, Ordering::SeqCst);
     assert_eq!(w.add("f2"), Err(StoreFail::Unwritable));
-    for how in [Remove::Chat, Remove::All] {
+    for how in [Remove::Chat, Remove::All, Remove::Factory] {
         assert_eq!(how.run(&w.s), Err(StoreFail::Unwritable), "{how:?}");
     }
     assert!(!w.bytes("f2").exists(), "no bytes are written");
@@ -730,7 +743,7 @@ fn a_partly_written_file_that_will_not_go_stays_until_a_clearing() {
     assert!(w.bytes("f2").is_file(), "the bytes stay");
     assert_eq!(Remove::Chat.run(&w.s), Ok(true));
     assert!(w.bytes("f2").is_file(), "no row names them to a removal");
-    assert!(w.s.clear("alice").is_ok(), "the history is cleared");
+    assert!(w.s.clear("alice", None).is_ok(), "the history is cleared");
     assert!(!w.bytes("f2").exists(), "a clearing takes them");
 }
 
@@ -794,7 +807,7 @@ fn an_upload_whose_sync_fails_and_whose_delete_fails_leaves_bytes_until_a_cleari
     assert!(w.bytes("f2").is_file(), "the bytes stay");
     assert_eq!(Remove::Chat.run(&w.s), Ok(true));
     assert!(w.bytes("f2").is_file(), "no row names them to a removal");
-    assert!(w.s.clear("alice").is_ok(), "the history is cleared");
+    assert!(w.s.clear("alice", None).is_ok(), "the history is cleared");
     assert!(!w.bytes("f2").exists(), "a clearing takes them");
 }
 
@@ -882,7 +895,7 @@ fn an_upload_syncs_its_folder_and_the_folders_above_a_new_one() {
     assert_eq!(w.add("f2"), Ok(()));
     let one = std::slice::from_ref(&files);
     assert_eq!(synced(), one, "the folder was there");
-    assert!(w.s.clear("alice").is_ok(), "the history is cleared");
+    assert!(w.s.clear("alice", None).is_ok(), "the history is cleared");
     assert!(!files.exists(), "the clearing took the folder");
     w.p.make_chat("acme", CID, ChatKind::Wizard, None, None, 100)
         .expect("a chat can be made")
@@ -1066,7 +1079,7 @@ fn nothing_is_held_while_bytes_change_and_other_calls_are_answered() {
 #[test]
 fn what_comes_while_a_removals_bytes_go_is_kept_unless_it_is_removed() {
     const NEXT: &str = "aaaaaaaac";
-    for how in [Remove::Chat, Remove::All] {
+    for how in [Remove::Chat, Remove::All, Remove::Factory] {
         let w = World::new();
         let (is_here, go) = hold(&w.p.points.bytes_gone);
         let s = Arc::clone(&w.s);
@@ -1074,7 +1087,8 @@ fn what_comes_while_a_removals_bytes_go_is_kept_unless_it_is_removed() {
             Remove::Chat => s
                 .remove_chat("alice", "acme", CID)
                 .map(|r| u64::from(r.done)),
-            Remove::All => s.clear("alice").map(|r| r.done.chats),
+            Remove::All => s.clear("alice", None).map(|r| r.done.chats),
+            Remove::Factory => s.clear("alice", Some("acme")).map(|r| r.done.chats),
         });
         is_here.recv_timeout(LIMIT).expect("the bytes are gone");
         w.nothing_is_held(&format!("{how:?}"));
@@ -1103,7 +1117,7 @@ fn what_comes_while_a_removals_bytes_go_is_kept_unless_it_is_removed() {
                 let kept = Some(Some("meanwhile".to_owned()));
                 assert_eq!(next, (kept, Ok(1)), "another chat stays");
             }
-            Remove::All => {
+            Remove::All | Remove::Factory => {
                 assert_eq!(removed, Ok(2), "the new chat is counted");
                 assert_eq!(next, (None, Ok(0)), "and goes with the history");
             }
@@ -1672,4 +1686,167 @@ fn rows_that_are_not_as_the_check_found_them_fail_a_removal() {
     let said = Remove::Chat.run(&w.s);
     assert_eq!(said, Err(StoreFail::Unwritable));
     left_after(&w, Call::Removal(Remove::Chat), &["f1"]);
+}
+
+/// The chat of the factory `beta`, made in alice's store beside `CID`.
+const BETA: &str = "aaaaaaaad";
+
+impl World {
+    fn beta(&self) {
+        self.p
+            .make_chat("beta", BETA, ChatKind::Wizard, None, None, 100)
+            .expect("a chat can be made")
+            .expect("the chat is made");
+    }
+
+    /// An upload into `cid` whose write and take back both fail: its
+    /// bytes stay, and no row names them.
+    fn left_bytes(&self, cid: &str, id: &str) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let files = self.p.files.clone();
+        let mode = |m| std::fs::Permissions::from_mode(m);
+        let shut = files.clone();
+        self.p.points.taking_back.set(move || {
+            std::fs::set_permissions(&shut, mode(0o500)).expect("the folder is shut");
+        });
+        self.p.points.cut_write.store(true, Ordering::SeqCst);
+        assert_eq!(add(&self.s, cid, id), Err(StoreFail::Unwritable));
+        self.p.points.taking_back.set(|| {});
+        std::fs::set_permissions(&files, mode(0o700)).expect("the folder is open");
+        assert!(self.bytes(id).is_file(), "the bytes stay");
+    }
+}
+
+/// Adversarial: the bytes of a failed upload into an acme chat, as in
+/// `a_partly_written_file_that_will_not_go_stays_until_a_clearing`, then a
+/// clearing of acme alone.
+#[test]
+fn adv_a_factorys_clearing_takes_left_bytes_of_its_chat() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let w = World::new();
+    let files = w.p.files.clone();
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    let shut = files.clone();
+    w.p.points.taking_back.set(move || {
+        std::fs::set_permissions(&shut, mode(0o500)).expect("the folder is shut");
+    });
+    w.p.points.cut_write.store(true, Ordering::SeqCst);
+    assert_eq!(w.add("f2"), Err(StoreFail::Unwritable));
+    std::fs::set_permissions(&files, mode(0o700)).expect("the folder is open");
+    assert!(w.bytes("f2").is_file(), "the bytes stay");
+    let r = w.s.clear("alice", Some("acme")).expect("acme is cleared");
+    assert_eq!(r.done.chats, 1, "the acme chat went");
+    assert!(
+        !w.bytes("f2").exists(),
+        "the acme clearing takes the left bytes of its chat"
+    );
+}
+
+/// Bytes no row names belong to no chat that is there, whichever factory
+/// they were sent to: a clearing of acme takes those another factory's
+/// failed upload left, and keeps that factory's files that rows name.
+#[test]
+fn a_factorys_clearing_takes_bytes_another_factorys_upload_left() {
+    let w = World::new();
+    w.beta();
+    add(&w.s, BETA, "f3").expect("beta's file is kept");
+    w.left_bytes(BETA, "f4");
+    let r = w.s.clear("alice", Some("acme")).expect("acme is cleared");
+    assert_eq!(r.done.chats, 1, "the acme chat went");
+    assert!(!w.bytes("f4").exists(), "the left bytes are taken");
+    assert!(!w.bytes("f1").exists(), "acme's file is taken");
+    assert!(w.bytes("f3").is_file(), "beta's file stays");
+    assert_eq!(w.rows(), (1, vec!["f3".to_owned()]), "beta's rows stay");
+}
+
+/// An upload into beta that has written its bytes, and not yet kept its
+/// row, when a clearing of acme comes: the clearing waits for the files
+/// lock the upload holds, and then finds its row, so its bytes stay.
+#[test]
+fn an_upload_in_another_factory_during_a_factorys_clearing_keeps_its_bytes() {
+    let w = World::new();
+    w.beta();
+    let (written, go) = hold(&w.p.points.bytes_written);
+    let s = Arc::clone(&w.s);
+    let upload = spawn(move || add(&s, BETA, "f3"));
+    written.recv_timeout(LIMIT).expect("the bytes are written");
+    let (waits, may_wait) = channel();
+    w.p.points.waiting.set(move || {
+        let _ = waits.send(());
+    });
+    let s = Arc::clone(&w.s);
+    let clearing = spawn(move || s.clear("alice", Some("acme")).map(|r| r.done.chats));
+    may_wait
+        .recv_timeout(LIMIT)
+        .expect("the clearing waits for the files lock");
+    go.send(()).expect("the upload is waiting");
+    assert_eq!(
+        upload.recv_timeout(LIMIT).expect("the upload answers"),
+        Ok(())
+    );
+    assert_eq!(
+        clearing.recv_timeout(LIMIT).expect("the clearing answers"),
+        Ok(1)
+    );
+    assert!(w.bytes("f3").is_file(), "the upload's bytes stay");
+    assert_eq!(w.rows(), (1, vec!["f3".to_owned()]), "and its row");
+    assert!(!w.bytes("f1").exists(), "acme's file is taken");
+}
+
+/// A folder in the files folder that no row names, as one left by hand: a
+/// clearing of acme takes it with its own files, and keeps beta's, so a
+/// later clearing is not stopped by it.
+#[test]
+fn a_factorys_clearing_takes_a_folder_no_row_names() {
+    let w = World::new();
+    w.beta();
+    add(&w.s, BETA, "f3").expect("beta's file is kept");
+    let folder = w.bytes("left");
+    std::fs::create_dir(&folder).expect("a folder is made");
+    std::fs::write(folder.join("inner"), b"abc").expect("a file is in it");
+    let r = w.s.clear("alice", Some("acme")).expect("acme is cleared");
+    assert_eq!(r.done.chats, 1, "the acme chat went");
+    assert!(!w.bytes("f1").exists(), "acme's file is taken");
+    assert!(!folder.exists(), "the folder is taken");
+    assert!(w.bytes("f3").is_file(), "beta's file stays");
+    assert_eq!(w.rows(), (1, vec!["f3".to_owned()]), "beta's rows stay");
+    let again = w.s.clear("alice", Some("acme")).expect("a retry clears");
+    assert_eq!(again.done.chats, 0, "nothing of acme is left");
+    assert!(w.bytes("f3").is_file(), "beta's file stays");
+}
+
+/// A link in the files folder to a file outside it: the clearing takes the
+/// link and never follows it.
+#[test]
+fn a_factorys_clearing_takes_a_link_and_not_what_it_points_at() {
+    let w = World::new();
+    let outside = TestDir::new();
+    let target = outside.0.join("target");
+    std::fs::write(&target, b"abc").expect("the target is written");
+    let link = w.bytes("link");
+    std::os::unix::fs::symlink(&target, &link).expect("the link is made");
+    w.s.clear("alice", Some("acme")).expect("acme is cleared");
+    assert!(link.symlink_metadata().is_err(), "the link is taken");
+    assert!(target.is_file(), "its target stays");
+}
+
+/// A files folder that is a link: a clearing of one factory does not follow
+/// it and fails, every row and every byte where it was; the whole clearing
+/// takes the link alone.
+#[test]
+fn a_factorys_clearing_does_not_follow_a_linked_files_folder() {
+    let w = World::new();
+    let outside = TestDir::new();
+    let real = outside.0.join("files");
+    std::fs::rename(&w.p.files, &real).expect("the folder moves");
+    std::os::unix::fs::symlink(&real, &w.p.files).expect("the link is made");
+    assert_eq!(
+        w.s.clear("alice", Some("acme")).map(|r| r.done.chats),
+        Err(StoreFail::Unwritable)
+    );
+    assert!(real.join("f1").is_file(), "the bytes behind the link stay");
+    assert_eq!(w.rows(), (1, vec!["f1".to_owned()]), "the rows stay");
+    assert!(w.s.clear("alice", None).is_ok(), "the whole clearing goes");
+    assert!(w.p.files.symlink_metadata().is_err(), "the link is taken");
+    assert!(real.join("f1").is_file(), "and not what it points at");
 }

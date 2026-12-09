@@ -113,13 +113,12 @@ impl SqliteStore {
         })
     }
 
-    fn unwatch(&self, login: &str, cid: Option<&str>) -> Result<(), StoreFail> {
-        write_shared(&self.shared, |db| match cid {
-            Some(cid) => db.execute(
+    fn unwatch(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
+        write_shared(&self.shared, |db| {
+            db.execute(
                 "DELETE FROM watch WHERE key = ?1 AND cid = ?2",
                 params![key_of(login), cid],
-            ),
-            None => db.execute("DELETE FROM watch WHERE key = ?1", [key_of(login)]),
+            )
         })
         .map(drop)
     }
@@ -234,21 +233,27 @@ impl obeya_port::store::Shared for SqliteStore {
         let mut out = p.remove_chat(factory, cid)?;
         // Stale watch rows matter more than a checkpoint, so they are said.
         if out.done
-            && let Err(e) = self.unwatch(login, Some(cid))
+            && let Err(e) = self.unwatch(login, cid)
         {
             out.after = Some(e);
         }
         Ok(out)
     }
 
-    /// Clears `login`'s history in every factory: chats, lines, drafts,
-    /// pins, recently opened tickets, files and memory, then the watch rows,
-    /// then the file is vacuumed. Anchors and own commands stay, without
-    /// the chats they were made in.
-    fn clear(&self, login: &str) -> Result<Removal<Cleared>, StoreFail> {
+    /// Clears `login`'s history in every factory, or in `factory` alone:
+    /// chats, lines, drafts, pins, recently opened tickets, files and
+    /// memory, then the watch rows, then the file is vacuumed. Anchors and
+    /// own commands stay, without the chats they were made in.
+    fn clear(&self, login: &str, factory: Option<&str>) -> Result<Removal<Cleared>, StoreFail> {
         let p = self.person(login)?;
-        let mut out = p.clear()?;
-        if let Err(e) = self.unwatch(login, None) {
+        let mut out = p.clear(factory)?;
+        let unwatched = write_shared(&self.shared, |db| {
+            db.execute(
+                "DELETE FROM watch WHERE key = ?1 AND (?2 IS NULL OR factory = ?2)",
+                params![key_of(login), factory],
+            )
+        });
+        if let Err(e) = unwatched {
             out.after = Some(e);
         }
         Ok(out)
@@ -273,11 +278,16 @@ fn gone(deleted: std::io::Result<()>) -> Result<(), StoreFail> {
     }
 }
 
-/// The ids of every file of the person's, in order, so two reads compare.
-fn every_file(db: &Connection) -> rusqlite::Result<Vec<String>> {
-    db.prepare("SELECT id FROM files ORDER BY id")?
-        .query_map([], |r| r.get(0))?
-        .collect()
+/// The chats of a history: every chat, or the chats of `factory` alone.
+const HISTORY: &str = "SELECT cid FROM chats WHERE ?1 IS NULL OR factory = ?1";
+
+/// The ids of every file of a history, in order, so two reads compare.
+fn every_file(db: &Connection, factory: Option<&str>) -> rusqlite::Result<Vec<String>> {
+    db.prepare(&format!(
+        "SELECT id FROM files WHERE cid IN ({HISTORY}) ORDER BY id"
+    ))?
+    .query_map([factory], |r| r.get(0))?
+    .collect()
 }
 
 /// The ids of a chat's files, in order, so two reads compare, or None when
@@ -306,24 +316,34 @@ fn delete_chat(db: &Connection, factory: &str, cid: &str) -> rusqlite::Result<()
     Ok(())
 }
 
-/// Every row of a history, counted and then deleted.
-fn delete_history(db: &Connection) -> rusqlite::Result<Cleared> {
-    let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0));
+/// Every row of a history, of every factory or of `factory` alone,
+/// counted and then deleted. A whole history also lets go of a note of a
+/// chat that is no longer there.
+fn delete_history(db: &Connection, factory: Option<&str>) -> rusqlite::Result<Cleared> {
+    let count = |sql: &str| db.query_row(sql, [factory], |r| r.get::<_, i64>(0));
     let n = |v: i64| u64::try_from(v).unwrap_or(0);
+    let mine = "(?1 IS NULL OR factory = ?1)";
     let out = Cleared {
-        chats: n(count("SELECT COUNT(*) FROM chats")?),
-        drafts: n(count(
-            "SELECT COUNT(*) FROM chats WHERE draft IS NOT NULL AND filed IS NULL",
-        )?),
-        pins: n(count(
-            "SELECT COUNT(*) FROM chats WHERE pinned_at IS NOT NULL",
-        )?),
-        recent: n(count("SELECT COUNT(*) FROM recent")?),
+        chats: n(count(&format!("SELECT COUNT(*) FROM chats WHERE {mine}"))?),
+        drafts: n(count(&format!(
+            "SELECT COUNT(*) FROM chats WHERE {mine} AND draft IS NOT NULL AND filed IS NULL"
+        ))?),
+        pins: n(count(&format!(
+            "SELECT COUNT(*) FROM chats WHERE {mine} AND pinned_at IS NOT NULL"
+        ))?),
+        recent: n(count(&format!("SELECT COUNT(*) FROM recent WHERE {mine}"))?),
     };
-    db.execute_batch(
-        "DELETE FROM records; DELETE FROM lines; DELETE FROM files; DELETE FROM chats;
-         DELETE FROM memory; DELETE FROM recent; UPDATE commands SET cid = NULL;",
-    )?;
+    for sql in [
+        format!("DELETE FROM records WHERE cid IN ({HISTORY})"),
+        format!("DELETE FROM lines WHERE cid IN ({HISTORY})"),
+        format!("DELETE FROM files WHERE cid IN ({HISTORY})"),
+        format!("UPDATE commands SET cid = NULL WHERE ?1 IS NULL OR cid IN ({HISTORY})"),
+        format!("DELETE FROM chats WHERE {mine}"),
+        format!("DELETE FROM memory WHERE {mine}"),
+        format!("DELETE FROM recent WHERE {mine}"),
+    ] {
+        db.execute(&sql, [factory])?;
+    }
     Ok(out)
 }
 
@@ -368,16 +388,65 @@ impl Person {
     /// or its rows fail to, the clearing has failed and every row stands,
     /// some or all without their bytes. A retry takes what is already gone
     /// as gone. The lock file is not in the folder, so it stays.
-    fn clear(&self) -> Result<Removal<Cleared>, StoreFail> {
+    ///
+    /// A clearing of one factory keeps the folder, and in it the files the
+    /// rows of every other factory name; it takes every other file in it:
+    /// its own chats' files, and bytes that no row names, in any factory
+    /// (left by an upload whose write and take back both failed, or by a
+    /// crash before its COMMIT). Such bytes belong to no chat that is
+    /// there. An upload of this Obeya writes its bytes and keeps its row
+    /// under the files lock this clearing holds, so none is half way while
+    /// the folder is read; and the rows the check read are read again
+    /// before the commit, so a row kept in between fails the clearing
+    /// before a row of it goes. An older Obeya that takes no files lock is
+    /// not seen, as for the whole clearing.
+    ///
+    /// Each entry is taken as what it is, never through a link: a folder
+    /// with what is in it, a file or a link alone. A files folder that is
+    /// itself a link is not followed: the clearing of one factory fails
+    /// there and every row stands, while the whole clearing takes the link
+    /// and not what it points at.
+    fn clear(&self, factory: Option<&str>) -> Result<Removal<Cleared>, StoreFail> {
         let (_, done) = self.change_files(
-            |db| every_file(db).map_err(|e| StoreFail::of_write(&e)),
-            |_| {
-                gone(std::fs::remove_dir_all(&self.files))?;
+            |db| {
+                let mine = every_file(db, factory);
+                let named = every_file(db, None);
+                mine.and_then(|m| named.map(|n| (m, n)))
+                    .map_err(|e| StoreFail::of_write(&e))
+            },
+            |(mine, named)| {
+                match factory {
+                    None => gone(std::fs::remove_dir_all(&self.files))?,
+                    Some(_) => {
+                        let kept = |id: &str| {
+                            named.iter().any(|n| n == id) && !mine.iter().any(|m| m == id)
+                        };
+                        let entries = match std::fs::symlink_metadata(&self.files) {
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                            Ok(m) if m.is_dir() => std::fs::read_dir(&self.files)
+                                .and_then(|entries| entries.collect::<std::io::Result<Vec<_>>>())
+                                .map_err(|_| StoreFail::Unwritable)?,
+                            _ => return Err(StoreFail::Unwritable),
+                        };
+                        for entry in entries {
+                            if kept(&entry.file_name().to_string_lossy()) {
+                                continue;
+                            }
+                            let path = entry.path();
+                            let kind = entry.file_type().map_err(|_| StoreFail::Unwritable)?;
+                            gone(if kind.is_dir() {
+                                std::fs::remove_dir_all(path)
+                            } else {
+                                std::fs::remove_file(path)
+                            })?;
+                        }
+                    }
+                }
                 #[cfg(test)]
                 self.points.bytes_gone.reach();
                 Ok(())
             },
-            |db, _| delete_history(db).map_err(|e| StoreFail::of_write(&e)),
+            |db, _| delete_history(db, factory).map_err(|e| StoreFail::of_write(&e)),
             || {},
         )?;
         let after = self

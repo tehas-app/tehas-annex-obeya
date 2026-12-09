@@ -796,6 +796,6 @@ fn clearing_ones_history_clears_the_records() {
     )
     .unwrap();
     assert_eq!(p.records("s6jm98q59").unwrap().len(), 1);
-    stores.clear("alice").unwrap();
+    stores.clear("alice", None).unwrap();
     assert_eq!(p.records("s6jm98q59").unwrap(), Vec::new());
 }

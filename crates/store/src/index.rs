@@ -39,9 +39,9 @@ impl Index for SqliteStore {
             .map_err(down)
     }
 
-    fn forget_all(&self, login: &str) -> Result<(), Fail> {
+    fn forget_all(&self, login: &str, factory: Option<&str>) -> Result<(), Fail> {
         self.person(login)
-            .and_then(|p| p.forget_all())
+            .and_then(|p| p.forget_all(factory))
             .map_err(down)
     }
 
@@ -133,8 +133,14 @@ impl Person {
         })
     }
 
-    /// The memory index emptied.
-    fn forget_all(&self) -> Result<(), StoreFail> {
-        self.write(|db| db.execute("DELETE FROM memory", []).map(drop))
+    /// The memory index emptied, or emptied of `factory`'s lines.
+    fn forget_all(&self, factory: Option<&str>) -> Result<(), StoreFail> {
+        self.write(|db| {
+            db.execute(
+                "DELETE FROM memory WHERE ?1 IS NULL OR factory = ?1",
+                [factory],
+            )
+            .map(drop)
+        })
     }
 }

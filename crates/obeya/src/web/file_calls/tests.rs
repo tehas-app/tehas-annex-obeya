@@ -115,7 +115,7 @@ impl Memory for Heard {
     fn remove(&self, _: &str, _: &str, _: &str) -> Result<(), memory::Fail> {
         self.hear()
     }
-    fn clear(&self, _: &str) -> Result<(), memory::Fail> {
+    fn clear(&self, _: &str, _: Option<&str>) -> Result<(), memory::Fail> {
         self.hear()
     }
 }

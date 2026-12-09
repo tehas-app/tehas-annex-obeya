@@ -14,7 +14,9 @@ pub trait Memory: Send + Sync {
     fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
     fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
     fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail>;
-    fn clear(&self, login: &str) -> Result<(), Fail>;
+    /// Every line of the person's forgotten, or only the lines of
+    /// `factory` when one is named.
+    fn clear(&self, login: &str, factory: Option<&str>) -> Result<(), Fail>;
 }
 
 /// The index memory's adapters keep a person's lines in, for words: the
@@ -31,8 +33,9 @@ pub trait Index: Send + Sync {
     fn kept(&self, login: &str) -> Result<Vec<Doc>, Fail>;
     /// The lines of chat `cid` of `factory` forgotten.
     fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail>;
-    /// Every line forgotten.
-    fn forget_all(&self, login: &str) -> Result<(), Fail>;
+    /// Every line forgotten, or every line of `factory` when one is
+    /// named.
+    fn forget_all(&self, login: &str, factory: Option<&str>) -> Result<(), Fail>;
     /// The person's own folder, where an adapter may keep files of its
     /// own (vipune's store).
     fn home(&self, login: &str) -> Result<PathBuf, Fail>;

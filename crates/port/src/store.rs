@@ -227,10 +227,10 @@ pub trait Shared: Send + Sync {
     /// not theirs. After a failure the chat is still listed, but some or
     /// all of its files' bytes may already be gone.
     fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<Removal<bool>, Fail>;
-    /// Clears `login`'s history in every factory. After a failure the
-    /// history is still listed, but some or all of its files' bytes may
-    /// already be gone.
-    fn clear(&self, login: &str) -> Result<Removal<Cleared>, Fail>;
+    /// Clears `login`'s history in every factory, or in `factory` alone
+    /// when one is named. After a failure the history is still listed,
+    /// but some or all of its files' bytes may already be gone.
+    fn clear(&self, login: &str, factory: Option<&str>) -> Result<Removal<Cleared>, Fail>;
     /// Who has been here, as (key, login).
     fn people(&self) -> Result<Vec<(String, String)>, Fail>;
 }

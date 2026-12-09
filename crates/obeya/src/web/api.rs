@@ -197,7 +197,7 @@ where
     match (method, s.as_slice()) {
         (&Method::GET, ["me"]) => ok(&json!({"login": who.login})),
         (&Method::POST, ["signout"]) => signout(app, &who).await,
-        (&Method::POST, ["history", "clear"]) => clear(app, &who, &body).await,
+        (&Method::POST, ["history", "clear"]) => clear(app, &who, None, &body).await,
         (_, ["f", f, rest @ ..]) => {
             let f = (*f).to_owned();
             match st {
@@ -288,7 +288,10 @@ async fn signout(app: &Arc<App>, who: &Who) -> R {
     with_cookie(ok(&json!({"signed_out": true})), &app.cookie("", Some(0)))
 }
 
-async fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
+/// Clears the person's history in every factory, or, with `factory`, in
+/// that one alone: the embedded room view reaches only its factory's
+/// routes, through the host's relay.
+async fn clear(app: &Arc<App>, who: &Who, factory: Option<&str>, body: &Body) -> R {
     let confirmed = body
         .read::<ClearAsk>()
         .is_some_and(|a| a.confirm == "clear");
@@ -299,15 +302,23 @@ async fn clear(app: &Arc<App>, who: &Who, body: &Body) -> R {
         return store_failed();
     };
     let who = who.clone();
-    app.file_task(place, move |app| cleared(app, &who)).await
+    let factory = factory.map(str::to_owned);
+    app.file_task(place, move |app| cleared(app, &who, factory.as_deref()))
+        .await
 }
 
 /// A confirmed clearing, whole: it does not stop when its caller goes away.
-fn cleared(app: &App, who: &Who) -> R {
+fn cleared(app: &App, who: &Who, factory: Option<&str>) -> R {
+    let factories = || {
+        app.config
+            .factories
+            .keys()
+            .filter(move |f| factory.is_none_or(|want| want == f.as_str()))
+    };
     // The chats the pages are told are gone; chats that cannot be read
     // stop the clearing before anything is removed.
     let mut gone: Vec<(String, String)> = Vec::new();
-    for f in app.config.factories.keys() {
+    for f in factories() {
         let chats = app.stores.chats(&who.login, f);
         match chats {
             Ok(chats) => gone.extend(chats.into_iter().map(|c| (c.factory, c.cid))),
@@ -316,13 +327,13 @@ fn cleared(app: &App, who: &Who) -> R {
     }
     // Memory first: a refusal leaves everything as it was, and a store
     // that fails after it leaves nothing that search still finds.
-    if app.memory.clear(&who.login).is_err() {
+    if app.memory.clear(&who.login, factory).is_err() {
         return store_failed();
     }
     // A failure keeps every row, but some or all of the files' bytes may
     // already be gone, and a retry finishes; a step after its commit that
     // fails is said in the log, and the history is gone all the same.
-    let out = match app.stores.clear(&who.login) {
+    let out = match app.stores.clear(&who.login, factory) {
         Ok(r) => {
             if let Some(e) = r.after {
                 app.warn(format_args!(
@@ -336,7 +347,7 @@ fn cleared(app: &App, who: &Who) -> R {
     for (f, cid) in &gone {
         chat_gone(app, who, f, cid);
     }
-    for f in app.config.factories.keys() {
+    for f in factories() {
         app.send_needs(&who.login, f);
     }
     ok(
@@ -357,6 +368,7 @@ async fn factory(
 ) -> R {
     match (method, rest) {
         (&Method::GET, ["state"]) => state(app, who, f, &st).await,
+        (&Method::POST, ["history", "clear"]) => clear(app, who, Some(f), body).await,
         (&Method::GET, ["tickets"]) => match app.refresh(f, &who.industry).await {
             Ok(c) => ok(&json!({
                 "tickets": c.list, "generatedAt": c.generated,

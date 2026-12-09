@@ -737,10 +737,10 @@ pub fn seed(
         stores.remove_command(LOGIN, FACTORY, &c.name)?;
         stores.share_command(FACTORY, &c.name, LOGIN, None, 0)?;
     }
-    if let Some(e) = stores.clear(LOGIN)?.after {
+    if let Some(e) = stores.clear(LOGIN, None)?.after {
         return Err(e.into());
     }
-    memory.clear(LOGIN).map_err(|e| e.to_string())?;
+    memory.clear(LOGIN, None).map_err(|e| e.to_string())?;
     stores.forget_uses(LOGIN)?;
     stores.set_anchors(LOGIN, FACTORY, &obeya_port::store::Anchors::default())?;
     stores.set_toured(LOGIN, (!first).then_some(now))?;
@@ -1013,7 +1013,7 @@ pub fn seed(
     )?;
     // Another person's own chat about #431, which alice's debug output
     // never shows (D17, AGENTS rule 3).
-    if let Some(e) = stores.clear(OTHER)?.after {
+    if let Some(e) = stores.clear(OTHER, None)?.after {
         return Err(e.into());
     }
     let c = stores
@@ -1120,7 +1120,7 @@ impl Memory for FixtureMemory {
     ) -> Result<(), obeya_port::memory::Fail> {
         self.inner.remove(login, factory, cid)
     }
-    fn clear(&self, login: &str) -> Result<(), obeya_port::memory::Fail> {
-        self.inner.clear(login)
+    fn clear(&self, login: &str, factory: Option<&str>) -> Result<(), obeya_port::memory::Fail> {
+        self.inner.clear(login, factory)
     }
 }
