@@ -6,7 +6,7 @@
 # There is no scripts/verify.sh here: this mirrors the jobs of
 # .github/workflows/check.yml (the rust job: format, lints, tests and the
 # release's build line; the pages job: the oracle on the room plugin's
-# prototype, and the room job: the room plugin's build and tests, when
+# prototype and on its built view, and the room job: the room plugin's build and tests, when
 # node is on the PATH; the architecture job: the two script tests and the
 # architecture test; the release job: its checks that need no secrets), so
 # a detached run carries what CI will run and the log tells the whole
@@ -97,10 +97,10 @@ echo "EXIT_version=$CODE"
 EXIT_version=$CODE
 
 if command -v node >/dev/null 2>&1; then
-    run pages bash -c 'cd plugin/room/prototype/oracle && npm ci && npm test'
+    run pages bash -c 'cd plugin/room && npm ci && npm run build && cd prototype/oracle && npm ci && ORACLE_KIT_HASHES="$PWD/kit.sha256" npm run test:both'
     run room bash -c 'cd plugin/room && npm ci && npm run build && npm test'
 else
-    echo "== pages: node is not on the PATH: the oracle on the room plugin's prototype was skipped"
+    echo "== pages: node is not on the PATH: the oracle on the room plugin's prototype and built view was skipped"
     echo "EXIT_pages=skipped"
     EXIT_pages=skipped
     echo "== room: node is not on the PATH: the room plugin build and tests were skipped"
