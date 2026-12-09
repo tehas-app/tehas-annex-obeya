@@ -119,9 +119,10 @@ sed '/^release_stage=/d' "$forms" >"$tmp/none.sh"
 # The release job holds the signing secrets, so every npm ci in the
 # workflow runs no install scripts: the room plugin's lock holds no
 # package that needs one.
-npm_ci=$(grep -c 'npm ci' "$workflow" || true)
-[ "$npm_ci" -gt 0 ] || fail "release.yml runs no npm ci, and the plugin asset needs its build"
-[ "$(grep 'npm ci' "$workflow" | grep -c 'npm ci --ignore-scripts')" -eq "$npm_ci" ] ||
+# Comment lines are not runs.
+runs=$(grep -v '^[[:space:]]*#' "$workflow" | grep 'npm ci' || true)
+[ -n "$runs" ] || fail "release.yml runs no npm ci, and the plugin asset needs its build"
+[ "$(grep -c 'npm ci --ignore-scripts' <<<"$runs")" -eq "$(wc -l <<<"$runs")" ] ||
   fail "release.yml runs npm ci with install scripts in the job that holds the release secrets"
 if grep -q '"hasInstallScript": true' "$root/plugin/room/package-lock.json" 2>/dev/null; then
   fail "the room plugin's lock holds a package with an install script, which the release build does not run"
