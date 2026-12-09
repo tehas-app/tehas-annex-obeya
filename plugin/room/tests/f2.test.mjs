@@ -5,8 +5,9 @@
 // refuses what the view must not send yet by name. The relayed `request`
 // is answered through the shared relay module (built/relay.mjs) on the
 // fetch the driver hands the fake, paired by `at`; the host's answer to a
-// press is P4, and `subscribe` waits for the relay's second half (P6),
-// so both still fail the run by name. The tests drive it on a window of
+// press is P4, so it still fails the run by name, and a `subscribe` is
+// relayed through the same module (P6; tests/live.test.mjs holds the
+// stream's own cases). The tests drive it on a window of
 // their own, as the kit's built driver does in jsdom. The oracle's
 // `npm run test:both` runs the same fake for every scenario run on the
 // built view. No network, no clock: the fetch here is a stand-in.
@@ -105,17 +106,76 @@ test("fake F2 FakeRelayHost refuses a press before its hook is built", async () 
   assert.match(page.said.other[0], /P4/);
 });
 
-test("fake F2 FakeRelayHost refuses a subscribe before the relay's second half", async () => {
-  const { page, viewPort } = await load();
+test("fake F2 FakeRelayHost relays a subscribe by id, and closes what is open when the load stops", async () => {
+  // The relay's second half (P6): the stream rides the same relay module,
+  // and the fake closes what is still open when the load goes (its end,
+  // "closed", goes to a port that is closing with it).
+  const calls = [];
+  const fetchHere = async (url, init = {}) => {
+    calls.push({ url: String(url), signal: init.signal });
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('event: hello\ndata: {"kind":"hello","at":1}\n\n'));
+        init.signal?.addEventListener("abort", () => c.error(new Error("aborted")));
+      },
+    });
+    return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+  };
+  const { page, viewPort } = await load(fetchHere);
+  const heard = [];
+  viewPort.onmessage = (event) => heard.push(event.data);
+  viewPort.postMessage({ type: "subscribe", v: 1, id: "s9", path: "live" });
+  assert.ok(await until(() => heard.length >= 1), "the stream's first event came");
+  page.stop();
+  viewPort.onmessage = null;
+  assert.deepEqual(page.said.other, [], "a subscribe is no longer refused by name");
+  assert.deepEqual(heard, [{ type: "event", v: 1, id: "s9", name: "hello", data: '{"kind":"hello","at":1}' }]);
+  assert.deepEqual(calls.map((c) => c.url), ["/api/f/acme-web/live"], "the stream's path is read under the relay root");
+  assert.equal(calls[0].signal.aborted, true, "the load's stop closed the stream");
+});
+
+test("fake F2 FakeRelayHost refuses a fifth open stream and a subscribe that reuses an open id, and makes neither", async () => {
+  // The relay contract (tehas-app/tehas-factory#4517): a load holds at
+  // most 4 open streams; an id names one stream while it is open. The
+  // contract names no error code for the cap, so a fifth stream ends
+  // refused by its own id (a busy code would be read as out of reach and
+  // asked again for good). A reused id is refused by the host's error,
+  // which names no stream, so the open one that shares the id is not
+  // ended by it.
+  const calls = [];
+  const fetchHere = async (url, init = {}) => {
+    calls.push(String(url));
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('event: hello\ndata: {}\n\n'));
+        init.signal?.addEventListener("abort", () => c.error(new Error("aborted")));
+      },
+    });
+    return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+  };
+  const { page, viewPort } = await load(fetchHere);
+  const heard = [];
+  viewPort.onmessage = (event) => heard.push(event.data);
   try {
-    viewPort.postMessage({ type: "subscribe", v: 1, at: "s1", path: "/live" });
-    assert.ok(await until(() => page.said.other.length), "the subscribe is refused by name");
+    for (const id of ["s1", "s2", "s3", "s4"]) viewPort.postMessage({ type: "subscribe", v: 1, id, path: "live" });
+    assert.ok(await until(() => heard.filter((m) => m.type === "event").length === 4), "four streams open");
+    viewPort.postMessage({ type: "subscribe", v: 1, id: "s5", path: "live" });
+    assert.ok(await until(() => heard.some((m) => m.type === "end")), "the fifth is refused");
+    assert.deepEqual(heard.filter((m) => m.type === "end"), [{ type: "end", v: 1, id: "s5", why: "refused" }], "it ends by its own id, refused");
+    assert.equal(calls.length, 4, "the fifth stream is never opened");
+    viewPort.postMessage({ type: "subscribe", v: 1, id: "s2", path: "live" });
+    assert.ok(await until(() => heard.some((m) => m.type === "error")), "an open id reused is refused");
+    const reused = heard.find((m) => m.type === "error");
+    assert.equal(reused.code, "malformed");
+    assert.equal(typeof reused.text, "string");
+    assert.equal(reused.id, undefined, "a host error names no stream");
+    assert.equal(calls.length, 4, "a reused id opens nothing");
+    assert.deepEqual(heard.filter((m) => m.type === "end").map((m) => m.id), ["s5"], "no open stream was ended");
+    assert.deepEqual(page.said.other, []);
   } finally {
     page.stop();
+    viewPort.onmessage = null;
   }
-  assert.equal(page.said.other.length, 1);
-  assert.match(page.said.other[0], /subscribe/);
-  assert.match(page.said.other[0], /P6/);
 });
 
 test("fake F2 FakeRelayHost answers the view's request through the relay, paired by at", async () => {

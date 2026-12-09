@@ -3,9 +3,10 @@
 // `tehas-obeya serve --fixture` enough for the relay's serving tests. It
 // says where it serves on stderr, as the program does, answers /api/* and
 // /fixture/reset with the address it was called on, so a test can see what
-// the proxy forwarded. OBEYA_STUB_RECORD names a file it writes its pid,
-// its parent's pid (the serve.mjs that started it) and arguments to;
-// OBEYA_STUB_DOWN=1 makes it name a port on its stderr and then never
+// the proxy forwarded, and an address ending in /live with an event stream
+// that says hello and stays open. OBEYA_STUB_RECORD names a file it writes
+// its pid, its parent's pid (the serve.mjs that started it) and arguments
+// to; OBEYA_STUB_DOWN=1 makes it name a port on its stderr and then never
 // listen, as a program that would not answer.
 
 import http from "node:http";
@@ -43,6 +44,12 @@ http
     const body = [];
     req.on("data", (c) => body.push(c));
     req.on("end", () => {
+      if (/\/live$/.test(req.url)) {
+        // The live stream: one event at once, then open until the caller goes.
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write('event: hello\ndata: {"kind":"hello","at":1}\n\n');
+        return;
+      }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ url: req.url, method: req.method, body: Buffer.concat(body).toString() }));
     });

@@ -81,8 +81,8 @@ export default {
   // port's `request` (the U1 half of the relay), so the built run needs
   // the sample program too: built/serve.mjs starts
   // `tehas-obeya serve --fixture` from OBEYA_BIN and proxies /api and
-  // /fixture to it. The U1 relay brings `subscribe` and its live stream
-  // (P6), whose address names itself here then.
+  // /fixture to it. The relay's second half carries `subscribe` to the
+  // annex's live stream (P6), which `live` below names.
   built: {
     base: "/app",
     fixture: {
@@ -131,9 +131,10 @@ export default {
         return world === undefined ? undefined : JSON.stringify(world);
       },
     },
-    // The view opens no stream: it talks only on the port the host gives
-    // it. The U1 relay brings `subscribe` and its live stream (P6), whose
-    // address names itself here then.
-    live: () => false,
+    // The live stream (P6): the fake host's relay opens the annex's
+    // stream for the view's `subscribe` (built/relay.mjs) on the driver's
+    // fetch, asking for server-sent events at the annex's live address.
+    // It stays open for good, so it is never a call still out.
+    live: (url, accept) => accept.includes("text/event-stream") || /\/api\/f\/[^/]+\/live$/.test(new URL(url).pathname),
   },
 };
