@@ -15,6 +15,10 @@
 #                                                 it needs and serves, the
 #                                                 program's requires --json
 #   tehas-obeya-vX.Y.Z-requires.json.minisig      its signature
+#   tehas-obeya-vX.Y.Z-plugin.tgz                 the room plugin, built,
+#                                                 its manifest claiming
+#                                                 requires.obeya X.Y
+#   tehas-obeya-vX.Y.Z-plugin.tgz.minisig         its signature
 #
 # Each signature's trusted comment is "tehas-obeya <tag> <file>", which
 # industry checks, so a signed file of another tag or product is refused.
@@ -195,6 +199,16 @@ jobs:
           echo "$RUNNER_TEMP/zig-x86_64-linux-0.14.1" >>"$GITHUB_PATH"
       - name: the release's own checks
         run: scripts/pack-release_test.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: build the room plugin
+        run: |
+          # The x86_64 pack packs plugin/room's built dist/ as the plugin
+          # asset; a tree without plugin/room has nothing to build.
+          if [ -d plugin/room ]; then
+            cd plugin/room && npm ci && npm run build
+          fi
       - name: build both architectures, static
         run: |
           rustup show active-toolchain || rustup toolchain install
