@@ -25,6 +25,8 @@ assets:
 | `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig` | its minisign signature |
 | `tehas-obeya-vX.Y.Z-requires.json` | once per release: the industry API versions this Obeya needs and serves, the x86_64 program's own `tehas-obeya requires --json`, one line and its newline |
 | `tehas-obeya-vX.Y.Z-requires.json.minisig` | its minisign signature |
+| `tehas-obeya-vX.Y.Z-plugin.tgz` | once per release, when the tree has `plugin/room`: the room plugin, its `tehas-plugin.json` claiming `requires.obeya` as `X.Y` and its built `dist/`, owned by root |
+| `tehas-obeya-vX.Y.Z-plugin.tgz.minisig` | its minisign signature |
 
 ARCH is `x86_64` or `aarch64`. Each signature's trusted comment is
 `tehas-obeya <tag> <file>`, where `<file>` is the asset's full name: the
@@ -50,10 +52,28 @@ The scripts the workflow runs, which also run by hand:
 - `scripts/pack-release.sh TAG DIST ARCH PROGRAM` packs one architecture.
   The x86_64 pack also writes the requires file from `PROGRAM requires
   --json`, and stops with 1 when the program fails, says nothing, or says
-  anything but one line starting `{"requires":1,`.
+  anything but one line starting `{"requires":1,`. It also packs the room
+  plugin as `tehas-obeya-TAG-plugin.tgz`: `plugin/room/tehas-plugin.json`
+  with `requires.obeya` set to the tag's `<major>.<minor>`, and the built
+  `plugin/room/dist/`, which the workflow builds first, less any
+  `node_modules`, `prototype` or `tests` in it. The asset is packed from
+  one list of dist/'s files, the list the manifest is checked against. A
+  manifest that claims another `requires.obeya` or names a `dist/` file
+  that is not on that list stops it with 1, and so does a link anywhere
+  under `dist/`, `dist/` itself among them, or anything there but a
+  regular file or a folder (a FIFO, a socket, a device). A dot file or
+  dot folder in what the asset carries (`dist/.env`) is refused, not left
+  out, so the asset holds `tehas-plugin.json` and the regular, non dot
+  files under `dist/` alone. A path the manifest gives, a view's or a
+  hook's entry, the driver, a skill or a module's path or source, that is
+  not under `dist/`, or that climbs (`..`) or starts with `/`, stops it
+  with 1 too, as the asset carries `dist/` alone. The x86_64 pack first
+  removes a plugin asset of the same tag already in DIST, and its
+  `.minisig`, so a rerun that packs no plugin leaves none behind; a tree without `plugin/room` packs the program alone and
+  says the plugin was left out.
 - `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
   each tarball of TAG in DIST, and its requires file, which must be there,
-  and checks each signature.
+  and its plugin asset when there is one, and checks each signature.
 - After signing, the workflow runs the built x86_64 program's
   `requires --json` again, compares it byte for byte with the signed
   requires file, and checks that file's signature with the public key.

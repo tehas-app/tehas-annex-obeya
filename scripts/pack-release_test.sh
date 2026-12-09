@@ -8,9 +8,13 @@
 # that a pack holds the program alone, at the top, executable and owned by
 # root, with a hash that holds, that the x86_64 pack writes the program's
 # own requires --json and the aarch64 pack none, and bad arguments are
-# refused. With minisign on PATH it also signs the packs and the requires
-# file with a throwaway key made in a temporary directory, removed after,
-# and checks each trusted comment.
+# refused; that the x86_64 pack of a tree with a fake room plugin writes
+# tehas-obeya-TAG-plugin.tgz, the built plugin alone with requires.obeya
+# set to the tag's <major>.<minor>, refuses another claim, and that a tree
+# without plugin/room packs as before and says so. With minisign on PATH it
+# also signs the packs, the requires file and the plugin asset with a
+# throwaway key made in a temporary directory, removed after, and checks
+# each trusted comment.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -60,6 +64,12 @@ vendored() (
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# A tree with the release scripts and no plugin/room: the packs below
+# never read the real plugin, built or not.
+bare=$tmp/bare
+mkdir -p "$bare/scripts"
+cp "$root/scripts/pack-release.sh" "$root/scripts/release-version.sh" "$bare/scripts/"
+pack=$bare/scripts/pack-release.sh
 
 # same_stages WORKFLOW SCRIPT: "same" when WORKFLOW's tag filter is a final
 # and each stage of SCRIPT, and nothing else; if not, what differs: "<" is
@@ -106,6 +116,17 @@ sed '/^release_stage=/d' "$forms" >"$tmp/none.sh"
 [ "$(same_stages "$workflow" "$tmp/dev.sh")" = "> $dev" ] || fail "a stage only in release-version.sh passes the stage check"
 [ "$(same_stages "$tmp/none.yml" "$forms")" = "no tag filter in the workflow" ] || fail "no filter passes the stage check"
 [ "$(same_stages "$workflow" "$tmp/none.sh")" = "no stages in the script" ] || fail "no stages pass the stage check"
+# The release job holds the signing secrets, so every npm ci in the
+# workflow runs no install scripts: the room plugin's lock holds no
+# package that needs one.
+# Comment lines are not runs.
+runs=$(grep -v '^[[:space:]]*#' "$workflow" | grep 'npm ci' || true)
+[ -n "$runs" ] || fail "release.yml runs no npm ci, and the plugin asset needs its build"
+[ "$(grep -c 'npm ci --ignore-scripts' <<<"$runs")" -eq "$(wc -l <<<"$runs")" ] ||
+  fail "release.yml runs npm ci with install scripts in the job that holds the release secrets"
+if grep -q '"hasInstallScript": true' "$root/plugin/room/package-lock.json" 2>/dev/null; then
+  fail "the room plugin's lock holds a package with an install script, which the release build does not run"
+fi
 # Every crate holding a file with code under cfg(kani) is named on
 # release.yml's KANI_CRATES line: proofs that no job names are proofs no
 # job runs. grep -z reads a file as one record, so an attribute rustfmt
@@ -130,8 +151,13 @@ stub() {
 }
 declared='{"requires":1,"apis":{"gateway":"2.0","obeya":"2.0"},"serves":{}}'
 stub "echo '$declared'; exit 0" program
-"$root/scripts/pack-release.sh" v0.0.1 "$tmp/dist" x86_64 "$tmp/program" >/dev/null
-"$root/scripts/pack-release.sh" v0.0.1 "$tmp/dist" aarch64 "$tmp/program" >/dev/null
+# A tree with no plugin/room packs as before, and the x86_64 pack says
+# the plugin was left out.
+said=$("$pack" v0.0.1 "$tmp/dist" x86_64 "$tmp/program" 2>&1 >/dev/null)
+[ "$said" = "no plugin/room in this tree: the plugin was left out" ] ||
+  fail "a pack without plugin/room does not say the plugin was left out: $said"
+said=$("$pack" v0.0.1 "$tmp/dist" aarch64 "$tmp/program" 2>&1 >/dev/null)
+[ -z "$said" ] || fail "the aarch64 pack speaks of the plugin: $said"
 for arch in x86_64 aarch64; do
   name=tehas-obeya-v0.0.1-linux-$arch.tar.gz
   [ -f "$tmp/dist/$name" ] || fail "no $name"
@@ -152,10 +178,166 @@ cmp -s "$tmp/declared.json" "$tmp/dist/tehas-obeya-v0.0.1-requires.json" ||
   fail "the requires file is not the program's requires --json"
 [ "$(cat "$tmp/declared.json")" = "$declared" ] || fail "the stub does not answer its declaration"
 # The aarch64 pack alone writes none.
-"$root/scripts/pack-release.sh" v0.0.1 "$tmp/arm" aarch64 "$tmp/program" >/dev/null
+"$pack" v0.0.1 "$tmp/arm" aarch64 "$tmp/program" >/dev/null
 left=$(cd "$tmp/arm" && printf '%s ' *)
 [ "$left" = "tehas-obeya-v0.0.1-linux-aarch64.tar.gz tehas-obeya-v0.0.1-linux-aarch64.tar.gz.sha256 " ] ||
   fail "the aarch64 pack writes more than its two files: $left"
+# fake_plugin DIR [MANIFEST]: a tree with the release scripts and a fake
+# room plugin, never the real one: the manifest (MANIFEST, or one naming
+# no annex), the one built file it names, and what a checkout holds
+# beside them that the asset leaves out.
+room_manifest='{"plugin":2,"spec":"2.0.0-r8","name":"room","label":"Obeya","asks":["view:room"],"views":[{"id":"room","entry":"dist/view/index.html","open":"page"}]}'
+fake_plugin() {
+  local room=$1/plugin/room
+  mkdir -p "$1/scripts" "$room/dist/view" "$room/src/view" "$room/prototype" "$room/node_modules/x" "$room/tests"
+  cp "$root/scripts/pack-release.sh" "$root/scripts/release-version.sh" "$1/scripts/"
+  printf '%s\n' "${2:-$room_manifest}" >"$room/tehas-plugin.json"
+  echo '<!doctype html><title>room</title>' >"$room/dist/view/index.html"
+  echo 'export {};' >"$room/src/view/view.ts"
+  echo '<!doctype html>' >"$room/prototype/index.html"
+  echo 'module.exports = 1;' >"$room/node_modules/x/index.js"
+  echo 'import "node:test";' >"$room/tests/a.test.mjs"
+  echo '{}' >"$room/package.json"
+}
+# With plugin/room, the x86_64 pack writes the plugin asset beside the
+# program tarball, and the program tarball stays as before; the aarch64
+# pack writes no plugin asset.
+fake_plugin "$tmp/tree"
+"$tmp/tree/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/tree-dist" x86_64 "$tmp/program" >/dev/null ||
+  fail "a tree with a built plugin does not pack"
+left=$(cd "$tmp/tree-dist" && printf '%s ' *)
+[ "$left" = "tehas-obeya-v2.0.0-rc.2-linux-x86_64.tar.gz tehas-obeya-v2.0.0-rc.2-linux-x86_64.tar.gz.sha256 tehas-obeya-v2.0.0-rc.2-plugin.tgz tehas-obeya-v2.0.0-rc.2-requires.json " ] ||
+  fail "the x86_64 pack with a plugin is not the program's three files and the plugin asset: $left"
+name=tehas-obeya-v2.0.0-rc.2-linux-x86_64.tar.gz
+[ "$(tar -tzf "$tmp/tree-dist/$name")" = tehas-obeya ] || fail "with a plugin, $name holds more or less than tehas-obeya"
+(cd "$tmp/tree-dist" && sha256sum -c "$name.sha256" >/dev/null) || fail "with a plugin, $name.sha256 does not hold"
+"$tmp/tree/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/tree-arm" aarch64 "$tmp/program" >/dev/null
+left=$(cd "$tmp/tree-arm" && printf '%s ' *)
+[ "$left" = "tehas-obeya-v2.0.0-rc.2-linux-aarch64.tar.gz tehas-obeya-v2.0.0-rc.2-linux-aarch64.tar.gz.sha256 " ] ||
+  fail "the aarch64 pack with a plugin writes more than its two files: $left"
+# The asset holds the built plugin alone, owned by root: the manifest and
+# dist/, which the host reads; no source, prototype, node_modules or test,
+# even one left inside dist/.
+asset=$tmp/tree-dist/tehas-obeya-v2.0.0-rc.2-plugin.tgz
+held=$(tar -tzf "$asset" | LC_ALL=C sort | tr '\n' ' ')
+[ "$held" = "dist/ dist/view/ dist/view/index.html tehas-plugin.json " ] ||
+  fail "the plugin asset holds more or less than the built plugin: $held"
+tar -tvzf "$asset" | grep -qv ' 0/0 ' && fail "the plugin asset holds a file not owned by root"
+fake_plugin "$tmp/stray"
+mkdir -p "$tmp/stray/plugin/room/dist/prototype" "$tmp/stray/plugin/room/dist/view/node_modules/y" "$tmp/stray/plugin/room/dist/tests"
+touch "$tmp/stray/plugin/room/dist/prototype/index.html" "$tmp/stray/plugin/room/dist/view/node_modules/y/index.js" "$tmp/stray/plugin/room/dist/tests/a.test.mjs" \
+  "$tmp/stray/plugin/room/dist/view/node_modules/.package-lock.json"
+"$tmp/stray/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/stray-dist" x86_64 "$tmp/program" >/dev/null ||
+  fail "a plugin with strays in dist/ does not pack"
+held=$(tar -tzf "$tmp/stray-dist/tehas-obeya-v2.0.0-rc.2-plugin.tgz" | LC_ALL=C sort | tr '\n' ' ')
+[ "$held" = "dist/ dist/view/ dist/view/index.html tehas-plugin.json " ] ||
+  fail "the plugin asset carries a prototype, node_modules or tests from dist/: $held"
+# A plugin whose manifest names a file that is not built stops the pack
+# with 1, and nothing is left.
+fake_plugin "$tmp/unbuilt"
+rm "$tmp/unbuilt/plugin/room/dist/view/index.html"
+rc=0
+"$tmp/unbuilt/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/unbuilt-dist" x86_64 "$tmp/program" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || fail "a plugin whose named entry is not built packs with $rc, not 1"
+[ ! -e "$tmp/unbuilt-dist" ] || fail "a pack refused for an unbuilt plugin leaves files"
+# refused NAME SAID: the x86_64 pack of the tree tmp/NAME stops with 1 and
+# one line holding SAID, and leaves nothing.
+refused() {
+  local rc=0 said
+  said=$("$tmp/$1/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/$1-dist" x86_64 "$tmp/program" 2>&1 >/dev/null) || rc=$?
+  [ "$rc" -eq 1 ] || fail "$1: the pack ends with $rc, not 1"
+  [ "$(wc -l <<<"$said")" -eq 1 ] && [[ $said == *"$2"* ]] || fail "$1: the refusal is not one line naming $2: $said"
+  [ ! -e "$tmp/$1-dist" ] || fail "$1: a refused pack leaves files"
+}
+# A named file the asset would leave out, under a tests, prototype or
+# node_modules folder of dist/, is refused: the asset is what is checked.
+fake_plugin "$tmp/dropped" "${room_manifest/dist\/view\/index.html/dist/view/tests/index.html}"
+mkdir -p "$tmp/dropped/plugin/room/dist/view/tests"
+echo '<!doctype html>' >"$tmp/dropped/plugin/room/dist/view/tests/index.html"
+refused dropped dist/view/tests/index.html
+# A link anywhere under dist/, or dist/ itself a link, is refused, and so
+# is anything not a regular file or a folder: the asset holds those alone.
+fake_plugin "$tmp/linkfile"
+ln -s /etc/passwd "$tmp/linkfile/plugin/room/dist/view/passwd"
+refused linkfile dist/view/passwd
+fake_plugin "$tmp/linkentry"
+mv "$tmp/linkentry/plugin/room/dist/view/index.html" "$tmp/linkentry/plugin/room/dist/view/real.html"
+ln -s real.html "$tmp/linkentry/plugin/room/dist/view/index.html"
+refused linkentry dist/view/index.html
+fake_plugin "$tmp/linkdir"
+ln -s /etc "$tmp/linkdir/plugin/room/dist/etc"
+refused linkdir dist/etc
+fake_plugin "$tmp/linkleft"
+mkdir -p "$tmp/linkleft/plugin/room/dist/node_modules"
+ln -s /etc "$tmp/linkleft/plugin/room/dist/node_modules/etc"
+refused linkleft dist/node_modules/etc
+fake_plugin "$tmp/linkdist"
+mv "$tmp/linkdist/plugin/room/dist" "$tmp/linkdist/plugin/room/built"
+ln -s built "$tmp/linkdist/plugin/room/dist"
+refused linkdist plugin/room/dist
+fake_plugin "$tmp/fifo"
+mkfifo "$tmp/fifo/plugin/room/dist/view/pipe"
+refused fifo dist/view/pipe
+fake_plugin "$tmp/socket"
+python3 -I -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$tmp/socket/plugin/room/dist/sock"
+refused socket dist/sock
+# A dot file or a dot folder in what the asset carries is refused, not
+# left out; one inside a left out folder is never read.
+fake_plugin "$tmp/dotfile"
+echo 'SECRET=1' >"$tmp/dotfile/plugin/room/dist/.env"
+refused dotfile dist/.env
+fake_plugin "$tmp/dotdir"
+mkdir -p "$tmp/dotdir/plugin/room/dist/view/.cache"
+touch "$tmp/dotdir/plugin/room/dist/view/.cache/x"
+refused dotdir dist/view/.cache
+# A path the manifest gives that is not under dist/, a skill's or a
+# module's source among them, or that climbs or is absolute, is refused:
+# the asset carries dist/ alone.
+n=0
+for extra in '"skills":["skills/plan/SKILL.md"]' '"wasm":{"m":{"path":"dist/view/index.html","source":"src/m/"}}' \
+  '"driver":"/etc/passwd"' '"driver":"../dist/view/index.html"' '"driver":"dist/view/../view/index.html"'; do
+  n=$((n + 1))
+  fake_plugin "$tmp/path$n" "${room_manifest%\}},$extra}"
+  # The refusal names the last path value of EXTRA.
+  value=${extra%\"*}
+  refused "path$n" "${value##*\"}"
+done
+# A pack into a DIST that holds a plugin asset of the same tag, and its
+# signature, from an earlier run, removes both first: a tree without the
+# plugin, or a refused one, leaves no stale asset to be signed.
+"$tmp/tree/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/rerun" x86_64 "$tmp/program" >/dev/null
+touch "$tmp/rerun/tehas-obeya-v2.0.0-rc.2-plugin.tgz.minisig"
+"$pack" v2.0.0-rc.2 "$tmp/rerun" x86_64 "$tmp/program" >/dev/null 2>&1
+[ ! -e "$tmp/rerun/tehas-obeya-v2.0.0-rc.2-plugin.tgz" ] && [ ! -e "$tmp/rerun/tehas-obeya-v2.0.0-rc.2-plugin.tgz.minisig" ] ||
+  fail "a rerun without the plugin keeps the earlier plugin asset or its signature"
+# claim ASSET: the requires object of the manifest packed in ASSET.
+claim() { tar -xOzf "$1" tehas-plugin.json | python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get("requires"), sort_keys=True))'; }
+# The packed manifest claims the annex the tag is, as <major>.<minor>, a
+# release candidate's included; a source that claims the same value, with
+# other parts beside it, packs with those kept.
+[ "$(claim "$asset")" = '{"obeya": "2.0"}' ] ||
+  fail "the packed manifest of v2.0.0-rc.2 does not claim requires.obeya 2.0: $(claim "$asset")"
+"$tmp/tree/scripts/pack-release.sh" v0.3.1 "$tmp/final-dist" x86_64 "$tmp/program" >/dev/null
+[ "$(claim "$tmp/final-dist/tehas-obeya-v0.3.1-plugin.tgz")" = '{"obeya": "0.3"}' ] ||
+  fail "the packed manifest of v0.3.1 does not claim requires.obeya 0.3"
+fake_plugin "$tmp/same" "${room_manifest%\}},\"requires\":{\"industry\":\"2.1\",\"obeya\":\"2.0\"}}"
+"$tmp/same/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/same-dist" x86_64 "$tmp/program" >/dev/null ||
+  fail "a manifest that already claims requires.obeya 2.0 is refused for v2.0.0-rc.2"
+[ "$(claim "$tmp/same-dist/tehas-obeya-v2.0.0-rc.2-plugin.tgz")" = '{"industry": "2.1", "obeya": "2.0"}' ] ||
+  fail "the packed manifest does not keep the other parts it requires"
+# A source that claims another annex, a three part value or a prerelease
+# tail stops the pack with 1 and one sentence, and nothing is left.
+for wrong in 2.1 2.0.0 2.0-rc.2 3.0; do
+  fake_plugin "$tmp/wrong" "${room_manifest%\}},\"requires\":{\"obeya\":\"$wrong\"}}"
+  rm -rf "$tmp/wrong-dist"
+  rc=0
+  said=$("$tmp/wrong/scripts/pack-release.sh" v2.0.0-rc.2 "$tmp/wrong-dist" x86_64 "$tmp/program" 2>&1 >/dev/null) || rc=$?
+  [ "$rc" -eq 1 ] || fail "a manifest claiming requires.obeya $wrong packs v2.0.0-rc.2 with $rc, not 1"
+  [ "$(wc -l <<<"$said")" -eq 1 ] && [[ $said == *"$wrong"* ]] ||
+    fail "the refusal of requires.obeya $wrong is not one line naming it: $said"
+  [ ! -e "$tmp/wrong-dist" ] || fail "a pack refused for requires.obeya $wrong leaves files"
+done
+
 # A program that fails, says nothing, or says anything but one line
 # starting {"requires":1, stops the x86_64 pack with 1, and no requires
 # file is left.
@@ -165,35 +347,35 @@ for answer in "echo '$declared'; exit 3" "exit 0" "echo '{\"requires\":2,\"apis\
   stub "$answer" bad
   rm -rf "$tmp/bad-dist"
   rc=0
-  "$root/scripts/pack-release.sh" v0.0.1 "$tmp/bad-dist" x86_64 "$tmp/bad" >/dev/null 2>&1 || rc=$?
+  "$pack" v0.0.1 "$tmp/bad-dist" x86_64 "$tmp/bad" >/dev/null 2>&1 || rc=$?
   [ "$rc" -eq 1 ] || fail "a program answering requires --json with: $answer packs with $rc, not 1"
   [ ! -e "$tmp/bad-dist/tehas-obeya-v0.0.1-requires.json" ] || fail "a requires file is left after: $answer"
 done
 
-"$root/scripts/pack-release.sh" v0.0.1-alpha.2 "$tmp/alpha" x86_64 "$tmp/program" >/dev/null ||
+"$pack" v0.0.1-alpha.2 "$tmp/alpha" x86_64 "$tmp/program" >/dev/null 2>&1 ||
   fail "an alpha tag is refused"
-"$root/scripts/pack-release.sh" v0.0.1-beta.1 "$tmp/beta" x86_64 "$tmp/program" >/dev/null ||
+"$pack" v0.0.1-beta.1 "$tmp/beta" x86_64 "$tmp/program" >/dev/null 2>&1 ||
   fail "a beta tag is refused"
 [ -f "$tmp/beta/tehas-obeya-v0.0.1-beta.1-linux-x86_64.tar.gz" ] || fail "a beta tag packs under another name"
-if "$root/scripts/pack-release.sh" v0.0.1-beta "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
+if "$pack" v0.0.1-beta "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
   fail "a beta tag without its number was packed"
 fi
-"$root/scripts/pack-release.sh" v0.0.1-rc.1 "$tmp/rc" x86_64 "$tmp/program" >/dev/null ||
+"$pack" v0.0.1-rc.1 "$tmp/rc" x86_64 "$tmp/program" >/dev/null 2>&1 ||
   fail "a release candidate tag is refused"
 [ -f "$tmp/rc/tehas-obeya-v0.0.1-rc.1-linux-x86_64.tar.gz" ] || fail "a release candidate tag packs under another name"
 for t in v0.0.1-rc v0.0.1-dev.1; do
-  if "$root/scripts/pack-release.sh" "$t" "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then fail "$t was packed"; fi
+  if "$pack" "$t" "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then fail "$t was packed"; fi
 done
-if "$root/scripts/pack-release.sh" 0.0.1 "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
+if "$pack" 0.0.1 "$tmp/y" x86_64 "$tmp/program" 2>/dev/null; then
   fail "a tag without v was packed"
 fi
-if "$root/scripts/pack-release.sh" v0.0.1 "$tmp/y" i686 "$tmp/program" 2>/dev/null; then
+if "$pack" v0.0.1 "$tmp/y" i686 "$tmp/program" 2>/dev/null; then
   fail "an architecture other than x86_64 and aarch64 was packed"
 fi
-if "$root/scripts/pack-release.sh" v0.0.1 "$tmp/y" x86_64 "$tmp/none" 2>/dev/null; then
+if "$pack" v0.0.1 "$tmp/y" x86_64 "$tmp/none" 2>/dev/null; then
   fail "a pack without a program was made"
 fi
-if "$root/scripts/pack-release.sh" v0.0.1 "$tmp/y" x86_64 2>/dev/null; then
+if "$pack" v0.0.1 "$tmp/y" x86_64 2>/dev/null; then
   fail "a pack was made from too few arguments"
 fi
 
@@ -205,6 +387,12 @@ if command -v minisign >/dev/null; then
     minisign -V -p "$tmp/key.pub" -m "$tmp/dist/$name" | grep -qx "Trusted comment: tehas-obeya v0.0.1 $name" ||
       fail "$name.minisig does not carry the trusted comment industry checks"
   done
+  # The plugin asset is signed as the tarballs are, with the same key and
+  # the same trusted comment form.
+  "$root/scripts/sign-release.sh" v2.0.0-rc.2 "$tmp/tree-dist" "$tmp/key.sec" "$tmp/key.pub" >/dev/null
+  name=tehas-obeya-v2.0.0-rc.2-plugin.tgz
+  minisign -V -p "$tmp/key.pub" -m "$tmp/tree-dist/$name" | grep -qx "Trusted comment: tehas-obeya v2.0.0-rc.2 $name" ||
+    fail "$name.minisig does not carry the trusted comment the tarballs carry"
   # A release without its requires file is not signed.
   if "$root/scripts/sign-release.sh" v0.0.1 "$tmp/arm" "$tmp/key.sec" "$tmp/key.pub" >/dev/null 2>&1; then
     fail "a release without its requires file was signed"
