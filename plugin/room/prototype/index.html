@@ -2090,6 +2090,9 @@ let toastTimer = null, toastRest = "";
 // shows over it, and when it ends the standing note shows again, so the
 // reason stays until the stream is back.
 function toast(text, action) {
+  // Once a newer version is ready the room's own note says so, and the
+  // page says nothing more: what it would say is of a version gone.
+  if (!$("obeya-reload").hidden) return;
   if (action === null && (toastRest = text, toastTimer)) return;
   const t = $("obeya-toast"); t.replaceChildren(document.createTextNode(text)); t.hidden = !text;
   if (action) {
@@ -5075,9 +5078,13 @@ function megaPins(box) {
 // Read with the person, from the annex (The host).
 let anchored = { tasks: false, milestones: false };
 const ANCHOR = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.5" r="1.6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 5.1V14M5 8h6M2.8 10.2c.6 2.2 2.7 3.8 5.2 3.8s4.6-1.6 5.2-3.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>';
-function setAnchor(which, on) {
-  anchored[which] = on;
-  void relay.ask("PUT", "anchors", anchored);
+// The choice is kept once the annex has it: a press it refused leaves the
+// band as it was and says why, as the built room does.
+async function setAnchor(which, on) {
+  const want = { ...anchored, [which]: on };
+  const a = await relay.ask("PUT", "anchors", want);
+  if (!a.ok) { toast((a.body && a.body.error) || "Cannot read the factory now."); return; }
+  anchored = want;
   drawDock(); drawMega();
   toast(on ? ({ tasks: "Tasks", milestones: "Milestones" }[which] + " stays open under the bar for you.") : "Unanchored.");
 }
@@ -6558,6 +6565,8 @@ tourDlg.addEventListener("keydown", (e) => {
 // which makes the annex refuse the framed version from then on. On such a
 // refusal the room says a newer version is ready; the reload is the
 // host's own, drawn outside the frame, so the room offers none.
+// How long the room waits for its host's context, as an ask waits.
+const CONTEXT_WAIT = 15000;
 const HOST_CONTEXT = { type: "context", v: 1, part: "acme-web", view: "room", theme: "light", locale: "en-GB", protocol: 1, framed: null };
 // The sample annex: its answer to a call, as [status, body].
 function annexAnswer(method, path, body) {
@@ -6606,10 +6615,16 @@ function playHost(port) {
 const relay = (() => {
   let port = null, n = 0, context = null, toldContext = null;
   const waiting = new Map(), streams = new Map();
-  const reloadNote = () => { $("obeya-reload").hidden = false; };
+  const reloadNote = () => {
+    clearTimeout(toastTimer); toastTimer = null; toastRest = "";
+    $("obeya-toast").replaceChildren(); $("obeya-toast").hidden = true;
+    $("obeya-reload").hidden = false;
+  };
   const hear = ({ data: m }) => {
     if (!m || typeof m !== "object" || m.v !== 1) return;
     if (m.type === "context") { context = m; if (toldContext) { toldContext(m); toldContext = null; } return; }
+    // A host that will not relay says so before any context: no factory.
+    if (m.type === "error" && toldContext) { toldContext({ part: null }); toldContext = null; return; }
     if (m.type === "response" && waiting.has(m.id)) { const done = waiting.get(m.id); waiting.delete(m.id); done({ ok: m.status >= 200 && m.status < 300, status: m.status, body: m.body ?? null }); return; }
     if (m.type === "event" && streams.has(m.id)) { streams.get(m.id).event(m.name, m.data); return; }
     if (m.type === "end") {
@@ -6625,12 +6640,16 @@ const relay = (() => {
       port = p; port.onmessage = hear;
       const told = new Promise((r) => { toldContext = r; });
       port.postMessage({ type: "ready", v: 1 });
+      // A host that says no context in time names no factory: the room
+      // does not wait for good.
+      setTimeout(() => { if (toldContext) { toldContext({ part: null }); toldContext = null; } }, CONTEXT_WAIT);
       return told;
     },
     get context() { return context; },
     ask(method, path, body) {
       const id = "c" + ++n;
-      const m = { type: "request", v: 1, id, method, path: "f/" + context.part + "/" + path };
+      // A raw "*" is outside the path's grammar; encoded it is the same.
+      const m = { type: "request", v: 1, id, method, path: "f/" + context.part + "/" + path.replace(/\*/g, "%2A") };
       if (body !== undefined) m.body = body;
       return new Promise((done) => { waiting.set(id, done); port.postMessage(m); });
     },
