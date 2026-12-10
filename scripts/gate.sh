@@ -100,7 +100,29 @@ if command -v node >/dev/null 2>&1; then
     # The oracle's built target starts the sample program: the fixture
     # relay serves it. The build step above made it at this address.
     export OBEYA_BIN="$CARGO_TARGET_DIR/debug/tehas-obeya"
-    run pages bash -c 'cd plugin/room && npm ci && npm run build && cd prototype/oracle && npm ci && ORACLE_KIT_HASHES="$PWD/kit.sha256" npm run test:both'
+    # The oracle's enforcement setting decides what a failing run costs,
+    # as in check.yml's pages step: one script makes the decision for
+    # both files (plugin/room/scripts/oracle-gate.mjs). Enforced, the
+    # oracle's own exit code; disabled, a run that printed its totals
+    # passes (they are printed once here, with the rest of the run) and
+    # a run that printed none never ran and fails. A failed npm ci, the
+    # plugin build, or the kit's own hash check (its REFUSED lines) is
+    # setup, not the oracle, and fails the gate either way.
+    run pages bash -c '
+        cd plugin/room || exit 2
+        npm ci && npm run build || exit 1
+        mode=$(node scripts/oracle-enforcement.mjs) || exit 1
+        cd prototype/oracle || exit 2
+        npm ci || exit 1
+        log=$(mktemp) || exit 2
+        ORACLE_KIT_HASHES="$PWD/kit.sha256" npm run test:both > "$log" 2>&1
+        rc=$?
+        cat "$log"
+        node ../../scripts/oracle-gate.mjs "$mode" "$rc" "$log" > /dev/null
+        code=$?
+        rm -f "$log"
+        exit "$code"
+    '
     run room bash -c 'cd plugin/room && npm ci && npm run build && npm test'
 else
     echo "== pages: node is not on the PATH: the oracle on the room plugin's prototype and built view was skipped"
