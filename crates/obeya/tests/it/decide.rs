@@ -7,6 +7,7 @@ mod closing;
 mod commands;
 mod console;
 mod filing;
+mod framed;
 mod frozen;
 mod limits;
 mod logbook;

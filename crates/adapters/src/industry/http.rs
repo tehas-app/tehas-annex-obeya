@@ -47,7 +47,7 @@ use obeya_port::{Fut, Secret};
 
 /// The header that carries Obeya's key, both ways: on every call Obeya
 /// makes to industry, and on industry's calls to Obeya's bridge, whose
-/// name `main` hands the program with `App::with_bridge_header`. It is
+/// name `main` hands the program with `App::with_door`. It is
 /// industry's annex key header, named for no annex.
 pub const KEY_HEADER: &str = "x-industry-annex-key";
 /// The header an annex names itself with at industry's door, and
@@ -57,6 +57,12 @@ const NAME: &str = "obeya";
 /// Where industry serves Obeya's routes: its annex door, and nowhere else.
 const DOOR: &str = "/annex/obeya";
 pub const SESSION_HEADER: &str = "x-industry-session";
+/// The header a call industry's shell relays from the room's view carries
+/// the version the view was framed as in.
+pub const FRAMED_HEADER: &str = "x-industry-framed";
+/// The header of the relay's word on an answer to such a call: `reload`
+/// says Obeya does not serve the version the view was framed as.
+pub const RELAY_HEADER: &str = "x-industry-relay";
 /// The header each answer of industry's annex door says the API versions
 /// it serves in, `obeya=2.0,gateway=2.0`.
 const APIS_HEADER: &str = "x-industry-apis";
