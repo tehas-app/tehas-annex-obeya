@@ -12,11 +12,16 @@
 // view reads no release and never writes the foot, which stays unread
 // until the serving side names it. The entry page says it is busy until
 // the first answers are in, and the oracle reads that as busy.
+// Where the room shows is the host's word: its context names the factory,
+// the theme and the locale (readContext), read before anything is asked.
+// When the annex says it does not serve the version this page was loaded
+// as, the room says plainly that a newer version is ready and offers a
+// reload, in its own note that stays until the page loads again.
 
 import type { ConfirmAsk, HostPort, PageStore, StateBody, TicketsBody, ViewCtx } from "./types.js";
 import { createEffect, createRoot, createSignal, html, insert } from "./solid.js";
 import { DOWN, repoName } from "./text.js";
-import { createSource } from "./source.js";
+import { createSource, readContext } from "./source.js";
 import { useRoom } from "./store.js";
 
 /** A toast's one action, as the 1.x pages had theirs. */
@@ -193,10 +198,34 @@ function drawChrome(d: Document, store: PageStore): void {
   }
 }
 
-/** The first answer read: the person, what needs them; then the parts. */
+/** What the room says when the host names no factory for it to show. */
+export const NO_FACTORY = "This room has no factory to show.";
+
+/** The note that a newer version is ready, shown once the annex says so; its press loads the page again. */
+function readyNote(d: Document): () => void {
+  const note = d.getElementById("obeya-reload");
+  const press = d.getElementById("obeya-reload-btn");
+  press?.addEventListener("click", () => d.defaultView?.location.reload());
+  return (): void => {
+    if (note) note.hidden = false;
+  };
+}
+
+/** The host's context, then the first answers read: the person, what needs them; then the parts. */
 async function start(d: Document, port: HostPort): Promise<void> {
-  const source = createSource(port);
+  const context = await readContext(port);
+  d.documentElement.lang = context.locale ?? "en";
+  if (context.theme !== null) d.documentElement.dataset.theme = context.theme;
   const store = useRoom();
+  if (context.part === null) {
+    // Fail closed: a room with no factory shows none, and says so.
+    store.actions.patch({ phase: "failed", error: NO_FACTORY });
+    makeToast(d)(NO_FACTORY, null);
+    d.body.removeAttribute("aria-busy");
+    return;
+  }
+  const source = createSource(port, context.part);
+  source.onReload(readyNote(d));
   const ctx: ViewCtx = { document: d, store, source, toast: makeToast(d), confirm: makeConfirm(d) };
   drawChrome(d, store);
 

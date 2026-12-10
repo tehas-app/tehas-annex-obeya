@@ -20,18 +20,22 @@ async function room(t) {
   const p = await openPage({});
   const w = p.w;
   const sent = [];
+  // The host's wire: its context first, then each call answered by id,
+  // the path under the factory's scope the context named.
   const port = {
     onmessage: null,
     postMessage(m) {
-      sent.push([m.method ?? m.type, m.path ?? ""]);
-      const body = m.path === "/state" ? STATE
-        : m.path === "/tickets" ? { tickets: [] }
-        : m.path === "/history/clear" ? { removed: { chats: 1 } }
+      const path = (m.path ?? "").replace(/^f\/acme-web\//, "/");
+      sent.push([m.method ?? m.type, path]);
+      const body = path === "/state" ? STATE
+        : path === "/tickets" ? { tickets: [] }
+        : path === "/history/clear" ? { removed: { chats: 1 } }
         : null;
       const status = body === null ? 404 : 200;
-      setTimeout(() => port.onmessage?.({ data: { type: "reply", v: 1, at: m.at, status, text: JSON.stringify(body ?? { error: "This is not here." }) } }), 1);
+      setTimeout(() => port.onmessage?.({ data: { type: "response", v: 1, id: m.id, status, body: body ?? { error: "This is not here." } } }), 1);
     },
   };
+  setTimeout(() => port.onmessage?.({ data: { type: "context", v: 1, part: "acme-web", view: "room", theme: null, locale: null, protocol: 1, framed: null } }), 1);
   w.document.body.setAttribute("aria-busy", "true");
   const quiet = console.error;
   console.error = () => {};

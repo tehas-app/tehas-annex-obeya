@@ -1,28 +1,30 @@
 // The view's way to its annex: the one place that speaks to the outside
 // world, and it speaks only on the port the host handed this load. The
 // frame has no network of its own (the sandbox allows scripts alone), so a
-// read or a press travels as a `request` message and the host's relay
-// answers it as the annex would (the U1 channel, tehas-app/tehas-factory#4485
-// and tehas-app/tehas-industry#2528; the wire is this file and the host's
-// reply, pinned by tests/f2.test.mjs). A host that cannot relay answers
-// with the refusal the vendored host element names for an unknown message
-// (host/fun/kit/plugin-view.js, api/plugin-view-error.schema.json). Nothing
-// here builds a URL or calls fetch: paths are the annex's own, and who
-// answers them is the host's knowledge, not ours (std4 R2, hard rule 2).
-// The live stream is the relay's second half (P6, tehas-app/tehas-factory
-// #4517): `subscribe {id, path}` on the same port, answered with one
-// `event {id, name, data}` per event of the annex's stream and one
-// `end {id, why}` when it stops. Its path is relative to the factory scope
-// the view was opened for ("live"), never an address, and the host relays
-// it to the view's own annex alone. The why is handed to the caller as the
-// host says it: refused (a refused read), lost (the annex's stream
-// dropped), closed (the host closed it), down (the annex is out of reach),
-// or a word a later release adds, which is still an end.
+// read or a press travels as a `request {id, method, path, body?}` and the
+// host's relay answers it with the annex's `response {id, status, body}`,
+// or with `end {id, why}` when it has none to give (tehas-factory's
+// api/plugin-view-*.schema.json, the host element's channel). Nothing here
+// builds a URL or calls fetch: a path is relative to the annex's API root,
+// under the factory's scope, and who answers it is the host's knowledge,
+// not ours (std4 R2, hard rule 2).
+// The scope is the host's too: on the view's ready the host answers with
+// its context, and the factory the room shows is that context's `part`
+// (readContext), never a part of the frame's own address.
+// The live stream is the relay's second half: `subscribe {id, path}` on
+// the same port, answered with one `event {id, name, data}` per event of
+// the annex's stream and one `end {id, why}` when it stops. The why is
+// handed to the caller as the host says it: refused (a refused read), lost
+// (the annex's stream dropped), closed (the host closed it), down (the
+// annex is out of reach), reload (the annex does not serve the version
+// this view was loaded as), or a word a later release adds, which is still
+// an end. A call or a stream ended `reload` also tells the room, through
+// onReload, that a newer version is ready.
 
-import type { Answer, HostPort, RelayReply, RelayRequest, Source } from "./types.js";
+import type { Answer, HostContext, HostPort, RelayRequest, RelayResponse, Source } from "./types.js";
 
 /** Why a stream ended, as the host says it; a word not named here is still an end. */
-export type EndWhy = "refused" | "lost" | "closed" | "down" | (string & {});
+export type EndWhy = "refused" | "lost" | "closed" | "down" | "reload" | (string & {});
 
 /** One event of a stream: its name and its data, as the annex sent them. */
 export interface StreamEvent {
@@ -49,6 +51,11 @@ export interface LiveSource extends Source {
    * never sent, and its stream ends refused.
    */
   subscribe(path: string, onEvent: (e: StreamEvent) => void, onEnd?: (why: EndWhy) => void): () => void;
+  /**
+   * Hears each end the host gives with why `reload`, of a call or of a
+   * stream: the annex does not serve the version this view was loaded as.
+   */
+  onReload(fn: () => void): void;
 }
 
 /** The channel's version, `v` of every message. */
@@ -77,18 +84,51 @@ const pathFits = (path: string): boolean => {
   return !/(^|[/?])(\.|%2e){1,2}([/?]|$)/i.test(path);
 };
 
-/** An answer's text as JSON, or null when it is none. @param {string} t */
+/** A press's body as the JSON value it holds, or the text when it holds none. @param {string} t */
 const parse = (t: string): unknown => {
   try {
     return JSON.parse(t);
   } catch {
-    return null;
+    return t;
   }
 };
 
+/** A word of the context, when it fits its grammar; null when it does not. */
+const word = (v: unknown, grammar: RegExp): string | null => (typeof v === "string" && grammar.test(v) ? v : null);
+
 /**
- * The source on one load's port: `request` sends one ask and waits for its
- * answer, paired by `at`; a reply that names no ask of ours is passed by.
+ * The host's context, once it comes on `port`: the first message of type
+ * `context` on this channel's version, each word read by its grammar
+ * (api/plugin-view-context.schema.json), one outside it read as none. A
+ * part the host names outside its grammar is no factory: the room shows
+ * none rather than guess. What comes before it is passed by. The port is
+ * left to the source the caller makes next.
+ * @param {HostPort} port
+ * @returns {Promise<HostContext>}
+ */
+export function readContext(port: HostPort): Promise<HostContext> {
+  return new Promise((told) => {
+    port.onmessage = (event: { data: unknown }): void => {
+      const m = event.data as Record<string, unknown> | null;
+      if (m === null || typeof m !== "object" || m.type !== "context" || m.v !== VERSION) return;
+      port.onmessage = null;
+      told({
+        part: word(m.part, /^[a-z0-9][a-z0-9-]{0,62}$/),
+        view: word(m.view, /^[a-z-]{1,16}$/),
+        theme: word(m.theme, /^[a-z][a-z0-9-]{0,31}$/),
+        locale: word(m.locale, /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,8}$/),
+        framed: word(m.framed, /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/),
+      });
+    };
+  });
+}
+
+/**
+ * The source on one load's port, for the factory `part` the host named:
+ * every path is asked under `f/<part>/` of the annex's API root.
+ * `request` sends one ask and waits for its answer, paired by `id`; a
+ * response that names no ask of ours is passed by, and an end of an ask
+ * settles it closed, status 0 with no body, as one never answered.
  * Two named outcomes fail an ask closed, both as status 0 with no body:
  * the host's refusal of a message it cannot relay, and silence past the
  * time limit, like a network that never answered. The serving side's own
@@ -100,7 +140,12 @@ const parse = (t: string): unknown => {
  * @param {HostPort} port
  * @returns {LiveSource}
  */
-export function createSource(port: HostPort): LiveSource {
+export function createSource(port: HostPort, part: string): LiveSource {
+  const scope = "f/" + part + "/";
+  const reloads: (() => void)[] = [];
+  const reload = (): void => {
+    for (const fn of reloads) fn();
+  };
   const waiting = new Map<string, (a: Answer) => void>();
   const streams = new Map<string, { heard: boolean; onEvent: (e: StreamEvent) => void; onEnd: (why: EndWhy) => void }>();
   const loseAll = (): void => {
@@ -236,7 +281,7 @@ export function createSource(port: HostPort): LiveSource {
     settle();
   };
   port.onmessage = (event: { data: unknown }): void => {
-    const m = event.data as RelayReply | { type?: unknown; v?: unknown; id?: unknown; code?: unknown } | null;
+    const m = event.data as RelayResponse | { type?: unknown; v?: unknown; id?: unknown; code?: unknown } | null;
     if (m === null || typeof m !== "object" || m.v !== VERSION) return;
     if (m.type === "error") {
       // The host refused a message: every ask of ours on this load is as
@@ -257,23 +302,38 @@ export function createSource(port: HostPort): LiveSource {
     }
     if (m.type === "end") {
       const e = m as { id?: unknown; why?: unknown };
-      if (typeof e.id === "string") taken("subscribe", e.id);
-      if (typeof e.id === "string") endStream(e.id, typeof e.why === "string" && e.why !== "" ? e.why : "lost");
+      if (typeof e.id !== "string") return;
+      const why = typeof e.why === "string" && e.why !== "" ? e.why : "lost";
+      const ask = waiting.get(e.id);
+      if (ask !== undefined) {
+        // A call the host had no response for: as good as unanswered.
+        taken("request", e.id);
+        waiting.delete(e.id);
+        ask({ ok: false, status: 0, body: null });
+      } else {
+        taken("subscribe", e.id);
+        if (!streams.has(e.id)) return;
+        endStream(e.id, why);
+      }
+      if (why === "reload") reload();
       return;
     }
-    if (m.type !== "reply") return;
-    const reply = m as RelayReply;
-    if (typeof reply.at === "string") taken("request", reply.at);
-    const settled = waiting.get(reply.at);
-    if (settled === undefined) return;
-    waiting.delete(reply.at);
-    settled({ ok: reply.status >= 200 && reply.status < 300, status: reply.status, body: parse(reply.text) });
+    if (m.type !== "response") return;
+    const answer = m as RelayResponse;
+    if (typeof answer.id === "string") taken("request", answer.id);
+    const settled = waiting.get(answer.id);
+    if (settled === undefined || typeof answer.status !== "number") return;
+    waiting.delete(answer.id);
+    settled({ ok: answer.status >= 200 && answer.status < 300, status: answer.status, body: answer.body ?? null });
   };
   let asks = 0;
   const request = (method: string, path: string, body?: string): Promise<Answer> => {
+    // A path of the factory's own ("/state"): one that could leave the
+    // scope is never sent, and settles closed.
+    if (!path.startsWith("/") || !pathFits(path.slice(1))) return Promise.resolve({ ok: false, status: 0, body: null });
     const at = "r" + ++asks;
-    const message: RelayRequest = { type: "request", v: VERSION, at, method, path };
-    if (body !== undefined) message.body = body;
+    const message: RelayRequest = { type: "request", v: VERSION, id: at, method, path: scope + path.slice(1) };
+    if (body !== undefined) message.body = parse(body);
     const answered = new Promise<Answer>((done) => {
       waiting.set(at, (a: Answer) => {
         clearTimeout(timer);
@@ -301,7 +361,7 @@ export function createSource(port: HostPort): LiveSource {
         streams.delete(id);
       };
     }
-    const message: RelaySubscribe = { type: "subscribe", v: VERSION, id, path };
+    const message: RelaySubscribe = { type: "subscribe", v: VERSION, id, path: scope + path };
     track("subscribe", id);
     port.postMessage(message);
     return (): void => {
@@ -312,5 +372,8 @@ export function createSource(port: HostPort): LiveSource {
     request,
     get: (path: string): Promise<Answer> => request("GET", path),
     subscribe,
+    onReload: (fn: () => void): void => {
+      reloads.push(fn);
+    },
   };
 }
