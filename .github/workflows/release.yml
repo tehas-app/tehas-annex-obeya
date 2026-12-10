@@ -7,7 +7,11 @@
 # Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N, a beta
 # vX.Y.Z-beta.N or a release candidate vX.Y.Z-rc.N, each published as a
 # pre-release), for ARCH x86_64 and aarch64:
-#   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz          tehas-obeya, alone, at the top
+#   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz          tehas-obeya at the top, and
+#                                                 the room plugin under
+#                                                 plugin/room/, built, with
+#                                                 its index and its manifest
+#                                                 claiming the annex release
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.sha256   its hash, for sha256sum -c
 #   tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig  its signature
 # and once per release:
@@ -15,10 +19,6 @@
 #                                                 it needs and serves, the
 #                                                 program's requires --json
 #   tehas-obeya-vX.Y.Z-requires.json.minisig      its signature
-#   tehas-obeya-vX.Y.Z-plugin.tgz                 the room plugin, built,
-#                                                 its manifest claiming
-#                                                 requires.obeya X.Y
-#   tehas-obeya-vX.Y.Z-plugin.tgz.minisig         its signature
 #
 # Each signature's trusted comment is "tehas-obeya <tag> <file>", which
 # industry checks, so a signed file of another tag or product is refused.
@@ -204,8 +204,8 @@ jobs:
           node-version: 22
       - name: build the room plugin
         run: |
-          # The x86_64 pack packs plugin/room's built dist/ as the plugin
-          # asset; a tree without plugin/room has nothing to build. This
+          # Each pack carries plugin/room's built dist/ inside its tarball;
+          # a tree without plugin/room has nothing to build. This
           # job holds the signing secrets, so npm ci runs no install
           # scripts: the build needs none (its lock holds no package that
           # has one), and npm run build runs the plugin's own script alone.
@@ -213,7 +213,21 @@ jobs:
             cd plugin/room && npm ci --ignore-scripts && npm run build
           fi
       - name: build both architectures, static
+        env:
+          # The plugin's manifest in each tarball carries the repository's
+          # immutable id and the commit the release is built from, which
+          # industry vouches for (plugin standard std4, section 11).
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OBEYA_COMMIT: ${{ github.sha }}
         run: |
+          [ "$OBEYA_COMMIT" = "$(git rev-parse HEAD)" ] ||
+            { echo "the checkout is not the tag's commit $OBEYA_COMMIT" >&2; exit 1; }
+          OBEYA_REPO_ID=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO" | jq -r .node_id)
+          [[ $OBEYA_REPO_ID =~ ^R_[A-Za-z0-9_-]+$ ]] ||
+            { echo "the repository's node id does not read: $OBEYA_REPO_ID" >&2; exit 1; }
+          export OBEYA_REPO_ID
           rustup show active-toolchain || rustup toolchain install
           # 0.23.4 on drops -Wl,--fix-cortex-a53-843419, which Rust passes
           # for aarch64 musl and zig refuses (as tehas-industry found).

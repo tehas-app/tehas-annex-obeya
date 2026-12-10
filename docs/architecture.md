@@ -2153,7 +2153,7 @@ grade. They are frozen too, eleven in all:
 | `GET /health` | `GET /health` | the route in `App::handle`, `src/web.rs`; `health_and_plain_answers` (`tests/it/web.rs`) and `nothing_obeya_answers_may_be_framed` (`tests/it/robust.rs`) |
 | Industry's sign-in hand-off, `<landing>/auth/frame` and its message | Industry's sign-in hand-off | `POST /api/session` in `src/web/api.rs`, which trades the message's `code` at industry's `/annex/obeya/take`; `sign_in_keeps_a_host_only_cookie` and `a_bad_code_or_verifier_is_sign_in_again` (`tests/it/web.rs`). The page that opened the pop-up went with the 2.0 alpha page rip-out |
 | The page addresses `/f/<f>/`, `/f/<f>/c/<cid>`, `/f/<f>/t/<n>` | The page addresses | frozen through 1.x and not a frozen term of 2.0, which removed them (`docs/stability.md`, "Removed in 2.0"): since the 2.0 alpha page rip-out, Obeya answers Not found at each (`App::handle`, `src/web.rs`; `health_and_plain_answers`, `tests/it/web.rs`); `/f/<f>/` is no longer a link Obeya sends: the bridge fragment's menu has been empty since 2.0.0-rc.2, and the address lives on in `page_base` (`crates/core/src/decide/refs.rs`), industry's contract, for the menu item that returns when industry's shell frames Obeya's embedded UI plugin (tehas-app/tehas-annex-obeya#592) |
-| The release assets: `tehas-obeya-TAG-linux-ARCH.tar.gz` holding `tehas-obeya`, with its `.sha256` and its `.minisig` signature, and once per release the signed requires file `tehas-obeya-TAG-requires.json` with its `.minisig` | The release assets | `scripts/pack-release.sh`, `scripts/sign-release.sh`; the names, the hash and the trusted comment held by `scripts/pack-release_test.sh`, run by the gate and by the release workflow |
+| The release assets: `tehas-obeya-TAG-linux-ARCH.tar.gz` holding `tehas-obeya` and, from 2.0.0-rc.3, the room plugin under `plugin/room/`, with its `.sha256` and its `.minisig` signature, and once per release the signed requires file `tehas-obeya-TAG-requires.json` with its `.minisig` | The release assets | `scripts/pack-release.sh`, `scripts/sign-release.sh`; the names, the hash and the trusted comment held by `scripts/pack-release_test.sh`, run by the gate and by the release workflow |
 
 A chat line (D31) and an answer by a plugin (D34) are written below too:
 rules for what a later Obeya or a plugin may add, decided since the
@@ -2531,14 +2531,18 @@ requires file: `tehas-obeya-TAG-requires.json`, the x86_64 program's own
 `tehas-obeya <tag> tehas-obeya-TAG-requires.json`; `industry annex apply
 obeya` checks it and refuses a release it does not fit, or one without
 it (tehas-industry #2503). Each architecture of a release carries three files:
-`tehas-obeya-TAG-linux-ARCH.tar.gz`, holding `tehas-obeya` alone at the
-top, `tehas-obeya-TAG-linux-ARCH.tar.gz.sha256`, its hash for
+`tehas-obeya-TAG-linux-ARCH.tar.gz`, holding `tehas-obeya` at the top
+and, from 2.0.0-rc.3, the room plugin under `plugin/room/`: its manifest
+with the annex claim, `repo_id` and `commit`, its built `dist/` and its
+index `tehas-package.sha256` (`docs/releasing.md`, "The room plugin in
+the tarball"), `tehas-obeya-TAG-linux-ARCH.tar.gz.sha256`, its hash for
 `sha256sum -c`, and `tehas-obeya-TAG-linux-ARCH.tar.gz.minisig`, its
 minisign signature, whose trusted comment is `tehas-obeya <tag> <file>`.
 `industry annex apply obeya` downloads the three files of the tag its
 settings pin, checks the signature and the comment with Obeya's public
 key, and unpacks `tehas-obeya` by that name (`docs/releasing.md`,
-"What a release is"). `scripts/pack-release.sh` writes the tarball and
+"What a release is"); from industry 2.1 it reads `plugin/` out of the
+same checked tarball and keeps the set it vouches for. `scripts/pack-release.sh` writes the tarball and
 the hash, and `scripts/sign-release.sh` makes the signature. The names,
 the hash and the comment are held by `scripts/pack-release_test.sh`,
 which the gate and the release workflow run before signing. A name is
