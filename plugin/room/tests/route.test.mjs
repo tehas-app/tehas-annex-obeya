@@ -30,6 +30,12 @@ test("a query survives whole: words, a list, and one key only once", () => {
   assert.equal(r.q, "a b", "the plus stands for a space, as the prototype's reader has it");
 });
 
+test("the idea stage is a stage the address keeps, as the annex sends it", () => {
+  const r = route.routeFromLocation(loc("/app/", "?list=stage&stage=idea"), "/app");
+  assert.deepEqual(r.list, { kind: "stage", stage: "idea" });
+  assert.equal(route.hrefRoute(r), "/?list=stage&stage=idea", "and the address writes back the same");
+});
+
 test("a room's address reads as a room, as the prototype's does", () => {
   const r = route.routeFromLocation(loc("/app/r/r7"), "/app");
   assert.deepEqual(r.chat, { rid: "r7" });
