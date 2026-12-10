@@ -260,6 +260,103 @@ export function drawNoBoard(ctx: ViewCtx, r: { kind: "none" | "unread"; said: st
   return true;
 }
 
+// ---- The board's own no-board, said in its body ----
+
+/** What the board (U1) hands this file by name: its drawings, its read, and its close. */
+type BoardSeams = {
+  onBoardDrawn: (fn: (cols: HTMLElement[]) => void) => () => void;
+  boardRead: () => { kind: string; said?: string };
+  closeBoard?: (ctx: ViewCtx) => void;
+};
+
+/** What this file said in the board's own drawing: the sentence, and Done for none planned. */
+const said = new WeakMap<Element, Node[]>();
+
+/** Takes away what this file said in the board's drawing, and only that. @param {Element} sheet */
+function clearSaid(sheet: Element): void {
+  for (const n of said.get(sheet) ?? []) n.parentNode?.removeChild(n);
+  said.delete(sheet);
+}
+
+/**
+ * Says why there is no board in the board's own drawing: when the board
+ * (U1) has drawn its head and an empty body for a factory that plans none
+ * or for releases that cannot be read, this file puts industry's sentence
+ * or the page's into that body, and a Done under it for a factory that
+ * plans none (OB-57, OB-117, OB-120). Releases that cannot be read get no
+ * foot. Says whether it said so; a body that is not empty, or a read that
+ * has a board, is left as it is.
+ * @param {ViewCtx} ctx @param {BoardSeams} seams
+ */
+export function sayNoBoard(ctx: ViewCtx, seams: BoardSeams): boolean {
+  const sheet = sheetOf(ctx), r = seams.boardRead();
+  if (!sheet || pageGone(ctx) || (r.kind !== "none" && r.kind !== "unread") || typeof r.said !== "string") return false;
+  const body = [...sheet.children].find((c) => c.classList.contains("obeya-board-body") && !own.get(sheet)?.nodes.includes(c));
+  if (!body || body.childNodes.length) return false;
+  clearSaid(sheet);
+  let nodes: Node[];
+  if (r.kind === "unread") {
+    const p = html`<p class="obeya-no-comments">${r.said}</p>` as Node;
+    body.append(p);
+    nodes = [p];
+  } else {
+    const p = html`<p class="obeya-board-none">${r.said}</p>` as Node;
+    body.append(p);
+    const done = html`<button class="obeya-btn" type="button">Done</button>` as HTMLButtonElement;
+    done.addEventListener("click", () => (seams.closeBoard ? seams.closeBoard(ctx) : closeNoBoard(ctx)));
+    const foot = html`<div class="obeya-sheet-foot"><span></span></div>` as HTMLElement;
+    foot.append(done);
+    sheet.append(foot);
+    nodes = [p, foot];
+  }
+  said.set(sheet, nodes);
+  return true;
+}
+
+/**
+ * Finds the board's seams by their names, never by a static import, and
+ * says in the board's drawing why there is none each time it draws one.
+ * A board part that lacks them is said on the console, never passed over
+ * in silence. What this starts stops once the page is gone.
+ * @param {ViewCtx} ctx
+ */
+async function followBoard(ctx: ViewCtx): Promise<void> {
+  let m: Record<string, unknown> | null = null;
+  try {
+    m = (await import("./board.js")) as unknown as Record<string, unknown>;
+  } catch (e) {
+    console.error("the board's seams would not load", e);
+    return;
+  }
+  if (pageGone(ctx)) return;
+  const missing = ["onBoardDrawn", "boardRead"].filter((k) => typeof m?.[k] !== "function");
+  if (missing.length) {
+    console.error("the board's seams are not there: " + missing.join(", "));
+    return;
+  }
+  const seams = { onBoardDrawn: m.onBoardDrawn, boardRead: m.boardRead, closeBoard: typeof m.closeBoard === "function" ? m.closeBoard : undefined } as BoardSeams;
+  const stop = seams.onBoardDrawn((cols) => {
+    if (pageGone(ctx)) {
+      stop();
+      return;
+    }
+    // A board drawn whole has replaced all of the sheet: nothing said is left.
+    const sheet = sheetOf(ctx);
+    if (cols.length) {
+      if (sheet && !(said.get(sheet) ?? []).some((n) => n.isConnected)) said.delete(sheet);
+      return;
+    }
+    // The board calls this while still in its synchronous drawing, its
+    // read already current: step back one turn, so what this file writes
+    // lands after the board's own.
+    ctx.document.defaultView?.setTimeout(() => {
+      if (!pageGone(ctx)) sayNoBoard(ctx, seams);
+    }, 0);
+  });
+  // The board may have drawn before its seams were found.
+  sayNoBoard(ctx, seams);
+}
+
 // ---- The board the tour shows, in #obeya-sheet ----
 
 /** The page this file is mounted on, for the tour's hook, which is given none. */
@@ -498,6 +595,8 @@ export function mountMilestones(ctx: ViewCtx): void {
       sync();
     });
     sheet?.addEventListener("close", () => {
+      // What this file said in the board's drawing goes with the board.
+      clearSaid(sheet);
       // The board the tour showed, shut: it goes, and the address was never its.
       if (quiet) {
         quiet = false;
@@ -537,6 +636,7 @@ export function mountMilestones(ctx: ViewCtx): void {
         sync();
       });
     }
+    void followBoard(ctx);
     if (releasesNow().kind === "unknown") void firstRead(ctx);
     else sync();
   });
