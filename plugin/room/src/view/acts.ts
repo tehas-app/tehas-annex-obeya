@@ -490,10 +490,74 @@ function tell(n: number): void {
   }
 }
 
-/** After a write: every row reads again, the needs too, and the other parts hear it. */
+// ---- The other parts' seams, found by name ----
+
+/** The seams of other parts this row calls, each found by its name in its part's file (no import of the part). */
+export type SeamName = "pinActions" | "ticketChanged" | "reloadChat";
+/** Finds a seam by name: the function, or null when it is not there. */
+export type FindSeam = (name: SeamName) => Promise<((...args: never[]) => unknown) | null>;
+
+/** What the page says, once for each, of a seam that is not there. */
+export const seamAbsent = (name: SeamName): string => "the actions row's seam " + name + " is not there";
+
+/**
+ * A finder over the parts' files: each seam looked up once, by name, in
+ * what its loader gives. One that is not there, or whose part would not
+ * load, is said once by name, never silently left out.
+ * @param {Record<SeamName, () => Promise<unknown>>} loads
+ */
+export function seamFinder(loads: Record<SeamName, () => Promise<unknown>>): FindSeam {
+  const found = new Map<SeamName, Promise<((...args: never[]) => unknown) | null>>();
+  return (name) => {
+    let f = found.get(name);
+    if (!f) {
+      f = (async () => {
+        try {
+          const fn = ((await loads[name]()) as Record<string, unknown> | null)?.[name];
+          if (typeof fn === "function") return fn as (...args: never[]) => unknown;
+        } catch (e) {
+          console.error(seamAbsent(name), e);
+          return null;
+        }
+        console.error(seamAbsent(name));
+        return null;
+      })();
+      found.set(name, f);
+    }
+    return f;
+  };
+}
+
+/** The page's own: the ticket view's pin (U4), the ticket on screen (U4), the chat (U6). */
+const pageSeams = seamFinder({
+  pinActions: () => import("./ticket.js"),
+  ticketChanged: () => import("./topic.js"),
+  reloadChat: () => import("./chat.js"),
+});
+
+/**
+ * After a write, the ticket on screen and the chat are read again through
+ * their parts' seams, so the head, the logbook, the ticket view and the
+ * chat's note say what the write made. One that fails stops none of the
+ * others.
+ */
+async function readAgain(ctx: ViewCtx): Promise<void> {
+  const find = room(ctx).find;
+  const call = async (name: SeamName, ...args: unknown[]): Promise<void> => {
+    try {
+      const fn = (await find(name)) as ((...a: unknown[]) => unknown) | null;
+      if (fn) await fn(...args);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+  await Promise.all([call("ticketChanged", ctx.document), call("reloadChat")]);
+}
+
+/** After a write: every row reads again, the needs too, the ticket and the chat on screen, and the other parts hear it. */
 async function wrote(ctx: ViewCtx, n: number): Promise<void> {
   tell(n);
-  await Promise.all([refreshActs(ctx), needsAgain(ctx)]);
+  await Promise.all([refreshActs(ctx), needsAgain(ctx), readAgain(ctx)]);
 }
 
 /** Shows `b` busy and off at once, until `go` ends. */
@@ -559,6 +623,7 @@ async function move(ctx: ViewCtx, n: number, epic: boolean, to: string, place: n
   if (typeof said === "string") ctx.toast(said);
   if (inSheet) closeTicketView(ctx, at);
   tell(n);
+  await readAgain(ctx);
 }
 
 /** Hold asks why first: the reason goes on the ticket. */
@@ -677,12 +742,14 @@ interface Room {
   about: number | null;
   /** Whether the page is watched for a ticket view's row put in it. */
   watching?: boolean;
+  /** How the other parts' seams are found. */
+  find: FindSeam;
 }
 const rooms = new WeakMap<ViewCtx, Room>();
 function room(ctx: ViewCtx): Room {
   let r = rooms.get(ctx);
   if (!r) {
-    rooms.set(ctx, (r = { rows: new Set(), worlds: new Map(), tickets: [], slots: [], about: null, seq: 0, at: { tickets: 0, slots: 0, views: new Map() } }));
+    rooms.set(ctx, (r = { rows: new Set(), worlds: new Map(), tickets: [], slots: [], about: null, seq: 0, at: { tickets: 0, slots: 0, views: new Map() }, find: pageSeams }));
     // The debug output part, there now: rows drawn before it ask again.
     ctx.document.addEventListener(DEBUG_READY, () => drawAll(ctx));
   }
@@ -1006,18 +1073,29 @@ export function actsRow(ctx: ViewCtx, n: number): HTMLElement {
   row.setAttribute("role", "group");
   row.setAttribute("aria-label", "Actions");
   row.hidden = true;
+  fillRow(ctx, n, row);
+  return row;
+}
+
+/**
+ * Fills `row`, the ticket view's actions row for ticket `n` that the view
+ * made (its pin's seam, U4), as actsRow fills its own. Its first read draws
+ * it even before it is in the page: the view puts a row in its pin only
+ * once it holds a press.
+ */
+export function fillRow(ctx: ViewCtx, n: number, row: HTMLElement): void {
   const h: Held = { row, n: () => n, inSheet: true, ctx };
   heldOf.set(row, h);
   // Drawn and fitted once it is in the page, whenever that is; a row let go
-  // before it got there is taken back then, and read again.
+  // after it got there is taken back if it comes again, and read again.
   watchPage(ctx);
   room(ctx).rows.add(h);
   if (room(ctx).worlds.has(n)) draw(h);
   void loadAll(ctx).then(() => {
+    const first = !h.read && !h.seen;
     h.read = true;
-    if (!gone(h)) draw(h);
+    if (first || !gone(h)) draw(h);
   });
-  return row;
 }
 
 // ---- The row under the box ----
@@ -1035,11 +1113,16 @@ async function aboutOf(ctx: ViewCtx, r: Route): Promise<number | null> {
 }
 
 /** The presses under the box, for what the chat on screen is about. */
-export function mountActs(ctx: ViewCtx): void {
+export function mountActs(ctx: ViewCtx, find: FindSeam = pageSeams): void {
   const d = ctx.document;
   const w = d.defaultView;
   const row = d.getElementById("obeya-presses");
   if (!row || !w) return;
+  room(ctx).find = find;
+  // The ticket view's pin gets its row of presses through the view's seam.
+  void find("pinActions").then((pin) => {
+    if (pin) (pin as (fill: (n: number, row: HTMLElement) => void) => void)((n, r) => fillRow(ctx, n, r));
+  });
   createRoot(() => {
     const read = (): Route => routeFromLocation(w.location, baseOf(d));
     const [route, setRoute] = createSignal(read());
