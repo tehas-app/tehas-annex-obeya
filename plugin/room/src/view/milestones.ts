@@ -346,9 +346,9 @@ async function followBoard(ctx: ViewCtx): Promise<void> {
       if (sheet && !(said.get(sheet) ?? []).some((n) => n.isConnected)) said.delete(sheet);
       return;
     }
-    // The board calls this while still in its synchronous drawing, its
-    // read already current: step back one turn, so what this file writes
-    // lands after the board's own.
+    // The board calls this while still in its synchronous drawing, and its
+    // read is a signal, whose write its readers see only on the next flush:
+    // it is read a turn later, once that has passed.
     ctx.document.defaultView?.setTimeout(() => {
       if (!pageGone(ctx)) sayNoBoard(ctx, seams);
     }, 0);

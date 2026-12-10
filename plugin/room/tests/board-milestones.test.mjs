@@ -49,20 +49,6 @@ const PAGE = `<!doctype html><html><head><base href="/app/"></head><body><header
 
 const NONE = { ok: false, status: 404, body: { error: "This factory plans no releases.", planned: false } };
 const UNREAD = { ok: false, status: 502, body: { error: "Obeya cannot reach the factory's records just now. Try again soon." } };
-const unit = (pin, title, tickets) => ({ pin, title, fixed: true, frozen: false, urgent: false, pinned: false, tickets });
-const tk = (issue, title, stage) => ({ issue, title, stage, urgent: false, chosen: false });
-const READ = {
-  ok: true,
-  status: 200,
-  body: {
-    basis: "b1",
-    slots: [
-      { slot: "current", title: "0.8 Hiljainen Hirvi", units: [unit({ issue: 440 }, "Footer", [tk(440, "Footer", "underway")])] },
-      { slot: "next", title: "0.9 Ripeä Ilves", units: [unit({ issue: 455 }, "Undo", [tk(455, "Undo", "open")])] },
-      { slot: "backlog", title: "0.10 Kirkas Kettu", units: [unit({ issue: 457 }, "Faster first load of the console", [tk(457, "Faster first load of the console", "underway")])] },
-    ],
-  },
-};
 // /tickets as the annex gives them, for the board's own read.
 const TICKETS = {
   ok: true,
