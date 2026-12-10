@@ -415,10 +415,15 @@ function closeSheet(b: Board): void {
   write(b, { view: null, plan: false }, "replace");
 }
 
-/** A card's title: the board stays in history, and the ticket's chat is the next step. */
+/**
+ * A card's title: the board stays in history, and the ticket's chat is the
+ * next step. The step is written first and the board then leaves the
+ * sheet, so whatever hears the sheet shut reads the ticket's address,
+ * never the board's, and no part takes the board's step out of history.
+ */
 function leaveTo(b: Board, n: number): void {
-  quiet(b);
   write(b, { chat: { n }, view: null, plan: false, list: null, q: "", m: null }, "push");
+  if (b.showing) quiet(b);
 }
 
 // ---- The board's model: the columns as the answers say them ----

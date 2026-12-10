@@ -105,6 +105,12 @@ export interface RoomState {
   needs: NeedRow[];
   repo: string;
   error: string;
+  // What /state says of the person beyond who they are: whether the debug
+  // output is on, whether the tour was offered (null until read), and
+  // whether they may file.
+  experimental: boolean;
+  toured: boolean | null;
+  canFile: boolean;
 }
 
 // The room's kit page store (store.ts): the reactive state its islands

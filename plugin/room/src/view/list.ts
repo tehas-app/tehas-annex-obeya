@@ -212,11 +212,17 @@ function needsSpec(ctx: ViewCtx, now: number): Spec {
   };
 }
 
+/** The order a list with these columns shows for its route: a sort it has no column for gives the one it opens with. */
+export function shownOrder(cols: Col[], l: ListRoute): { sort: string; dir: "asc" | "desc" } {
+  const [by, to] = order(l);
+  const sort = l.sort && cols.some((c) => c.key === l.sort) ? l.sort : by;
+  const dir = (l.dir as "asc" | "desc" | undefined) || (l.sort ? cols.find((c) => c.key === sort)?.dir || "asc" : to);
+  return { sort, dir };
+}
+
 /** The list's rows in the route's order, filtered by its words. */
 export function sorted(sp: Spec, l: ListRoute): { rows: Row[]; sort: string; dir: "asc" | "desc" } {
-  const [by, to] = order(l);
-  const sort = l.sort && sp.cols.some((c) => c.key === l.sort) ? l.sort : by;
-  const dir = (l.dir as "asc" | "desc" | undefined) || (l.sort ? sp.cols.find((c) => c.key === sort)?.dir || "asc" : to);
+  const { sort, dir } = shownOrder(sp.cols, l);
   const f = (l.filter || "").trim().toLowerCase(), k = dir === "desc" ? -1 : 1;
   const rows = sp.rows.filter((r) => !f || r.text.toLowerCase().includes(f)).sort((a, b) => {
     const x = a.sort[sort], y = b.sort[sort];
@@ -307,6 +313,12 @@ export function mountList(ctx: ViewCtx): void {
         dlg.setAttribute("open", "");
       }
     }
+    // The address names the order the list shows, as the prototype's does:
+    // a list opened with no order, half of one or a sort it has no column
+    // for takes the order it shows, in place.
+    const cols = (l.kind === "needs" ? needsSpec(ctx, Date.now()) : spec(l, r.q, null, Date.now())).cols;
+    const { sort, dir } = shownOrder(cols, l);
+    if (l.sort !== sort || l.dir !== dir) go(d, { ...r, list: { ...l, sort, dir } }, "replace");
   };
   /** Writes the list's own change to the address, which the dialog follows. */
   const change = (l: Partial<ListRoute>): void => {
