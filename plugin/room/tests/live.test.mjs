@@ -23,7 +23,7 @@ function wire() {
   const { port1: host, port2: view } = new MessageChannel();
   const asked = [];
   host.onmessage = (e) => asked.push(e.data);
-  return { host, view, asked, src: source.createSource(view), done: () => { host.close(); view.close(); } };
+  return { host, view, asked, src: source.createSource(view, "acme"), done: () => { host.close(); view.close(); } };
 }
 
 test("the view subscribes on its port and hears its stream by id, with the end's why", async () => {
@@ -34,7 +34,7 @@ test("the view subscribes on its port and hears its stream by id, with the end's
     src.subscribe("live", (e) => events.push(e), (why) => ends.push(why));
     await until(() => asked.length === 1);
     const id = asked[0].id;
-    assert.deepEqual(asked[0], { type: "subscribe", v: 1, id, path: "live" });
+    assert.deepEqual(asked[0], { type: "subscribe", v: 1, id, path: "f/acme/live" });
     assert.match(id, /^[A-Za-z0-9_-]{1,32}$/);
     host.postMessage({ type: "event", v: 1, id: "other", name: "hello", data: "{}" });
     host.postMessage({ type: "event", v: 1, id, name: "hello", data: '{"kind":"hello"}', extra: true });
@@ -149,7 +149,7 @@ test("an error is the subscribe's once every other message it could answer was t
     host.postMessage({ type: "error", v: 1, code: "unknown", text: "no" });
     await new Promise((r) => setTimeout(r, 30));
     assert.deepEqual(ends, [], "the ask was still unanswered: the error may be its");
-    host.postMessage({ type: "reply", v: 1, at: asked[0].at, status: 200, text: "{}" });
+    host.postMessage({ type: "response", v: 1, id: asked[0].id, status: 200, body: {} });
     assert.ok(await until(() => ends.length === 1), "the ask's reply shows the host took it");
     assert.deepEqual(ends, ["refused"]);
   } finally {
@@ -228,7 +228,7 @@ test("a path that could leave the factory scope is never sent, and its stream en
     src.subscribe("live", () => {});
     assert.ok(await until(() => asked.length === 1));
     await new Promise((r) => setTimeout(r, 20));
-    assert.deepEqual(asked.map((m) => m.path), ["live"], "only the path inside the scope reached the host");
+    assert.deepEqual(asked.map((m) => m.path), ["f/acme/live"], "only the path inside the scope reached the host, under it");
   } finally {
     done();
   }

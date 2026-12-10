@@ -1,25 +1,32 @@
 // The built view as the oracle runs it, under fake F2 FakeRelayHost:
 // dist/view/view.js, imported as served, in the page the fixture serves
 // (dist/view/index.html). Page.start plays the host element around the
-// view as the vendored host/fun/kit/plugin-view.js does in a frame: on
-// the load it hands the view one port in a `{type: "port", v: 1}` message,
-// and the view answers `ready` on that port. What the view says the fake
-// keeps, so a scenario can ask what the view sent; the skeleton view sends
-// `ready` and nothing else.
+// view as tehas-factory's host/fun/kit/plugin-view.js does in a frame: on
+// the load it hands the view one port in a `{type: "port", v: 1}` message;
+// the view answers `ready` on that port, and the fake answers each ready
+// with its context, then its output, as the element does. The context
+// names the sample factory, a theme and a locale, as industry's shell
+// sets them. What the view says the fake keeps, so a scenario can ask
+// what the view sent (window.obeyaHost, as the prototype keeps its own).
 //
 // The host side the view does not need yet stays a named hook: a message
 // that arrives before its hook is built fails the run by name, so
 // built-only behaviour cannot slip in without the oracle seeing it. The
-// host's `output`, `answer` and `error` are P4 and P5. The relayed `request`
-// is answered here through the shared relay module (built/relay.mjs), on
-// the driver's `fetch`, so the kit's quiet waits count every relayed call;
-// a `subscribe` opens the annex's stream through the same module (P6), its
-// events come back as `event` and its close as one `end`, and the fake
-// ends every stream still open as "closed" when the load stops.
+// host's `answer` is P4. The relayed `request` is answered here through
+// the shared relay module (built/relay.mjs), on the driver's `fetch`, so
+// the kit's quiet waits count every relayed call; a `subscribe` opens the
+// annex's stream through the same module, its events come back as `event`
+// and its close as one `end`, and the fake ends every stream still open
+// as "closed" when the load stops. skew() plays an annex that no longer
+// serves the version the view was framed as: from then on every call ends
+// "reload", and so does every stream open.
 // The plugin's own relay tests (tests/f2.test.mjs) ride the same relay
 // module, so the oracle's fake host and those tests cannot diverge.
 
-import { API_PREFIX, OPEN_STREAMS, relayCall, relaySubscribe, replyMessage } from "./relay.mjs";
+import { API_ROOT, OPEN_STREAMS, endMessage, relayCall, relaySubscribe, responseMessage } from "./relay.mjs";
+
+/** What the fake host tells the view on each ready: where it shows. */
+export const CONTEXT = { type: "context", v: 1, part: "acme-web", view: "room", theme: "light", locale: "en-GB", protocol: 1, framed: null };
 
 // The view's entry listens on the window that is there while the oracle
 // imports this module, before the next page sets its own globals.
@@ -34,8 +41,11 @@ export const Page = {
   /** @param {{ window: any, document: any, fetch: typeof fetch }} o */
   start({ window, fetch }) {
     const { port1: host, port2: view } = new MessageChannel();
-    /** What the view has said: the fake's record, kept per page. */
-    const said = { ready: null, other: [] };
+    /** What the view has said: the fake's record, kept per page; `all` holds every message. */
+    const said = { ready: null, other: [], all: [] };
+    let skewed = false;
+    /** Streams ended reload: what their relay says after is dropped. */
+    const muted = new Set();
     /** The streams this load opened and has not seen end: their closes, by id. */
     const streams = new Map();
     /** The host's error, which names no message (api/plugin-view-error.schema.json). */
@@ -56,15 +66,22 @@ export const Page = {
     host.onmessage = (m) => {
       const d = m.data;
       const type = d && typeof d === "object" ? String(d.type) : String(d);
+      if (d && typeof d === "object") said.all.push(structuredClone(d));
       if (type === "ready") {
         said.ready = d;
+        host.postMessage(CONTEXT);
+        host.postMessage({ type: "output", v: 1, run: null, files: [], next: "n1" });
         return;
       }
       if (type === "request") {
-        // The U1 half of the wire: the call goes out on the driver's
-        // fetch, and the answer comes back as a `reply` paired by `at`.
-        void relayCall(fetch, API_PREFIX, d || {}).then((made) => {
-          host.postMessage(replyMessage(d, made));
+        // The call goes out on the driver's fetch, and the answer comes
+        // back as a `response` paired by id, or as the call's end.
+        if (skewed) {
+          host.postMessage(endMessage(typeof d.id === "string" ? d.id : "", "reload"));
+          return;
+        }
+        void relayCall(fetch, API_ROOT, d || {}).then((made) => {
+          host.postMessage(responseMessage(d, made));
         });
         return;
       }
@@ -84,12 +101,17 @@ export const Page = {
           refuse("malformed", "A stream with this id is already open.");
           return;
         }
+        if (skewed) {
+          host.postMessage(endMessage(id, "reload"));
+          return;
+        }
         if (streams.size >= OPEN_STREAMS) {
           host.postMessage({ type: "end", v: 1, id, why: "refused" });
           return;
         }
         let open = true;
-        const close = relaySubscribe(fetch, API_PREFIX, ask, (m) => {
+        const close = relaySubscribe(fetch, API_ROOT, ask, (m) => {
+          if (muted.has(id)) return;
           if (m.type === "end") {
             open = false;
             streams.delete(id);
@@ -109,6 +131,21 @@ export const Page = {
       source: { value: window.parent },
       ports: { value: [view] },
     });
+    window.obeyaHost = {
+      context: CONTEXT,
+      said: said.all,
+      skew() {
+        skewed = true;
+        // Each open stream ends reload: its relay is stopped first, so
+        // its own "closed" goes nowhere.
+        for (const [id, close] of [...streams]) {
+          streams.delete(id);
+          muted.add(id);
+          close();
+          host.postMessage(endMessage(id, "reload"));
+        }
+      },
+    };
     window.dispatchEvent(e);
     return {
       said,

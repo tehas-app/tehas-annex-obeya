@@ -1,7 +1,9 @@
 //! Obeya's sessions, in memory only. A session is a random id in the
 //! person's `obeya_session` cookie, standing for their login and the frame
 //! session industry gave for them. A restart signs everyone out and keeps
-//! every chat. A session idle for 12 hours ends, as industry's do.
+//! every chat. A session idle for 12 hours ends, as industry's do. A call
+//! relayed through industry's door carries a frame session instead of the
+//! cookie, and is kept the same way, under an id no cookie can name.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -14,6 +16,14 @@ pub const IDLE_MS: i64 = 12 * 3_600_000;
 pub const WHO_MS: i64 = 60_000;
 /// The most sessions kept; the oldest go first past it.
 const SESSIONS_MAX: usize = 10_000;
+/// What the id of a session industry's door stands for starts with. A
+/// cookie's id is base64url, which holds no space, and [`Sessions::get`]
+/// refuses this start, so no cookie names such a session.
+const DOOR: &str = "door ";
+
+fn door_id(industry: &str) -> String {
+    format!("{DOOR}{industry}")
+}
 
 /// What industry said a person may do on a factory.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +71,11 @@ impl Sessions {
         now: i64,
     ) -> Result<String, String> {
         let id = crate::random::id(from)?;
+        self.keep(id.clone(), login, industry, now);
+        Ok(id)
+    }
+
+    fn keep(&self, id: String, login: &str, industry: &str, now: i64) {
         let mut map = self.lock();
         map.retain(|_, s| now - s.last < IDLE_MS);
         if map.len() >= SESSIONS_MAX
@@ -72,7 +87,7 @@ impl Sessions {
             map.remove(&oldest);
         }
         map.insert(
-            id.clone(),
+            id,
             Session {
                 login: login.to_lowercase(),
                 industry: industry.to_owned(),
@@ -80,11 +95,37 @@ impl Sessions {
                 standing: HashMap::new(),
             },
         );
-        Ok(id)
     }
 
-    /// The live session of `id`, its idle clock moved on.
+    /// The live session of `id`, its idle clock moved on. An id is a
+    /// cookie's: a session industry's door stands for is never one, so a
+    /// cookie cannot name it.
     pub fn get(&self, id: &str, now: i64) -> Option<Session> {
+        if id.starts_with(DOOR) {
+            return None;
+        }
+        self.touch(id, now)
+    }
+
+    /// The session industry's door stands for with its frame session
+    /// `industry`, while it lives, its idle clock moved on: its id, and
+    /// the session.
+    pub fn at_door(&self, industry: &str, now: i64) -> Option<(String, Session)> {
+        let id = door_id(industry);
+        self.touch(&id, now).map(|s| (id, s))
+    }
+
+    /// Keeps `login` as the person industry's door stands for with its
+    /// frame session `industry`, once industry has said who that is; the
+    /// session's id. It ends as a cookie's session does: idle, or when
+    /// industry says the frame session is over.
+    pub fn start_at_door(&self, login: &str, industry: &str, now: i64) -> String {
+        let id = door_id(industry);
+        self.keep(id.clone(), login, industry, now);
+        id
+    }
+
+    fn touch(&self, id: &str, now: i64) -> Option<Session> {
         let mut map = self.lock();
         let alive = map.get(id).is_some_and(|s| now - s.last < IDLE_MS);
         if !alive {

@@ -213,6 +213,10 @@ button[aria-busy="true"]::after { content: ""; display: inline-block; width: 0.8
 .obeya-skel-wrap.obeya-list-skel { padding: 18px 28px; }
 @keyframes skel-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
 .obeya-toast { display: flex; align-items: center; gap: 12px; }
+/* The note that a newer version is ready stays until the page is loaded
+   again: it sits over the top bar, where nothing else is said. */
+.obeya-reload { position: fixed; z-index: 10; top: 10px; left: 50%; translate: -50% 0; padding: 8px 18px; border-radius: 99px; background: var(--text); color: var(--surface); font-size: 13px; box-shadow: var(--shadow-card-up); }
+.obeya-reload[hidden] { display: none; }
 .obeya-toast-act { border: 0; border-radius: 99px; padding: 3px 12px; background: var(--good); color: var(--text-on-good); font-size: 12px; font-weight: 600; cursor: pointer; }
 .obeya-toast[hidden] { display: none !important; }
 .obeya-mention { color: var(--text-cool); font-weight: 600; }

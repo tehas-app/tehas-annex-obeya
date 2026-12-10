@@ -134,6 +134,10 @@ export function afterEnd(why: EndWhy, said: boolean, wait: number, rush = 0): { 
   if (why === "lost") return { again: true, wait: said ? Math.min(RETRY.soon * 2 ** rush, RETRY.most) : wait, note: null };
   // Closed by the host (a new load): an end, and nothing is asked again.
   if (why === "closed") return { again: false, wait, note: null };
+  // The annex does not serve the version this page was loaded as: asking
+  // again would be refused the same, and the room's own note says a newer
+  // version is ready (app.ts), so nothing here speaks over it.
+  if (why === "reload") return { again: false, wait, note: null };
   // A word this release does not name is read as a refusal, as the host's
   // error codes are (api/plugin-view-error.schema.json): not asked again,
   // and the page says it is not live.
