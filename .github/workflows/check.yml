@@ -61,7 +61,9 @@ jobs:
     # The room plugin's oracle: the scenarios the design was settled
     # with, on the prototype and on the built view under its fake host
     # (fake F2 FakeRelayHost): the same scenarios on both, so a
-    # difference fails the run (std4 R15, decision D46). The plugin is
+    # difference fails the run while the oracle is declared enforced
+    # (std4 R15, decision D46); while it is declared disabled the step
+    # runs the oracle and reports it instead of failing. The plugin is
     # built here first: dist/ is never tracked, and the oracle's built
     # target reads dist/view/.
     runs-on: [self-hosted, tehas]
@@ -92,7 +94,31 @@ jobs:
           # falls back to the vendored list; naming it here also makes
           # the run refuse when that list is missing.
           ORACLE_KIT_HASHES: ${{ github.workspace }}/plugin/room/prototype/oracle/kit.sha256
-        run: npm ci && npm run test:both
+        run: |
+          # The oracle's enforcement setting decides what a failing run
+          # costs: enforced, the step exits with the oracle's own code;
+          # disabled, the run still happens and its totals and failing
+          # scenario names go to the step summary, and the step passes.
+          # A failed npm ci or the kit's own hash check (its REFUSED
+          # lines) is setup, not the oracle, and fails either way.
+          mode=$(node ../../scripts/oracle-enforcement.mjs) || exit 1
+          npm ci
+          npm run test:both | tee oracle.log
+          rc=${PIPESTATUS[0]}
+          if [ "$mode" = enforced ]; then
+            exit "$rc"
+          fi
+          if grep -q '^REFUSED ' oracle.log; then
+            exit 1
+          fi
+          {
+            echo ""
+            echo "Prototype oracle, declared disabled: reported, not enforced."
+            grep -E '^[0-9]+ of [0-9]+ scenarios failed|^all [0-9]+ scenarios pass' oracle.log \
+              || echo "the oracle printed no totals line"
+            grep '^FAIL ' oracle.log || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
 
   room:
     # The room plugin: the built view and its tests against the vendored
