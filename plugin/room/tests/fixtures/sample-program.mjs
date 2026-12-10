@@ -32,10 +32,10 @@ function freePort() {
 }
 
 const port = await freePort();
-console.error(`the fixture serves http://127.0.0.1:${port}`);
 
 if (process.env.OBEYA_STUB_DOWN === "1") {
   // The ready line named a port it never opens: calls to it fail to connect.
+  console.error(`the fixture serves http://127.0.0.1:${port}`);
   await new Promise(() => {});
 }
 
@@ -54,4 +54,8 @@ http
       res.end(JSON.stringify({ url: req.url, method: req.method, body: Buffer.concat(body).toString() }));
     });
   })
-  .listen(port, "127.0.0.1");
+  // The ready line waits for the listen: the relay takes it as the word
+  // that the port is open, and forwards its first call on hearing it.
+  .listen(port, "127.0.0.1", () => {
+    console.error(`the fixture serves http://127.0.0.1:${port}`);
+  });
