@@ -20,13 +20,11 @@ assets:
 
 | Asset | What |
 | --- | --- |
-| `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz` | `tehas-obeya` alone, at the top, 0755, owned by root |
+| `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz` | the annex package: `tehas-obeya` at the top, 0755, and the room plugin, the one embedded plugin, under `plugin/room/` (below), everything owned by root |
 | `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.sha256` | its hash, for `sha256sum -c` |
 | `tehas-obeya-vX.Y.Z-linux-ARCH.tar.gz.minisig` | its minisign signature |
 | `tehas-obeya-vX.Y.Z-requires.json` | once per release: the industry API versions this Obeya needs and serves, the x86_64 program's own `tehas-obeya requires --json`, one line and its newline |
 | `tehas-obeya-vX.Y.Z-requires.json.minisig` | its minisign signature |
-| `tehas-obeya-vX.Y.Z-plugin.tgz` | once per release, when the tree has `plugin/room`: the room plugin, its `tehas-plugin.json` claiming `requires.obeya` as `X.Y` and its built `dist/`, owned by root |
-| `tehas-obeya-vX.Y.Z-plugin.tgz.minisig` | its minisign signature |
 
 ARCH is `x86_64` or `aarch64`. Each signature's trusted comment is
 `tehas-obeya <tag> <file>`, where `<file>` is the asset's full name: the
@@ -35,12 +33,41 @@ the form industry's `verify_obeya` already checks.
 `industry annex apply obeya` downloads the three files of each
 architecture of the tag its settings pin, checks the signature and the
 trusted comment with Obeya's public key, and unpacks `tehas-obeya` by
-that name. The requires file is there for industry to read before it
+that name. From industry 2.1 it also reads `plugin/` out of the same
+checked tarball and keeps the set of embedded plugins it vouches for
+(tehas-app/tehas-industry#2527), and the workshop serves and frames their
+views (tehas-app/tehas-industry#2528). The requires file is there for industry to read before it
 installs a release (tehas-app/tehas-industry#2105, step 3); Obeya's
 `NEEDS` and `SERVES`, in `crates/adapters/src/industry/needs.rs`, are its
 content, and its shape is `{"requires":1,"apis":{...},"serves":{...}}`
 with all three keys always present.
-The release carries the program alone: what it answers with is inside it.
+Beside the program, the tarball carries only the room plugin; what the
+program answers with is inside it.
+
+### The room plugin in the tarball
+
+The plugin travels inside each architecture's tarball, never as an asset
+of its own, so it is signed with the program and cannot be taken from
+another build (decisions D44 and D47; the plugin standard std4, sections
+3a and 11). The same bytes are in both tarballs. `plugin/room/` holds what a
+plugin release package holds at its root, and nothing else:
+
+- `tehas-plugin.json`, the source manifest with three fields the release
+  writes: `requires.annex` `{"obeya": "X.Y"}`, the tag's `<major>.<minor>`
+  (`2.0` for `v2.0.0-rc.3`), `repo_id`, the repository's immutable id
+  (GitHub's node id, `R_kgDOVzcirw`), and `commit`, the tag's commit in 40
+  hex. The source manifest names none of the three: a host refuses them in
+  a manifest outside an annex package.
+- `dist/`, the built plugin, less any `node_modules`, `prototype` or
+  `tests` in it. The prototype and its oracle stay in the repository.
+- `tehas-package.sha256`, the index: every other file of the folder, the
+  manifest among them, one `sha256sum` line each, sorted by path as bytes.
+  Its own sha256 is the plugin's package digest, which industry's vouched
+  set names.
+
+Industry refuses the whole tarball when any of this does not hold, before
+it touches a container.
+
 
 The publishing job waits in the release environment until someone it names
 approves the run: the programme manager approves the alpha, beta and release
@@ -52,28 +79,30 @@ The scripts the workflow runs, which also run by hand:
 - `scripts/pack-release.sh TAG DIST ARCH PROGRAM` packs one architecture.
   The x86_64 pack also writes the requires file from `PROGRAM requires
   --json`, and stops with 1 when the program fails, says nothing, or says
-  anything but one line starting `{"requires":1,`. It also packs the room
-  plugin as `tehas-obeya-TAG-plugin.tgz`: `plugin/room/tehas-plugin.json`
-  with `requires.obeya` set to the tag's `<major>.<minor>`, and the built
-  `plugin/room/dist/`, which the workflow builds first, less any
-  `node_modules`, `prototype` or `tests` in it. The asset is packed from
-  one list of dist/'s files, the list the manifest is checked against. A
-  manifest that claims another `requires.obeya` or names a `dist/` file
+  anything but one line starting `{"requires":1,`. Each pack also puts
+  the room plugin in the tarball under `plugin/room/`, as above, from the
+  built `plugin/room/dist/`, which the workflow builds first. It takes
+  `repo_id` from `OBEYA_REPO_ID` and `commit` from `OBEYA_COMMIT` in the
+  environment, which the workflow sets from the repository and the tag,
+  and stops with 1 when either is missing or malformed. The plugin is
+  packed from one list of dist/'s files, the list the manifest is checked
+  against and the index is written from. A source manifest that names
+  `requires.annex`, `repo_id` or `commit`, needs another `requires.obeya`
+  than the tag's `<major>.<minor>`, or names a `dist/` file
   that is not on that list stops it with 1, and so does a link anywhere
   under `dist/`, `dist/` itself among them, or anything there but a
   regular file or a folder (a FIFO, a socket, a device). A dot file or
-  dot folder in what the asset carries (`dist/.env`) is refused, not left
-  out, so the asset holds `tehas-plugin.json` and the regular, non dot
+  dot folder in what is packed (`dist/.env`) is refused, not left out, so
+  `plugin/room/` holds the manifest, the index and the regular, non dot
   files under `dist/` alone. A path the manifest gives, a view's or a
   hook's entry, the driver, a skill or a module's path or source, that is
   not under `dist/`, or that climbs (`..`) or starts with `/`, stops it
-  with 1 too, as the asset carries `dist/` alone. The x86_64 pack first
-  removes a plugin asset of the same tag already in DIST, and its
-  `.minisig`, so a rerun that packs no plugin leaves none behind; a tree without `plugin/room` packs the program alone and
-  says the plugin was left out.
+  with 1 too, as the package carries `dist/` alone. A tree without
+  `plugin/room` packs the program alone, and the x86_64 pack says the
+  plugin was left out.
 - `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
-  each tarball of TAG in DIST, and its requires file, which must be there,
-  and its plugin asset when there is one, and checks each signature.
+  each tarball of TAG in DIST, the plugin inside it included, and its
+  requires file, which must be there, and checks each signature.
 - After signing, the workflow runs the built x86_64 program's
   `requires --json` again, compares it byte for byte with the signed
   requires file, and checks that file's signature with the public key.

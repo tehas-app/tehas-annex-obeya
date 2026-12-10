@@ -1803,6 +1803,16 @@ found, the dialog says the ticket is not open here.
   day: each embedded plugin has its own root `plugin/<name>/` (decision
   444), and the departure above.
 
+- D47. The room plugin travels inside each architecture's program tarball,
+  under `plugin/room/`, with its index `tehas-package.sha256` and its
+  manifest carrying `requires.annex`, `repo_id` and `commit`: the form of
+  D44's "in the package alike" that industry 2.1's `annex apply` reads and
+  vouches for (tehas-app/tehas-industry#2531). The separate
+  `tehas-obeya-<tag>-plugin.tgz` asset of v2.0.0-rc.2, which no industry
+  read, is gone from v2.0.0-rc.3, with no alias. The plugin is signed with
+  the program, so it cannot come from another build. The owner's decision,
+  2026-12-10, with v2.0.0-rc.3 to carry this change alone.
+
 ## Open, for the owner
 
 Found while building; each needs the owner's word. The handover gives a
