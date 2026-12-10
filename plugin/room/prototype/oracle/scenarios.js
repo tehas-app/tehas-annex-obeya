@@ -137,7 +137,7 @@ designed("the room's live news comes through its host's stream", "the room's str
     !!(await p.until(() => callsOf(host).find((m) => m.type === "subscribe" && m.path === "f/acme-web/live"))));
 });
 
-scenario("its host serves a newer version: the room says so plainly and offers a reload", async (p, check) => {
+scenario("its host serves a newer version: the room says so plainly, and the reload is the host's", async (p, check) => {
   const host = await p.until(() => p.w.obeyaHost && p.w.obeyaHost.context && p.w.obeyaHost);
   await p.until(() => p.d.querySelector(".obeya-hello h1"));
   await p.drawn();
@@ -148,10 +148,12 @@ scenario("its host serves a newer version: the room says so plainly and offers a
   await p.press("#obeya-tasks-btn");
   (await p.until(() => p.d.querySelector("#obeya-mega .obeya-anchor"))).click();
   const note = await p.until(() => { const n = p.d.querySelector(".obeya-reload"); return n && !n.hidden ? n : null; });
-  check("the room says a newer version is ready", !!note && note.textContent.includes("A newer version is ready."));
+  check("the room says a newer version is ready", !!note && note.textContent.trim() === "A newer version is ready.");
   check("the note is a status, said aloud", !!note && note.getAttribute("role") === "status");
-  const reload = note && [...note.querySelectorAll("button")].find((b) => b.textContent.trim() === "Reload");
-  check("it offers a reload", !!reload && !reload.disabled);
+  // The host draws its own note outside the frame, with the reload press
+  // that hands the page over: the room's note is the words alone.
+  check("the room offers no reload of its own", !!note && note.querySelectorAll("button, a").length === 0
+    && !p.all("button").some((b) => b.textContent.trim() === "Reload"));
   check("the page does not say it was refused", !p.d.getElementById("obeya-toast").textContent.includes("refused"));
 });
 
