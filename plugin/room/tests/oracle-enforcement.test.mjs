@@ -3,6 +3,7 @@
 // the oracle's scenarios and never enters the release pack: the pack is
 // made from plugin/room/dist/ alone, and scripts/pack-release_test.sh holds
 // it there, refusing any prototype, node_modules or tests under dist/.
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,6 +15,7 @@ import { drift, syncCheck } from "../scripts/vocabulary.mjs";
 
 const room = dirname(dirname(fileURLToPath(import.meta.url)));
 const VIEW = join(room, "src", "view");
+const READER = join(room, "scripts", "oracle-enforcement.mjs");
 const temp = () => mkdtempSync(join(tmpdir(), "obeya-enforcement-"));
 /** A test double that keeps what the check reported. */
 const recorder = () => ({
@@ -54,6 +56,49 @@ test("any other word is an error that names the file", () => {
       (e) => e instanceof Error && e.message.includes(join(dir, "enforcement")),
       "the error must name the file it refused to read",
     );
+  });
+});
+
+// The reader trims the file: whitespace around the word is the writing of
+// the same setting, anything else is refused and names the file. These laws
+// pin the edges the asks name, so a loosening cannot pass unnoticed.
+test("whitespace around the word is ignored", () => {
+  for (const [written, word] of [
+    ["enforced\r\n", "enforced"],
+    ["disabled   \n", "disabled"],
+    ["  enforced  \r\n", "enforced"],
+  ]) {
+    inTemp((dir) => {
+      writeFileSync(join(dir, "enforcement"), written);
+      assert.equal(enforcement(dir), word, JSON.stringify(written) + " is the same setting");
+    });
+  }
+});
+
+test("an empty file, a second word and a wrong case are refused, naming the file", () => {
+  for (const written of ["", "enforced disabled\n", "Disabled\n"]) {
+    inTemp((dir) => {
+      writeFileSync(join(dir, "enforcement"), written);
+      assert.throws(
+        () => enforcement(dir),
+        (e) => e instanceof Error && e.message.includes(join(dir, "enforcement")),
+        JSON.stringify(written) + " is not the setting, and the error names the file",
+      );
+    });
+  }
+});
+
+test("the CLI prints the word, and exits non zero on a bad one", () => {
+  inTemp((dir) => {
+    writeFileSync(join(dir, "enforcement"), "enforced\n");
+    const good = spawnSync(process.execPath, [READER, dir], { encoding: "utf8" });
+    assert.equal(good.status, 0, good.stderr);
+    assert.equal(good.stdout, "enforced\n", "the CLI prints the word alone");
+    writeFileSync(join(dir, "enforcement"), "on\n");
+    const bad = spawnSync(process.execPath, [READER, dir], { encoding: "utf8" });
+    assert.notEqual(bad.status, 0, "a bad word must exit non zero, so the gate files' `|| exit 1` fires");
+    assert.ok(bad.stderr.includes("enforced or disabled") && bad.stderr.includes(join(dir, "enforcement")),
+      "the failure names the setting and the file: " + bad.stderr);
   });
 });
 
