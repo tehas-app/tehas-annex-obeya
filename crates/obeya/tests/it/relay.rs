@@ -288,3 +288,36 @@ async fn the_framed_version_this_obeya_serves_is_answered() {
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(r.headers.get(RELAY).is_none());
 }
+
+#[tokio::test]
+async fn a_call_that_names_more_than_one_framed_version_is_refused() {
+    let w = World::new();
+    let own = env!("CARGO_PKG_VERSION");
+    for pair in [[own, own], [own, "0.0.1"], ["0.0.1", own]] {
+        let mut headers = through("frame-relay-alice");
+        headers.push((FRAMED, pair[0]));
+        headers.push((FRAMED, pair[1]));
+        let r = door(
+            &w,
+            Method::PUT,
+            "f/acme/anchors",
+            &headers,
+            Some(json!({"tasks": true, "milestones": false})),
+        )
+        .await;
+        assert_eq!(r.status, 400, "{pair:?}");
+        assert!(
+            r.headers.get(RELAY).is_none(),
+            "{pair:?}: not a newer version"
+        );
+    }
+    let state = door(
+        &w,
+        Method::GET,
+        "f/acme/state",
+        &through("frame-relay-alice"),
+        None,
+    )
+    .await;
+    assert_eq!(state.body["anchors"]["tasks"], false, "nothing was written");
+}

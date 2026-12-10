@@ -147,6 +147,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// What a call from a view framed as another version is told; industry's
 /// shell ends the call with the relay's word and says it in its own note.
 const NEWER: &str = "A newer version is ready.";
+/// What a call that names more than one framed version is told.
+const FRAMED_TWICE: &str = "The request names more than one version.";
 
 const COOKIE: &str = "obeya_session";
 const SECURE_COOKIE: &str = "__Host-obeya_session";
@@ -736,7 +738,15 @@ impl App {
     }
 
     /// The headers of industry's door, named by the composer so the
-    /// program does not know industry's wire.
+    /// program does not know industry's wire. The composer hands in the
+    /// four names industry's adapter owns: the annex key's header, the
+    /// frame session's, the framed version's and the relay word's. With
+    /// them the door admits industry's bridge call by the key (checked
+    /// against the key `App::new` was given), takes a call that carries the
+    /// key and a frame session as that session's person (asked of industry
+    /// once), answers a framed version this Obeya does not serve with 409
+    /// and the relay word `reload`, and refuses one that names two. Without
+    /// them the bridge admits no one and no call is taken as relayed.
     pub fn with_door(mut self, door: Door) -> App {
         self.door = Some(door);
         self
@@ -947,6 +957,9 @@ impl App {
                 }
                 ok(&json!({"reset": true}))
             }
+            (_, ["api", ..]) if self.framed_twice(&headers) => {
+                error(StatusCode::BAD_REQUEST, FRAMED_TWICE)
+            }
             (_, ["api", ..]) if !self.serves_framed(&headers) => {
                 let mut r = error(StatusCode::CONFLICT, NEWER);
                 if let Some(d) = self.door {
@@ -1103,6 +1116,13 @@ impl App {
         }
         let s = headers.get(d.session)?.to_str().ok()?;
         (!s.is_empty()).then(|| s.to_owned())
+    }
+
+    /// Whether a call names more than one framed version: which one it
+    /// means cannot be told, so it is refused rather than guessed.
+    fn framed_twice(&self, headers: &HeaderMap) -> bool {
+        self.door
+            .is_some_and(|d| headers.get_all(d.framed).iter().nth(1).is_some())
     }
 
     /// Whether this Obeya serves the version a call says its view was
