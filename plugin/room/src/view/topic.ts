@@ -6,7 +6,7 @@
 // of its ticket and the ticket's row, each read once per chat and drawn by
 // each part from the same answer. What cannot be read is shown as
 // unreadable, never guessed (hard rule 4).
-import type { Answer, Route, ViewCtx } from "./types.js";
+import type { Answer, ConfirmAsk, Route, ViewCtx } from "./types.js";
 import { createRoot, createSignal, html, insert } from "./solid.js";
 import { baseOf, followRoute, routeFromLocation, writeRoute } from "./route.js";
 import { DOWN, NOT_HERE } from "./text.js";
@@ -467,10 +467,107 @@ export function headOf(c: ChatHead, row: TicketRow | null, logHidden: boolean): 
   };
 }
 
+// ---- The other parts' seams, found by name ----
+
+/** The seams of other parts the head calls, each found by its name in its part's file (no import of the part). */
+export type HeadSeam = "reloadChats";
+/** Finds a seam by name: the function, or null when it is not there. */
+export type FindHeadSeam = (name: HeadSeam) => Promise<((...args: never[]) => unknown) | null>;
+
+/** What the page says, once for each, of a seam that is not there. */
+export const headSeamAbsent = (name: HeadSeam): string => "the chat's head's seam " + name + " is not there";
+
+/**
+ * A finder over the parts' files: each seam looked up once, by name, in
+ * what its loader gives. One that is not there, or whose part would not
+ * load, is said once by name, never silently left out.
+ * @param {Record<HeadSeam, () => Promise<unknown>>} loads
+ */
+export function headSeams(loads: Record<HeadSeam, () => Promise<unknown>>): FindHeadSeam {
+  const found = new Map<HeadSeam, Promise<((...args: never[]) => unknown) | null>>();
+  return (name) => {
+    let f = found.get(name);
+    if (!f) {
+      f = (async () => {
+        try {
+          const fn = ((await loads[name]()) as Record<string, unknown> | null)?.[name];
+          if (typeof fn === "function") return fn as (...args: never[]) => unknown;
+        } catch (e) {
+          console.error(headSeamAbsent(name), e);
+          return null;
+        }
+        console.error(headSeamAbsent(name));
+        return null;
+      })();
+      found.set(name, f);
+    }
+    return f;
+  };
+}
+
+/** The page's own: the side's chats read again (U3). */
+const pageSeams = headSeams({ reloadChats: () => import("./side.js") });
+/** How each document's head finds its seams. */
+const seamsOf = new WeakMap<Document, FindHeadSeam>();
+const findOf = (d: Document): FindHeadSeam => seamsOf.get(d) ?? pageSeams;
+
+/**
+ * The page's question, drawn in its dialog with the browser's own presses:
+ * a template's onClick is delegated by the vendored Solid only for a tree
+ * it renders whole, so the page's own confirm (app.ts) never hears its
+ * presses once built. A page with no dialog asks through ctx.confirm.
+ */
+export function askFirst(ctx: ViewCtx, ask: ConfirmAsk): Promise<boolean> {
+  const d = ctx.document;
+  const dlg = d.getElementById("obeya-confirm") as HTMLDialogElement | null;
+  if (!dlg || typeof dlg.showModal !== "function") return ctx.confirm(ask);
+  return new Promise<boolean>((done) => {
+    let settled = false;
+    const settle = (yes: boolean): void => {
+      if (settled) return;
+      settled = true;
+      dlg.removeEventListener("close", shut);
+      if (dlg.open) dlg.close();
+      done(yes);
+    };
+    const shut = (): void => settle(false);
+    const p = (cls: string | null, text: string): HTMLElement => {
+      const e = d.createElement("p");
+      if (cls) e.className = cls;
+      e.textContent = text;
+      return e;
+    };
+    const title = d.createElement("h2");
+    title.id = "obeya-confirm-title";
+    title.textContent = ask.title;
+    const parts: HTMLElement[] = [title];
+    if (ask.what !== undefined) parts.push(p("obeya-confirm-what", ask.what));
+    if (ask.why !== undefined) parts.push(p(null, ask.why));
+    if (ask.note !== undefined) parts.push(p("obeya-confirm-note", ask.note));
+    const foot = d.createElement("div");
+    foot.className = "obeya-confirm-foot";
+    const no = d.createElement("button");
+    no.type = "button";
+    no.className = "obeya-btn";
+    no.textContent = ask.no ?? "Cancel";
+    no.addEventListener("click", () => settle(false));
+    const yes = d.createElement("button");
+    yes.type = "button";
+    yes.className = "obeya-btn" + (ask.danger ? " obeya-danger" : " obeya-primary");
+    yes.textContent = ask.yes ?? "Yes";
+    yes.addEventListener("click", () => settle(true));
+    foot.append(no, yes);
+    parts.push(foot);
+    dlg.replaceChildren(...parts);
+    dlg.addEventListener("close", shut);
+    if (!dlg.open) dlg.showModal();
+  });
+}
+
 /** Removes a chat, once the person says so. */
 async function askRemove(world: World, c: ChatHead, n: number | null): Promise<void> {
   const ctx = world.ctx;
-  const yes = await ctx.confirm({
+  const yes = await askFirst(ctx, {
     title: "Remove this chat?",
     what: c.title,
     why: "This conversation is kept only here. It is not part of " + (n ? "#" + n + " or its logbook" : "any ticket or logbook") + ", so once it is removed it cannot be brought back.",
@@ -486,6 +583,13 @@ async function askRemove(world: World, c: ChatHead, n: number | null): Promise<v
     return;
   }
   ctx.toast("The chat is removed.");
+  // The side and the search read the chats again, so the chat is gone from both.
+  const again = (await findOf(ctx.document)("reloadChats")) as (() => void) | null;
+  try {
+    again?.();
+  } catch (e) {
+    console.error(e);
+  }
   world.go({ chat: null, view: null, plan: false, list: null, q: "", m: null }, "replace");
 }
 
@@ -562,9 +666,10 @@ function drawHead(world: World): Node[] | null {
 }
 
 /** The chat's head, drawn from the world as it stands. */
-export function mountTopic(ctx: ViewCtx): void {
+export function mountTopic(ctx: ViewCtx, find?: FindHeadSeam): void {
   const t = ctx.document.getElementById("obeya-topic");
   if (!t) return;
+  if (find) seamsOf.set(ctx.document, find);
   const world = useWorld(ctx);
   createRoot(() => {
     insert(t, () => {
