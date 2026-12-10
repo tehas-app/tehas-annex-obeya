@@ -512,10 +512,9 @@ const seamsOf = new WeakMap<Document, FindHeadSeam>();
 const findOf = (d: Document): FindHeadSeam => seamsOf.get(d) ?? pageSeams;
 
 /**
- * The page's question, drawn in its dialog with the browser's own presses:
- * a template's onClick is delegated by the vendored Solid only for a tree
- * it renders whole, so the page's own confirm (app.ts) never hears its
- * presses once built. A page with no dialog asks through ctx.confirm.
+ * The head's own question, drawn in the page's dialog with presses that
+ * are elements with their own listeners, the way the page's confirm in
+ * app.ts draws them too. A page with no dialog asks through ctx.confirm.
  */
 export function askFirst(ctx: ViewCtx, ask: ConfirmAsk): Promise<boolean> {
   const d = ctx.document;

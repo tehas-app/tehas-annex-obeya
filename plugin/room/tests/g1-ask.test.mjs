@@ -1,6 +1,6 @@
-// Removing a chat asks in the page's question with the browser's own
-// presses: the page's confirm, whose presses the built page never hears,
-// is not waited on.
+// Removing a chat asks in the page's dialog with presses that are elements
+// with their own listeners; the head draws that question itself and does
+// not wait on the page's confirm.
 import { createRequire } from "node:module";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -86,7 +86,7 @@ async function errors(fn) {
 test("removing a chat asks in the page's dialog, and its press removes it", async (t) => {
   if (!JSDOM) return t.skip(NO_WINDOW);
   const s = seams({ reloadChats: () => {} });
-  // The page's own confirm, as built: it never hears a press.
+  // A confirm that never answers: the head's question must not wait on it.
   const never = () => new Promise(() => {});
   const { d, toasts, asked, until } = await openHead(455, { find: s.find, confirm: never, more: (m) => (m === "DELETE" ? { ok: true, status: 200, body: {} } : null) });
   (await until(() => d.querySelector('#obeya-topic .obeya-act[aria-label="Remove chat"]'))).click();
