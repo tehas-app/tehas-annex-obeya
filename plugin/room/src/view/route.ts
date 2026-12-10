@@ -17,7 +17,7 @@ import type { Route } from "./types.js";
 
 const VIEWS = ["ticket", "milestones", "commands"];
 const LIST_KINDS = ["chats", "recent", "needs", "tasks", "stage", "release", "search"];
-const STAGE_IDS = ["queue", "plan", "build", "review", "stop", "ship", "other"];
+const STAGE_IDS = ["idea", "queue", "plan", "build", "review", "stop", "ship", "other"];
 const RELEASE_WORDS = ["current", "next", "backlog", "all"];
 
 /**

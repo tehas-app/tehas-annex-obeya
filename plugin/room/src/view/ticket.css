@@ -1,0 +1,262 @@
+/* The ticket view, the chat's head, the logbook, the progress and the preview (U4):
+   the prototype's own rules for them, copied as they stand there (prototype/index.html,
+   the lines each block names), so the built view looks as the design does. */
+/* prototype 178 to 260 */
+/* On a wide screen, a chat about a ticket shows the ticket's logbook (the
+   issue's comments) in a column of its own at the right edge. */
+.obeya-log { display: none; }
+/* The handles between the columns: drag, or focus and use the arrow keys;
+   a double click puts the column back to its width. */
+.obeya-grip { display: none; position: absolute; z-index: 3; top: 20px; bottom: 20px; width: 12px; cursor: col-resize; touch-action: none; user-select: none; }
+.obeya-grip::after { content: ""; position: absolute; top: 24px; bottom: 24px; left: 5px; width: 2px; border-radius: 2px; }
+.obeya-grip:hover::after, .obeya-grip:focus-visible::after, .obeya-grip.obeya-dragging::after { background: var(--good); }
+.obeya-grip:focus-visible { outline: none; }
+#obeya-grip-side { left: var(--side-w, 300px); }
+#obeya-grip-log { right: calc(var(--log-w, clamp(300px, 26vw, 440px)) - 12px); }
+@media (min-width: 901px) { #obeya-grip-side { display: block; } }
+@media (min-width: 1200px) { .obeya-has-log #obeya-grip-log { display: block; } }
+body.obeya-resizing { cursor: col-resize; user-select: none; }
+/* The logbook's track is a registered length, so it can be animated. */
+@property --log-track { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@media (min-width: 1200px) {
+  .obeya-page { --log-track: 0px; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr) var(--log-track); }
+  .obeya-page.obeya-has-log { --log-track: var(--log-w, clamp(300px, 26vw, 440px)); }
+  .obeya-has-log .obeya-chat { margin-right: 0; }
+  /* Hiding or showing the logbook resizes the columns slowly; the logbook
+     keeps its width meanwhile, so its text does not reflow. The theme
+     turns CSS transitions off, so this runs on the Web Animations API. */
+  .obeya-page.obeya-log-moving { overflow: clip; }
+  .obeya-log-moving.obeya-has-log .obeya-log { width: var(--log-final); justify-self: start; }
+  .obeya-has-log .obeya-log { order: 1; display: flex; flex-direction: column; min-height: 0; margin: 20px 24px 20px 12px; background: var(--surface); border: var(--frame); border-radius: 26px; box-shadow: var(--shadow-card-up); overflow: hidden; }
+}
+.obeya-log-head { display: flex; align-items: baseline; gap: 12px; padding: 18px 22px 12px; border-bottom: var(--edge) solid var(--rule); }
+.obeya-log-head h2 { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.obeya-prio-btn { display: inline-flex; align-items: center; gap: 6px; }
+.obeya-prio-btn svg { width: 14px; height: 14px; }
+.obeya-log-ghost { flex-direction: column; overflow: hidden; background: var(--surface); border: var(--frame); box-shadow: var(--shadow-card-up); }
+.obeya-log-ghost > * { flex: none; width: 100%; }
+.obeya-log-hide { display: inline-grid; place-items: center; width: 36px; height: 36px; margin: -10px -12px -10px 4px; padding: 0; font-size: 26px; font-weight: 400; line-height: 1; }
+.obeya-log-show { display: none; }
+@media (min-width: 1200px) { .obeya-log-show { display: inline-flex; } }
+.obeya-log-show .obeya-log-mark { width: 14px; height: 14px; color: currentColor; }
+.obeya-log-mark { width: 16px; height: 16px; flex: none; color: var(--text); }
+.obeya-log-head .obeya-gh { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-cool); text-decoration: none; }
+.obeya-log-head .obeya-gh:hover { text-decoration: underline; text-underline-offset: 3px; }
+.obeya-log-head .obeya-gh svg { width: 14px; height: 14px; }
+.obeya-log-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--text-faint); }
+.obeya-log-meta b { color: var(--text); font-weight: 600; }
+.obeya-log-meta .obeya-pill { padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--accent); color: var(--text-cool); }
+.obeya-log-meta .obeya-pill[data-obeya-state="run"] { background: var(--stage-build-soft); color: var(--stage-build); }
+.obeya-log-meta .obeya-pill[data-obeya-state="ask"] { background: var(--stage-proto-soft); color: var(--stage-proto); }
+.obeya-log-meta .obeya-pill[data-obeya-state="done"] { background: var(--good); color: var(--text-on-good); }
+.obeya-log-labels { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.obeya-log-label { padding: 2px 10px; border: var(--frame); border-radius: 99px; background: var(--surface-quiet); font-size: 12px; font-weight: 500; color: var(--text-quiet); }
+.obeya-log-text { margin: 14px 0 0; padding-bottom: 18px; border-bottom: var(--edge) solid var(--rule); font-size: 14px; }
+.obeya-log-text p + p, .obeya-log-text p + ul, .obeya-log-text ul + p { margin-top: 10px; }
+.obeya-log-text li + li { margin-top: 4px; }
+.obeya-log-body { container-type: size; }
+.obeya-log-text.obeya-held { max-height: 50cqh; overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - 64px), transparent); mask-image: linear-gradient(#000 calc(100% - 64px), transparent); }
+.obeya-log-more { display: block; margin: 8px 0 0; padding: 6px 12px; border: var(--frame); border-radius: 99px; background: var(--surface); font-size: 12px; font-weight: 600; color: var(--text-cool); cursor: pointer; }
+.obeya-log-more:hover { border-color: var(--good); }
+.obeya-log-tl { list-style: none; margin: 0; padding: 18px 0 0; position: relative; display: grid; gap: 18px; }
+.obeya-log-tl::before { content: ""; position: absolute; top: 18px; bottom: 0; left: 15px; border-left: 2px solid var(--rule); }
+.obeya-log-ev { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; }
+.obeya-log-ev .obeya-av { grid-row: span 2; position: relative; box-shadow: 0 0 0 3px var(--surface); }
+.obeya-log-ev-head { font-size: 12px; color: var(--text-faint); line-height: 1.4; padding-top: 6px; }
+.obeya-log-ev-head b { color: var(--text); font-weight: 600; }
+.obeya-log-ev-text { font-size: 14px; line-height: 1.6; }
+.obeya-log-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 22px 22px; }
+/* The pull request's preview at the column's foot, the app scaled whole. */
+.obeya-log-pv { flex: none; padding: 12px 22px 18px; border-top: var(--edge) solid var(--rule); }
+.obeya-log-pv-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.obeya-log-pv-head h3 { margin: 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.obeya-log-pv-big { margin-left: auto; padding: 3px 10px; border: var(--frame); border-radius: 99px; background: var(--surface); font: inherit; font-size: 12px; font-weight: 600; color: var(--text-cool); cursor: pointer; }
+.obeya-log-pv .obeya-log-pv-stage { margin: 0; aspect-ratio: 1440 / 900; flex: none; }
+.obeya-log-pv-wrap { position: relative; margin: 4px; }
+.obeya-log-pv-stage .obeya-pv-frame { pointer-events: none; }
+.obeya-log-pv-over { position: absolute; inset: 0; padding: 0; border: 0; border-radius: 14px; background: none; cursor: zoom-in; }
+.obeya-log-pv-over:focus-visible { outline: 3px solid var(--good); outline-offset: 1px; }
+.obeya-log-pv-fold { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; }
+.obeya-log-pv-fold::after { content: ""; width: 6px; height: 6px; margin-top: 3px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(-45deg); transition: transform 0.2s ease; }
+.obeya-folded .obeya-log-pv-fold::after { margin-top: -3px; transform: rotate(135deg); }
+.obeya-log-pv-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.2s ease; }
+.obeya-log-pv-body > div { min-height: 0; overflow: hidden; }
+.obeya-folded .obeya-log-pv-body { grid-template-rows: 0fr; }
+.obeya-folded .obeya-log-pv-head { margin-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .obeya-log-pv-body, .obeya-log-pv-fold::after { transition: none; } }
+.obeya-log-pv-url { margin: 10px 4px 0; font-size: 12px; color: var(--text-faint); overflow-wrap: anywhere; user-select: text; }
+/* prototype 366 */
+.obeya-pending { margin: 0; font-size: 13px; color: var(--text-faint); }
+/* prototype 375 */
+.obeya-log-closed .obeya-log-ev-text { font-size: 13px; }
+/* prototype 379 to 383 */
+/* The preview of a pull request: drawn at desktop size, scaled to fit. */
+dialog.obeya-sheet.obeya-preview { width: min(1400px, calc(100vw - 32px)); height: calc(100dvh - 32px); max-height: none; }
+dialog.obeya-preview .obeya-sheet-head { align-items: center; }
+.obeya-pv-stage { position: relative; flex: 1; min-height: 0; margin: 0 20px; overflow: hidden; border: 2px solid var(--good); border-radius: 14px; background: var(--surface-quiet); box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 22%, transparent); }
+.obeya-pv-frame { position: absolute; top: 0; left: 0; width: 1440px; height: 900px; border: 0; background: #fff; transform-origin: 0 0; }
+/* prototype 439 to 542 */
+.obeya-progress-in.obeya-compact { display: flex; align-items: center; gap: 18px; }
+.obeya-progress-in.obeya-compact .obeya-line { flex: 1; min-width: 0; }
+.obeya-progress-in.obeya-compact .obeya-sn b { margin-top: 6px; font-size: 11px; }
+.obeya-progress-in.obeya-compact .obeya-sn .obeya-ring { width: 18px; height: 18px; font-size: 9px; }
+.obeya-progress-in.obeya-compact .obeya-sn::before { top: 8px; }
+.obeya-progress-in.obeya-compact .obeya-sn.obeya-now .obeya-ring, .obeya-progress-in.obeya-compact .obeya-sn.obeya-wait .obeya-ring, .obeya-progress-in.obeya-compact .obeya-sn.obeya-stop .obeya-ring { box-shadow: 0 0 0 4px var(--obeya-c-soft); }
+.obeya-progress-in.obeya-compact .obeya-sn.obeya-stop .obeya-ring { box-shadow: 0 0 0 4px var(--stage-stop-soft); }
+.obeya-progress-in.obeya-compact .obeya-sn.obeya-now .obeya-ring::after, .obeya-progress-in.obeya-compact .obeya-sn.obeya-wait .obeya-ring::after { width: 6px; height: 6px; }
+.obeya-progress-more { flex: none; border: 0; background: none; padding: 0; font-size: 12px; font-weight: 500; color: var(--text-cool); cursor: pointer; }
+.obeya-progress-more:hover { text-decoration: underline; text-underline-offset: 3px; }
+.obeya-progress { padding: 12px clamp(20px, 3.5vw, 48px) 12px; background: var(--surface); border-bottom: var(--edge) solid var(--rule); }
+.obeya-progress-in { max-width: none; margin: 0 auto; }
+/* When the tracker has little room, as beside the logbook, only the stage
+   the ticket is at keeps its name, as on a phone. */
+.obeya-chat .obeya-progress { container-type: inline-size; }
+@container (max-width: 640px) {
+  .obeya-progress-in.obeya-compact .obeya-sn:not(.obeya-now):not(.obeya-wait):not(.obeya-stop) b,
+  .obeya-progress-in.obeya-compact .obeya-sn:not(.obeya-now):not(.obeya-wait):not(.obeya-stop) small { visibility: hidden; }
+}
+.obeya-progress-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.obeya-progress-top button { border: 0; background: none; padding: 0; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-faint); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.obeya-progress-top button:hover { color: var(--text); }
+.obeya-progress.obeya-folded .obeya-line, .obeya-progress.obeya-folded .obeya-detail { display: none; }
+.obeya-progress.obeya-folded .obeya-progress-top { margin-bottom: 0; }
+.obeya-line { display: flex; align-items: flex-start; }
+.obeya-sn { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); flex: 1; display: flex; flex-direction: column; align-items: center; position: relative; min-width: 0; text-align: center; }
+.obeya-sn.obeya-proto { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
+.obeya-sn.obeya-idea { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
+.obeya-sn.obeya-plan { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
+.obeya-sn.obeya-prod { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft); }
+.obeya-sn.obeya-review { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
+.obeya-sn.obeya-ship { --obeya-c: var(--stage-ship); --obeya-c-soft: var(--stage-ship-soft); }
+.obeya-sn::before { content: ""; position: absolute; top: 11px; left: -50%; right: 50%; height: 2px; background: var(--line); }
+.obeya-sn:first-child::before { display: none; }
+.obeya-sn.obeya-done::before, .obeya-sn.obeya-now::before, .obeya-sn.obeya-wait::before { background: var(--obeya-c); }
+.obeya-sn .obeya-ring { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); z-index: 1; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--text-on-good); }
+.obeya-sn.obeya-done .obeya-ring { background: var(--obeya-c); border-color: var(--obeya-c); }
+.obeya-sn.obeya-now .obeya-ring { border-color: var(--obeya-c); background: var(--obeya-c-soft); box-shadow: 0 0 0 5px var(--obeya-c-soft); }
+.obeya-sn.obeya-now .obeya-ring::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--obeya-c); }
+.obeya-sn.obeya-stop .obeya-ring { background: var(--stage-stop); border-color: var(--stage-stop); box-shadow: 0 0 0 5px var(--stage-stop-soft); }
+.obeya-sn.obeya-wait .obeya-ring { border-color: var(--stage-review); background: var(--stage-review-soft); box-shadow: 0 0 0 5px var(--stage-review-soft); }
+.obeya-sn.obeya-wait .obeya-ring::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--stage-review); }
+.obeya-sn b { font-size: 12px; font-weight: 600; margin-top: 8px; white-space: nowrap; }
+.obeya-sn small { font-size: 11px; color: var(--text-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.obeya-sn.obeya-todo b { color: var(--text-faint); font-weight: 500; }
+.obeya-sn.obeya-stop b { color: var(--stage-stop); }
+.obeya-sn.obeya-wait b { color: var(--stage-review); }
+.obeya-detail { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); margin-top: 16px; padding: 12px 16px; border-radius: 14px; background: var(--obeya-c-soft); border: 1.5px solid color-mix(in srgb, var(--obeya-c) 40%, transparent); display: grid; gap: 8px; }
+.obeya-detail.obeya-plan { --obeya-c: var(--stage-proto); --obeya-c-soft: var(--stage-proto-soft); }
+.obeya-detail.obeya-prod { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft); }
+.obeya-detail.obeya-review { --obeya-c: var(--stage-review); --obeya-c-soft: var(--stage-review-soft); }
+.obeya-detail.obeya-stop { --obeya-c: var(--stage-stop); --obeya-c-soft: var(--stage-stop-soft); }
+.obeya-detail.obeya-ship { --obeya-c: var(--stage-ship); --obeya-c-soft: var(--stage-ship-soft); }
+.obeya-dl { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; font-size: 13px; color: var(--text-quiet); }
+.obeya-dl .obeya-what { font-weight: 600; font-size: 14px; color: var(--obeya-c); }
+.obeya-dl b { color: var(--text); font-weight: 600; }
+.obeya-ticks { display: flex; gap: 3px; }
+.obeya-ticks i { flex: 1; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--obeya-c) 18%, var(--surface)); }
+.obeya-ticks i.obeya-d { background: var(--obeya-c); opacity: 0.55; }
+.obeya-ticks i.obeya-n { background: var(--obeya-c); }
+@media (max-width: 700px) { .obeya-sn small { display: none; } .obeya-sn b { font-size: 11px; } }
+/* The chat's header opens the whole ticket. */
+.obeya-topic-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 6px 10px; margin: -6px -10px; border: 0; border-radius: 12px; background: none; text-align: left; cursor: pointer; overflow: hidden; }
+.obeya-topic-open:hover { background: var(--surface-quiet); }
+.obeya-topic-open .obeya-view { flex: none; margin-left: auto; font-size: 12px; font-weight: 500; color: var(--text-cool); white-space: nowrap; }
+.obeya-topic-open:hover .obeya-view { text-decoration: underline; text-underline-offset: 3px; }
+/* The ticket: its text, its progress, its comments, and the way to GitHub. */
+dialog.obeya-sheet { width: min(820px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: var(--frame); border-radius: 24px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-card-up); }
+dialog.obeya-sheet[open] { display: flex; flex-direction: column; }
+dialog.obeya-sheet::backdrop { background: rgb(15 21 18 / 0.35); }
+.obeya-sheet-head { display: flex; align-items: flex-start; gap: 16px; padding: 24px 28px 18px; border-bottom: var(--edge) solid var(--rule); }
+.obeya-sheet-head > div { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.obeya-sheet-head h2 { font-size: 22px; line-height: 1.25; font-weight: 700; letter-spacing: -0.03em; }
+.obeya-sheet-head h2 .obeya-num { font-size: 18px; font-weight: 500; margin-right: 6px; }
+.obeya-sheet-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; color: var(--text-faint); }
+.obeya-sheet-meta .obeya-mention { font-weight: 600; }
+.obeya-sheet-body { overflow: auto; padding: 8px 28px 24px; }
+.obeya-sheet-sec { padding-top: 22px; }
+.obeya-sheet-sec + .obeya-sheet-sec { margin-top: 22px; border-top: var(--edge) solid var(--rule); }
+.obeya-sheet-sec > h3 { margin: 0 0 12px; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.obeya-sheet-text { font-size: 15px; line-height: 1.65; }
+.obeya-sheet-text h4 { margin: 14px 0 4px; font-size: 14px; font-weight: 600; }
+.obeya-sheet-text h4:first-child { margin-top: 0; }
+.obeya-sheet-text p, .obeya-sheet-text ul { margin: 0; }
+.obeya-sheet-text ul { padding-left: 22px; }
+.obeya-sheet .obeya-progress { padding: 0; border: 0; background: none; }
+.obeya-sheet .obeya-progress-top { display: none; }
+.obeya-comments { display: grid; gap: 16px; }
+.obeya-comment { display: flex; gap: 12px; }
+.obeya-av { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--stage-proto-soft); color: var(--stage-proto); }
+.obeya-av.obeya-factory { border-radius: 10px; background: var(--accent); color: var(--text-cool); }
+.obeya-comment-box { flex: 1; min-width: 0; border: var(--frame); border-radius: 14px; overflow: hidden; }
+.obeya-comment-head { display: flex; gap: 8px; align-items: baseline; padding: 8px 14px; background: var(--surface-quiet); border-bottom: var(--edge) solid var(--rule); font-size: 12px; color: var(--text-faint); }
+.obeya-comment-head b { color: var(--text); font-weight: 600; }
+.obeya-comment-text { padding: 10px 14px 12px; font-size: 14px; line-height: 1.6; }
+.obeya-no-comments { font-size: 14px; color: var(--text-faint); }
+.obeya-parts-list { display: grid; gap: 2px; }
+.obeya-parts-list .obeya-row { cursor: default; }
+.obeya-parts-list .obeya-row:hover { background: none; box-shadow: none; }
+.obeya-sheet-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 28px; border-top: var(--edge) solid var(--rule); background: var(--surface-quiet); border-radius: 0 0 24px 24px; }
+.obeya-sheet-foot .obeya-gh { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; font-weight: 500; color: var(--text-cool); text-decoration: none; }
+.obeya-sheet-foot .obeya-gh:hover { text-decoration: underline; text-underline-offset: 3px; }
+.obeya-sheet-foot .obeya-gh svg { width: 16px; height: 16px; }
+.obeya-sheet-foot .obeya-off { margin-right: auto; font-size: 13px; color: var(--text-faint); }
+/* prototype 689 to 717 */
+/* The chat's own actions in its header, each an icon and a word */
+.obeya-act { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: var(--edge) solid transparent; border-radius: 99px; background: none; font-size: 12px; font-weight: 500; color: var(--text-quiet); cursor: pointer; white-space: nowrap; }
+.obeya-act svg { width: 14px; height: 14px; }
+.obeya-act:hover { background: var(--surface-quiet); border-color: var(--line); color: var(--text); }
+.obeya-act.obeya-on { color: var(--text-cool); background: var(--accent); }
+.obeya-act.obeya-danger:hover { background: var(--stage-stop-soft); border-color: transparent; color: var(--stage-stop); }
+.obeya-topic .obeya-act + .obeya-act { margin-left: -8px; }
+/* The head keeps to the title: pin and remove are icons, named on hover,
+   and the chat's id is quiet until pointed at. */
+.obeya-topic .obeya-act { padding: 8px; }
+.obeya-topic .obeya-act .obeya-al { display: none; }
+.obeya-topic .obeya-act + .obeya-act { margin-left: -10px; }
+.obeya-topic .obeya-chat-who { display: none !important; }
+/* The id in the title already says it is a ticket. */
+.obeya-topic-what .obeya-tag.obeya-k-ticket { display: none; }
+.obeya-topic .obeya-chat-who { border-color: transparent; background: none; color: var(--text-faint); }
+.obeya-topic .obeya-chat-who:hover { border-color: var(--rule); color: var(--text-quiet); }
+.obeya-topic { flex-wrap: wrap; row-gap: 4px; padding-top: 28px; padding-bottom: 12px; }
+.obeya-topic-top { flex: 0 0 100%; min-width: 0; display: flex; align-items: flex-start; gap: 8px; }
+.obeya-topic-top .obeya-act:first-of-type { margin-left: auto; }
+/* Pin and remove sit in the window's top right corner, past the padding. */
+.obeya-topic-top { flex-basis: calc(100% + clamp(20px, 3.5vw, 48px) - 10px); margin-right: calc(10px - clamp(20px, 3.5vw, 48px)); }
+.obeya-topic-top .obeya-act { margin-top: -18px; padding: 10px; }
+.obeya-topic-top .obeya-act svg, .obeya-topic-top .obeya-act .obeya-log-mark { width: 19px; height: 19px; }
+.obeya-topic-top .obeya-act + .obeya-act { margin-left: -4px; }
+.obeya-topic-title .obeya-topic-open { display: block; width: 100%; flex: none; margin: 0; padding: 0; background: none; cursor: pointer; border-radius: 6px; font: inherit; color: inherit; letter-spacing: inherit; text-align: left; }
+.obeya-topic-title .obeya-topic-open:hover { background: none; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.obeya-topic-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: clamp(20px, 2.2vw, 26px); font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.obeya-topic-title .obeya-num { font-size: inherit; font-weight: 600; color: var(--text-faint); }
+/* prototype 814 to 818 */
+.obeya-frozen .obeya-session-btn { flex: none; align-self: center; margin-left: auto; padding: 4px 12px; font-size: 12px; }
+dialog.obeya-sheet.obeya-session { width: min(1100px, calc(100vw - 32px)); height: calc(100dvh - 64px); max-height: none; display: none; flex-direction: column; padding-bottom: 12px; }
+dialog.obeya-session[open] { display: flex; }
+.obeya-session-log { flex: 1; min-height: 0; margin: 0 20px; padding: 14px 16px; overflow: auto; border-radius: 14px; background: #101512; color: #d8e6dc; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.obeya-session-log[aria-busy="true"]::before { content: "…"; color: #8fa596; }
+/* prototype 849 to 850 */
+.obeya-sheet-head h2 .obeya-epic-id, .obeya-topic-title .obeya-epic-id { font-size: inherit; vertical-align: baseline; gap: 6px; margin-right: 6px; padding: 0 12px 0 10px; }
+.obeya-sheet-head h2 .obeya-epic-id svg, .obeya-topic-title .obeya-epic-id svg { width: 0.75em; height: 0.75em; }
+/* prototype 966 to 975 */
+/* A ticket's presses in its chat */
+.obeya-t-actions.obeya-in-sheet { max-width: none; margin: 0; }
+/* The ticket's progress and presses sit in the view's head, joined to its
+   title with no gap; the text and comments scroll below them. */
+.obeya-sheet-head:has(+ .obeya-sheet-pin) { border-bottom: 0; padding-bottom: 10px; }
+.obeya-sheet-pin { flex: none; display: grid; gap: 10px; padding: 0 28px 14px; background: var(--surface); border-bottom: var(--edge) solid var(--rule); }
+.obeya-sheet-pin .obeya-progress { padding: 0; border: 0; background: none; }
+.obeya-sheet-pin .obeya-pin-more { font-size: 12px; }
+.obeya-sheet-pin .obeya-pin-more > summary { cursor: pointer; color: var(--text-cool); font-weight: 500; }
+.obeya-sheet-pin .obeya-t-actions .obeya-frozen { flex-basis: 100%; padding: 8px 12px; font-size: 12px; }
+/* prototype 989 to 992 */
+/* Frozen: a ticket being planned or built */
+.obeya-frozen { flex-basis: 100%; display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 12px; background: var(--stage-line-soft); color: var(--text-quiet); font-size: 13px; line-height: 1.5; }
+.obeya-frozen svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--stage-line); }
+.obeya-frozen b { color: var(--stage-line); font-weight: 600; }
+/* prototype 1024 to 1027 */
+.obeya-chat-who { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: var(--frame); border-radius: 99px; background: var(--surface); font-size: 12px; color: var(--text-quiet); cursor: pointer; }
+.obeya-chat-who:hover { border-color: var(--good); color: var(--text-cool); }
+.obeya-cw-bot { font-weight: 600; color: var(--text-cool); }
+.obeya-cw-id { margin-left: -6px; font-family: var(--font-code); font-size: 11px; color: var(--text-faint); }

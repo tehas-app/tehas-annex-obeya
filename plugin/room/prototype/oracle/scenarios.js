@@ -75,7 +75,7 @@ import { HOLD, LAG, REACH, newsAt } from "./product.js";
 
 // ---- The page ----
 
-designed("the brand and the greeting", "not built yet", async (p, check) => {
+scenario("the brand and the greeting", async (p, check) => {
   await p.until(() => p.d.querySelector(".obeya-hello h1") && p.all("#obeya-attn .obeya-row").length >= 3);
   check("page title", p.d.title === "Tehas obeya");
   check("logo and logotype, with no product tag", !!p.d.querySelector(".mark .obeya-logo") && !!p.d.querySelector(".mark .obeya-wordmark") && !p.d.querySelector(".mark small"));
@@ -444,7 +444,7 @@ designed("a frozen ticket's text is not changed; the request is kept for later",
 
 // ---- The chat's head and the logbook ----
 
-designed("the chat's head: the title on top, its presses in the corner", "not built yet", async (p, check) => {
+scenario("the chat's head: the title on top, its presses in the corner", async (p, check) => {
   await p.goto("/t/427");
   const open = await p.one("#obeya-topic .obeya-topic-top > h2.obeya-topic-title > .obeya-topic-open");
   check("the title is the press that opens the ticket", !!open && open.title === "Open the ticket" && open.textContent.replace(/\s+/g, " ").trim() === "#427 Wizard keeps answers across a reload");
@@ -459,7 +459,7 @@ designed("the chat's head: the title on top, its presses in the corner", "not bu
   check("an epic is not prioritized on its own", !p.d.querySelector("#obeya-topic .obeya-prio"));
 });
 
-designed("the logbook: a filed ticket's issue beside its chat", "not built yet", async (p, check) => {
+scenario("the logbook: a filed ticket's issue beside its chat", async (p, check) => {
   await p.goto("/t/427");
   const log = await p.until(() => p.d.querySelector("#obeya-log .obeya-log-tl") && p.d.getElementById("obeya-log"));
   check("the page makes room for it", p.d.querySelector(".obeya-page").classList.contains("obeya-has-log"));
@@ -483,7 +483,7 @@ designed("the logbook: a filed ticket's issue beside its chat", "not built yet",
   check("each label a chip, as the tracker has them", (chips || []).join() === "urgent,search,backend");
 });
 
-designed("the logbook folds into the chat's corner and comes back", "not built yet", async (p, check) => {
+scenario("the logbook folds into the chat's corner and comes back", async (p, check) => {
   await p.goto("/t/427");
   await p.press("#obeya-log .obeya-log-hide");
   check("put away, the chat has the room", await p.until(() => !p.d.querySelector(".obeya-page").classList.contains("obeya-has-log")));
@@ -496,7 +496,7 @@ designed("the logbook folds into the chat's corner and comes back", "not built y
   check("and this browser forgets the choice", p.w.localStorage.getItem("obeya-log-hidden") === null);
 });
 
-designed("the tracker in a chat keeps the name of the stage the ticket is at", "not built yet", async (p, check) => {
+scenario("the tracker in a chat keeps the name of the stage the ticket is at", async (p, check) => {
   await p.goto("/t/427");
   const line = await p.one("#obeya-progress .obeya-progress-in.obeya-compact .obeya-line");
   const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
@@ -507,7 +507,7 @@ designed("the tracker in a chat keeps the name of the stage the ticket is at", "
   check("the line starts at Idea, with no Prototype stage", names.join("|") === "Idea|In line|Blueprint|Production|Review|Shipped");
 });
 
-designed("a ticket not in line yet is at Idea", "not built yet", async (p, check) => {
+scenario("a ticket not in line yet is at Idea", async (p, check) => {
   await p.goto("/t/425");
   const line = await p.one("#obeya-progress .obeya-progress-in.obeya-compact .obeya-line");
   const at = line ? [...line.querySelectorAll(".obeya-sn")].filter((x) => /\bobeya-(now|wait|stop)\b/.test(x.className)) : [];
@@ -603,7 +603,7 @@ designed("a ticket's preview is offered at any stage while it serves", "not buil
   check("a ticket with no preview offers none", !p.d.querySelector("#obeya-presses .obeya-try") && !p.d.querySelector("#obeya-log section.obeya-log-pv"));
 });
 
-designed("a ticket ready to merge shows its preview at the foot of the logbook", "not built yet", async (p, check) => {
+scenario("a ticket ready to merge shows its preview at the foot of the logbook", async (p, check) => {
   await p.goto("/t/424");
   const pv = await p.one('#obeya-log section.obeya-log-pv[aria-label="Preview of #424"]');
   check("under the logbook's text and comments", !!pv && pv === p.d.getElementById("obeya-log").lastElementChild && !!pv.previousElementSibling?.matches(".obeya-log-body"));
@@ -650,7 +650,7 @@ designed("a ticket ready to merge shows its preview at the foot of the logbook",
 
 // ---- Releases ----
 
-designed("the board: auto release and epics as one", "not built yet", async (p, check) => {
+scenario("the board: auto release and epics as one", async (p, check) => {
   check("milestones names the current release", await p.until(() => /Current 0\.8/.test(p.d.getElementById("obeya-milestones").textContent)));
   check("and no live one", !/Live/.test(p.d.getElementById("obeya-milestones").textContent + p.d.getElementById("obeya-milestones").title));
   p.d.getElementById("obeya-milestones").click();
@@ -844,7 +844,7 @@ designed("back and forward go through Milestones and lists", "not built yet", as
   check("forward opens the chat again", await p.until(() => !list().open && p.route() === to));
 });
 
-designed("epics fold on the board, and the person's choice holds", "not built yet", async (p, check) => {
+scenario("epics fold on the board, and the person's choice holds", async (p, check) => {
   await p.drawn();
   tall(p);
   await openBoard(p);
@@ -867,7 +867,7 @@ designed("epics fold on the board, and the person's choice holds", "not built ye
   check("the person's choice holds", await p.until(() => foldOf(p, 436)?.open === true && foldOf(p, 415)?.open === false && foldOf(p, 412)?.open === true && foldOf(p, 447)?.open === false));
 });
 
-designed("a card or an epic drags only after a held press", "not built yet", async (p, check) => {
+scenario("a card or an epic drags only after a held press", async (p, check) => {
   await p.drawn();
   await openBoard(p);
   const list = (slot) => col(p, slot).querySelector(".obeya-board-list");
@@ -930,7 +930,7 @@ designed("a card or an epic drags only after a held press", "not built yet", asy
   check("and moves with all its tickets", await p.until(() => inCol(p, "next", 437) && inCol(p, "next", 451) && !inCol(p, "backlog", 437)));
 });
 
-designed("a drag lands before a unit, in its own column or another, and let go in place it moves nothing", "not built yet", async (p, check) => {
+scenario("a drag lands before a unit, in its own column or another, and let go in place it moves nothing", async (p, check) => {
   await p.drawn();
   await openBoard(p);
   laid(p);
@@ -958,7 +958,7 @@ designed("a drag lands before a unit, in its own column or another, and let go i
   check("it lands in the other column, before that unit", await p.until(() => / 457 424$/.test(orderOf(p, "next")) && !inCol(p, "backlog", 457)));
 });
 
-designed("a new drawing of the board ends a hold or a drag, and moves nothing", "not built yet", async (p, check) => {
+scenario("a new drawing of the board ends a hold or a drag, and moves nothing", async (p, check) => {
   await p.drawn();
   await openBoard(p);
   const list = (slot) => col(p, slot).querySelector(".obeya-board-list");
@@ -997,7 +997,7 @@ designed("a new drawing of the board ends a hold or a drag, and moves nothing", 
   check("and let go, nothing moves", inCol(p, "backlog", 456) && !inCol(p, "next", 456) && !toasted(p, 456));
 });
 
-designed("a hold is not a click, even one that comes later", "not built yet", async (p, check) => {
+scenario("a hold is not a click, even one that comes later", async (p, check) => {
   await p.drawn();
   await openBoard(p);
   const open = () => p.d.getElementById("obeya-sheet").open && p.route() === "/?view=milestones";
@@ -1596,7 +1596,7 @@ designed("tickets industry could not read are said, never left out or shown as l
 // The releases could not be read beside the tickets (OB-57): the lists of
 // tickets say so over their rows, and no row or ticket hit is said to be in
 // no release (hard rule 4).
-designed("tickets whose releases cannot be read say so, never in no release", "not built yet", async (p, check) => {
+scenario("tickets whose releases cannot be read say so, never in no release", async (p, check) => {
   const said = "The releases cannot be read now.";
   const line = () => p.until(() => p.all("#obeya-list-body p.obeya-no-comments").find((x) => x.textContent === said));
   const rels = () => {
@@ -1627,7 +1627,7 @@ designed("tickets whose releases cannot be read say so, never in no release", "n
 // Tickets by release, with releases that cannot be read (OB-109): it says
 // so in place of its rows, never keeps its placeholder or lists a ticket
 // in no release (hard rule 4).
-designed("tickets by release whose releases cannot be read say so, never a placeholder", "not built yet", async (p, check) => {
+scenario("tickets by release whose releases cannot be read say so, never a placeholder", async (p, check) => {
   const said = "The releases cannot be read now.";
   const none = () => p.until(() => p.all("#obeya-list-body p.obeya-list-none").find((x) => x.textContent === said));
   await p.goto("/?list=release&release=all");
@@ -1646,7 +1646,7 @@ designed("tickets by release whose releases cannot be read say so, never a place
 // The Milestones menu and the top bar's Milestones, with releases that
 // cannot be read (OB-109): each says so, never waits on its placeholders
 // or says the releases are not read yet (hard rule 4).
-designed("the Milestones menu and button whose releases cannot be read say so, never a placeholder", "not built yet", async (p, check) => {
+scenario("the Milestones menu and button whose releases cannot be read say so, never a placeholder", async (p, check) => {
   const said = "The releases cannot be read now.", btn = () => p.d.getElementById("obeya-milestones");
   await p.goto("/");
   check("read whole, the button names the current release", await p.until(() => /Current 0\.8/.test(btn().textContent)));
@@ -1800,7 +1800,7 @@ async function preparePatch(p) {
   return p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1" && !relPress(p, "current").disabled);
 }
 
-designed("the release presses are always there, off with a reason until one can be made", "not built yet", async (p, check) => {
+scenario("the release presses are always there, off with a reason until one can be made", async (p, check) => {
   check("Milestones draws a press on next's head and on current's", !!await boardPresses(p));
   const minor = relPress(p, "next"), patch = relPress(p, "current");
   check("next's is Prepare release 0.9, off while next has open tickets (" + minor.textContent + ")", minor.textContent === "Prepare release 0.9" && minor.disabled);
@@ -1811,7 +1811,7 @@ designed("the release presses are always there, off with a reason until one can 
   check("a factory whose releases do not roll on their own says nothing of it", !p.d.querySelector("#obeya-sheet .obeya-ms-roll"));
 });
 
-designed("Prepare asks first, and then the press turns into Approve", "not built yet", async (p, check) => {
+scenario("Prepare asks first, and then the press turns into Approve", async (p, check) => {
   await boardPresses(p);
   await p.until(() => !relPress(p, "current").disabled);
   const dlg = p.d.getElementById("obeya-confirm");
@@ -1829,7 +1829,7 @@ designed("Prepare asks first, and then the press turns into Approve", "not built
   check("only one release can be pending: the minor says why", !!await p.until(() => relPress(p, "next").disabled && relPress(p, "next").title === "A version bump waits to be released."));
 });
 
-designed("the Approve dialog shows the changelog grouped and the UAT link", "not built yet", async (p, check) => {
+scenario("the Approve dialog shows the changelog grouped and the UAT link", async (p, check) => {
   check("the patch is prepared", !!await preparePatch(p));
   relPress(p, "current").click();
   const dlg = p.d.getElementById("obeya-release");
@@ -1857,7 +1857,7 @@ designed("the Approve dialog shows the changelog grouped and the UAT link", "not
   check("a line opens its ticket in Obeya", !!await p.until(() => p.route().startsWith("/t/406")) && !dlg.open);
 });
 
-designed("Approve asks first, then releases", "not built yet", async (p, check) => {
+scenario("Approve asks first, then releases", async (p, check) => {
   await preparePatch(p);
   relPress(p, "current").click();
   const dlg = p.d.getElementById("obeya-release"), ask = p.d.getElementById("obeya-confirm");
@@ -1880,7 +1880,7 @@ designed("Approve asks first, then releases", "not built yet", async (p, check) 
   check("and the board offers the next patch", !!await p.until(() => relPress(p, "current")?.textContent === "Prepare patch 0.8.2" && !relPress(p, "current").disabled));
 });
 
-designed("a board answer without the release presses shows them as unreadable, off", "not built yet", async (p, check) => {
+scenario("a board answer without the release presses shows them as unreadable, off", async (p, check) => {
   check("both are there", !!await boardPresses(p, "presses-unread"));
   const say = "The release presses cannot be read now.";
   for (const [slot, label] of [["next", "Prepare release"], ["current", "Prepare patch"]]) {
@@ -1902,7 +1902,7 @@ function moveCard(p, n, to) {
   return true;
 }
 
-designed("a release that rolls on its own says under its press why it waits, and once it is done", "not built yet", async (p, check) => {
+scenario("a release that rolls on its own says under its press why it waits, and once it is done", async (p, check) => {
   check("both presses are there", !!await boardPresses(p, "rolling"));
   const patch = await p.until(() => rollOf(p, "current"));
   check("current's patch waits, in industry's words (" + patch?.textContent + ")", patch?.textContent === "Rolls on its own once it is done: 1 ticket in 0.8 is still open."
@@ -1915,7 +1915,7 @@ designed("a release that rolls on its own says under its press why it waits, and
   check("then the patch is done, and is prepared on the next pass", !!await p.until(() => rollOf(p, "current")?.textContent === "Done. The version bump is prepared on the next pass."));
 });
 
-designed("a release prepared on its own says so, and so does its Approve, once", "not built yet", async (p, check) => {
+scenario("a release prepared on its own says so, and so does its Approve, once", async (p, check) => {
   check("both presses are there", !!await boardPresses(p, "rolled"));
   check("current's press is Approve patch 0.8.1", !!await p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1" && !relPress(p, "current").disabled));
   check("under it, when it was prepared on its own (" + rollOf(p, "current")?.textContent + ")", rollOf(p, "current")?.textContent === "Prepared on its own 12 min ago. Approve it to release.");
@@ -1931,7 +1931,7 @@ designed("a release prepared on its own says so, and so does its Approve, once",
   check("Close leaves it as it was", !dlg.open && relPress(p, "current").textContent === "Approve patch 0.8.1");
 });
 
-designed("an automatic bump whose release gained a ticket is closed, not released", "not built yet", async (p, check) => {
+scenario("an automatic bump whose release gained a ticket is closed, not released", async (p, check) => {
   await boardPresses(p, "rolled");
   await p.until(() => relPress(p, "current")?.textContent === "Approve patch 0.8.1");
   check("#440 comes back into 0.8", moveCard(p, 440, "0.8") && await p.until(() => inCol(p, "current", 440)));
@@ -2135,7 +2135,7 @@ designed("markdown, links and copying", "not built yet", async (p, check) => {
   check("nothing is formatted inside inline code", !!k.querySelector("code") && k.querySelector("code").textContent === "**this**" && !k.querySelector("code strong") && !!k.querySelector("em"));
 });
 
-designed("search: tickets and one's own chats, by meaning too", "not built yet", async (p, check) => {
+scenario("search: tickets and one's own chats, by meaning too", async (p, check) => {
   await p.drawn();
   const hits = await p.search("slow");
   check("finds by meaning, marked related", hits.some((h) => /Faster first load/.test(h.textContent) && /related/.test(h.textContent)));
@@ -2147,7 +2147,7 @@ designed("search: tickets and one's own chats, by meaning too", "not built yet",
     && both.length > 1 && !both[0].querySelector(".obeya-num") && !!both[both.length - 1].querySelector(".obeya-num"));
 });
 
-designed("a search that cannot be read says so, never nothing found", "not built yet", async (p, check) => {
+scenario("a search that cannot be read says so, never nothing found", async (p, check) => {
   await p.drawn();
   const none = await p.search("zzqx");
   check("a search with no hits says nothing was found", none.length === 0 && /^Nothing found for/.test(p.d.querySelector("#obeya-results .obeya-res-none")?.textContent || ""));
@@ -2162,7 +2162,7 @@ designed("a search that cannot be read says so, never nothing found", "not built
   }
 });
 
-designed("a hit names who said it: the person, the helper by name, or a note", "not built yet", async (p, check) => {
+scenario("a hit names who said it: the person, the helper by name, or a note", async (p, check) => {
   await p.press("#obeya-chats .obeya-row", "Dark mode");
   const bot = (await p.until(() => /Dark mode/.test(p.d.getElementById("obeya-topic").textContent) && p.d.querySelector(".obeya-cw-bot")?.textContent)) || "";
   const me = "@" + p.d.body.dataset.obeyaLogin, where = (hs) => hs.filter((h) => !h.querySelector(".obeya-num")).map((h) => h.querySelector(".obeya-where")?.textContent || "");
