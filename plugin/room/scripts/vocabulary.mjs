@@ -64,14 +64,14 @@ export function drift(prototypeDir, viewDir) {
 /**
  * The sync check as npm test's vocabulary test runs it. While the oracle is
  * enforced, a drift fails the check as a plain assertion. While it is
- * disabled, every drift name is reported through t.diagnostic, a short
- * section is appended to GITHUB_STEP_SUMMARY when one is set, and the check
- * passes. Returns the drift names either way.
+ * disabled, every drift name is reported through t.diagnostic, a section
+ * naming the count and every name is appended to the step summary when one
+ * is set, and the check passes. Returns the drift names either way.
  * @param {{ diagnostic: (message: string) => void }} t the running test
  * @param {{ prototypeDir: string, oracleDir: string, viewDir: string, summaryPath?: string | undefined }} dirs
  *   the prototype's folder, the oracle's folder that holds the enforcement
- *   setting, the view's sources, and the step summary to write, when the
- *   environment does not name one
+ *   setting, the view's sources, and the step summary to write; when given,
+ *   it wins over GITHUB_STEP_SUMMARY, which is used when it is not
  * @returns {string[]} the drift names, "kind:name"
  */
 export function syncCheck(t, { prototypeDir, oracleDir, viewDir, summaryPath }) {
@@ -83,7 +83,10 @@ export function syncCheck(t, { prototypeDir, oracleDir, viewDir, summaryPath }) 
   for (const name of missing) t.diagnostic("prototype sync drift: " + name);
   const summary = summaryPath ?? process.env.GITHUB_STEP_SUMMARY;
   if (summary) {
-    appendFileSync(summary, "\nPrototype sync: " + missing.length + " drift names (oracle disabled)\n");
+    // Done-when 3 of the enforcement setting: under CI the summary carries
+    // every drift name, not only the count, one name to a line.
+    const names = missing.map((name) => "- " + name).join("\n");
+    appendFileSync(summary, "\nPrototype sync: " + missing.length + " drift names (oracle disabled)\n" + names + (missing.length ? "\n" : ""));
   }
   return missing;
 }

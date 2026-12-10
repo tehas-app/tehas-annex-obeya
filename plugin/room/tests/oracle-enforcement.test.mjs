@@ -92,5 +92,9 @@ test("a drift passes and reports the names while the oracle is disabled", () => 
     const text = readFileSync(summary, "utf8");
     assert.ok(text.includes("Prototype sync: " + missing.length + " drift names (oracle disabled)"),
       "the step summary carries the short section: " + text);
+    for (const name of missing) {
+      assert.ok(text.includes("\n- " + name + "\n"),
+        "the step summary carries every drift name, not only the count: " + text);
+    }
   });
 });
