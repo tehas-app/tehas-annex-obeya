@@ -261,6 +261,25 @@ async fn a_framed_version_this_obeya_does_not_serve_answers_reload() {
 }
 
 #[tokio::test]
+async fn the_framed_version_this_obeya_serves_is_answered_with_or_without_a_leading_v() {
+    let w = World::new();
+    let with_v = format!("v{}", env!("CARGO_PKG_VERSION"));
+    for framed in [env!("CARGO_PKG_VERSION"), with_v.as_str()] {
+        let mut headers = through("frame-relay-alice");
+        headers.push((FRAMED, framed));
+        let r = door(&w, Method::GET, "f/acme/state", &headers, None).await;
+        assert_eq!(r.status, 200, "{framed}: {}", r.body);
+        assert!(r.headers.get(RELAY).is_none(), "{framed}");
+    }
+    let near = format!("V{}", env!("CARGO_PKG_VERSION"));
+    let mut headers = through("frame-relay-alice");
+    headers.push((FRAMED, near.as_str()));
+    let r = door(&w, Method::GET, "f/acme/state", &headers, None).await;
+    assert_eq!(r.status, 409);
+    assert_eq!(r.headers[RELAY], "reload");
+}
+
+#[tokio::test]
 async fn the_framed_version_this_obeya_serves_is_answered() {
     let w = World::new();
     let mut headers = through("frame-relay-alice");
