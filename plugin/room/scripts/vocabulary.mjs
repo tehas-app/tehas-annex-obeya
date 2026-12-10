@@ -83,8 +83,8 @@ export function syncCheck(t, { prototypeDir, oracleDir, viewDir, summaryPath }) 
   for (const name of missing) t.diagnostic("prototype sync drift: " + name);
   const summary = summaryPath ?? process.env.GITHUB_STEP_SUMMARY;
   if (summary) {
-    // Done-when 3 of the enforcement setting: under CI the summary carries
-    // every drift name, not only the count, one name to a line.
+    // Under CI the summary carries every drift name, not only the count,
+    // one name to a line.
     const names = missing.map((name) => "- " + name).join("\n");
     appendFileSync(summary, "\nPrototype sync: " + missing.length + " drift names (oracle disabled)\n" + names + (missing.length ? "\n" : ""));
   }
