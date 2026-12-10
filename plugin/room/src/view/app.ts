@@ -198,7 +198,16 @@ async function start(d: Document, port: HostPort): Promise<void> {
   const state = await source.get("/state");
   if (state.ok && state.body !== null && typeof state.body === "object") {
     const b = state.body as StateBody;
-    store.actions.patch({ phase: "ready", login: b.login ?? "", factory: b.factory ?? "", needs: b.needs ?? [], error: "" });
+    store.actions.patch({
+      phase: "ready",
+      login: b.login ?? "",
+      factory: b.factory ?? "",
+      needs: b.needs ?? [],
+      error: "",
+      experimental: b.experimental === true,
+      toured: b.toured ?? null,
+      canFile: b.canFile === true,
+    });
     // The person, as /state named them: the page carries it for the shell.
     if (b.login) d.body.dataset.obeyaLogin = b.login;
   } else {

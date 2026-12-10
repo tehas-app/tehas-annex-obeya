@@ -1,0 +1,72 @@
+/* The account menu, a ticket's debug output (D17) and the tour (D4): the
+   prototype's own rules for them, as it draws them. */
+/* The signed-in person, by their GitHub login */
+.obeya-user { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--bar-text); white-space: nowrap; }
+.obeya-user i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; background: var(--stage-proto-soft); color: var(--stage-proto); }
+/* The account menu */
+.obeya-usermenu { position: relative; flex: none; }
+button.obeya-user { padding: 4px 10px 4px 4px; border: 0; border-radius: 99px; background: none; cursor: pointer; }
+button.obeya-user:hover, button.obeya-user[aria-expanded="true"] { background: var(--surface-quiet); }
+button.obeya-user .obeya-caret { font-size: 10px; color: var(--text-faint); }
+.obeya-user-pop { position: absolute; z-index: 12; top: calc(100% + 10px); right: 0; width: 260px; padding: 8px; background: var(--surface); border: var(--frame); border-radius: 18px; box-shadow: var(--shadow-card-up); }
+.obeya-up-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 12px; margin-bottom: 6px; border-bottom: var(--edge) solid var(--rule); }
+.obeya-up-head b { display: block; font-size: 14px; font-weight: 600; color: var(--text-cool); }
+.obeya-up-head small { font-size: 12px; color: var(--text-faint); }
+.obeya-up-av { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 700; background: var(--stage-proto-soft); color: var(--stage-proto); }
+.obeya-up-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 10px; background: none; font-size: 14px; text-align: left; cursor: pointer; }
+.obeya-up-item svg { width: 16px; height: 16px; color: var(--text-quiet); }
+.obeya-up-item:hover, .obeya-up-item:focus-visible { background: var(--surface-quiet); }
+.obeya-up-note { padding: 0 10px 6px 36px; font-size: 11px; color: var(--text-faint); }
+.obeya-user-pop hr { border: 0; border-top: var(--edge) solid var(--rule); margin: 6px 4px; }
+.obeya-purge-list { margin: 8px 0 0; padding-left: 20px; font-size: 14px; color: var(--text); }
+.obeya-purge-list li + li { margin-top: 3px; }
+/* A ticket's debug output (D17): its text, its presses, and the form and the confirmation that file it. */
+dialog.obeya-sheet.obeya-debug { width: min(1100px, calc(100vw - 32px)); height: calc(100dvh - 64px); max-height: none; display: none; flex-direction: column; gap: 12px; padding-bottom: 16px; }
+dialog.obeya-debug[open] { display: flex; }
+.obeya-debug-text, .obeya-debug-body { flex: 1; min-height: 120px; margin: 0 20px; padding: 14px 16px; border: 0; border-radius: 14px; background: #101512; color: #d8e6dc; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow: auto; resize: none; }
+.obeya-debug-text[aria-busy="true"] { opacity: 0.6; }
+.obeya-debug-acts, .obeya-debug-form, .obeya-debug-confirm, .obeya-debug-said { margin: 0 20px; }
+.obeya-debug-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.obeya-debug-acts a[aria-disabled="true"] { pointer-events: none; opacity: 0.5; }
+.obeya-debug-form h3 { font-size: 16px; font-weight: 700; }
+.obeya-debug-form p, .obeya-debug-confirm p { margin-top: 6px; font-size: 14px; line-height: 1.6; color: var(--text-quiet); }
+.obeya-debug-field { display: block; margin-top: 12px; font-size: 13px; font-weight: 600; }
+.obeya-debug-field .obeya-hold-why { margin-top: 6px; }
+.obeya-debug-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; }
+.obeya-debug-confirm { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.obeya-debug-confirm[hidden], .obeya-debug-form[hidden], .obeya-debug-acts[hidden] { display: none; }
+.obeya-debug-confirm .obeya-debug-body { margin: 10px 0 0; }
+.obeya-debug-public { font-weight: 600; color: var(--text); }
+.obeya-debug-said:empty { display: none; }
+.obeya-debug-said { font-size: 14px; }
+.obeya-debug-said[role="alert"] { color: var(--danger, #b3261e); }
+@media (max-width: 900px) {
+  .obeya-user { font-size: 0; gap: 0; }
+}
+/* The tour: Obeya's documentation in the page. A modal <dialog> over the
+   whole page with a clear backdrop: the hole lights up the part a step is
+   about and dims the rest; the card says what the part is for. With nothing
+   to point at, the card sits in the middle of a dimmed page. */
+dialog.obeya-tour { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: var(--text); overflow: hidden; }
+dialog.obeya-tour::backdrop { background: none; }
+dialog.obeya-tour.obeya-tour-free { background: rgb(4 7 5 / 0.88); }
+.obeya-tour-hole { position: fixed; border-radius: 14px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--good) 30%, transparent), 0 0 30px 10px color-mix(in srgb, var(--good) 55%, transparent), 0 0 0 200vmax rgb(4 7 5 / 0.88); outline: 3px solid var(--good); outline-offset: 2px; pointer-events: none; transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease; }
+.obeya-tour-free .obeya-tour-hole { display: none; }
+.obeya-tour-card { position: fixed; width: min(460px, calc(100vw - 32px)); padding: 20px 26px 20px; border: 2px solid var(--good); border-radius: 20px; background: var(--surface); box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 28%, transparent), 0 0 26px 6px color-mix(in srgb, var(--good) 45%, transparent); animation: obeya-tour-pulse 1.8s ease-in-out infinite alternate; }
+@keyframes obeya-tour-pulse { to { box-shadow: 0 0 0 9px color-mix(in srgb, var(--good) 12%, transparent), 0 0 44px 14px color-mix(in srgb, var(--good) 60%, transparent); } }
+.obeya-tour-x { position: absolute; top: 10px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 99px; background: none; color: var(--text-quiet); font-size: 22px; line-height: 1; cursor: pointer; }
+.obeya-tour-x:hover { background: var(--good); color: var(--text-on-good); }
+.obeya-tour-free .obeya-tour-card { left: 50%; top: 50%; translate: -50% -50%; }
+.obeya-tour-parts { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 14px; padding: 0 36px 12px 0; list-style: none; border-bottom: var(--frame); }
+.obeya-tour-parts button { padding: 3px 9px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text-quiet); font-size: 12.5px; cursor: pointer; }
+.obeya-tour-parts button:hover { border-color: var(--good); color: var(--text-cool); }
+.obeya-tour-parts button[aria-current="step"] { background: var(--good); border-color: var(--good); color: var(--text-on-good); font-weight: 600; }
+.obeya-tour-card h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.obeya-tour-card p { margin-top: 10px; font-size: 16.5px; line-height: 1.55; color: var(--text-quiet); }
+.obeya-tour-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
+.obeya-tour-leave { border: 0; background: none; padding: 0; font-size: 13px; color: var(--text-faint); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.obeya-tour-leave:hover { color: var(--text-cool); }
+.obeya-tour-n { margin: 0 auto 0 4px; font-size: 13px; color: var(--text-faint); }
+.obeya-tour-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 700px) { .obeya-tour-card, .obeya-tour-free .obeya-tour-card { left: 16px; right: 16px; top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); width: auto; translate: none; } }
+@media (prefers-reduced-motion: reduce) { .obeya-tour-hole { transition: none; } .obeya-tour-card { animation: none; } }

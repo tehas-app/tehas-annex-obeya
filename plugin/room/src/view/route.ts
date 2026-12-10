@@ -12,6 +12,11 @@
 // one way: followRoute follows it, on a back or forward step and on a
 // write of the view's own alike, so a unit that follows the route never
 // misses a write and none of them needs to edit this file for that.
+// settleRoute is the reload's half: the address a page opens at is
+// written back in its canonical form, so what it named that is not known
+// drops out, as the prototype's applyRoute does. Nothing here outlives
+// its page: a follower stops when it is stopped, and one whose window is
+// shut stops itself and is never called again.
 
 import type { Route } from "./types.js";
 
@@ -151,13 +156,30 @@ export function routeFromLocation(location: Location, base = ""): Route {
   return parseRoute((path || "/") + location.search + location.hash);
 }
 
+/** A follower of the address: the location it reads, the window it is in, how it hears and stops. */
+interface Follower {
+  at: Location;
+  w: Window;
+  hear: () => void;
+  stop: () => void;
+}
+
 /**
  * The followers of the address, each by the location it reads. A write
  * calls the followers of its own location the same way a back or forward
  * step calls them, so the screen always answers the address that names
  * it; the view's own pushState fires no popstate of its own.
  */
-const followers = new Set<{ at: Location; hear: () => void }>();
+const followers = new Set<Follower>();
+
+/** Whether a window is shut: its address can no longer be read or written. @param {Window} w */
+function shut(w: Window): boolean {
+  try {
+    return w.closed === true || !w.document;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * Writes a route to the location, as history's step or its replacement:
@@ -167,7 +189,8 @@ const followers = new Set<{ at: Location; hear: () => void }>();
  * own hash stays the route, as the prototype has it. A write of the
  * exact address already on screen adds no step, and a write settles an
  * uncanonical address to the canonical form. After a write that changed
- * the address it tells the followers, so what is drawn answers it.
+ * the address it tells the followers, so what is drawn answers it; a
+ * follower whose window is shut is stopped then, never called.
  * @param {History} history @param {Location} location @param {Route} r
  * @param {"push" | "replace"} mode @param {string} [base]
  */
@@ -189,8 +212,22 @@ export function writeRoute(history: History, location: Location, r: Route, mode:
   }
   if (location.pathname + location.search + location.hash === was) return;
   for (const follower of [...followers]) {
-    if (follower.at === location) follower.hear();
+    if (shut(follower.w)) follower.stop();
+    else if (follower.at === location && followers.has(follower)) follower.hear();
   }
+}
+
+/**
+ * The reload's half of the address: the route the page opened at,
+ * written back in place as it reads, with no step of its own. Keys and
+ * values the route does not know drop out, and an address already in
+ * canonical form is left as it is. Followers hear it as any write.
+ * @param {Window} w
+ */
+export function settleRoute(w: Window): void {
+  if (shut(w)) return;
+  const base = baseOf(w.document);
+  writeRoute(w.history, w.location, routeFromLocation(w.location, base), "replace", base);
 }
 
 /**
@@ -198,17 +235,23 @@ export function writeRoute(history: History, location: Location, r: Route, mode:
  * route on every back and forward step and on every write of the view's
  * own, read the way read does, under the page's base, so a step back to
  * the entry address names the chat it opened at and not an unknown one;
- * and returns the way to stop.
+ * and returns the way to stop. Once stopped, or once its window is shut,
+ * `fn` is never called again and the window keeps no listener of it.
  * @param {Window} w @param {(r: Route) => void} fn
  */
 export function followRoute(w: Window, fn: (r: Route) => void): () => void {
   const base = w.document ? baseOf(w.document) : "";
-  const hear = (): void => fn(routeFromLocation(w.location, base));
-  const follower = { at: w.location, hear };
-  followers.add(follower);
-  w.addEventListener("popstate", hear);
-  return () => {
+  const stop = (): void => {
     followers.delete(follower);
     w.removeEventListener("popstate", hear);
   };
+  const hear = (): void => {
+    if (!followers.has(follower)) return;
+    if (shut(w)) return stop();
+    fn(routeFromLocation(w.location, base));
+  };
+  const follower: Follower = { at: w.location, w, hear, stop };
+  followers.add(follower);
+  w.addEventListener("popstate", hear);
+  return stop;
 }

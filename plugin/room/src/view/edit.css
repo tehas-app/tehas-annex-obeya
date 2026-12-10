@@ -1,0 +1,28 @@
+/* The change card (D6), the point a press adds, the reply to the planner and a status line's chip (U7b), as the prototype draws them. */
+.obeya-hold-why { width: 100%; margin-top: 14px; font: inherit; font-size: 14px; padding: 8px 14px; border: var(--frame); border-radius: 12px; background: var(--surface); color: var(--text); }
+.obeya-reply-text { resize: vertical; min-height: 96px; }
+.obeya-reply-said { margin: 10px 0 0; font-size: 14px; color: var(--stage-stop); }
+.obeya-reply-said:empty { display: none; }
+.obeya-pending { margin: 0; font-size: 13px; color: var(--text-faint); }
+/* A status change, said by the helper in the thread it belongs to. */
+.obeya-change { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 6px; padding: 2px 10px 2px 8px; border-radius: 99px; background: var(--obeya-c-soft); color: var(--obeya-c); font-size: 12px; font-weight: 600; }
+.obeya-change s { color: var(--text-faint); font-weight: 500; text-decoration: none; }
+.obeya-change .obeya-dot { box-shadow: none; }
+.obeya-change .obeya-says { font-weight: 500; color: var(--text-faint); }
+/* What a press would add to a ticket's text, word for word, in the line that offers it. */
+.obeya-adds { margin-top: 10px; }
+/* A change to a ticket's text, shown line by line before the press. */
+.obeya-edit { margin: 10px 0 0; background: var(--surface); border: var(--frame); border-radius: 16px; overflow: hidden; }
+.obeya-edit-head { padding: 10px 16px; border-bottom: var(--edge) dashed var(--line); font-size: 12px; color: var(--text-faint); }
+.obeya-edit-body { padding: 12px 16px; display: grid; gap: 8px; }
+.obeya-edit-body h3 { font-size: 15px; font-weight: 600; }
+.obeya-edit-lines { display: grid; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.obeya-edit-out { display: block; text-decoration: line-through; color: var(--text-quiet); background: var(--stage-stop-soft); }
+.obeya-edit-in { display: block; text-decoration: none; background: var(--stage-ship-soft); }
+.obeya-edit-body h3 .obeya-edit-out, .obeya-edit-body h3 .obeya-edit-in { display: inline; }
+.obeya-edit-kept, .obeya-edit-same div { color: var(--text-quiet); }
+.obeya-edit-same summary { cursor: pointer; font-size: 12px; color: var(--text-faint); }
+.obeya-edit-foot { display: flex; gap: 10px; padding: 10px 16px 12px; border-top: var(--edge) solid var(--rule); background: var(--surface-quiet); }
+.obeya-edit-replaced, .obeya-edit-stale { opacity: 0.7; }
+/* What shaped a point a press adds (D14). */
+.obeya-shaped { font-size: 12px; color: var(--text-faint); }
