@@ -142,12 +142,17 @@ function makeConfirm(d: Document): (ask: ConfirmAsk) => Promise<boolean> {
       if (ask.what !== undefined) dlg.append(html`<p class="obeya-confirm-what">${ask.what}</p>`);
       if (ask.why !== undefined) dlg.append(html`<p>${ask.why}</p>`);
       if (ask.note !== undefined) dlg.append(html`<p class="obeya-confirm-note">${ask.note}</p>`);
-      dlg.append(
-        html`<div class="obeya-confirm-foot">
-          <button class="obeya-btn" type="button" onClick=${() => settle(false)}>${ask.no ?? "Cancel"}</button>
-          <button class=${"obeya-btn" + (ask.danger ? " obeya-danger" : " obeya-primary")} type="button" onClick=${() => settle(true)}>${ask.yes ?? "Yes"}</button>
-        </div>`,
-      );
+      // The presses are elements with their clicks attached, as releases.ts
+      // draws its askFirst: the vendored Solid on the built page does not
+      // delegate an onClick drawn through the html template, so a press
+      // made that way is never heard and the question never settles.
+      const foot = html`<div class="obeya-confirm-foot"></div>` as HTMLElement;
+      const no = html`<button class="obeya-btn" type="button">${ask.no ?? "Cancel"}</button>` as HTMLButtonElement;
+      no.addEventListener("click", () => settle(false));
+      const yes = html`<button class=${"obeya-btn" + (ask.danger ? " obeya-danger" : " obeya-primary")} type="button">${ask.yes ?? "Yes"}</button>` as HTMLButtonElement;
+      yes.addEventListener("click", () => settle(true));
+      foot.append(no, yes);
+      dlg.append(foot);
       dlg.addEventListener("close", () => settle(false), { once: true });
       dlg.showModal();
     });
