@@ -15,8 +15,9 @@
 // Where the room shows is the host's word: its context names the factory,
 // the theme and the locale (readContext), read before anything is asked.
 // When the annex says it does not serve the version this page was loaded
-// as, the room says plainly that a newer version is ready and offers a
-// reload, in its own note that stays until the page loads again.
+// as, the room says plainly that a newer version is ready, in its own note
+// that stays until the page loads again. The reload is the host's: the
+// element draws its own note and press outside the frame.
 
 import type { ConfirmAsk, HostPort, PageStore, StateBody, TicketsBody, ViewCtx } from "./types.js";
 import { createEffect, createRoot, createSignal, html, insert } from "./solid.js";
@@ -201,11 +202,9 @@ function drawChrome(d: Document, store: PageStore): void {
 /** What the room says when the host names no factory for it to show. */
 export const NO_FACTORY = "This room has no factory to show.";
 
-/** The note that a newer version is ready, shown once the annex says so; its press loads the page again. */
+/** Shows the note that a newer version is ready. The reload is the host's: it draws its own press outside the frame. */
 function readyNote(d: Document): () => void {
   const note = d.getElementById("obeya-reload");
-  const press = d.getElementById("obeya-reload-btn");
-  press?.addEventListener("click", () => d.defaultView?.location.reload());
   return (): void => {
     if (note) note.hidden = false;
   };
