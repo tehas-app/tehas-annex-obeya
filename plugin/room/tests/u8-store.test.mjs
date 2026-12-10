@@ -27,14 +27,17 @@ test("before /state the store holds the debug setting off, the tour mark unknown
 async function booted(t, state) {
   const p = await openPage({});
   const w = p.w;
+  // The host's wire: its context first, then each call answered by id,
+  // the path under the factory's scope the context named.
   const port = {
     onmessage: null,
     postMessage(m) {
-      const body = m.path === "/state" ? state : m.path === "/tickets" ? { tickets: [] } : null;
+      const body = m.path === "f/acme-web/state" ? state : m.path === "f/acme-web/tickets" ? { tickets: [] } : null;
       const status = body === null ? 404 : 200;
-      setTimeout(() => port.onmessage?.({ data: { type: "reply", v: 1, at: m.at, status, text: JSON.stringify(body ?? { error: "This is not here." }) } }), 1);
+      setTimeout(() => port.onmessage?.({ data: { type: "response", v: 1, id: m.id, status, body: body ?? { error: "This is not here." } } }), 1);
     },
   };
+  setTimeout(() => port.onmessage?.({ data: { type: "context", v: 1, part: "acme-web", view: "room", theme: null, locale: null, protocol: 1, framed: null } }), 1);
   w.document.body.setAttribute("aria-busy", "true");
   const quiet = console.error;
   console.error = () => {};

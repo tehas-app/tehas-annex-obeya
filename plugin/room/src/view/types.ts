@@ -21,25 +21,37 @@ export interface MessageSource {
 }
 
 // What the view sends its host to ask its annex, and the host's answer.
-// `at` pairs the two; `path` is the annex's own ("", "/state", "/t/431/view"),
-// and the host's relay answers it as the annex would. `status` 0 is a call
-// that was not made at all. The stream (`subscribe`) is not this channel's
-// yet: it comes with the relay's second half.
+// `id` pairs the two; `path` is relative to the annex's API root, under
+// the factory's scope ("f/acme/state"), and the host relays it to the
+// annex. `body` is any JSON value, absent when nothing is sent. A call
+// the host has no response for is ended instead (`end {id, why}`).
 export interface RelayRequest {
   type: "request";
   v: 1;
-  at: string;
+  id: string;
   method: string;
   path: string;
-  body?: string;
+  body?: unknown;
 }
 
-export interface RelayReply {
-  type: "reply";
+export interface RelayResponse {
+  type: "response";
   v: 1;
-  at: string;
+  id: string;
   status: number;
-  text: string;
+  body: unknown;
+}
+
+// Where the host shows the view, as its context says on each ready: the
+// factory (`part`, null when the host names none or one outside its
+// grammar), the view's id, the theme and the locale, and the version the
+// frame was loaded as. Nothing of the person.
+export interface HostContext {
+  part: string | null;
+  view: string | null;
+  theme: string | null;
+  locale: string | null;
+  framed: string | null;
 }
 
 // One answer from the annex, read: 2xx is ok, the body parsed as JSON or

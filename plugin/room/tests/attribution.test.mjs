@@ -15,7 +15,7 @@ const source = await import(new URL("../dist/view/source.js", import.meta.url).h
 function bench() {
   const sent = [];
   const port = { onmessage: null, postMessage: (m) => sent.push(m) };
-  const src = source.createSource(port);
+  const src = source.createSource(port, "acme");
   const ends = new Map();
   const host = (m) => port.onmessage({ data: { v: 1, ...m } });
   return {
@@ -33,7 +33,7 @@ function bench() {
     error: (code) => host({ type: "error", code, text: "no" }),
     took(i) {
       const m = sent[i];
-      if (m.type === "request") host({ type: "reply", at: m.at, status: 200, text: "{}" });
+      if (m.type === "request") host({ type: "response", id: m.id, status: 200, body: {} });
       else host({ type: "event", id: m.id, name: "hello", data: "{}" });
     },
     end: (i, why) => host({ type: "end", id: sent[i].id, why }),

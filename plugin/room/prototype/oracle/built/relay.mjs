@@ -1,28 +1,32 @@
-// The F2 relay (the U1 channel, tehas-app/tehas-factory#4485 and
-// tehas-app/tehas-industry#2528): the one module that turns a view's
-// `request` into a call on the annex and back into a `reply`. The oracle's
-// fake host (built/page.mjs) and the plugin's relay tests (tests/f2.test.mjs)
-// both ride this module, so the two cannot diverge on the wire. The wire
-// itself is src/view/source.ts and its reply, pinned by those tests.
+// The relay of the host element's annex channel (tehas-factory's
+// api/plugin-view-*.schema.json, and industry's shell relay): the one
+// module that turns a view's `request {id, method, path, body?}` into a
+// call on the annex and back into a `response {id, status, body}`, or an
+// `end {id, why}` when there is none to give. The oracle's fake host
+// (built/page.mjs) and the plugin's relay tests (tests/f2.test.mjs) both
+// ride this module, so the two cannot diverge on the wire. The view's
+// side of the wire is src/view/source.ts.
 //
 // Pure by plain rule: no DOM, no clock, no server of its own. The caller
 // hands the fetch, and under the kit's built driver that fetch is the
 // driver's own, so the quiet waits count every relayed call. The other
 // named outcome sits on the serving side (built/serve.mjs): a program out
-// of reach answers 502 there; status 0 here means a call never made.
+// of reach answers 502 there.
 //
-// The second half is the stream (tehas-app/tehas-factory#4517): a view's
-// `subscribe {id, path}` opens the annex's server-sent events, each comes
-// back as `event {id, name, data}` and the stream's close as one
-// `end {id, why}`. A subscribe's path is relative to the factory scope the
-// view was opened for (the relay root, API_PREFIX here) and never leaves
-// it. A refused read (a 4xx, or a path or id the contract refuses) ends
-// with why "refused", an annex out of reach (no answer, or a 5xx) with
-// "down", a stream the annex closed with "lost", and one the host closed
-// with "closed".
+// A path is relative to the annex's API root (API_ROOT here, `/api/` on
+// the annex's site, where industry's relay sends it), never an address of
+// its own, and never leaves that root. The second half is the stream: a
+// view's `subscribe {id, path}` opens the annex's server-sent events, each
+// comes back as `event {id, name, data}` and the stream's close as one
+// `end {id, why}`. A refused read (a 4xx, or a path or id the contract
+// refuses) ends with why "refused", an annex out of reach (no answer, or a
+// 5xx) with "down", a stream the annex closed with "lost", and one the
+// host closed with "closed". A call the relay could not make ends
+// "refused" when the path or method was refused, and "down" when the
+// annex was not reached.
 
-/** Where the sample factory's annex answers, under the fixture's address. */
-export const API_PREFIX = "/api/f/acme-web";
+/** The annex's API root, under the fixture's address. */
+export const API_ROOT = "/api";
 
 /** The most streams one load holds open at once (the relay contract). */
 export const OPEN_STREAMS = 4;
@@ -31,8 +35,8 @@ export const OPEN_STREAMS = 4;
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 /**
- * Whether an ask path stays inside the annex: an absolute path of the
- * annex's own, with no way out. The guard reads the address the way the
+ * Whether an address path stays inside the annex's API root, with no way
+ * out. The guard reads the address the way the
  * driver's fetch will resolve it (the WHATWG parser, new URL under
  * kit/driver-built.js), so a dot segment cannot hide behind a backslash
  * the parser folds to a slash or a tab or newline it drops: those
@@ -49,45 +53,53 @@ function staysInside(path) {
   const only = q < 0 ? path : path.slice(0, q);
   if (only.includes("//") || only.includes("://") || /%2e/i.test(only)) return false;
   if (/(^|\/)\.{1,2}(\/|$)/.test(only)) return false;
-  const at = new URL(API_PREFIX + path, "http://x");
-  return at.pathname.startsWith(API_PREFIX + "/");
+  const at = new URL(API_ROOT + path, "http://x");
+  return at.pathname.startsWith(API_ROOT + "/");
 }
 
 /**
- * Makes one ask's call and answers with what came back. A call that never
- * reached the annex answers as status 0, like a network that stayed
- * silent; a method off the list and a path that would leave the annex
- * prefix are never made at all.
- * @param {typeof fetch} fetchHere @param {string} base @param {{ method?: string, path?: string, body?: string }} ask
- * @returns {Promise<{ status: number, text: string }>}
+ * Makes one call and answers with what came back: the status and the body
+ * read as JSON, or as text when it is none. A call that never reached the
+ * annex has no answer, only its why: "refused" for a method off the list
+ * or a path that would leave the root, never made, and "down" for a call
+ * that was made and not answered.
+ * @param {typeof fetch} fetchHere @param {string} root
+ * @param {{ method?: unknown, path?: unknown, body?: unknown }} ask
+ * @returns {Promise<{ status: number, body: unknown } | { why: string }>}
  */
-export async function relayCall(fetchHere, base, ask) {
+export async function relayCall(fetchHere, root, ask) {
   const method = String(ask.method || "GET").toUpperCase();
-  if (!METHODS.includes(method) || typeof ask.path !== "string" || !staysInside(ask.path)) {
-    return { status: 0, text: "" };
-  }
+  if (!METHODS.includes(method) || !pathFits(ask.path)) return { why: "refused" };
   /** @type {RequestInit} */
   const init = { method };
-  if (ask.body !== undefined && ask.body !== null) {
-    init.body = String(ask.body);
+  if (ask.body !== undefined) {
+    init.body = JSON.stringify(ask.body);
     init.headers = { "content-type": "application/json" };
   }
   try {
-    const r = await fetchHere(base + ask.path, init);
-    return { status: r.status, text: await r.text() };
+    const r = await fetchHere(root + "/" + ask.path, init);
+    const text = await r.text();
+    let body = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Text as it came.
+    }
+    return { status: r.status, body };
   } catch {
-    return { status: 0, text: "" };
+    return { why: "down" };
   }
 }
 
 /**
- * The answer's message: the same `at` the ask carried, so the view pairs
- * it with its own waiting call.
- * @param {{ at?: string }} ask @param {{ status: number, text: string }} made
- * @returns {{ type: "reply", v: 1, at: string | undefined, status: number, text: string }}
+ * The answer's message: a response with the same id the call carried, or
+ * the call's end when there is no response to give.
+ * @param {{ id?: unknown }} ask @param {{ status: number, body: unknown } | { why: string }} made
  */
-export function replyMessage(ask, made) {
-  return { type: "reply", v: 1, at: ask.at, status: made.status, text: made.text };
+export function responseMessage(ask, made) {
+  const id = typeof ask.id === "string" ? ask.id : "";
+  if ("why" in made) return endMessage(id, made.why);
+  return { type: "response", v: 1, id, status: made.status, body: made.body };
 }
 
 /** A stream's id and an event's name, as the contract has them. */
@@ -95,13 +107,13 @@ const STREAM_ID = /^[A-Za-z0-9_-]{1,32}$/;
 const EVENT_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 
 /**
- * Whether a subscribe's path fits the contract and stays under the relay
- * root: relative (it starts with a letter or digit), no control
+ * Whether a call's or a subscribe's path fits the contract and stays
+ * under the root: relative (it starts with a letter or digit), no control
  * character, space, colon, star, backslash or hash, no dot segment, at
- * most 2048 long; then the same guard as an ask's, read from the root.
+ * most 2048 long; then the guard of an address, read from the root.
  * @param {unknown} path
  */
-function streamPathFits(path) {
+function pathFits(path) {
   if (typeof path !== "string" || path.length < 1 || path.length > 2048) return false;
   if (!/^[A-Za-z0-9][^\u0000-\u001F\u007F-\u009F\s:*\\#]*$/.test(path)) return false;
   if (/(^|[/?])\.\.?([/?]|$)/.test(path)) return false;
@@ -173,7 +185,7 @@ export function relaySubscribe(fetchHere, base, ask, send) {
     send(endMessage(id, why));
   };
   const out = new AbortController();
-  if (!STREAM_ID.test(id) || !streamPathFits(ask.path)) {
+  if (!STREAM_ID.test(id) || !pathFits(ask.path)) {
     end("refused");
     return () => {};
   }
