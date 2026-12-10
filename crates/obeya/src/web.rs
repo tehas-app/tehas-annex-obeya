@@ -128,6 +128,26 @@ pub trait Fixture: Send + Sync {
     ) -> Result<(), String>;
 }
 
+/// The headers of industry's door, named by the composer so the program
+/// does not know industry's wire: the annex key industry's calls carry,
+/// the frame session a call relayed from the room's view carries for the
+/// person, the version the view was framed as, and the relay's word an
+/// answer carries back.
+#[derive(Clone, Copy, Debug)]
+pub struct Door {
+    pub key: &'static str,
+    pub session: &'static str,
+    pub framed: &'static str,
+    pub relay: &'static str,
+}
+
+/// The version this Obeya serves, the one a framed view must have been
+/// loaded as.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// What a call from a view framed as another version is told; industry's
+/// shell ends the call with the relay's word and says it in its own note.
+const NEWER: &str = "A newer version is ready.";
+
 const COOKIE: &str = "obeya_session";
 const SECURE_COOKIE: &str = "__Host-obeya_session";
 
@@ -382,9 +402,9 @@ pub struct App {
     /// The [`SLOW_UPLOADS`] places for uploads read past [`BODY_LIMIT`].
     slow_uploads: Arc<tokio::sync::Semaphore>,
     key: Option<Secret>,
-    /// The header industry's calls to the bridge carry the key in. Without
-    /// it the bridge admits no one.
-    bridge_header: Option<&'static str>,
+    /// The headers of industry's door. Without them the bridge admits no
+    /// one, and no call is taken as relayed.
+    door: Option<Door>,
     fixture: Option<Arc<dyn Fixture>>,
     /// How long a canned helper takes, in the fixture.
     delay: Duration,
@@ -675,7 +695,7 @@ impl App {
             file_calls: Arc::new(tokio::sync::Semaphore::new(file_calls::PLACES)),
             slow_uploads: Arc::new(tokio::sync::Semaphore::new(SLOW_UPLOADS)),
             key,
-            bridge_header: None,
+            door: None,
             fixture: None,
             delay: Duration::ZERO,
         }
@@ -715,10 +735,10 @@ impl App {
         }
     }
 
-    /// The header the bridge reads the key from, named by the composer so
-    /// the program does not know industry's wire.
-    pub fn with_bridge_header(mut self, name: &'static str) -> App {
-        self.bridge_header = Some(name);
+    /// The headers of industry's door, named by the composer so the
+    /// program does not know industry's wire.
+    pub fn with_door(mut self, door: Door) -> App {
+        self.door = Some(door);
         self
     }
 
@@ -927,6 +947,14 @@ impl App {
                 }
                 ok(&json!({"reset": true}))
             }
+            (_, ["api", ..]) if !self.serves_framed(&headers) => {
+                let mut r = error(StatusCode::CONFLICT, NEWER);
+                if let Some(d) = self.door {
+                    r.headers_mut()
+                        .insert(d.relay, HeaderValue::from_static("reload"));
+                }
+                r
+            }
             (_, ["api", rest @ ..]) => {
                 let rest: Vec<String> = rest.iter().map(|x| (*x).to_owned()).collect();
                 api::route(
@@ -1014,16 +1042,7 @@ impl App {
         let Some(factory) = file.strip_suffix(".json") else {
             return not_found();
         };
-        let given = self
-            .bridge_header
-            .and_then(|name| headers.get(name))
-            .map(HeaderValue::as_bytes)
-            .unwrap_or_default();
-        let admitted = match &self.key {
-            Some(k) => !given.is_empty() && crate::secrets::same(given, k.text().as_bytes()),
-            None => false,
-        };
-        if !admitted {
+        if !self.from_door(headers) {
             return error(StatusCode::UNAUTHORIZED, "Obeya's key is missing or wrong.");
         }
         if !self.config.factories.contains_key(factory) {
@@ -1059,14 +1078,58 @@ impl App {
 
     // ------------------------------------------------------------ people
 
-    /// The person a request is from, or the answer to give instead.
-    fn who(&self, headers: &HeaderMap) -> Result<Who, Response<Out>> {
+    /// Whether a request comes through industry's door: it carries the
+    /// annex key. The bridge and the relayed calls admit by this alone.
+    fn from_door(&self, headers: &HeaderMap) -> bool {
+        let given = self
+            .door
+            .and_then(|d| headers.get(d.key))
+            .map(HeaderValue::as_bytes)
+            .unwrap_or_default();
+        match &self.key {
+            Some(k) => !given.is_empty() && crate::secrets::same(given, k.text().as_bytes()),
+            None => false,
+        }
+    }
+
+    /// The frame session of a call relayed through industry's door: the
+    /// person it is from, as industry made it for them. None for a call
+    /// that does not come through the door, whatever it carries: the
+    /// door is trusted, never the view (or any other caller).
+    pub(crate) fn door_session(&self, headers: &HeaderMap) -> Option<String> {
+        let d = self.door?;
+        if !self.from_door(headers) {
+            return None;
+        }
+        let s = headers.get(d.session)?.to_str().ok()?;
+        (!s.is_empty()).then(|| s.to_owned())
+    }
+
+    /// Whether this Obeya serves the version a call says its view was
+    /// framed as. A call that says none is served.
+    fn serves_framed(&self, headers: &HeaderMap) -> bool {
+        let Some(d) = self.door else {
+            return true;
+        };
+        match headers.get(d.framed) {
+            None => true,
+            Some(v) => decide::framed::serves(Some(v.to_str().unwrap_or_default()), VERSION),
+        }
+    }
+
+    /// The person a request is from, or the answer to give instead: the
+    /// fixture's one person, the person whose frame session a call through
+    /// industry's door carries, or the one the cookie's session holds.
+    async fn who(&self, headers: &HeaderMap) -> Result<Who, Response<Out>> {
         if let Some(w) = &self.fixture {
             return Ok(Who {
                 login: w.login().to_owned(),
                 id: "fixture".to_owned(),
                 industry: "fixture".to_owned(),
             });
+        }
+        if let Some(frame) = self.door_session(headers) {
+            return self.at_door(&frame).await;
         }
         // Over https the plain name is never read: a sibling host or a
         // plain-http answer could toss it, and the `__Host-` prefix exists
@@ -1083,6 +1146,33 @@ impl App {
             login: s.login,
             id,
             industry: s.industry,
+        })
+    }
+
+    /// The person industry's frame session `frame` is, as industry says,
+    /// kept while the session lives as a cookie's session is: asked once,
+    /// and asked again only once industry has said it is over.
+    async fn at_door(&self, frame: &str) -> Result<Who, Response<Out>> {
+        let now = self.now();
+        if let Some((id, s)) = self.sessions.at_door(frame, now) {
+            return Ok(Who {
+                login: s.login,
+                id,
+                industry: s.industry,
+            });
+        }
+        let login = match self.industry.me(frame).await {
+            Ok(m) if !m.login.is_empty() => m.login.to_lowercase(),
+            Err(Fail::Down(Down::Unreachable | Down::Unheard | Down::NotReader)) => {
+                return Err(error(StatusCode::BAD_GATEWAY, DOWN));
+            }
+            Ok(_) | Err(_) => return Err(sign_in()),
+        };
+        let id = self.sessions.start_at_door(&login, frame, now);
+        Ok(Who {
+            login,
+            id,
+            industry: frame.to_owned(),
         })
     }
 

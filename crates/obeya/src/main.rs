@@ -391,7 +391,12 @@ async fn serve_real(
             stores,
             Some(Secret::new(r.obeya_key)),
         )
-        .with_bridge_header(obeya_adapters::industry::http::KEY_HEADER),
+        .with_door(obeya::web::Door {
+            key: obeya_adapters::industry::http::KEY_HEADER,
+            session: obeya_adapters::industry::http::SESSION_HEADER,
+            framed: obeya_adapters::industry::http::FRAMED_HEADER,
+            relay: obeya_adapters::industry::http::RELAY_HEADER,
+        }),
     );
     let listener = match bind(&listen.to_string()).await {
         Ok(l) => l,

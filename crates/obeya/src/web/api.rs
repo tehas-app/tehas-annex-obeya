@@ -128,7 +128,9 @@ where
         *method,
         Method::POST | Method::PUT | Method::PATCH | Method::DELETE
     );
-    if writes && !app.is_from_page(headers) {
+    // A write relayed through industry's door is the person's own press
+    // in the room: industry's shell took it only from its own page.
+    if writes && !app.is_from_page(headers) && app.door_session(headers).is_none() {
         return error(StatusCode::FORBIDDEN, super::NOT_FROM_PAGE);
     }
     // The person and standing answer before one byte of the body is
@@ -219,7 +221,7 @@ async fn person(
     headers: &HeaderMap,
     s: &[&str],
 ) -> Result<(Who, Option<crate::session::Standing>), R> {
-    let who = app.who(headers)?;
+    let who = app.who(headers).await?;
     // The person's standing on the factory, asked by its name from the
     // path, as the f route below has always asked it for its own person.
     let st = if matches!(s.first().copied(), Some("f")) && s.len() >= 2 {

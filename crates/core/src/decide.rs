@@ -12,6 +12,7 @@ pub mod closing;
 pub mod commands;
 pub mod console;
 pub mod filing;
+pub mod framed;
 pub mod frozen;
 pub mod limits;
 pub mod logbook;

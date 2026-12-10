@@ -2782,7 +2782,12 @@ impl World {
             stores,
             Some(obeya_port::Secret::new(KEY)),
         )
-        .with_bridge_header(obeya_adapters::industry::http::KEY_HEADER)
+        .with_door(obeya::web::Door {
+            key: obeya_adapters::industry::http::KEY_HEADER,
+            session: obeya_adapters::industry::http::SESSION_HEADER,
+            framed: obeya_adapters::industry::http::FRAMED_HEADER,
+            relay: obeya_adapters::industry::http::RELAY_HEADER,
+        })
         .with_clock(move || c.load(Ordering::SeqCst));
         let logged = Arc::new(Mutex::new(Vec::new()));
         let into = Arc::clone(&logged);
