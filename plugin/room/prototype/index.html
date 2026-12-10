@@ -1017,7 +1017,7 @@ button[aria-busy="true"]::after { content: ""; display: inline-block; width: 0.8
 .obeya-toast { display: flex; align-items: center; gap: 12px; }
 /* The note that a newer version is ready stays until the page is loaded
    again: it sits over the top bar, where nothing else is said. */
-.obeya-reload { position: fixed; z-index: 10; top: 10px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 18px; border-radius: 99px; background: var(--text); color: var(--surface); font-size: 13px; box-shadow: var(--shadow-card-up); }
+.obeya-reload { position: fixed; z-index: 10; top: 10px; left: 50%; translate: -50% 0; padding: 8px 18px; border-radius: 99px; background: var(--text); color: var(--surface); font-size: 13px; box-shadow: var(--shadow-card-up); }
 .obeya-reload[hidden] { display: none; }
 .obeya-toast-act { border: 0; border-radius: 99px; padding: 3px 12px; background: var(--good); color: var(--text-on-good); font-size: 12px; font-weight: 600; cursor: pointer; }
 .obeya-toast[hidden] { display: none !important; }
@@ -1400,8 +1400,9 @@ dialog.obeya-tour.obeya-tour-free { background: rgb(4 7 5 / 0.88); }
 <dialog class="obeya-tour" id="obeya-tour" aria-labelledby="obeya-tour-title"></dialog>
 <div class="obeya-toast" id="obeya-toast" role="status" hidden></div>
 <!-- A newer version is ready: the annex no longer serves the one this
-     page was loaded as, so the room says so and offers a reload. -->
-<div class="obeya-reload" id="obeya-reload" role="status" hidden><span>A newer version is ready.</span><button class="obeya-btn obeya-primary" id="obeya-reload-btn" type="button">Reload</button></div>
+     page was loaded as, so the room says so. The reload is the host's:
+     it draws its own note and press outside the frame. -->
+<div class="obeya-reload" id="obeya-reload" role="status" hidden>A newer version is ready.</div>
 
 <script>
 "use strict";
@@ -6554,7 +6555,9 @@ tourDlg.addEventListener("keydown", (e) => {
 // Opened on its own, as here, the prototype plays its host and its annex
 // too, from the sample world, and keeps what the room said in
 // window.obeyaHost for the oracle: the context, the messages, and skew(),
-// which makes the annex refuse the framed version from then on.
+// which makes the annex refuse the framed version from then on. On such a
+// refusal the room says a newer version is ready; the reload is the
+// host's own, drawn outside the frame, so the room offers none.
 const HOST_CONTEXT = { type: "context", v: 1, part: "acme-web", view: "room", theme: "light", locale: "en-GB", protocol: 1, framed: null };
 // The sample annex: its answer to a call, as [status, body].
 function annexAnswer(method, path, body) {
@@ -6638,7 +6641,6 @@ const relay = (() => {
     },
   };
 })();
-$("obeya-reload-btn").addEventListener("click", () => location.reload());
 // Two ends of a fake port, as a MessageChannel's: each message reaches
 // the other end later, as a copy, never in the same turn.
 function fakePorts() {
