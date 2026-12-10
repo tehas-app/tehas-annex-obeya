@@ -96,22 +96,34 @@ const parse = (t: string): unknown => {
 /** A word of the context, when it fits its grammar; null when it does not. */
 const word = (v: unknown, grammar: RegExp): string | null => (typeof v === "string" && grammar.test(v) ? v : null);
 
+/** The context of a host that names no factory: nothing at all. */
+const NO_CONTEXT: HostContext = { part: null, view: null, theme: null, locale: null, framed: null };
+
 /**
  * The host's context, once it comes on `port`: the first message of type
  * `context` on this channel's version, each word read by its grammar
  * (api/plugin-view-context.schema.json), one outside it read as none. A
  * part the host names outside its grammar is no factory: the room shows
- * none rather than guess. What comes before it is passed by. The port is
- * left to the source the caller makes next.
- * @param {HostPort} port
+ * none rather than guess. What comes before it is passed by. A host that
+ * says no context within `ms` (the asks' limit), or answers with its
+ * error first, names no factory either: the room never waits for good
+ * (R6). The port is left to the source the caller makes next.
+ * @param {HostPort} port @param {number} [ms]
  * @returns {Promise<HostContext>}
  */
-export function readContext(port: HostPort): Promise<HostContext> {
-  return new Promise((told) => {
+export function readContext(port: HostPort, ms: number = SILENCE_MS): Promise<HostContext> {
+  return new Promise((done) => {
+    const told = (c: HostContext): void => {
+      clearTimeout(timer);
+      port.onmessage = null;
+      done(c);
+    };
+    const timer = setTimeout(() => told(NO_CONTEXT), ms);
     port.onmessage = (event: { data: unknown }): void => {
       const m = event.data as Record<string, unknown> | null;
-      if (m === null || typeof m !== "object" || m.type !== "context" || m.v !== VERSION) return;
-      port.onmessage = null;
+      if (m === null || typeof m !== "object" || m.v !== VERSION) return;
+      if (m.type === "error") return told(NO_CONTEXT);
+      if (m.type !== "context") return;
       told({
         part: word(m.part, /^[a-z0-9][a-z0-9-]{0,62}$/),
         view: word(m.view, /^[a-z-]{1,16}$/),
@@ -304,6 +316,9 @@ export function createSource(port: HostPort, part: string): LiveSource {
       const e = m as { id?: unknown; why?: unknown };
       if (typeof e.id !== "string") return;
       const why = typeof e.why === "string" && e.why !== "" ? e.why : "lost";
+      // The room hears of a newer version before the caller of the call
+      // ended does, so what that caller would say can be held back.
+      if (why === "reload") reload();
       const ask = waiting.get(e.id);
       if (ask !== undefined) {
         // A call the host had no response for: as good as unanswered.
@@ -315,7 +330,6 @@ export function createSource(port: HostPort, part: string): LiveSource {
         if (!streams.has(e.id)) return;
         endStream(e.id, why);
       }
-      if (why === "reload") reload();
       return;
     }
     if (m.type !== "response") return;
@@ -330,9 +344,12 @@ export function createSource(port: HostPort, part: string): LiveSource {
   const request = (method: string, path: string, body?: string): Promise<Answer> => {
     // A path of the factory's own ("/state"): one that could leave the
     // scope is never sent, and settles closed.
-    if (!path.startsWith("/") || !pathFits(path.slice(1))) return Promise.resolve({ ok: false, status: 0, body: null });
+    // A raw "*", which a query may carry (encodeURIComponent leaves it),
+    // is outside the path's grammar; encoded it means the same.
+    const asked = path.slice(1).replace(/\*/g, "%2A");
+    if (!path.startsWith("/") || !pathFits(asked)) return Promise.resolve({ ok: false, status: 0, body: null });
     const at = "r" + ++asks;
-    const message: RelayRequest = { type: "request", v: VERSION, id: at, method, path: scope + path.slice(1) };
+    const message: RelayRequest = { type: "request", v: VERSION, id: at, method, path: scope + asked };
     if (body !== undefined) message.body = parse(body);
     const answered = new Promise<Answer>((done) => {
       waiting.set(at, (a: Answer) => {

@@ -84,11 +84,16 @@ export function boot(w: Window & typeof globalThis, d: Document, port: HostPort)
   });
 }
 
-/** One note at a time, with the standing note under it (the prototype's toast). */
-function makeToast(d: Document): (text: string, action?: ToastAction | null) => void {
+/**
+ * One note at a time, with the standing note under it (the prototype's
+ * toast), and its hush: once a newer version is ready the room's own note
+ * says so, and the toast says nothing more, the one on screen cleared.
+ */
+function makeToast(d: Document): { toast: (text: string, action?: ToastAction | null) => void; hush: () => void } {
   const t = d.getElementById("obeya-toast");
   let timer: ReturnType<typeof setTimeout> | null = null;
   let rest = "";
+  let hushed = false;
   const [note, setNote] = createSignal("");
   const [act, setAct] = createSignal<ToastAction | null>(null);
   const toastEnd = (): void => {
@@ -97,6 +102,7 @@ function makeToast(d: Document): (text: string, action?: ToastAction | null) => 
     toast(rest, null);
   };
   const toast = (text: string, action?: ToastAction | null): void => {
+    if (hushed) return;
     if (action === null && ((rest = text), timer)) return;
     setNote(text);
     setAct(action ?? null);
@@ -125,7 +131,15 @@ function makeToast(d: Document): (text: string, action?: ToastAction | null) => 
       );
     });
   }
-  return toast;
+  const hush = (): void => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    rest = "";
+    setNote("");
+    setAct(null);
+    hushed = true;
+  };
+  return { toast, hush };
 }
 
 /** The page's own question, drawn in the dialog host the entry carries. */
@@ -219,13 +233,18 @@ async function start(d: Document, port: HostPort): Promise<void> {
   if (context.part === null) {
     // Fail closed: a room with no factory shows none, and says so.
     store.actions.patch({ phase: "failed", error: NO_FACTORY });
-    makeToast(d)(NO_FACTORY, null);
+    makeToast(d).toast(NO_FACTORY, null);
     d.body.removeAttribute("aria-busy");
     return;
   }
   const source = createSource(port, context.part);
-  source.onReload(readyNote(d));
-  const ctx: ViewCtx = { document: d, store, source, toast: makeToast(d), confirm: makeConfirm(d) };
+  const { toast, hush } = makeToast(d);
+  const note = readyNote(d);
+  source.onReload(() => {
+    hush();
+    note();
+  });
+  const ctx: ViewCtx = { document: d, store, source, toast, confirm: makeConfirm(d) };
   drawChrome(d, store);
 
   const state = await source.get("/state");
