@@ -154,7 +154,11 @@ scenario("its host serves a newer version: the room says so plainly, and the rel
   // that hands the page over: the room's note is the words alone.
   check("the room offers no reload of its own", !!note && note.querySelectorAll("button, a").length === 0
     && !p.all("button").some((b) => b.textContent.trim() === "Reload"));
-  check("the page does not say it was refused", !p.d.getElementById("obeya-toast").textContent.includes("refused"));
+  // The refused press says nothing of its own: the note already says why.
+  await p.quiet();
+  const toast = p.d.getElementById("obeya-toast");
+  check("the refused press says nothing of its own", toast.hidden && toast.textContent === "");
+  check("and nothing was anchored", p.d.getElementById("obeya-dock").hidden);
 });
 
 // ---- The wizard ----
