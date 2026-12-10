@@ -6,9 +6,10 @@
 //! serves no versioned paths.
 
 /// True when `framed`, the version a call names, is `own`, the one this
-/// Obeya serves, or when the call names none. The words are compared
-/// whole: a version is the one served or another.
+/// Obeya serves, with or without one leading lowercase `v` (a release's
+/// tag and its version are the same), or when the call names none.
+/// Anything else is another version: the words are compared whole.
 #[must_use]
 pub fn serves(framed: Option<&str>, own: &str) -> bool {
-    framed.is_none_or(|v| v == own)
+    framed.is_none_or(|v| v.strip_prefix('v').unwrap_or(v) == own)
 }
