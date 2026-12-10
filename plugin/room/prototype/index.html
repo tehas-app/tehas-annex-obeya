@@ -1015,6 +1015,10 @@ button[aria-busy="true"]::after { content: ""; display: inline-block; width: 0.8
 .obeya-searching::before { content: ""; margin-top: 0; }
 .obeya-save-state.obeya-saving::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: busy-turn 0.7s linear infinite !important; }
 .obeya-toast { display: flex; align-items: center; gap: 12px; }
+/* The note that a newer version is ready stays until the page is loaded
+   again: it sits over the top bar, where nothing else is said. */
+.obeya-reload { position: fixed; z-index: 10; top: 10px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 18px; border-radius: 99px; background: var(--text); color: var(--surface); font-size: 13px; box-shadow: var(--shadow-card-up); }
+.obeya-reload[hidden] { display: none; }
 .obeya-toast-act { border: 0; border-radius: 99px; padding: 3px 12px; background: var(--good); color: var(--text-on-good); font-size: 12px; font-weight: 600; cursor: pointer; }
 .obeya-toast[hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
@@ -1250,7 +1254,7 @@ dialog.obeya-tour.obeya-tour-free { background: rgb(4 7 5 / 0.88); }
 @media (prefers-reduced-motion: reduce) { .obeya-tour-hole { transition: none; } .obeya-tour-card { animation: none; } }
 </style>
 </head>
-<body data-obeya-login="alice">
+<body data-obeya-login="alice" aria-busy="true">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <!-- The helper's face: a soft square, two eyes and a smile. -->
   <symbol id="obeya-face" viewBox="0 0 40 40">
@@ -1299,7 +1303,7 @@ dialog.obeya-tour.obeya-tour-free { background: rgb(4 7 5 / 0.88); }
 <path d="M 1332.629 642.273 Q 1310.206 642.273 1295.351 628.259 Q 1280.496 614.245 1276.572 590.701 L 1273.209 590.701 Q 1266.482 619.290 1243.499 634.145 Q 1220.516 649.000 1186.882 649.000 Q 1142.597 649.000 1119.053 625.456 Q 1095.510 601.913 1095.510 563.234 Q 1095.510 516.707 1129.424 494.004 Q 1163.338 471.301 1221.637 471.301 L 1268.164 471.301 L 1268.164 452.803 Q 1268.164 431.501 1256.953 418.889 Q 1245.741 406.276 1219.395 406.276 Q 1194.730 406.276 1180.155 416.927 Q 1165.580 427.577 1156.051 441.031 L 1106.721 397.307 Q 1124.659 370.961 1151.846 356.106 Q 1179.034 341.251 1225.561 341.251 Q 1288.344 341.251 1319.736 368.718 Q 1351.128 396.186 1351.128 448.879 L 1351.128 577.808 L 1378.596 577.808 L 1378.596 642.273 Z M 1217.713 591.262 Q 1238.454 591.262 1253.309 582.293 Q 1268.164 573.324 1268.164 553.144 L 1268.164 518.389 L 1227.803 518.389 Q 1179.034 518.389 1179.034 551.462 L 1179.034 559.870 Q 1179.034 576.127 1189.124 583.694 Q 1199.214 591.262 1217.713 591.262 Z"/>
 <path d="M 1533.873 649.000 Q 1491.269 649.000 1462.120 635.266 Q 1432.971 621.532 1409.987 596.307 L 1458.757 546.977 Q 1474.452 564.355 1493.512 574.445 Q 1512.571 584.535 1536.675 584.535 Q 1561.340 584.535 1570.870 576.968 Q 1580.400 569.400 1580.400 556.507 Q 1580.400 535.766 1550.690 531.842 L 1518.737 527.918 Q 1419.517 515.586 1419.517 437.107 Q 1419.517 415.806 1427.645 398.148 Q 1435.773 380.490 1450.628 367.877 Q 1465.483 355.265 1486.505 348.258 Q 1507.526 341.251 1533.873 341.251 Q 1556.856 341.251 1574.514 344.334 Q 1592.171 347.417 1605.905 353.303 Q 1619.639 359.189 1631.131 367.877 Q 1642.622 376.566 1653.834 387.217 L 1606.186 435.986 Q 1592.171 421.972 1574.514 413.844 Q 1556.856 405.715 1538.357 405.715 Q 1517.056 405.715 1508.086 412.442 Q 1499.117 419.169 1499.117 430.380 Q 1499.117 442.152 1505.564 448.599 Q 1512.010 455.045 1529.949 457.848 L 1563.022 462.332 Q 1660.000 475.225 1660.000 550.901 Q 1660.000 572.203 1651.031 590.141 Q 1642.062 608.079 1625.525 621.252 Q 1608.988 634.425 1585.725 641.713 Q 1562.461 649.000 1533.873 649.000 Z"/>
 </g></svg>
-    <span class="obeya-repo" id="obeya-repo" title="acme-web">acme-web</span>
+    <span class="obeya-repo" id="obeya-repo"></span>
   </div>
   <nav class="obeya-nav" aria-label="Factory">
     <button class="obeya-nav-btn" id="obeya-tasks-btn" type="button" aria-expanded="false" aria-controls="obeya-mega"></button>
@@ -1395,6 +1399,9 @@ dialog.obeya-tour.obeya-tour-free { background: rgb(4 7 5 / 0.88); }
 <dialog class="obeya-confirm" id="obeya-confirm" aria-labelledby="obeya-confirm-title"></dialog>
 <dialog class="obeya-tour" id="obeya-tour" aria-labelledby="obeya-tour-title"></dialog>
 <div class="obeya-toast" id="obeya-toast" role="status" hidden></div>
+<!-- A newer version is ready: the annex no longer serves the one this
+     page was loaded as, so the room says so and offers a reload. -->
+<div class="obeya-reload" id="obeya-reload" role="status" hidden><span>A newer version is ready.</span><button class="obeya-btn obeya-primary" id="obeya-reload-btn" type="button">Reload</button></div>
 
 <script>
 "use strict";
@@ -2196,7 +2203,8 @@ function openSession(n) {
 const DEBUG_SAMPLE = new URLSearchParams(location.search).get("sample");
 const DEBUG = DEBUG_SAMPLE === "debug" || DEBUG_SAMPLE === "debug-nofile"
   ? { can: DEBUG_SAMPLE === "debug", repo: "tehas-app/tehas-annex-obeya", private: true } : null;
-const FACTORY_NAME = "acme-web";
+// The factory the host shows the room for, from its context (The host).
+let FACTORY_NAME = "";
 // Another person's chat about #431, which the output never reads (rule 3).
 const OTHER_CHAT = { login: "bobby", n: 431, said: "Bobby's own question about the check that paused #431" };
 const isoAt = (ms) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(".000Z", "Z");
@@ -5063,11 +5071,12 @@ function megaPins(box) {
 
 // Anchors: a person can keep Tasks or Milestones open as a slim band under
 // the bar. It is their own choice, kept in their store on the server.
-let anchored = serverRead("anchors");
+// Read with the person, from the annex (The host).
+let anchored = { tasks: false, milestones: false };
 const ANCHOR = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.5" r="1.6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 5.1V14M5 8h6M2.8 10.2c.6 2.2 2.7 3.8 5.2 3.8s4.6-1.6 5.2-3.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>';
 function setAnchor(which, on) {
   anchored[which] = on;
-  serverWrite("anchors", anchored);
+  void relay.ask("PUT", "anchors", anchored);
   drawDock(); drawMega();
   toast(on ? ({ tasks: "Tasks", milestones: "Milestones" }[which] + " stays open under the bar for you.") : "Unanchored.");
 }
@@ -5919,8 +5928,9 @@ function setState(n, st) {
   if (current) drawTopic();
 }
 // Sample news, a step every little while, so the mockup shows it.
+// The annex sends them on its live stream (The host), counted from when
+// the room opens it, which is as the page starts.
 const NEWS = [[8000, 427, "review"], [16000, 429, "build"], [26000, 424, "ship"], [36000, 440, "review"], [48000, 427, "ship"]];
-for (const [at, n, st] of NEWS) setTimeout(() => setState(n, st), at);
 // Industry's stream out of reach (?sample=stream-lost, OB-68). The server
 // tells the page once when it goes out of reach, before its first wait of
 // REACH.backoff, and once when it is back. Until then the page shows the
@@ -6416,7 +6426,7 @@ let tourAt = null, tourBack = null, tourFrame = 0, tourSeen = null;
 const tourOpened = { sheet: false, side: false };
 function startTour(back) {
   if (tourAt != null) return;
-  serverWrite("toured", true);
+  void relay.ask("POST", "toured", {});
   tourBack = back || null;
   tourAt = 0;
   tourDlg.showModal();
@@ -6533,17 +6543,145 @@ tourDlg.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowLeft") { e.preventDefault(); tourGo(tourAt - 1); }
 });
 
-// Beside the wordmark, the name of the repository the factory's tickets
-// live in, read from a ticket's address; the factory's name until then.
-{ const name = repoName(REPO + "1"); if (name) $("obeya-repo").textContent = name; }
-seedChats();
-seedRooms();
-for (const c of chats.filter((c) => c.topic && [421, 427].includes(c.topic.n))) { c.pinned = true; pinOrder.push(c); }
-drawPipe();
-applyRoute(routeFromLocation());
-// A person's first sign-in offers the tour, once: the store keeps that it
-// was offered. A page that opens on a dialog leaves it for the next visit.
-if (!serverRead("toured") && !document.querySelector("dialog[open]")) setTimeout(() => { if (!document.querySelector("dialog[open]")) startTour(); }, LAG.short);
+// ---- The host ----
+// The room is a view in its host's frame, as industry's shell shows it.
+// The host hands it one port; on the room's `ready` it answers with its
+// context: the factory the room shows (`part`), the theme and the locale.
+// Every read and press goes to the room's annex as a `request` on that
+// port, and its live news as a `subscribe`; the host answers each with a
+// `response`, an `event` or an `end` with its why. The room names no
+// address of its own: a path is the annex's, under the factory's scope.
+// Opened on its own, as here, the prototype plays its host and its annex
+// too, from the sample world, and keeps what the room said in
+// window.obeyaHost for the oracle: the context, the messages, and skew(),
+// which makes the annex refuse the framed version from then on.
+const HOST_CONTEXT = { type: "context", v: 1, part: "acme-web", view: "room", theme: "light", locale: "en-GB", protocol: 1, framed: null };
+// The sample annex: its answer to a call, as [status, body].
+function annexAnswer(method, path, body) {
+  const scope = "f/" + HOST_CONTEXT.part + "/";
+  const at = path.startsWith(scope) ? path.slice(scope.length) : null;
+  if (method === "GET" && at === "state") return [200, { login: "alice", factory: HOST_CONTEXT.part, toured: SERVER.toured, anchors: serverRead("anchors") }];
+  if (method === "GET" && at === "tickets") return [200, { tickets: Object.entries(TICKETS).map(([n, [title, stage]]) => ({ n: +n, title, stage, url: REPO + n })) }];
+  if (method === "PUT" && at === "anchors" && body && typeof body === "object") { serverWrite("anchors", body); return [200, { anchors: serverRead("anchors") }]; }
+  if (method === "POST" && at === "toured") { serverWrite("toured", true); return [200, { toured: true }]; }
+  return [404, { error: "This is not here." }];
+}
+// The sample annex's stream: the live news, each as it comes. Returns its stop.
+function annexStream(path, event, end) {
+  if (path !== "f/" + HOST_CONTEXT.part + "/live") { setTimeout(() => end("refused"), 0); return () => {}; }
+  const timers = NEWS.map(([at, n, stage]) => setTimeout(() => event("ticket", JSON.stringify({ kind: "ticket", n, stage })), at));
+  return () => timers.forEach(clearTimeout);
+}
+function playHost(port) {
+  const said = [], open = new Map();
+  let skewed = false;
+  const end = (id, why) => port.postMessage({ type: "end", v: 1, id, why });
+  port.onmessage = ({ data: m }) => {
+    if (!m || typeof m !== "object" || m.v !== 1) return;
+    said.push(JSON.parse(JSON.stringify(m)));
+    if (m.type === "ready") port.postMessage(HOST_CONTEXT);
+    else if (m.type === "request" && skewed) end(m.id, "reload");
+    else if (m.type === "request") {
+      const [status, body] = annexAnswer(m.method, m.path, m.body);
+      port.postMessage({ type: "response", v: 1, id: m.id, status, body });
+    } else if (m.type === "subscribe" && skewed) end(m.id, "reload");
+    else if (m.type === "subscribe") {
+      open.set(m.id, annexStream(m.path, (name, data) => port.postMessage({ type: "event", v: 1, id: m.id, name, data }), (why) => { open.delete(m.id); end(m.id, why); }));
+    }
+  };
+  window.obeyaHost = {
+    context: HOST_CONTEXT, said,
+    skew() {
+      skewed = true;
+      for (const [id, stop] of open) { stop(); end(id, "reload"); }
+      open.clear();
+    },
+  };
+}
+// The room's side of the port: asks paired by id, streams by id, and the
+// context once. A path is relative to the factory the host named.
+const relay = (() => {
+  let port = null, n = 0, context = null, toldContext = null;
+  const waiting = new Map(), streams = new Map();
+  const reloadNote = () => { $("obeya-reload").hidden = false; };
+  const hear = ({ data: m }) => {
+    if (!m || typeof m !== "object" || m.v !== 1) return;
+    if (m.type === "context") { context = m; if (toldContext) { toldContext(m); toldContext = null; } return; }
+    if (m.type === "response" && waiting.has(m.id)) { const done = waiting.get(m.id); waiting.delete(m.id); done({ ok: m.status >= 200 && m.status < 300, status: m.status, body: m.body ?? null }); return; }
+    if (m.type === "event" && streams.has(m.id)) { streams.get(m.id).event(m.name, m.data); return; }
+    if (m.type === "end") {
+      // A newer version is ready: the annex does not serve this one.
+      if (m.why === "reload") reloadNote();
+      if (waiting.has(m.id)) { const done = waiting.get(m.id); waiting.delete(m.id); done({ ok: false, status: 0, body: null, why: m.why }); }
+      if (streams.has(m.id)) { const s = streams.get(m.id); streams.delete(m.id); s.end(m.why); }
+    }
+  };
+  return {
+    // Takes the host's port and says ready; resolves with the context.
+    open(p) {
+      port = p; port.onmessage = hear;
+      const told = new Promise((r) => { toldContext = r; });
+      port.postMessage({ type: "ready", v: 1 });
+      return told;
+    },
+    get context() { return context; },
+    ask(method, path, body) {
+      const id = "c" + ++n;
+      const m = { type: "request", v: 1, id, method, path: "f/" + context.part + "/" + path };
+      if (body !== undefined) m.body = body;
+      return new Promise((done) => { waiting.set(id, done); port.postMessage(m); });
+    },
+    watch(path, event, end) {
+      const id = "s" + ++n;
+      streams.set(id, { event, end });
+      port.postMessage({ type: "subscribe", v: 1, id, path: "f/" + context.part + "/" + path });
+    },
+  };
+})();
+$("obeya-reload-btn").addEventListener("click", () => location.reload());
+// Two ends of a fake port, as a MessageChannel's: each message reaches
+// the other end later, as a copy, never in the same turn.
+function fakePorts() {
+  const a = { onmessage: null }, b = { onmessage: null };
+  const to = (end) => (m) => { const copy = JSON.parse(JSON.stringify(m)); setTimeout(() => end.onmessage && end.onmessage({ data: copy }), 0); };
+  a.postMessage = to(b); b.postMessage = to(a);
+  return [a, b];
+}
+// The host's port: the parent's, when a host frames the room, or the
+// prototype's own fake host's.
+const hostPort = window.parent !== window
+  ? new Promise((r) => addEventListener("message", (e) => { if (e.source === window.parent && e.data && e.data.type === "port" && e.data.v === 1 && e.ports[0]) r(e.ports[0]); }))
+  : Promise.resolve((() => { const [host, room] = fakePorts(); playHost(host); return room; })());
+hostPort.then((p) => relay.open(p)).then(async (ctx) => {
+  // The scope is the host's: its factory, its theme, its language.
+  document.documentElement.lang = ctx.locale || "en";
+  if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+  if (!ctx.part) { toast("This room has no factory to show.", null); document.body.removeAttribute("aria-busy"); return; }
+  FACTORY_NAME = ctx.part;
+  $("obeya-repo").textContent = FACTORY_NAME;
+  const [state, tickets] = await Promise.all([relay.ask("GET", "state"), relay.ask("GET", "tickets")]);
+  if (!state.ok) { toast("The room cannot be read now.", null); document.body.removeAttribute("aria-busy"); return; }
+  anchored = state.body.anchors;
+  start(state.body, tickets.ok ? tickets.body.tickets : []);
+});
+// The room, once its host has said where it shows and the first reads are in.
+function start(state, rows) {
+  // Beside the wordmark, the name of the repository the factory's tickets
+  // live in, read from a ticket's address; the factory's name until then.
+  const named = rows.map((t) => repoName(t.url)).find(Boolean);
+  if (named) $("obeya-repo").textContent = named;
+  seedChats();
+  seedRooms();
+  for (const c of chats.filter((c) => c.topic && [421, 427].includes(c.topic.n))) { c.pinned = true; pinOrder.push(c); }
+  drawPipe();
+  applyRoute(routeFromLocation());
+  drawDock();
+  document.body.removeAttribute("aria-busy");
+  relay.watch("live", (name, data) => { if (name === "ticket") { const e = JSON.parse(data); setState(e.n, e.stage); } }, () => {});
+  // A person's first sign-in offers the tour, once: the store keeps that it
+  // was offered. A page that opens on a dialog leaves it for the next visit.
+  if (!state.toured && !document.querySelector("dialog[open]")) setTimeout(() => { if (!document.querySelector("dialog[open]")) startTour(); }, LAG.short);
+}
 </script>
 </body>
 </html>
