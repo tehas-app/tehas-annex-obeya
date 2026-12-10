@@ -101,28 +101,27 @@ if command -v node >/dev/null 2>&1; then
     # relay serves it. The build step above made it at this address.
     export OBEYA_BIN="$CARGO_TARGET_DIR/debug/tehas-obeya"
     # The oracle's enforcement setting decides what a failing run costs,
-    # as in check.yml's pages step: enforced, the oracle's own exit code;
-    # disabled, the totals are printed and the step passes. A failed npm
-    # ci, the plugin build, or the kit's own hash check (its REFUSED
-    # lines) is setup, not the oracle, and fails the gate either way.
+    # as in check.yml's pages step: one script makes the decision for
+    # both files (plugin/room/scripts/oracle-gate.mjs). Enforced, the
+    # oracle's own exit code; disabled, a run that printed its totals
+    # passes (they are printed once here, with the rest of the run) and
+    # a run that printed none never ran and fails. A failed npm ci, the
+    # plugin build, or the kit's own hash check (its REFUSED lines) is
+    # setup, not the oracle, and fails the gate either way.
     run pages bash -c '
         cd plugin/room || exit 2
         npm ci && npm run build || exit 1
         mode=$(node scripts/oracle-enforcement.mjs) || exit 1
         cd prototype/oracle || exit 2
         npm ci || exit 1
-        out=$(ORACLE_KIT_HASHES="$PWD/kit.sha256" npm run test:both 2>&1)
+        log=$(mktemp) || exit 2
+        ORACLE_KIT_HASHES="$PWD/kit.sha256" npm run test:both > "$log" 2>&1
         rc=$?
-        printf "%s\n" "$out"
-        if [ "$mode" = enforced ]; then
-            exit "$rc"
-        fi
-        if printf "%s\n" "$out" | grep -q "^REFUSED "; then
-            exit 1
-        fi
-        printf "%s\n" "$out" | grep -E "^[0-9]+ of [0-9]+ scenarios failed|^all [0-9]+ scenarios pass" \
-            || echo "the oracle printed no totals line"
-        exit 0
+        cat "$log"
+        node ../../scripts/oracle-gate.mjs "$mode" "$rc" "$log" > /dev/null
+        code=$?
+        rm -f "$log"
+        exit "$code"
     '
     run room bash -c 'cd plugin/room && npm ci && npm run build && npm test'
 else

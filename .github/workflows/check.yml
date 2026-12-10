@@ -97,28 +97,19 @@ jobs:
         run: |
           # The oracle's enforcement setting decides what a failing run
           # costs: enforced, the step exits with the oracle's own code;
-          # disabled, the run still happens and its totals and failing
-          # scenario names go to the step summary, and the step passes.
-          # A failed npm ci or the kit's own hash check (its REFUSED
-          # lines) is setup, not the oracle, and fails either way.
+          # disabled, a run that printed its totals goes to the step
+          # summary and the step passes whatever they say, while a run
+          # that printed no totals line never ran and fails: a disabled
+          # oracle is not a missing one. One script makes the decision,
+          # so this step and scripts/gate.sh agree, on stdout and stderr
+          # alike. A failed npm ci or the kit's own hash check (its
+          # REFUSED lines) is setup, not the oracle, and fails either
+          # way.
           mode=$(node ../../scripts/oracle-enforcement.mjs) || exit 1
           npm ci
-          npm run test:both | tee oracle.log
+          npm run test:both 2>&1 | tee oracle.log
           rc=${PIPESTATUS[0]}
-          if [ "$mode" = enforced ]; then
-            exit "$rc"
-          fi
-          if grep -q '^REFUSED ' oracle.log; then
-            exit 1
-          fi
-          {
-            echo ""
-            echo "Prototype oracle, declared disabled: reported, not enforced."
-            grep -E '^[0-9]+ of [0-9]+ scenarios failed|^all [0-9]+ scenarios pass' oracle.log \
-              || echo "the oracle printed no totals line"
-            grep '^FAIL ' oracle.log || true
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit 0
+          node ../../scripts/oracle-gate.mjs "$mode" "$rc" oracle.log >> "$GITHUB_STEP_SUMMARY"
 
   room:
     # The room plugin: the built view and its tests against the vendored
