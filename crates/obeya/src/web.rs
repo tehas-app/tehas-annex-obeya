@@ -1042,7 +1042,7 @@ impl App {
         let Some(factory) = file.strip_suffix(".json") else {
             return not_found();
         };
-        if !self.from_door(headers) {
+        if !self.through_door(headers) {
             return error(StatusCode::UNAUTHORIZED, "Obeya's key is missing or wrong.");
         }
         if !self.config.factories.contains_key(factory) {
@@ -1080,7 +1080,7 @@ impl App {
 
     /// Whether a request comes through industry's door: it carries the
     /// annex key. The bridge and the relayed calls admit by this alone.
-    fn from_door(&self, headers: &HeaderMap) -> bool {
+    fn through_door(&self, headers: &HeaderMap) -> bool {
         let given = self
             .door
             .and_then(|d| headers.get(d.key))
@@ -1098,7 +1098,7 @@ impl App {
     /// door is trusted, never the view (or any other caller).
     pub(crate) fn door_session(&self, headers: &HeaderMap) -> Option<String> {
         let d = self.door?;
-        if !self.from_door(headers) {
+        if !self.through_door(headers) {
             return None;
         }
         let s = headers.get(d.session)?.to_str().ok()?;
