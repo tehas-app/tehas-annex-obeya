@@ -220,6 +220,17 @@ only that way.
   kept in memory behind a host-only cookie, `obeya_session`, so a reload
   keeps the view (A5). Every call it makes to industry names the person,
   so GitHub decides what their account may do.
+- Beside the cookie's session there is the door's (from 2.1, once industry
+  relays the room plugin's calls, #644). A call industry relays from the
+  room comes through industry's door with the annex key and a frame
+  session industry made for the person, `x-industry-session`, and no
+  cookie. Only a call with the key is read that way (`through_door`,
+  `door_session`, `crates/obeya/src/web.rs`): Obeya asks industry once who
+  the frame session is (`at_door`) and keeps the answer in `Sessions` as
+  it keeps a cookie's, under an id no cookie can name
+  (`Sessions::at_door`, `crates/obeya/src/session.rs`), until it is idle or
+  industry says the session is over. Obeya trusts the door, never the
+  view.
 - Obeya never sees a GitHub token. Industry's App key stays in the workshop.
 
 ### 5. Talking to industry
