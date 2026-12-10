@@ -1,0 +1,40 @@
+/* The actions row and closing a ticket (D15): the prototype's own rules,
+   moved here as they stand there. */
+.obeya-prio-btn { display: inline-flex; align-items: center; gap: 6px; }
+.obeya-prio-btn svg { width: 14px; height: 14px; }
+.obeya-t-actions { max-width: none; margin: 8px auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.obeya-t-actions .obeya-btn { padding: 6px 13px; font-size: 13px; }
+.obeya-t-rel-l { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint); }
+.obeya-t-rel { font: inherit; font-size: 12px; padding: 3px 8px; border: var(--frame); border-radius: 99px; background: var(--surface); color: var(--text); }
+.obeya-t-actions.obeya-presses { margin: 8px 0 0; gap: 6px; }
+.obeya-t-actions.obeya-presses .obeya-btn { padding: 4px 11px; font-size: 12px; }
+.obeya-t-actions.obeya-presses .obeya-frozen { flex-basis: 100%; }
+.obeya-t-actions.obeya-in-sheet { max-width: none; margin: 0; }
+/* The chat's actions, under the message box: their name, a rule, then the presses. */
+.obeya-acts-panel { display: flex; align-items: center; gap: 12px; padding: 8px clamp(20px, 3.5vw, 48px); background: var(--surface); }
+.obeya-acts-panel:has(> .obeya-presses[hidden]) { display: none; }
+.obeya-acts-h { align-self: stretch; display: flex; align-items: center; padding-right: 12px; border-right: var(--edge) solid var(--rule); margin: 0; font-size: var(--type-small); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.obeya-acts-panel .obeya-t-actions.obeya-presses { margin: 0; flex: 1; min-width: 0; }
+/* A row of presses keeps to one line: what does not fit is in More actions. */
+.obeya-over { display: none !important; }
+.obeya-more[hidden] { display: none; }
+.obeya-more-menu { position: fixed; inset: auto; margin: 0; min-width: 200px; padding: 6px; border: var(--frame); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-card-up); }
+.obeya-more-menu:not([hidden]):not([popover]), .obeya-more-menu:popover-open { display: flex; flex-direction: column; gap: 2px; }
+.obeya-more-item { font: inherit; font-size: 13px; text-align: left; padding: 7px 12px; border: 0; border-radius: 9px; background: none; color: inherit; cursor: pointer; }
+.obeya-more-item:hover:not(:disabled), .obeya-more-item:focus-visible { background: var(--surface-quiet); }
+.obeya-more-item:disabled { color: var(--text-faint); cursor: default; }
+.obeya-more-rel { display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: 13px; }
+/* Hold asks why. */
+.obeya-hold-why { width: 100%; margin-top: 14px; font: inherit; font-size: 14px; padding: 8px 14px; border: var(--frame); border-radius: 12px; background: var(--surface); color: var(--text); }
+/* Close asks how, and a note. */
+.obeya-close-form fieldset { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; padding: 0; border: 0; }
+.obeya-close-form legend { margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--text); }
+.obeya-close-kind { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.obeya-close-field { display: block; margin-top: 14px; font-size: 13px; font-weight: 600; color: var(--text); }
+.obeya-close-field[hidden] { display: none; }
+.obeya-close-field input, .obeya-close-field textarea { display: block; width: 100%; margin-top: 6px; font: inherit; font-size: 14px; font-weight: 400; padding: 8px 14px; border: var(--frame); border-radius: 12px; background: var(--surface); color: var(--text); }
+.obeya-close-field textarea { min-height: 84px; resize: vertical; }
+dialog.obeya-confirm p.obeya-close-error { padding: 10px 14px; border-radius: 12px; background: var(--stage-stop-soft); color: var(--stage-stop); font-size: 13px; }
+@media (max-width: 700px) {
+  .obeya-acts-panel { padding: 8px 10px; }
+}

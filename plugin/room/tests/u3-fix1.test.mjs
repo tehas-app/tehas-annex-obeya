@@ -111,7 +111,7 @@ test("the Idea column's View all opens the Idea list", async (t) => {
   assert.equal(all?.textContent, "View all 4");
   all.click();
   await until(() => d.getElementById("obeya-list").hasAttribute("open"), 500);
-  assert.equal(w.location.search, "?list=stage&stage=idea");
+  assert.equal(w.location.search, "?list=stage&stage=idea&sort=n&dir=asc", "the list names the order it shows");
   assert.equal(d.getElementById("obeya-list").hasAttribute("open"), true, "the Idea list opens");
 });
 

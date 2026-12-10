@@ -17,6 +17,9 @@ export const blank = (): RoomState => ({
   needs: [],
   repo: "",
   error: "",
+  experimental: false,
+  toured: null,
+  canFile: false,
 });
 
 /**
