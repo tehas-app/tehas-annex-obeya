@@ -75,12 +75,20 @@ jobs:
     # Every Kani proof of the cfg(kani) modules, at the pinned Kani, on the
     # tag's commit, started only once the gate has passed (std4, repository
     # conventions section 7). Skipped for an alpha or a beta; pull requests
-    # never run it.
+    # never run it. Each crate's harnesses are dealt over SHARDS jobs,
+    # shard N on the forge runner labelled kani-shard-N: sorted, every
+    # SHARDS-th from index N-1, so each harness runs in exactly one shard.
     needs: [gate, kind]
     if: needs.kind.outputs.proofs == 'true'
-    runs-on: [self-hosted, tehas]
+    runs-on: [self-hosted, "kani-shard-${{ matrix.shard }}"]
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
+      SHARD: ${{ matrix.shard }}
+      SHARDS: 2
       KANI_VERSION: 0.68.0
       # The sha256 of kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz,
       # as the release lists it. Change both together.
@@ -133,6 +141,7 @@ jobs:
           # Each crate is listed from its own folder, where cargo kani
           # names that crate alone: at the workspace root it reads every
           # crate, and one that cannot build under Kani would stop the run.
+          ran=0
           for crate in $KANI_CRATES; do
             dir=$(cargo metadata --no-deps --format-version 1 |
               jq -r --arg p "$crate" '.packages[] | select(.name == $p).manifest_path')
@@ -141,10 +150,26 @@ jobs:
             # A run that finds no proof proves nothing: it fails here.
             (cd "$dir" && "$KANI_BIN" kani list --format json >/dev/null)
             found=$(jq '.totals["standard-harnesses"]' "$dir/kani-list.json")
+            all=$(jq '.totals["standard-harnesses"] + .totals["contract-harnesses"]' "$dir/kani-list.json")
+            mapfile -t names < <(jq -r '[."standard-harnesses", ."contract-harnesses" | .[] | .[]] | sort | .[]' "$dir/kani-list.json")
             rm -f "$dir/kani-list.json"
             [ "$found" -gt 0 ] || { echo "no Kani proof found in $crate" >&2; exit 1; }
-            (cd "$dir" && "$KANI_BIN" kani --output-format=terse)
+            [ "${#names[@]}" -eq "$all" ] || { echo "$crate: the list names ${#names[@]} harnesses, its totals $all" >&2; exit 1; }
+            filters=()
+            for i in "${!names[@]}"; do
+              if [ $((i % SHARDS)) -eq $((SHARD - 1)) ]; then filters+=(--harness "${names[i]}"); fi
+            done
+            if [ "${#filters[@]}" -eq 0 ]; then
+              echo "$crate: no harness in shard $SHARD of $SHARDS"
+              continue
+            fi
+            ran=$((ran + ${#filters[@]} / 2))
+            echo "$crate, shard $SHARD of $SHARDS:"
+            printf '%s\n' "${filters[@]}" | grep -vx -- --harness
+            (cd "$dir" && "$KANI_BIN" kani --exact "${filters[@]}" --output-format=terse)
           done
+          # A shard that runs no proof proves nothing: it fails here.
+          [ "$ran" -gt 0 ] || { echo "shard $SHARD of $SHARDS ran no proof" >&2; exit 1; }
 
   release:
     # A final or a release candidate waits for every proof; an alpha or a
