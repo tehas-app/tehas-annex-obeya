@@ -103,7 +103,7 @@ fn help_is_64_with_the_same_usage() {
 
 /// What `requires --json` prints, byte for byte.
 const DECLARATION: &str =
-    "{\"requires\":1,\"apis\":{\"gateway\":\"2.0\",\"obeya\":\"2.0\"},\"serves\":{}}\n";
+    "{\"requires\":1,\"apis\":{\"gateway\":\"2.0\",\"obeya\":\"2.1\"},\"serves\":{}}\n";
 
 /// `requires --json` prints the declaration, one line and its newline, and
 /// exits 0. It reads no config, secret or environment: with none of them,
