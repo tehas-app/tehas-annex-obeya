@@ -58,6 +58,7 @@ import type { ChatLine } from "./chat.js";
 import type { Answer, ViewCtx } from "./types.js";
 import { createRoot, html } from "./solid.js";
 import { DOWN } from "./text.js";
+import { ASK_MS } from "./source.js";
 
 // ---- Words ----
 
@@ -381,7 +382,7 @@ function settle(m: Mount, n: number, v: unknown, read: number): void {
 /** How long the read after a take waits before it is tried again, by try, in milliseconds; the last is kept. */
 const AGAIN_MS = [250, 500, 1000, 2000, 4000, 8000];
 /** How long one try of the read after a take waits for its answer before it is given up, as the source waits for its host. */
-const READ_MS = 15000;
+const READ_MS = ASK_MS;
 /** The most tries of the read after a take; past them the press stays held, as sent. */
 const READ_TRIES = 40;
 

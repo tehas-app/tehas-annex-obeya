@@ -2,8 +2,8 @@
 // with the output as read-only text, Copy, the two downloads, and filing
 // it as an issue for someone who may (the prototype's openDebug). The
 // annex builds the output, masked, from industry's flow of the ticket and
-// the person's own chats about it (GET /t/<n>/debug); the page only shows
-// it, and never as markup. With the setting off the route is not there
+// the person's own chats about it (GET /t/<n>/debug, one form an
+// answer); the page only shows it, and never as markup. With the setting off the route is not there
 // and the press is not drawn. The ticket's action rows are U5's: they
 // append the press last, where the setting is on, asking for it by the
 // document event PRESS_ASK (or by debugPress), and draw again on
@@ -53,13 +53,18 @@ export function dataHref(type: string, text: string): string {
   return "data:" + type + ";charset=utf-8," + body;
 }
 
-/** What GET /t/<n>/debug answers. */
+/** The forms of the output, each read on its own: one answer holds one. */
+type Form = "text" | "flow" | "markdown" | "jsonl";
+
+/**
+ * What GET /t/<n>/debug?form=<form> answers: the output in that one form,
+ * cut to fit one answer when it is longer (`capped`), so it always
+ * reaches the room through the host's relay.
+ */
 interface DebugOut {
   title: string;
-  text: string;
-  flow: string;
-  markdown: string;
-  jsonl: string;
+  output: string;
+  capped: boolean;
   report: { can: boolean; repo?: string; private?: boolean };
 }
 
@@ -70,20 +75,22 @@ interface Filed {
   repo?: string;
 }
 
-/** The output, when the answer holds one whole. @param {Answer} a */
-function outOf(a: Answer): DebugOut | null {
-  const b = a.body as Partial<DebugOut> | null;
+/** The output in `form`, when the answer holds it. @param {Answer} a @param {Form} form */
+function outOf(a: Answer, form: Form): DebugOut | null {
+  const b = a.body as (Partial<Omit<DebugOut, "output">> & Partial<Record<Form, unknown>>) | null;
   if (!a.ok || !b || typeof b !== "object") return null;
-  if (typeof b.text !== "string" || typeof b.flow !== "string") return null;
+  const output = b[form];
+  if (typeof output !== "string") return null;
   return {
     title: typeof b.title === "string" ? b.title : "",
-    text: b.text,
-    flow: b.flow,
-    markdown: typeof b.markdown === "string" ? b.markdown : "",
-    jsonl: typeof b.jsonl === "string" ? b.jsonl : "",
+    output,
+    capped: b.capped === true,
     report: b.report && typeof b.report === "object" && b.report.can === true ? b.report : { can: false },
   };
 }
+
+/** The path of ticket `n`'s output in `form`. @param {number} n @param {Form} form */
+const formPath = (n: number, form: Form): string => "/t/" + n + "/debug?form=" + form;
 
 /**
  * Copies `text` the way a page served over plain http can: a read-only
@@ -250,6 +257,19 @@ export function openDebug(ctx: ViewCtx, n: number): void {
   d.body.append(dlg);
 
   let out: DebugOut | null = null;
+  // Each form is read once, when first needed: the text at once, the
+  // downloads after it, and the output without the chat log only for a
+  // filing that leaves the log out.
+  const reads = new Map<Form, Promise<DebugOut | Answer>>();
+  const read = (form: Form): Promise<DebugOut | Answer> => {
+    let r = reads.get(form);
+    if (!r) {
+      r = ctx.source.get(formPath(n, form)).then((a) => outOf(a, form) ?? a);
+      reads.set(form, r);
+    }
+    return r;
+  };
+  const isOut = (r: DebugOut | Answer): r is DebugOut => "output" in r;
   createRoot((dispose) => {
     dlg.addEventListener("click", (e) => {
       if (e.target === dlg) dlg.close();
@@ -266,7 +286,7 @@ export function openDebug(ctx: ViewCtx, n: number): void {
     });
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (!out) return;
+      if (!out || form.getAttribute("aria-busy") === "true") return;
       // Spaces alone pass the field's own check: they are asked for again.
       const blank = !title.value.trim() ? title : !expected.value.trim() ? expected : null;
       if (blank) {
@@ -277,12 +297,22 @@ export function openDebug(ctx: ViewCtx, n: number): void {
       }
       said.textContent = "";
       const repo = out.report.repo ?? "";
-      shown.textContent = repo + (out.report.private ? " is private: only people with access to it can read the issue." : " is public: anyone can read the issue.");
-      withChat.textContent = chat.checked ? "Your chat log goes in with the ticket's flow." : "Your chat log is left out: only the ticket's flow goes in.";
-      body.value = chat.checked ? out.text : out.flow;
-      form.hidden = true;
-      confirm.hidden = false;
-      go.focus();
+      const withLog = chat.checked;
+      form.setAttribute("aria-busy", "true");
+      void read(withLog ? "text" : "flow").then((got) => {
+        form.removeAttribute("aria-busy");
+        if (!isOut(got)) {
+          said.setAttribute("role", "alert");
+          said.textContent = whyOf(got);
+          return;
+        }
+        shown.textContent = repo + (out?.report.private ? " is private: only people with access to it can read the issue." : " is public: anyone can read the issue.");
+        withChat.textContent = withLog ? "Your chat log goes in with the ticket's flow." : "Your chat log is left out: only the ticket's flow goes in.";
+        body.value = got.output;
+        form.hidden = true;
+        confirm.hidden = false;
+        go.focus();
+      });
     });
     go.addEventListener("click", () => {
       if (!out || go.getAttribute("aria-busy") === "true") return;
@@ -323,20 +353,26 @@ export function openDebug(ctx: ViewCtx, n: number): void {
   });
 
   dlg.showModal();
-  void ctx.source.get("/t/" + n + "/debug").then((a) => {
-    const got = outOf(a);
+  void read("text").then((got) => {
     text.removeAttribute("aria-busy");
-    if (!got) {
-      state.textContent = whyOf(a);
+    if (!isOut(got)) {
+      state.textContent = whyOf(got);
       return;
     }
     out = got;
-    text.value = got.text;
-    state.textContent = "As it was read, oldest first. Only your own chats are in it.";
+    text.value = got.output;
+    state.textContent =
+      "As it was read, oldest first. Only your own chats are in it." +
+      (got.capped ? " It is longer than the room can show: the rest is left out." : "");
     cp.disabled = false;
-    for (const [link, data] of [[md, got.markdown], [jl, got.jsonl]] as const) {
-      link.href = dataHref(link.dataset.type ?? "text/plain", data);
-      link.removeAttribute("aria-disabled");
+    // Each download is its own read, after the text: a link is offered
+    // once its form has come.
+    for (const [link, f] of [[md, "markdown"], [jl, "jsonl"]] as const) {
+      void read(f).then((data) => {
+        if (!isOut(data)) return;
+        link.href = dataHref(link.dataset.type ?? "text/plain", data.output);
+        link.removeAttribute("aria-disabled");
+      });
     }
     if (got.report.can) {
       title.value = got.title;

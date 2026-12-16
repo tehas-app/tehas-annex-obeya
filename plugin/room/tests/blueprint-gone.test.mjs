@@ -150,7 +150,8 @@ test("a read after a take that never answers is tried again once its time is up"
   pressOf(row, "Update this issue").click();
   await tick(50);
   assert.deepEqual(shown(row)[0], [bp.SENT, true], "held while the read hangs");
-  for (let i = 0; i < 90 && reads(asked).length < 2; i++) await tick(250);
+  // The read waits as long as any ask, past the relay's own limit.
+  for (let i = 0; i < 200 && reads(asked).length < 2; i++) await tick(250);
   await tick(50);
   console.log("# reads", reads(asked).length, "row", JSON.stringify(shown(row)));
   assert.equal(reads(asked).length, 2, "the hanging read is given up and tried again");

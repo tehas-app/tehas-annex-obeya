@@ -389,7 +389,7 @@ async fn a_file_or_an_output_over_its_limit_is_refused_in_its_sentence() {
     let output = "x".repeat((2 << 20) + 1);
     let report = json!({"title": "t", "expected": "a", "instead": "", "body": output});
     let path = format!("{F}/t/431/report");
-    let why = "The debug output is longer than 2 MiB.";
+    let why = "The debug output is longer than 960 KiB.";
     refused(&w, Some(&c), Method::POST, &path, &[report], why).await;
     assert!(w.industry.calls(&Ask::Report).is_empty());
     let big = json!({"name": "ship", "text": "x".repeat(64 << 10)});

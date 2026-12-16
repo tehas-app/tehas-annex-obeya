@@ -12,11 +12,17 @@
 // view reads no release and never writes the foot, which stays unread
 // until the serving side names it. The entry page says it is busy until
 // the first answers are in, and the oracle reads that as busy.
+// Where the room shows is the host's word: its context names the factory,
+// the theme and the locale (readContext), read before anything is asked.
+// When the annex says it does not serve the version this page was loaded
+// as, the room says plainly that a newer version is ready, in its own note
+// that stays until the page loads again. The reload is the host's: the
+// element draws its own note and press outside the frame.
 
 import type { ConfirmAsk, HostPort, PageStore, StateBody, TicketsBody, ViewCtx } from "./types.js";
 import { createEffect, createRoot, createSignal, html, insert } from "./solid.js";
 import { DOWN, repoName } from "./text.js";
-import { createSource } from "./source.js";
+import { createSource, readContext } from "./source.js";
 import { useRoom } from "./store.js";
 
 /** A toast's one action, as the 1.x pages had theirs. */
@@ -78,11 +84,16 @@ export function boot(w: Window & typeof globalThis, d: Document, port: HostPort)
   });
 }
 
-/** One note at a time, with the standing note under it (the prototype's toast). */
-function makeToast(d: Document): (text: string, action?: ToastAction | null) => void {
+/**
+ * One note at a time, with the standing note under it (the prototype's
+ * toast), and its hush: once a newer version is ready the room's own note
+ * says so, and the toast says nothing more, the one on screen cleared.
+ */
+function makeToast(d: Document): { toast: (text: string, action?: ToastAction | null) => void; hush: () => void } {
   const t = d.getElementById("obeya-toast");
   let timer: ReturnType<typeof setTimeout> | null = null;
   let rest = "";
+  let hushed = false;
   const [note, setNote] = createSignal("");
   const [act, setAct] = createSignal<ToastAction | null>(null);
   const toastEnd = (): void => {
@@ -91,6 +102,7 @@ function makeToast(d: Document): (text: string, action?: ToastAction | null) => 
     toast(rest, null);
   };
   const toast = (text: string, action?: ToastAction | null): void => {
+    if (hushed) return;
     if (action === null && ((rest = text), timer)) return;
     setNote(text);
     setAct(action ?? null);
@@ -119,7 +131,15 @@ function makeToast(d: Document): (text: string, action?: ToastAction | null) => 
       );
     });
   }
-  return toast;
+  const hush = (): void => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    rest = "";
+    setNote("");
+    setAct(null);
+    hushed = true;
+  };
+  return { toast, hush };
 }
 
 /** The page's own question, drawn in the dialog host the entry carries. */
@@ -193,11 +213,38 @@ function drawChrome(d: Document, store: PageStore): void {
   }
 }
 
-/** The first answer read: the person, what needs them; then the parts. */
+/** What the room says when the host names no factory for it to show. */
+export const NO_FACTORY = "This room has no factory to show.";
+
+/** Shows the note that a newer version is ready. The reload is the host's: it draws its own press outside the frame. */
+function readyNote(d: Document): () => void {
+  const note = d.getElementById("obeya-reload");
+  return (): void => {
+    if (note) note.hidden = false;
+  };
+}
+
+/** The host's context, then the first answers read: the person, what needs them; then the parts. */
 async function start(d: Document, port: HostPort): Promise<void> {
-  const source = createSource(port);
+  const context = await readContext(port);
+  d.documentElement.lang = context.locale ?? "en";
+  if (context.theme !== null) d.documentElement.dataset.theme = context.theme;
   const store = useRoom();
-  const ctx: ViewCtx = { document: d, store, source, toast: makeToast(d), confirm: makeConfirm(d) };
+  if (context.part === null) {
+    // Fail closed: a room with no factory shows none, and says so.
+    store.actions.patch({ phase: "failed", error: NO_FACTORY });
+    makeToast(d).toast(NO_FACTORY, null);
+    d.body.removeAttribute("aria-busy");
+    return;
+  }
+  const source = createSource(port, context.part);
+  const { toast, hush } = makeToast(d);
+  const note = readyNote(d);
+  source.onReload(() => {
+    hush();
+    note();
+  });
+  const ctx: ViewCtx = { document: d, store, source, toast, confirm: makeConfirm(d) };
   drawChrome(d, store);
 
   const state = await source.get("/state");

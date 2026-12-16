@@ -1803,6 +1803,129 @@ async fn a_debug_output_from_an_unopenable_store_is_refused_not_empty() {
 }
 
 #[tokio::test]
+async fn a_debug_output_longer_than_one_answer_is_cut_to_fit_and_can_be_filed() {
+    // The relay passes on at most 1 MiB of an answer, and an answer past
+    // it ends as a failed call. A debug output may be longer than that:
+    // each form is its own answer, cut at a line to fit, and says so.
+    // What the room is shown of it can be filed whole.
+    let mut debug = crate::common::site();
+    debug.obeya.experimental = true;
+    let w = World::with_site(debug);
+    let c = w.sign_in("alice").await;
+    let events: Vec<Value> = (0..400)
+        .map(|i| {
+            let body: Vec<String> = (0..80).map(|l| format!("{i}.{l} {}", "y".repeat(90))).collect();
+            json!({"at": "2026-11-20T10:02:00Z", "who": "jules", "kind": "comment", "id": 1000 + i,
+                   "url": format!("https://github.example/acme/acme-web/issues/431#issuecomment-{i}"),
+                   "body": body.join("\n"), "by_bot": false})
+        })
+        .collect();
+    w.industry.set(
+        Ask::Flow(431),
+        json!({"api": 1, "issue": 431, "events": events, "capped": false, "unread": []}),
+    );
+    let max = obeya_core::decide::limits::ANSWER_BYTES;
+    let mut shown = String::new();
+    for form in ["text", "flow", "markdown", "jsonl"] {
+        let r = w
+            .call(
+                Method::GET,
+                &format!("{F}/t/431/debug?form={form}"),
+                None,
+                Some(&c),
+            )
+            .await;
+        assert_eq!(
+            r.status,
+            200,
+            "{form}: {}",
+            &r.text[..r.text.len().min(300)]
+        );
+        assert!(r.text.len() <= max, "{form}: {} bytes", r.text.len());
+        assert!(
+            r.text.len() > max - (64 << 10),
+            "{form} keeps what fits: {}",
+            r.text.len()
+        );
+        assert_eq!(r.body["capped"], json!(true), "{form}");
+        let out = r.body[form].as_str().unwrap();
+        for other in ["text", "flow", "markdown", "jsonl"]
+            .iter()
+            .filter(|o| **o != form)
+        {
+            assert!(r.body.get(*other).is_none(), "{form} answers {other} too");
+        }
+        if form == "jsonl" {
+            assert!(out.ends_with('\n'));
+            for line in out.lines() {
+                serde_json::from_str::<Value>(line).expect("each line kept whole");
+            }
+        } else {
+            assert!(
+                out.ends_with(
+                    "\n[The rest is left out: the output is longer than one answer holds.]\n"
+                ),
+                "{form}"
+            );
+        }
+        if form == "text" {
+            assert!(out.starts_with("Debug output of "), "{}", &out[..80]);
+            shown = out.to_owned();
+        }
+    }
+    // The form named by none is the text, and a form not known is refused.
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431/debug"), None, Some(&c))
+        .await;
+    assert_eq!(r.body["text"].as_str(), Some(shown.as_str()));
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/t/431/debug?form=html"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    // An output that fits is whole, and not capped.
+    w.industry.set(
+        Ask::Flow(431),
+        json!({"api": 1, "issue": 431, "events": [], "capped": false, "unread": []}),
+    );
+    let r = w
+        .call(
+            Method::GET,
+            &format!("{F}/t/431/debug?form=flow"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        (r.status, &r.body["capped"]),
+        (200, &json!(false)),
+        "{}",
+        r.body
+    );
+    // What the room was shown is not too long to file.
+    let ask = json!({"title": "T", "expected": "E", "instead": "", "body": shown});
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/t/431/report"),
+            Some(ask),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(
+        w.industry.calls(&Ask::Report).len(),
+        1,
+        "{} {}",
+        r.status,
+        r.body
+    );
+}
+
+#[tokio::test]
 async fn a_search_with_the_store_unopenable_is_never_nothing_found() {
     // Fail closed (hard rule 4): with the person's store unopenable and a
     // words search that finds nothing in memory, the search says it cannot

@@ -107,8 +107,13 @@ pub(super) const BODY_MAX: usize = 64 << 10;
 /// more), with room for the JSON around it: 14 MiB.
 const UPLOAD_MAX: usize = decide::limits::FILE_BYTES + (4 << 20);
 /// A debug output of [`ReportAsk::OUTPUT_MAX`], escaped as JSON (at most
-/// twice as long), with the person's words (D17).
-const REPORT_MAX: usize = 2 * ReportAsk::OUTPUT_MAX + BODY_MAX;
+/// six times as long, a control character written as `\u0000`), with the
+/// person's words (D17): about 5.7 MiB, under the 16 MiB industry's relay
+/// passes on of a call.
+const REPORT_MAX: usize = 6 * ReportAsk::OUTPUT_MAX + BODY_MAX;
+// What the room is shown of a debug output, one answer at the most, can
+// always be filed.
+const _: () = assert!(ReportAsk::OUTPUT_MAX == decide::limits::ANSWER_BYTES);
 
 pub(super) async fn route<B>(
     app: &Arc<App>,
@@ -128,7 +133,17 @@ where
         *method,
         Method::POST | Method::PUT | Method::PATCH | Method::DELETE
     );
-    if writes && !app.is_from_page(headers) {
+    let door = app.door_session(headers).is_some();
+    // A call relayed through industry's door is the room's view of one
+    // factory: it reaches that factory's routes alone, never the person's
+    // own (who they are, signing out, clearing every factory, signing
+    // in). Obeya holds this itself, whatever the host checks.
+    if door && !matches!(s.as_slice(), ["f", f, ..] if !f.is_empty()) {
+        return super::not_found();
+    }
+    // A write relayed through industry's door is the person's own press
+    // in the room: industry's shell took it only from its own page.
+    if writes && !app.is_from_page(headers) && !door {
         return error(StatusCode::FORBIDDEN, super::NOT_FROM_PAGE);
     }
     // The person and standing answer before one byte of the body is
@@ -219,7 +234,7 @@ async fn person(
     headers: &HeaderMap,
     s: &[&str],
 ) -> Result<(Who, Option<crate::session::Standing>), R> {
-    let who = app.who(headers)?;
+    let who = app.who(headers).await?;
     // The person's standing on the factory, asked by its name from the
     // path, as the f route below has always asked it for its own person.
     let st = if matches!(s.first().copied(), Some("f")) && s.len() >= 2 {
@@ -290,7 +305,7 @@ async fn signout(app: &Arc<App>, who: &Who) -> R {
 
 /// Clears the person's history in every factory, or, with `factory`, in
 /// that one alone: the embedded room view reaches only its factory's
-/// routes, through the host's relay.
+/// routes, as `route` refuses every other path of a call through the door.
 async fn clear(app: &Arc<App>, who: &Who, factory: Option<&str>, body: &Body) -> R {
     let confirmed = body
         .read::<ClearAsk>()
@@ -486,7 +501,7 @@ async fn factory(
         // are not here at all.
         (&Method::GET, ["t", n, "debug"]) if app.experimental() => {
             match decide::refs::ticket_number(n) {
-                Some(n) => debug_output(app, who, f, n).await,
+                Some(n) => debug_output(app, who, f, n, q).await,
                 None => super::not_found(),
             }
         }

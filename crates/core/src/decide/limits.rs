@@ -18,6 +18,13 @@ pub const FILE_NAME_CHARS: usize = 200;
 pub const SEARCH_CHARS: usize = 200;
 /// A hold's reason, posted on the ticket: one line, 1 to this many characters.
 pub const HOLD_REASON_CHARS: usize = 300;
+/// The most bytes of an answer industry's relay passes on to the room,
+/// and the host element takes: 1 MiB of JSON. An answer past it reaches
+/// the room as a failed call, never as the answer.
+pub const RELAY_ANSWER_BYTES: usize = 1 << 20;
+/// The most bytes of JSON Obeya answers the room's calls with: under
+/// [`RELAY_ANSWER_BYTES`], with room left for what the relay wraps it in.
+pub const ANSWER_BYTES: usize = RELAY_ANSWER_BYTES - (64 << 10);
 /// How fresh the factory's ticket list must be before a press on a ticket
 /// acts, in milliseconds: those presses read whether the ticket is frozen
 /// from a fresh read, never from an older list. The shell's ticket presses

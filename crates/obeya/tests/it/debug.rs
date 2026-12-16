@@ -617,8 +617,18 @@ async fn the_output_holds_the_viewers_own_chat_and_never_anothers_or_a_secret() 
     assert!(text.contains("given to the helper in "), "{text}");
     assert!(text.contains(" reply in "), "{text}");
     assert!(text.contains("tehas comment "), "{text}");
+    assert_eq!(out["capped"], json!(false));
+    let mut flow = String::new();
     for form in ["text", "flow", "markdown", "jsonl"] {
-        let f = out[form].as_str().unwrap();
+        // One form an answer, asked by its name.
+        let (status, one) = fx
+            .call(Method::GET, &format!("{F}/t/431/debug?form={form}"), None)
+            .await;
+        assert_eq!((status, &one["report"]), (200, &out["report"]), "{one}");
+        let f = one[form].as_str().unwrap();
+        if form == "flow" {
+            flow = f.to_owned();
+        }
         assert!(!f.contains(&ghp), "{form}");
         // Rule 3: another person's chat about the same ticket is never read.
         assert!(
@@ -626,7 +636,7 @@ async fn the_output_holds_the_viewers_own_chat_and_never_anothers_or_a_secret() 
             "{form}"
         );
     }
-    assert!(!out["flow"].as_str().unwrap().contains("How is it going"));
+    assert!(!flow.is_empty() && !flow.contains("How is it going"));
     assert_eq!(
         out["report"],
         json!({"can": true, "repo": "tehas-app/tehas-annex-obeya", "private": true})
@@ -763,7 +773,7 @@ async fn the_report_route_reads_a_body_past_the_common_cap() {
         .await;
     assert_eq!(
         (status, said["error"].as_str()),
-        (400, Some("The debug output is longer than 2 MiB.")),
+        (400, Some("The debug output is longer than 960 KiB.")),
         "{said}"
     );
 }

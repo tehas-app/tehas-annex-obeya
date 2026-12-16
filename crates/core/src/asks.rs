@@ -298,8 +298,11 @@ impl ReportAsk {
     /// What a person says in each of the two answers of a filing, at most,
     /// in characters.
     pub const SAID_MAX: usize = 4000;
-    /// The most a debug output filed may be, in bytes.
-    pub const OUTPUT_MAX: usize = 2 << 20;
+    /// The most a debug output filed may be, in bytes: 960 KiB, the most
+    /// one answer to the room holds (`decide::limits::ANSWER_BYTES`, held
+    /// equal where the report is read), so whatever the room shows of an
+    /// output can be filed whole.
+    pub const OUTPUT_MAX: usize = (1 << 20) - (64 << 10);
 }
 
 #[cfg(test)]

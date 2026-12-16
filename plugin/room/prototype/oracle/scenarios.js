@@ -87,6 +87,80 @@ scenario("the brand and the greeting", async (p, check) => {
   check("needs you lists three things", p.all("#obeya-attn .obeya-row").length >= 3);
 });
 
+// ---- The host ----
+//
+// The room is a view in its host's frame. The host tells it where it shows
+// (the context it answers each ready with) and carries every read and
+// press to the room's annex (request and subscribe on the port). Both
+// targets play a host the scenarios can ask: `p.w.obeyaHost`, with the
+// `context` it sent, what the room `said` on the port, and `skew()`, which
+// makes the annex refuse the framed version from then on, as a newer
+// version would.
+
+/** The room's calls on its port: each request and subscribe it sent. @param {any} host */
+const callsOf = (host) => host.said.filter((m) => m.type === "request" || m.type === "subscribe");
+
+scenario("the room takes its factory, theme and locale from its host", async (p, check) => {
+  const host = await p.until(() => p.w.obeyaHost && p.w.obeyaHost.context && p.w.obeyaHost);
+  await p.until(() => p.d.querySelector(".obeya-hello h1"));
+  await p.drawn();
+  const c = host.context;
+  check("the host names the factory, the theme and the locale", c.part === "acme-web" && c.theme === "light" && c.locale === "en-GB");
+  check("the page speaks the host's locale", p.d.documentElement.lang === c.locale);
+  check("the page wears the host's theme", p.d.documentElement.dataset.theme === c.theme);
+  check("its own address names no factory", !p.w.location.href.includes(c.part));
+  check("it reads the person and the tickets of the host's factory",
+    callsOf(host).some((m) => m.method === "GET" && m.path === "f/" + c.part + "/state")
+    && callsOf(host).some((m) => m.method === "GET" && m.path === "f/" + c.part + "/tickets"));
+  check("every call stays in the host's factory", callsOf(host).length > 0 && callsOf(host).every((m) => m.path.startsWith("f/" + c.part + "/")));
+});
+
+scenario("the room reads and presses only through its host, at addresses of its annex", async (p, check) => {
+  const host = await p.until(() => p.w.obeyaHost && p.w.obeyaHost.context && p.w.obeyaHost);
+  await p.until(() => p.d.querySelector(".obeya-hello h1"));
+  await p.drawn();
+  await p.press("#obeya-tasks-btn");
+  const anchor = await p.until(() => p.d.querySelector("#obeya-mega .obeya-anchor"));
+  anchor.click();
+  check("the press is made", await p.until(() => !p.d.getElementById("obeya-dock").hidden));
+  const put = await p.until(() => callsOf(host).find((m) => m.type === "request" && m.method === "PUT" && m.path === "f/acme-web/anchors"));
+  check("the press went to the host as a request with its body", !!put && !!put.body && put.body.tasks === true);
+  check("no call names an address of its own: relative, no scheme, no host",
+    callsOf(host).every((m) => typeof m.path === "string" && /^[A-Za-z0-9]/.test(m.path) && !m.path.includes("://") && !m.path.includes("..")));
+  check("each call carries its own id", new Set(callsOf(host).map((m) => m.id)).size === callsOf(host).length);
+});
+
+designed("the room's live news comes through its host's stream", "the room's stream is mounted with the unit that turns on the news", async (p, check) => {
+  const host = await p.until(() => p.w.obeyaHost && p.w.obeyaHost.context && p.w.obeyaHost);
+  await p.drawn();
+  check("the live news is a subscribe under the host's factory",
+    !!(await p.until(() => callsOf(host).find((m) => m.type === "subscribe" && m.path === "f/acme-web/live"))));
+});
+
+scenario("its host serves a newer version: the room says so plainly, and the reload is the host's", async (p, check) => {
+  const host = await p.until(() => p.w.obeyaHost && p.w.obeyaHost.context && p.w.obeyaHost);
+  await p.until(() => p.d.querySelector(".obeya-hello h1"));
+  await p.drawn();
+  check("no note while the annex serves this version", p.d.querySelector(".obeya-reload")?.hidden !== false);
+  // From now on the annex refuses the version the room was loaded as:
+  // its open streams end so, and so does the next press.
+  host.skew();
+  await p.press("#obeya-tasks-btn");
+  (await p.until(() => p.d.querySelector("#obeya-mega .obeya-anchor"))).click();
+  const note = await p.until(() => { const n = p.d.querySelector(".obeya-reload"); return n && !n.hidden ? n : null; });
+  check("the room says a newer version is ready", !!note && note.textContent.trim() === "A newer version is ready.");
+  check("the note is a status, said aloud", !!note && note.getAttribute("role") === "status");
+  // The host draws its own note outside the frame, with the reload press
+  // that hands the page over: the room's note is the words alone.
+  check("the room offers no reload of its own", !!note && note.querySelectorAll("button, a").length === 0
+    && !p.all("button").some((b) => b.textContent.trim() === "Reload"));
+  // The refused press says nothing of its own: the note already says why.
+  await p.quiet();
+  const toast = p.d.getElementById("obeya-toast");
+  check("the refused press says nothing of its own", toast.hidden && toast.textContent === "");
+  check("and nothing was anchored", p.d.getElementById("obeya-dock").hidden);
+});
+
 // ---- The wizard ----
 
 designed("the wizard splits an idea and files it", "not built yet", async (p, check) => {

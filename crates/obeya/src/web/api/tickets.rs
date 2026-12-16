@@ -208,12 +208,27 @@ pub(super) async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &B
 /// A chat of the viewer's with its lines and records.
 type Kept = (Chat, Vec<Line>, Vec<Record>);
 
+/// The forms of a debug output the room may ask for, by `form=`: the
+/// plain text with the chat log (the one given when none is named), the
+/// text without it, the Markdown and the JSON Lines.
+const DEBUG_FORMS: [&str; 4] = ["text", "flow", "markdown", "jsonl"];
+/// What the debug route says of a form it does not have.
+const NO_SUCH_FORM: &str = "There is no such form of the debug output.";
+/// The line that ends a debug output cut to fit one answer.
+const CAPPED_NOTE: &str = "\n[The rest is left out: the output is longer than one answer holds.]\n";
+
 /// Ticket `n`'s debug output (D17): industry's flow of it merged with
-/// Obeya's record of the viewer's own chats about it, in its forms, and
-/// whether the viewer may file it. Another person's chats are never read:
-/// only the viewer's store is opened. A flow that cannot be read is said
-/// so, never filled in.
-pub(super) async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
+/// Obeya's record of the viewer's own chats about it, in the one form the
+/// query names, and whether the viewer may file it. One form an answer,
+/// each cut to fit [`decide::limits::ANSWER_BYTES`] (`capped` says so),
+/// so the answer always reaches the room through the relay. Another
+/// person's chats are never read: only the viewer's store is opened. A
+/// flow that cannot be read is said so, never filled in.
+pub(super) async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64, q: Option<&str>) -> R {
+    let form = super::super::query(q, "form").unwrap_or_else(|| "text".to_owned());
+    let Some(form) = DEBUG_FORMS.into_iter().find(|w| *w == form) else {
+        return bad(NO_SUCH_FORM);
+    };
     let on = On {
         session: &who.industry,
         factory: f,
@@ -260,14 +275,63 @@ pub(super) async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64) -> 
         .collect();
     let own = crate::debug::own_events(&who.login, &named);
     let out = crate::debug::output(f, n, &flow, own, app.now());
-    ok(&json!({
-        "title": out.title, "text": out.text, "flow": out.flow,
-        "markdown": out.markdown, "jsonl": out.jsonl,
-        "report": match report {
-            Some(r) => json!({"can": true, "repo": r.repo, "private": r.private}),
-            None => json!({"can": false}),
-        },
-    }))
+    let report = match report {
+        Some(r) => json!({"can": true, "repo": r.repo, "private": r.private}),
+        None => json!({"can": false}),
+    };
+    let output = match form {
+        "flow" => &out.flow,
+        "markdown" => &out.markdown,
+        "jsonl" => &out.jsonl,
+        _ => &out.text,
+    };
+    let answer = |output: &str, capped: bool| {
+        let mut a = json!({"title": out.title, "capped": capped, "report": report});
+        a[form] = json!(output);
+        a
+    };
+    let size = |output: &str, capped: bool| {
+        serde_json::to_string(&answer(output, capped)).map_or(usize::MAX, |t| t.len())
+    };
+    let (shown, capped) = fitted(output, form == "jsonl", decide::limits::ANSWER_BYTES, size);
+    ok(&answer(&shown, capped))
+}
+
+/// `output` as one answer may hold it, and whether it was cut: whole when
+/// the answer's JSON, as `size` measures it, is at most `max` bytes, else
+/// the longest start of it that fits, ended at a line where one is and,
+/// but for JSON Lines, by [`CAPPED_NOTE`]. Each byte cut takes at least a
+/// byte off the JSON, so each try fits or cuts more, and an empty output
+/// always fits an answer of a few words.
+fn fitted(
+    output: &str,
+    lines_only: bool,
+    max: usize,
+    size: impl Fn(&str, bool) -> usize,
+) -> (String, bool) {
+    let mut over = size(output, false).saturating_sub(max);
+    if over == 0 {
+        return (output.to_owned(), false);
+    }
+    let note = if lines_only { "" } else { CAPPED_NOTE };
+    let mut keep = output.len().saturating_sub(over + note.len());
+    loop {
+        while !output.is_char_boundary(keep) {
+            keep -= 1;
+        }
+        // Whole lines where there are lines to keep.
+        if let Some(end) = output[..keep].rfind('\n') {
+            keep = end + 1;
+        } else if lines_only {
+            keep = 0;
+        }
+        let cut = format!("{}{note}", &output[..keep]);
+        over = size(&cut, true).saturating_sub(max);
+        if over == 0 || keep == 0 {
+            return (cut, true);
+        }
+        keep = keep.saturating_sub(over);
+    }
 }
 
 /// A debug output filed as an issue (D17), with the person's two answers.
@@ -337,8 +401,8 @@ pub(super) async fn report(app: &Arc<App>, who: &Who, f: &str, body: &Body) -> R
     }
     if output.len() > ReportAsk::OUTPUT_MAX {
         let why = format!(
-            "The debug output is longer than {} MiB.",
-            ReportAsk::OUTPUT_MAX >> 20
+            "The debug output is longer than {} KiB.",
+            ReportAsk::OUTPUT_MAX >> 10
         );
         return bad(&why);
     }
