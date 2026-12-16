@@ -15,8 +15,15 @@ const OUT = {
   report: { can: true, repo: "tehas-app/tehas-annex-obeya", private: true },
 };
 
+/** The annex's answers to the output's four reads: one form an answer. */
+const FORMS = ["text", "flow", "markdown", "jsonl"];
+function answers(out, capped = false) {
+  const { title, report } = out;
+  return Object.fromEntries(FORMS.map((f) => ["GET /t/431/debug?form=" + f, { body: { title, [f]: out[f], capped, report } }]));
+}
+
 async function mounted(experimental, out = OUT, more = {}, store = {}) {
-  const page = await openPage({ "GET /t/431/debug": { body: out }, ...more }, { experimental, toured: true, canFile: true, ...store });
+  const page = await openPage({ ...answers(out), ...more }, { experimental, toured: true, canFile: true, ...store });
   const debug = await part("debug");
   debug.mountDebug(page.ctx);
   await page.settled();
@@ -40,7 +47,7 @@ test("the press is there only while the setting is on", async (t) => {
   b.click();
   await on.settled();
   assert.ok(on.$("dialog.obeya-debug").open, "it opens the output");
-  assert.ok(on.asks.some((a) => a.method === "GET" && a.path === "/t/431/debug"));
+  assert.ok(on.asks.some((a) => a.method === "GET" && a.path === "/t/431/debug?form=text"));
 });
 
 test("the output is the annex's text, read only, to copy and download, and closing removes it", async (t) => {
@@ -79,7 +86,7 @@ test("filing is not offered to someone who may not, and Copy still is", async (t
 
 test("an output that cannot be read says so and offers nothing", async (t) => {
   if (!windowOr(t)) return;
-  const p = await mounted(true, undefined, { "GET /t/431/debug": { status: 0 } });
+  const p = await mounted(true, undefined, { "GET /t/431/debug?form=text": { status: 0 } });
   const dlg = await opened(p);
   assert.equal(dlg.querySelector(".obeya-sheet-meta").textContent, "Cannot read the factory now.");
   assert.ok(dlg.querySelector(".obeya-debug-copy").disabled);
@@ -109,6 +116,7 @@ for (const withChat of [true, false]) {
     expected.value = "It goes on";
     chat.checked = withChat;
     form.dispatchEvent(new p.w.Event("submit", { cancelable: true }));
+    await p.settled();
     assert.ok(form.hidden && !confirm.hidden);
     assert.equal(confirm.querySelector(".obeya-debug-public").textContent, "tehas-app/tehas-annex-obeya is private: only people with access to it can read the issue.");
     assert.equal(confirm.querySelector(".obeya-debug-chat").textContent, withChat ? "Your chat log goes in with the ticket's flow." : "Your chat log is left out: only the ticket's flow goes in.");
@@ -127,6 +135,65 @@ for (const withChat of [true, false]) {
   });
 }
 
+test("each form is its own read, asked once, so no answer is past what the relay passes on", async (t) => {
+  if (!windowOr(t)) return;
+  const p = await mounted(true);
+  const dlg = await opened(p);
+  const got = (f) => p.asks.filter((a) => a.path === "/t/431/debug?form=" + f).length;
+  assert.deepEqual(FORMS.map(got), [1, 0, 1, 1], "the text and the two downloads; the flow only when filed without the log");
+  assert.equal(p.asks.filter((a) => a.path === "/t/431/debug").length, 0, "never every form in one answer");
+  dlg.querySelector(".obeya-debug-file").click();
+  dlg.querySelector("textarea[name=expected]").value = "x";
+  dlg.querySelector("input[name=chat]").checked = false;
+  const form = dlg.querySelector("form.obeya-debug-form");
+  form.dispatchEvent(new p.w.Event("submit", { cancelable: true }));
+  await p.settled();
+  dlg.querySelector(".obeya-debug-confirm .obeya-btn").click();
+  form.dispatchEvent(new p.w.Event("submit", { cancelable: true }));
+  await p.settled();
+  assert.deepEqual(FORMS.map(got), [1, 1, 1, 1], "a form read is kept");
+  assert.equal(dlg.querySelector(".obeya-debug-body").value, OUT.flow);
+});
+
+test("an output longer than one answer is shown as far as it came, and says the rest is left out", async (t) => {
+  if (!windowOr(t)) return;
+  const page = await openPage(answers(OUT, true), { experimental: true, toured: true, canFile: true });
+  const debug = await part("debug");
+  debug.mountDebug(page.ctx);
+  const p = { ...page, debug };
+  const dlg = await opened(p);
+  assert.equal(dlg.querySelector(".obeya-debug-text").value, OUT.text);
+  assert.equal(
+    dlg.querySelector(".obeya-sheet-meta").textContent,
+    "As it was read, oldest first. Only your own chats are in it. It is longer than the room can show: the rest is left out.",
+  );
+});
+
+test("a download whose form cannot be read is not offered, and the rest still is", async (t) => {
+  if (!windowOr(t)) return;
+  const p = await mounted(true, OUT, { "GET /t/431/debug?form=jsonl": { status: 0 } });
+  const dlg = await opened(p);
+  assert.equal(dlg.querySelector("a.obeya-debug-md").getAttribute("aria-disabled"), null);
+  assert.equal(dlg.querySelector("a.obeya-debug-jsonl").getAttribute("aria-disabled"), "true");
+  assert.ok(!dlg.querySelector(".obeya-debug-copy").disabled);
+});
+
+test("a filing without the chat log whose output cannot be read says why and goes no further", async (t) => {
+  if (!windowOr(t)) return;
+  const p = await mounted(true, OUT, { "GET /t/431/debug?form=flow": { status: 502, body: { error: "Obeya cannot reach the factory's records just now. Try again soon." } } });
+  const dlg = await opened(p);
+  dlg.querySelector(".obeya-debug-file").click();
+  dlg.querySelector("textarea[name=expected]").value = "x";
+  dlg.querySelector("input[name=chat]").checked = false;
+  const form = dlg.querySelector("form.obeya-debug-form");
+  form.dispatchEvent(new p.w.Event("submit", { cancelable: true }));
+  await p.settled();
+  assert.ok(!form.hidden && dlg.querySelector(".obeya-debug-confirm").hidden);
+  const said = dlg.querySelector(".obeya-debug-said");
+  assert.equal(said.getAttribute("role"), "alert");
+  assert.equal(said.textContent, "Obeya cannot reach the factory's records just now. Try again soon.");
+});
+
 test("a filing refused says the annex's reason", async (t) => {
   if (!windowOr(t)) return;
   const p = await mounted(true, OUT, { "POST /t/431/report": { status: 400, body: { error: "Say what you expected, in at most 4000 characters." } } });
@@ -134,6 +201,7 @@ test("a filing refused says the annex's reason", async (t) => {
   dlg.querySelector(".obeya-debug-file").click();
   dlg.querySelector("textarea[name=expected]").value = "x";
   dlg.querySelector("form.obeya-debug-form").dispatchEvent(new p.w.Event("submit", { cancelable: true }));
+  await p.settled();
   dlg.querySelector(".obeya-debug-go").click();
   await p.settled();
   const said = dlg.querySelector(".obeya-debug-said");

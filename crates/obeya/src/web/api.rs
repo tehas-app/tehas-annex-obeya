@@ -107,8 +107,13 @@ pub(super) const BODY_MAX: usize = 64 << 10;
 /// more), with room for the JSON around it: 14 MiB.
 const UPLOAD_MAX: usize = decide::limits::FILE_BYTES + (4 << 20);
 /// A debug output of [`ReportAsk::OUTPUT_MAX`], escaped as JSON (at most
-/// twice as long), with the person's words (D17).
-const REPORT_MAX: usize = 2 * ReportAsk::OUTPUT_MAX + BODY_MAX;
+/// six times as long, a control character written as `\u0000`), with the
+/// person's words (D17): about 5.7 MiB, under the 16 MiB industry's relay
+/// passes on of a call.
+const REPORT_MAX: usize = 6 * ReportAsk::OUTPUT_MAX + BODY_MAX;
+// What the room is shown of a debug output, one answer at the most, can
+// always be filed.
+const _: () = assert!(ReportAsk::OUTPUT_MAX == decide::limits::ANSWER_BYTES);
 
 pub(super) async fn route<B>(
     app: &Arc<App>,
@@ -488,7 +493,7 @@ async fn factory(
         // are not here at all.
         (&Method::GET, ["t", n, "debug"]) if app.experimental() => {
             match decide::refs::ticket_number(n) {
-                Some(n) => debug_output(app, who, f, n).await,
+                Some(n) => debug_output(app, who, f, n, q).await,
                 None => super::not_found(),
             }
         }
