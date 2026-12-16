@@ -336,18 +336,24 @@ async fn chat_in(w: &World, f: &str) -> String {
     r.body["chat"]["cid"].as_str().unwrap().to_owned()
 }
 
-/// The chats the person has in factory `f`, asked through the door.
-async fn chats_in(w: &World, f: &str) -> Value {
+/// The ids of the chats the person has in factory `f`, read from the
+/// factory's state through the door.
+async fn chats_in(w: &World, f: &str) -> Vec<String> {
     let r = door(
         w,
         Method::GET,
-        &format!("f/{f}/chats"),
+        &format!("f/{f}/state"),
         &through("frame-relay-alice"),
         None,
     )
     .await;
     assert_eq!(r.status, 200, "{f}: {}", r.body);
-    r.body.clone()
+    r.body["chats"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{f}: no chats in {}", r.body))
+        .iter()
+        .map(|c| c["cid"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 #[tokio::test]
@@ -378,7 +384,7 @@ async fn a_call_through_the_door_reaches_no_route_outside_a_factory() {
     assert!(w.industry.calls(&Ask::SignOut).is_empty());
     assert!(w.industry.calls(&Ask::Take).is_empty());
     for (f, cid) in [("acme", &acme), ("beta", &beta)] {
-        let chats = chats_in(&w, f).await.to_string();
-        assert!(chats.contains(cid.as_str()), "{f}: {chats}");
+        let chats = chats_in(&w, f).await;
+        assert!(chats.contains(cid), "{f}: {chats:?}");
     }
 }
