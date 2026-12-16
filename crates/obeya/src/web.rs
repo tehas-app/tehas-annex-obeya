@@ -293,6 +293,7 @@ async fn refuse(
 const UNREACHABLE: &str = "Live updates cannot be reached; trying again.";
 
 const WENT_WRONG: &str = "Something went wrong on Obeya's side. Try again soon.";
+const TOO_LONG: &str = "This answer is too long to show here.";
 const NOT_FROM_PAGE: &str = "This press must come from the page itself.";
 const NO_READ: &str = "You cannot read this factory's tickets.";
 const NO_OBEYA: &str = "There is no Obeya here.";
@@ -463,6 +464,20 @@ fn ok<T: serde::Serialize + ?Sized>(v: &T) -> Response<Out> {
 
 fn error(status: StatusCode, why: &str) -> Response<Out> {
     json_reply(status, &Said::why(why))
+}
+
+/// `r`, an answer of the page API, as the room can be given it: one whose
+/// body is longer than [`decide::limits::ANSWER_BYTES`] would end at the
+/// relay as a failed call, so it is answered as too long, in words the
+/// room shows. A stream, whose length is not known, goes on as it is.
+fn within_relay(r: Response<Out>) -> Response<Out> {
+    let len = r.body().size_hint().upper();
+    match len {
+        Some(n) if n > decide::limits::ANSWER_BYTES as u64 => {
+            error(StatusCode::INTERNAL_SERVER_ERROR, TOO_LONG)
+        }
+        _ => r,
+    }
 }
 
 /// What a refusal answers: its `error`, and only the extra keys that say
@@ -970,15 +985,17 @@ impl App {
             }
             (_, ["api", rest @ ..]) => {
                 let rest: Vec<String> = rest.iter().map(|x| (*x).to_owned()).collect();
-                api::route(
-                    &self,
-                    &method,
-                    &rest,
-                    q.as_deref(),
-                    &headers,
-                    req.into_body(),
+                within_relay(
+                    api::route(
+                        &self,
+                        &method,
+                        &rest,
+                        q.as_deref(),
+                        &headers,
+                        req.into_body(),
+                    )
+                    .await,
                 )
-                .await
             }
             _ => not_found(),
         };
@@ -2022,5 +2039,29 @@ fn shut(s: Shut) -> Response<Out> {
         Shut::NotReader => error(StatusCode::FORBIDDEN, NO_READ),
         Shut::NoObeya => error(StatusCode::NOT_FOUND, NO_OBEYA),
         Shut::Down => error(StatusCode::BAD_GATEWAY, DOWN),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn status_of(len: usize) -> StatusCode {
+        within_relay(reply(StatusCode::OK, crate::kinds::JSON, vec![b' '; len])).status()
+    }
+
+    #[test]
+    fn an_answer_longer_than_the_relay_passes_on_is_answered_too_long() {
+        let max = decide::limits::ANSWER_BYTES;
+        assert!(max < decide::limits::RELAY_ANSWER_BYTES);
+        assert_eq!(status_of(max), StatusCode::OK);
+        assert_eq!(status_of(max + 1), StatusCode::INTERNAL_SERVER_ERROR);
+        let r = within_relay(reply(
+            StatusCode::OK,
+            crate::kinds::JSON,
+            vec![b' '; max + 1],
+        ));
+        let sent = r.body().size_hint().exact().unwrap();
+        assert!(sent < 100, "the refusal is a few words: {sent}");
     }
 }
