@@ -61,8 +61,19 @@ export interface LiveSource extends Source {
 /** The channel's version, `v` of every message. */
 export const VERSION = 1;
 
-/** How long an ask waits for its host before it is called lost (R6). */
-const SILENCE_MS = 15000;
+/**
+ * How long an ask waits for its host before it is called lost (R6). The
+ * host's relay always settles each call it takes, with the annex's
+ * response or an end, and the slowest of its links gives a call 35
+ * seconds (the page's relay, over industry's 30 for the annex). An ask
+ * given up sooner would still count as in flight at the host until the
+ * relay settles it, and a slow write could land after the room called it
+ * failed. So this limit is past the relay's own, and only a host outside
+ * the contract ever reaches it.
+ */
+export const ASK_MS = 40000;
+/** How long the room waits for its host's context, which needs no relay. */
+const CONTEXT_MS = 15000;
 
 /**
  * Whether a stream's path stays relative to the factory scope: it starts
@@ -105,13 +116,13 @@ const NO_CONTEXT: HostContext = { part: null, view: null, theme: null, locale: n
  * (api/plugin-view-context.schema.json), one outside it read as none. A
  * part the host names outside its grammar is no factory: the room shows
  * none rather than guess. What comes before it is passed by. A host that
- * says no context within `ms` (the asks' limit), or answers with its
+ * says no context within `ms` (fifteen seconds), or answers with its
  * error first, names no factory either: the room never waits for good
  * (R6). The port is left to the source the caller makes next.
  * @param {HostPort} port @param {number} [ms]
  * @returns {Promise<HostContext>}
  */
-export function readContext(port: HostPort, ms: number = SILENCE_MS): Promise<HostContext> {
+export function readContext(port: HostPort, ms: number = CONTEXT_MS): Promise<HostContext> {
   return new Promise((done) => {
     const told = (c: HostContext): void => {
       clearTimeout(timer);
@@ -362,7 +373,7 @@ export function createSource(port: HostPort, part: string): LiveSource {
       if (settled === undefined) return;
       waiting.delete(at);
       settled({ ok: false, status: 0, body: null });
-    }, SILENCE_MS);
+    }, ASK_MS);
     track("request", at);
     port.postMessage(message);
     return answered;

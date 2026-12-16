@@ -6565,7 +6565,7 @@ tourDlg.addEventListener("keydown", (e) => {
 // which makes the annex refuse the framed version from then on. On such a
 // refusal the room says a newer version is ready; the reload is the
 // host's own, drawn outside the frame, so the room offers none.
-// How long the room waits for its host's context, as an ask waits.
+// How long the room waits for its host's context, as the built room waits for it.
 const CONTEXT_WAIT = 15000;
 const HOST_CONTEXT = { type: "context", v: 1, part: "acme-web", view: "room", theme: "light", locale: "en-GB", protocol: 1, framed: null };
 // The sample annex: its answer to a call, as [status, body].
