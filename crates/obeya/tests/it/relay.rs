@@ -321,3 +321,64 @@ async fn a_call_that_names_more_than_one_framed_version_is_refused() {
     .await;
     assert_eq!(state.body["anchors"]["tasks"], false, "nothing was written");
 }
+
+/// A new chat of the person's in factory `f`, made through the door.
+async fn chat_in(w: &World, f: &str) -> String {
+    let r = door(
+        w,
+        Method::POST,
+        &format!("f/{f}/chats"),
+        &through("frame-relay-alice"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(r.status, 201, "{f}: {}", r.body);
+    r.body["chat"]["cid"].as_str().unwrap().to_owned()
+}
+
+/// The chats the person has in factory `f`, asked through the door.
+async fn chats_in(w: &World, f: &str) -> Value {
+    let r = door(
+        w,
+        Method::GET,
+        &format!("f/{f}/chats"),
+        &through("frame-relay-alice"),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 200, "{f}: {}", r.body);
+    r.body.clone()
+}
+
+#[tokio::test]
+async fn a_call_through_the_door_reaches_no_route_outside_a_factory() {
+    let w = World::new();
+    let acme = chat_in(&w, "acme").await;
+    let beta = chat_in(&w, "beta").await;
+    for (method, path, body) in [
+        (
+            Method::POST,
+            "history/clear",
+            Some(json!({"confirm": "clear"})),
+        ),
+        (Method::POST, "signout", Some(json!({}))),
+        (Method::GET, "me", None),
+        (
+            Method::POST,
+            "session",
+            Some(json!({"code": "c", "verifier": "v".repeat(43)})),
+        ),
+        (Method::GET, "f", None),
+        (Method::GET, "f//chats", None),
+    ] {
+        let r = door(&w, method, path, &through("frame-relay-alice"), body).await;
+        assert_eq!(r.status, 404, "{path}: {}", r.body);
+    }
+    // Nothing was cleared, in either factory, and the session lives.
+    assert!(w.industry.calls(&Ask::SignOut).is_empty());
+    assert!(w.industry.calls(&Ask::Take).is_empty());
+    for (f, cid) in [("acme", &acme), ("beta", &beta)] {
+        let chats = chats_in(&w, f).await.to_string();
+        assert!(chats.contains(cid.as_str()), "{f}: {chats}");
+    }
+}
