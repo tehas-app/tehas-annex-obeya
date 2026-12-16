@@ -2817,8 +2817,11 @@ fn in_obeyas_record(heard: &[Asked]) {
 /// The records `refresh.sh` copied are industry's own: one for each API
 /// this Obeya needs at the version it needs it, the headers Obeya names in
 /// the obeya record, and the gateway's route and key header in the gateway
-/// record. The config industry writes says a version of each needed API
-/// that fits, and each version it says has its record here.
+/// record. Industry, at the commit the samples come from, serves the
+/// newest record of each API, and that fits what this Obeya needs. The
+/// config industry writes says versions that each have their record here;
+/// industry writes its sample config with the APIs an earlier release
+/// served, so the fit is held to the records, not to that sample.
 #[test]
 fn obeyas_needs_are_in_industrys_records() {
     let obeya = record_at_needs("obeya");
@@ -2837,6 +2840,27 @@ fn obeyas_needs_are_in_industrys_records() {
     ] {
         assert!(gateway.contains(line), "{line}");
     }
+    let mut newest: BTreeMap<String, obeya_core::decide::apis::ApiVersion> = BTreeMap::new();
+    for api in std::fs::read_dir(Path::new(DIR).join("api-versions")).unwrap() {
+        let api = api.unwrap().path();
+        let name = api.file_name().unwrap().to_str().unwrap().to_owned();
+        for record in std::fs::read_dir(&api).unwrap() {
+            let record = record.unwrap().path();
+            let version = record
+                .file_stem()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .parse()
+                .unwrap();
+            let at = newest.entry(name.clone()).or_insert(version);
+            *at = (*at).max(version);
+        }
+    }
+    assert_eq!(
+        obeya_core::decide::apis::fits(&newest, industry::needs::NEEDS),
+        Ok(())
+    );
     let c = json_of("config.json");
     let served: BTreeMap<String, obeya_core::decide::apis::ApiVersion> = c["industry_apis"]
         .as_object()
@@ -2844,10 +2868,6 @@ fn obeyas_needs_are_in_industrys_records() {
         .iter()
         .map(|(api, v)| (api.clone(), v.as_str().unwrap().parse().unwrap()))
         .collect();
-    assert_eq!(
-        obeya_core::decide::apis::fits(&served, industry::needs::NEEDS),
-        Ok(())
-    );
     for (api, version) in &served {
         let record = Path::new(DIR).join(format!("api-versions/{api}/{version}.txt"));
         assert!(record.is_file(), "{}", record.display());
@@ -3583,7 +3603,7 @@ const MISFIT: &str = "obeya=1.0,view-list=2.0,a2ui=2.0,gateway=2.0";
 /// The line Obeya writes the first time it hears [`MISFIT`].
 const MISFIT_LINE: &str = "tehas-obeya: the served API versions are \
     \"obeya=1.0,view-list=2.0,a2ui=2.0,gateway=2.0\"; this Obeya needs \
-    gateway=2.0,obeya=2.0: industry serves obeya 1.0, this Obeya needs obeya 2.0";
+    gateway=2.0,obeya=2.1: industry serves obeya 1.0, this Obeya needs obeya 2.1";
 const DOWN: &str = "Obeya cannot reach the factory's records just now. Try again soon.";
 
 /// Obeya as a person meets it, on a stand-in industry that says the API

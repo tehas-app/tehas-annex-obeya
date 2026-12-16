@@ -565,7 +565,7 @@ mod tests {
     use super::{ApiVersion, FIXTURE_LISTEN, Serve, Verb, misfits, parse};
 
     /// Each start case of a version industry serves, against needs with a
-    /// minor above 0, which `NEEDS` does not have yet: a lower minor, another
+    /// minor above 0, as `NEEDS` has for obeya: a lower minor, another
     /// major above or below and an absent API are each one problem, said
     /// with the path; a higher minor and an equal one fit.
     #[test]
