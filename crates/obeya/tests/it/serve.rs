@@ -319,8 +319,8 @@ fn started_with_apis(apis: Option<serde_json::Value>) -> (Option<i32>, Vec<Strin
 /// no `industry_apis`, one that is malformed, a needed API absent, at
 /// another major above or below, or at a minor below the need. Two
 /// misfits are both named. A minor below a need of minor 0 cannot be
-/// written, so that case runs for each need above minor 0; while every
-/// need is at minor 0, main.rs's unit test holds it with needs of its own.
+/// written, so that case runs for each need above minor 0: obeya's, at
+/// 2.1, which industry 2.1.0's obeya 2.0 does not fit.
 #[test]
 fn each_api_version_problem_at_start_is_named_and_is_78() {
     use obeya_adapters::industry::needs::NEEDS;
@@ -342,21 +342,21 @@ fn each_api_version_problem_at_start_is_named_and_is_78() {
         (
             Some(json!({"gateway": "2.0", "view-list": "2.0"})),
             vec![
-                "CONFIG: industry_apis: industry does not serve obeya, this Obeya needs obeya 2.0"
+                "CONFIG: industry_apis: industry does not serve obeya, this Obeya needs obeya 2.1"
                     .to_owned(),
             ],
         ),
         (
             Some(all("3.0", "2.0")),
             vec![
-                "CONFIG: industry_apis: industry serves obeya 3.0, this Obeya needs obeya 2.0"
+                "CONFIG: industry_apis: industry serves obeya 3.0, this Obeya needs obeya 2.1"
                     .to_owned(),
             ],
         ),
         (
             Some(all("1.9", "2.0")),
             vec![
-                "CONFIG: industry_apis: industry serves obeya 1.9, this Obeya needs obeya 2.0"
+                "CONFIG: industry_apis: industry serves obeya 1.9, this Obeya needs obeya 2.1"
                     .to_owned(),
             ],
         ),
@@ -365,7 +365,7 @@ fn each_api_version_problem_at_start_is_named_and_is_78() {
             vec![
                 "CONFIG: industry_apis: industry serves gateway 3.0, this Obeya needs gateway 2.0"
                     .to_owned(),
-                "CONFIG: industry_apis: industry does not serve obeya, this Obeya needs obeya 2.0"
+                "CONFIG: industry_apis: industry does not serve obeya, this Obeya needs obeya 2.1"
                     .to_owned(),
             ],
         ),

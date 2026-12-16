@@ -1,5 +1,5 @@
 # What industry hands Obeya, copied by refresh.sh. Do not edit.
-industry 00f77c96467a7ed6d1254608f385cae839b09658
+industry 7325a710bc914e8d6f9f8a5fb3936ed62fd73947
 c13e88a26a58adbe0fdb11a0e1af8cf400038ab7abdec7af79673bd10842c3ad  act.answer.not-allowed.json
 72a50b9a963924c943c569593998132a92cf0805440f996b4a886aaedfcc780a  act.answer.nothing-waits.json
 dfcfd053991dbf0c62607bd721849dd08cefa2ca4bbc5cb73651155ff0dc07ab  act.answer.not-yours.json
@@ -74,5 +74,6 @@ f7de307e9970ef2e8ab3f408d6b151a894a521ab2d16f7837c3bdf07e6cf33b7  events.envelop
 2ed0e9be1fec65d95d3ef8b0204f74db4243fa9c560bf540be467e68e67507cb  events.sse
 d85fceb129f9bb16b4105d76bdffcaebe1208d0ef14796bcf9e7eefa42f7342a  api-versions/a2ui/2.0.txt
 7c58adb6a92e7140cae1efd1962bf430d3b60b4ee3a4998fe9b4f004a134427a  api-versions/gateway/2.0.txt
-a39eaf54d7b8db6eb177373befa5ae59b22a5d6cd110bca1d8b33b1875ca678d  api-versions/obeya/2.0.txt
+427d1e7af667eceb80c413eb006c7907b85e0c3afc7ebd0215b9acbe0317ffce  api-versions/obeya/2.0.txt
+62212a1a24b79e4ca4c3a67a9f3fdda99db03e0f514ba0739e930c33b7c51d2a  api-versions/obeya/2.1.txt
 e1d2d26fe97612bb7b314bf33e9dcfb440ff3f80afb5800cb86702237d8c5b6a  api-versions/view-list/2.0.txt

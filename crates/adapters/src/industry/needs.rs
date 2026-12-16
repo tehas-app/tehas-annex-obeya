@@ -19,7 +19,7 @@ use obeya_core::decide::apis::ApiVersion;
 /// every ask at industry's annex door and its headers.
 pub const NEEDS: &[(&str, ApiVersion)] = &[
     ("gateway", ApiVersion::new(2, 0)),
-    ("obeya", ApiVersion::new(2, 0)),
+    ("obeya", ApiVersion::new(2, 1)),
 ];
 
 /// The APIs this Obeya serves for industry to read, sorted by name, each
@@ -75,7 +75,7 @@ mod tests {
     fn the_declaration_is_these_exact_bytes() {
         assert_eq!(
             Declaration::now().line().unwrap(),
-            r#"{"requires":1,"apis":{"gateway":"2.0","obeya":"2.0"},"serves":{}}"#
+            r#"{"requires":1,"apis":{"gateway":"2.0","obeya":"2.1"},"serves":{}}"#
         );
     }
 }
