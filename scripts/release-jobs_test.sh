@@ -42,15 +42,17 @@ key() { awk -v key="    $1:" '/^    [a-z]/ { on = index($0, key) == 1; next } on
 [ "$(key permissions <<<"$build")" = "      contents: read" ] || fail "the job build's permissions changed"
 [ "$(key permissions <<<"$release")" = "      contents: write" ] || fail "the job release's permissions changed"
 grep -qx '    environment: release' <<<"$release" || fail "the job release is not in the environment release"
-[ "$(grep -v '^ *#' "$workflow" | grep -c '^ *environment:')" -eq 1 ] || fail "another job is in an environment"
+both=$(grep -hv '^ *#' "$workflow" "$root/.github/workflows/check.yml")
+[ "$(grep -c '^ *environment:' <<<"$both")" -eq 1 ] || fail "another job is in an environment"
+[ "$(grep -c '^ \+permissions:' <<<"$both")" -eq 2 ] || fail "another job has permissions of its own"
 outputs=$(sed -n '/^    outputs:$/,/^    [a-z]*:$/p' <<<"$build" | sed -n 's/^      \([a-z0-9_]*\): .*/\1/p' | paste -sd' ')
 [ "$outputs" = "x86_64 aarch64 requires" ] || fail "the job build hands on $outputs, not the three sums"
 
 # The secrets are named by the job that signs, and by no other.
-named=$(grep -v '^ *#' "$workflow" | grep -E '\bsecrets\b' || true)
+named=$(grep -v '^ *#' "$workflow" | grep -iE '\bsecrets\b' || true)
 want='          OBEYA_MINISIGN_SECRET_KEY: ${{ secrets.OBEYA_MINISIGN_SECRET_KEY }}
           OBEYA_MINISIGN_PASSWORD: ${{ secrets.OBEYA_MINISIGN_PASSWORD }}'
-[ "$named" = "$want" ] && [ "$(grep -E '\bsecrets\b' <<<"$release")" = "$want" ] ||
+[ "$named" = "$want" ] && [ "$(grep -iE '\bsecrets\b' <<<"$release")" = "$want" ] ||
   fail "the workflow names secrets beside the two of the job release: $named"
 # Each job starts only when the ones before it passed, asked by name. The
 # proofs may be skipped where the tag needs none.
@@ -76,7 +78,7 @@ listed() {
 }
 listed build "actions/checkout actions/setup-node actions/upload-artifact"
 listed release "actions/checkout actions/download-artifact"
-[ "$(cat "$workflow" "$root/.github/workflows/check.yml" | grep -v '^ *#' | grep -c 'upload-artifact')" -eq 1 ] || fail "more than one step uploads files"
+[ "$(grep -c 'upload-artifact' <<<"$both")" -eq 1 ] || fail "more than one step uploads files"
 want='            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-linux-x86_64.tar.gz
             ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-linux-aarch64.tar.gz
             ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-requires.json'
