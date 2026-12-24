@@ -43,8 +43,8 @@ IFS= read -rsp "The same password again: " again && echo
 printf '%s\n%s\n' "$password" "$password" | minisign -G -p "$pub" -s "$sec" >/dev/null
 chmod 600 "$sec"
 
-gh secret set OBEYA_MINISIGN_SECRET_KEY --repo "$repo" <"$sec"
-printf '%s' "$password" | gh secret set OBEYA_MINISIGN_PASSWORD --repo "$repo"
+gh secret set OBEYA_MINISIGN_SECRET_KEY --env release --repo "$repo" <"$sec"
+printf '%s' "$password" | gh secret set OBEYA_MINISIGN_PASSWORD --env release --repo "$repo"
 unset password again
 gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo "$repo" <"$pub"
 
