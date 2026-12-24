@@ -1,8 +1,9 @@
 # The release of a tag: the gate, the program for x86_64 and aarch64 built
 # static (musl) and packed on one machine, then signed with Obeya's own key,
-# checked, and published as the tag's release on another. tehas-industry's `industry annex apply obeya`
-# downloads the assets of the tag its settings pin and checks them with the
-# public half of that key, which the owner keeps in the settings repository.
+# checked, and published as the tag's release on another. tehas-industry's
+# `industry annex apply obeya` downloads the assets of the tag its settings
+# pin and checks them with the public half of that key, which the owner
+# keeps in the settings repository.
 #
 # Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N, a beta
 # vX.Y.Z-beta.N or a release candidate vX.Y.Z-rc.N, each published as a
@@ -174,8 +175,7 @@ jobs:
   build:
     # A final or a release candidate waits for every proof; an alpha or a
     # beta, whose proofs job is skipped, does not. A failed gate or kind
-    # job builds nothing. The build holds no secret, and hands on three
-    # files and their sums.
+    # job builds nothing. The build hands on three files and their sums.
     needs: [gate, kind, proofs]
     if: >-
       ${{ !cancelled() && needs.gate.result == 'success' && needs.kind.result == 'success' &&
@@ -209,7 +209,7 @@ jobs:
           [ "v$version" = "$TAG" ] || { echo "crates/obeya is $version, the tag is $TAG" >&2; exit 1; }
           echo "DIST=$RUNNER_TEMP/dist" >>"$GITHUB_ENV"
       - name: the repository's immutable id
-        # Asked here, so that nothing the build runs is given the token.
+        # Asked once, for both packs.
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -291,9 +291,11 @@ jobs:
           "$program" requires --json | cmp -s - "$requires" ||
             { echo "$requires is not $program requires --json, byte for byte" >&2; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        # Kept a week: the approval of the job that signs may come late.
+        # Kept a week: the approval of the job that signs may come late. A
+        # run started again as a whole replaces the files of the run before.
         with:
           name: release-files
+          overwrite: true
           if-no-files-found: error
           retention-days: 7
           path: |
@@ -312,9 +314,8 @@ jobs:
 
   release:
     # Signs and publishes what the job `build` made, on a machine of its
-    # own. It builds nothing and runs nothing that was built: of this
-    # repository it runs scripts/sign-release.sh, with release-version.sh
-    # that it reads.
+    # own. It builds nothing: of this repository it runs
+    # scripts/sign-release.sh, with release-version.sh that it reads.
     needs: [gate, kind, proofs, build]
     if: >-
       ${{ !cancelled() && needs.gate.result == 'success' && needs.kind.result == 'success' &&
@@ -347,6 +348,13 @@ jobs:
           release_tag "$TAG" || { echo "not a release tag: $TAG" >&2; exit 1; }
           version=$(crate_version)
           [ "v$version" = "$TAG" ] || { echo "crates/obeya is $version, the tag is $TAG" >&2; exit 1; }
+      - name: the tag's proofs passed, or it needs none
+        env:
+          PROOFS: ${{ needs.proofs.result }}
+        run: |
+          . scripts/release-version.sh
+          [ "$PROOFS" = success ] || proofs_optional "$TAG" ||
+            { echo "$TAG needs its proofs, and they are $PROOFS" >&2; exit 1; }
       - name: the tag has no release yet
         env:
           GH_TOKEN: ${{ github.token }}
@@ -412,10 +420,13 @@ jobs:
           # Exactly the release's files, with the build's sums, before and
           # after signing: 3 files and 2 sums, then 3 signatures more.
           holds() {
-            local files
+            local files name
             shopt -s nullglob dotglob
             files=("$dist"/*)
             [ "${#files[@]}" -eq "$1" ] || { echo "$dist holds ${#files[@]} files, not $1" >&2; return 1; }
+            for name in "tehas-obeya-$TAG-linux-x86_64.tar.gz" "tehas-obeya-$TAG-linux-aarch64.tar.gz"; do
+              [ -f "$dist/$name.sha256" ] || { echo "$dist holds no $name.sha256" >&2; return 1; }
+            done
             (cd "$dist" && sha256sum --check --strict --quiet) <<END
           $X86_64  tehas-obeya-$TAG-linux-x86_64.tar.gz
           $AARCH64  tehas-obeya-$TAG-linux-aarch64.tar.gz

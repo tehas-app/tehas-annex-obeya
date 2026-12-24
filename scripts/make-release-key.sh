@@ -49,6 +49,7 @@ unset password again
 gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo "$repo" <"$pub"
 
 echo "Stored the secrets OBEYA_MINISIGN_SECRET_KEY and OBEYA_MINISIGN_PASSWORD and the variable OBEYA_MINISIGN_PUBLIC_KEY in $repo."
+echo "They are secrets of the environment release. If the repository has secrets of these names too, delete those (docs/releasing.md, step 2)."
 echo "The secret key stays at $sec; keep it with your other secrets."
 echo "Commit this public key to the settings repository as industry/obeya-minisign.pub:"
 echo

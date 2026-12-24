@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# The release workflow's two jobs, run by pack-release_test.sh: what each
-# may hold and run, and the text of the steps that take the build's files
+# The release workflow's two jobs, run by pack-release_test.sh: when each
+# starts and what it runs, and the text of the steps that take the build's files
 # and sign them, tried here with a throwaway key made in a temporary
 # directory and removed after.
 #
 # Exit: 0 all hold, 1 one does not. Without minisign on PATH the signing
 # step is not tried, and the last line says so.
+# The texts compared below are GitHub's expressions, not the shell's.
+# shellcheck disable=SC2016
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 workflow=$root/.github/workflows/release.yml
@@ -18,7 +20,7 @@ fail() {
 # job NAME: the job's lines, less its comments.
 job() {
   awk -v name="  $1:" '
-    /^  [a-z]+:$/ { on = $0 == name }
+    /^  [A-Za-z0-9_-]+:$/ { on = $0 == name }
     on && $0 !~ /^ *#/' "$workflow"
 }
 # step JOB NAME: the text of the step's run block, as its shell reads it.
@@ -34,19 +36,33 @@ uses() { job "$1" | sed -n 's/^ *\(- \)\{0,1\}uses: \([^ ]*\).*/\2/p'; }
 build=$(job build) release=$(job release)
 [ -n "$build" ] && [ -n "$release" ] || fail "release.yml has no job build or no job release"
 
-# The build holds nothing but the right to read.
-may=$(sed -n '/^    permissions:$/,/^    [a-z]*:$/p' <<<"$build" | grep '^      ' || true)
-[ "$may" = "      contents: read" ] || fail "the job build may do more than read: $may"
-! grep -qE 'secrets[.[]|environment:' <<<"$build" || fail "the job build names a secret or an environment"
+# key KEY: the lines under a job's KEY, read from the job's text.
+key() { awk -v key="    $1:" '/^    [a-z]/ { on = index($0, key) == 1; next } on'; }
+[ "$(sed -n '/^permissions:$/,/^[a-z]*:$/p' "$workflow" | grep '^ ')" = "  contents: read" ] || fail "the workflow's permissions changed"
+[ "$(key permissions <<<"$build")" = "      contents: read" ] || fail "the job build's permissions changed"
+[ "$(key permissions <<<"$release")" = "      contents: write" ] || fail "the job release's permissions changed"
+grep -qx '    environment: release' <<<"$release" || fail "the job release is not in the environment release"
+[ "$(grep -v '^ *#' "$workflow" | grep -c '^ *environment:')" -eq 1 ] || fail "another job is in an environment"
 outputs=$(sed -n '/^    outputs:$/,/^    [a-z]*:$/p' <<<"$build" | sed -n 's/^      \([a-z0-9_]*\): .*/\1/p' | paste -sd' ')
 [ "$outputs" = "x86_64 aarch64 requires" ] || fail "the job build hands on $outputs, not the three sums"
 
 # The secrets are named by the job that signs, and by no other.
-[ "$(grep -v '^ *#' "$workflow" | grep -c 'secrets[.[]')" -eq "$(grep -c 'secrets[.[]' <<<"$release")" ] ||
-  fail "a job beside release names a secret"
-# That job waits for the build by name, builds nothing, and runs of this
-# repository the signing script and the version forms alone.
-grep -qx "      needs.build.result == 'success' }}" <<<"$release" || fail "the job release does not ask whether the build passed"
+named=$(grep -v '^ *#' "$workflow" | grep -E '\bsecrets\b' || true)
+want='          OBEYA_MINISIGN_SECRET_KEY: ${{ secrets.OBEYA_MINISIGN_SECRET_KEY }}
+          OBEYA_MINISIGN_PASSWORD: ${{ secrets.OBEYA_MINISIGN_PASSWORD }}'
+[ "$named" = "$want" ] && [ "$(grep -E '\bsecrets\b' <<<"$release")" = "$want" ] ||
+  fail "the workflow names secrets beside the two of the job release: $named"
+# Each job starts only when the ones before it passed, asked by name. The
+# proofs may be skipped where the tag needs none.
+before="      \${{ !cancelled() && needs.gate.result == 'success' && needs.kind.result == 'success' &&
+      (needs.proofs.result == 'success' ||
+      (needs.proofs.result == 'skipped' && needs.kind.outputs.proofs == 'false'))"
+[ "$(key if <<<"$build")" = "$before }}" ] || fail "the job build starts on other terms"
+[ "$(key if <<<"$release")" = "$before &&
+      needs.build.result == 'success' }}" ] || fail "the job release starts on other terms"
+grep -qx '    needs: \[gate, kind, proofs, build\]' <<<"$release" || fail "the job release waits for other jobs"
+# The job release builds nothing, and runs of this repository the signing
+# script and the version forms alone.
 ! grep -qE '\b(cargo|rustup|npm|npx|node|zig|python3?)\b|GITHUB_PATH|GITHUB_ENV|self-hosted' <<<"$release" ||
   fail "the job release builds something, or hands a step's setting to the next"
 ran=$(grep -oE 'scripts/[A-Za-z0-9_.-]+' <<<"$release" | sort -u | paste -sd' ')
@@ -60,28 +76,36 @@ listed() {
 }
 listed build "actions/checkout actions/setup-node actions/upload-artifact"
 listed release "actions/checkout actions/download-artifact"
-[ "$(grep -v '^ *#' "$workflow" | grep -c 'upload-artifact')" -eq 1 ] || fail "more than one step uploads files"
-uploaded=$(sed -n '/^          path: |$/,/^      - /p' <<<"$build" | grep -c '^            ' || true)
-[ "$uploaded" -eq 3 ] || fail "the job build uploads $uploaded paths, not three"
+[ "$(cat "$workflow" "$root/.github/workflows/check.yml" | grep -v '^ *#' | grep -c 'upload-artifact')" -eq 1 ] || fail "more than one step uploads files"
+want='            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-linux-x86_64.tar.gz
+            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-linux-aarch64.tar.gz
+            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-requires.json'
+[ "$(sed -n '/^          path: |$/,/^      - /p' <<<"$build" | grep '^            ')" = "$want" ] || fail "the job build uploads other files"
 
 take=$(step release "the files are the ones the build made")
 sign=$(step release "sign, and check each signature with the public key")
-[ -n "$take" ] && [ -n "$sign" ] || fail "release.yml's steps that take and sign the files are not there under their names"
+sums=$(step build "the three sums, for the job that signs")
+proofs=$(step release "the tag's proofs passed, or it needs none")
+[ -n "$take" ] && [ -n "$sign" ] && [ -n "$sums" ] && [ -n "$proofs" ] || fail "release.yml's steps that take and sign the files are not there under their names"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 tag=v0.0.1
 names=("tehas-obeya-$tag-linux-x86_64.tar.gz" "tehas-obeya-$tag-linux-aarch64.tar.gz" "tehas-obeya-$tag-requires.json")
 
-# fresh: a runner's folder with the three files a build made, and their sums.
+# fresh: a runner's folder with the three files a build made, their sums as
+# the job build gives them, and minisign where the job release puts it.
 fresh() {
   local name
   rm -rf "$tmp/run"
-  mkdir -p "$tmp/run/built"
+  mkdir -p "$tmp/run/built" "$tmp/run/minisign-linux/x86_64"
+  if command -v minisign >/dev/null; then ln -s "$(command -v minisign)" "$tmp/run/minisign-linux/x86_64/minisign"; fi
   for name in "${names[@]}"; do echo "$name" >"$tmp/run/built/$name"; done
-  X86_64=$(sum "${names[0]}") AARCH64=$(sum "${names[1]}") REQUIRES=$(sum "${names[2]}")
+  env -i PATH="$PATH" DIST="$tmp/run/built" TAG="$tag" GITHUB_OUTPUT="$tmp/outputs" \
+    bash --noprofile --norc -eo pipefail -c ': >"$GITHUB_OUTPUT"; '"$sums"
+  X86_64=$(output x86_64) AARCH64=$(output aarch64) REQUIRES=$(output requires)
 }
-sum() { sha256sum <"$tmp/run/built/$1" | cut -d' ' -f1; }
+output() { sed -n "s/^$1=//p" "$tmp/outputs"; }
 # runs TEXT: a step's text, as GitHub's `shell: bash` starts it.
 runs() {
   (cd "$root" && env -i PATH="$PATH" HOME="$tmp" RUNNER_TEMP="$tmp/run" TAG="$tag" \
@@ -123,6 +147,14 @@ refused "a sum in capitals" "the build gave no sum"
 fresh; swap=$X86_64 X86_64=$AARCH64 AARCH64=$swap
 refused "two sums swapped" "is not the file the build made"
 
+# proved TAG RESULT: the step that asks for the proofs, with their result.
+proved() { (cd "$root" && env -i PATH="$PATH" TAG="$1" PROOFS="$2" bash --noprofile --norc -eo pipefail -c "$proofs") >/dev/null 2>&1; }
+for t in v1.2.3 v1.2.3-rc.1; do
+  proved "$t" success || fail "$t was refused with its proofs"
+  ! proved "$t" skipped || fail "$t went on without its proofs"
+done
+proved v1.2.3-beta.1 skipped || fail "a beta was refused without proofs"
+
 if ! command -v minisign >/dev/null; then
   echo "release-jobs: the jobs hold; minisign is not on PATH, so signing was not tried"
   exit 0
@@ -153,6 +185,8 @@ done
 
 taken; echo more >>"$tmp/run/dist/${names[0]}"
 unsigned "a file changed after it was taken" "computed checksum"
+taken; mv "$tmp/run/dist/${names[0]}.sha256" "$tmp/run/dist/tehas-obeya-$tag-linux-riscv64.tar.gz"
+unsigned "a file in the place of a .sha256" "holds no ${names[0]}.sha256"
 taken; echo x >"$tmp/run/dist/tehas-obeya-$tag-linux-riscv64.tar.gz"
 unsigned "a file added after the others were taken" "holds 6 files"
 taken; rm "$tmp/run/dist/${names[1]}.sha256"

@@ -20,9 +20,10 @@ vendored tehas release again and compares, builds `tehas-obeya` static
 once. It hands on those three files and their sums. The job `release` waits
 for its approval, takes the three files, compares each with its sum, writes
 the `.sha256` files, signs, and publishes the tag's release. It builds
-nothing, and runs nothing that was built. The files are kept for a week: a
-run approved later has to be started again as a whole. A run whose tag is
-released already stops before it signs. The release has these assets:
+nothing. The files are kept for a week: a run approved later has to be
+started again as a whole. A run whose tag is released already stops before
+it signs. When publishing fails, delete the draft it left and run the job
+`release` again alone. The release has these assets:
 
 | Asset | What |
 | --- | --- |
@@ -160,9 +161,17 @@ public half for step 3. By hand:
    gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo tehas-app/tehas-annex-obeya < obeya-minisign.pub
    ```
 
-   The two are secrets of the environment `release`, so only a run that
-   was approved there is given them. The password keeps a copy of the key
-   file alone from signing.
+   The two are secrets of the environment `release`, and of nothing else:
+   a run is given them once it is approved there. Where the repository has
+   secrets of these names too, from before 2026-12-25, delete those:
+
+   ```
+   gh secret delete OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-annex-obeya
+   gh secret delete OBEYA_MINISIGN_PASSWORD --repo tehas-app/tehas-annex-obeya
+   gh secret list --repo tehas-app/tehas-annex-obeya    # names neither
+   ```
+
+   The password keeps a copy of the key file alone from signing.
 
    The secret is the whole key file. The variable is the whole public key
    file, two lines; the workflow checks every signature with it before it
