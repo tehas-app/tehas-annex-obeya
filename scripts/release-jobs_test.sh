@@ -6,8 +6,6 @@
 #
 # Exit: 0 all hold, 1 one does not. Without minisign on PATH the signing
 # step is not tried, and the last line says so.
-# The texts compared below are GitHub's expressions, not the shell's.
-# shellcheck disable=SC2016
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 workflow=$root/.github/workflows/release.yml
@@ -50,8 +48,13 @@ outputs=$(sed -n '/^    outputs:$/,/^    [a-z]*:$/p' <<<"$build" | sed -n 's/^  
 
 # The secrets are named by the job that signs, and by no other.
 named=$(grep -v '^ *#' "$workflow" | grep -iE '\bsecrets\b' || true)
-want='          OBEYA_MINISIGN_SECRET_KEY: ${{ secrets.OBEYA_MINISIGN_SECRET_KEY }}
-          OBEYA_MINISIGN_PASSWORD: ${{ secrets.OBEYA_MINISIGN_PASSWORD }}'
+# The text is GitHub's expression, not the shell's: a here-document keeps it.
+want=$(
+  cat <<'EOF'
+          OBEYA_MINISIGN_SECRET_KEY: ${{ secrets.OBEYA_MINISIGN_SECRET_KEY }}
+          OBEYA_MINISIGN_PASSWORD: ${{ secrets.OBEYA_MINISIGN_PASSWORD }}
+EOF
+)
 [ "$named" = "$want" ] && [ "$(grep -iE '\bsecrets\b' <<<"$release")" = "$want" ] ||
   fail "the workflow names secrets beside the two of the job release: $named"
 # Each job starts only when the ones before it passed, asked by name. The
@@ -79,9 +82,13 @@ listed() {
 listed build "actions/checkout actions/setup-node actions/upload-artifact"
 listed release "actions/checkout actions/download-artifact"
 [ "$(grep -c 'upload-artifact' <<<"$both")" -eq 1 ] || fail "more than one step uploads files"
-want='            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-linux-x86_64.tar.gz
+want=$(
+  cat <<'EOF'
+            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-linux-x86_64.tar.gz
             ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-linux-aarch64.tar.gz
-            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-requires.json'
+            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-requires.json
+EOF
+)
 [ "$(sed -n '/^          path: |$/,/^      - /p' <<<"$build" | grep '^            ')" = "$want" ] || fail "the job build uploads other files"
 
 take=$(step release "the files are the ones the build made")
@@ -104,7 +111,7 @@ fresh() {
   if command -v minisign >/dev/null; then ln -s "$(command -v minisign)" "$tmp/run/minisign-linux/x86_64/minisign"; fi
   for name in "${names[@]}"; do echo "$name" >"$tmp/run/built/$name"; done
   env -i PATH="$PATH" DIST="$tmp/run/built" TAG="$tag" GITHUB_OUTPUT="$tmp/outputs" \
-    bash --noprofile --norc -eo pipefail -c ': >"$GITHUB_OUTPUT"; '"$sums"
+    bash --noprofile --norc -eo pipefail -c ": >\"\$GITHUB_OUTPUT\"; $sums"
   X86_64=$(output x86_64) AARCH64=$(output aarch64) REQUIRES=$(output requires)
 }
 output() { sed -n "s/^$1=//p" "$tmp/outputs"; }
