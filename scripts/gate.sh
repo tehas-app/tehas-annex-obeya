@@ -62,7 +62,7 @@ run build cargo build --locked -p obeya --bin tehas-obeya
 
 echo "== usage: tehas-obeya --help answers with usage and exit code 64"
 usage=$("$CARGO_TARGET_DIR/debug/tehas-obeya" --help 2>&1) && rc=0 || rc=$?
-if [ "$rc" -eq 64 ] && echo "$usage" | grep -q '^usage: tehas-obeya serve'; then
+if [ "$rc" -eq 64 ] && grep -q '^usage: tehas-obeya serve' <<<"$usage"; then
     CODE=0
 else
     echo "the built program does not start: $usage" >&2
@@ -72,7 +72,7 @@ echo "EXIT_usage=$CODE"
 EXIT_usage=$CODE
 
 echo "== fixtureflag: the usage names --fixture"
-if echo "$usage" | grep -qE '^ *(usage: )?tehas-obeya serve .*--fixture'; then
+if grep -qE '^ *(usage: )?tehas-obeya serve .*--fixture' <<<"$usage"; then
     CODE=0
 else
     echo "the usage does not name --fixture: $usage" >&2
