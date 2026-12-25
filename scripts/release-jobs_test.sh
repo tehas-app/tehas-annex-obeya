@@ -93,6 +93,10 @@ EOF
 
 main=$(step build "the tag's commit stands on main")
 [ -n "$main" ] && [ "$main" = "$(step release "the tag's commit stands on main")" ] || fail "the two jobs do not both ask whether the tag's commit stands on main"
+for half in "$build" "$release"; do
+  keys=$(awk '/^      - / { on = $0 == "      - name: the tag\047s commit stands on main"; next } on && /^        [^ ]/' <<<"$half")
+  [ "$keys" = "        run: |" ] || fail "the step that asks for main holds more than its run block: $keys"
+done
 [ "$(grep -cx '          fetch-depth: 0' <<<"$build")" -eq 1 ] && [ "$(grep -cx '          fetch-depth: 0' <<<"$release")" -eq 1 ] ||
   fail "a job's checkout has no history to find main in"
 take=$(step release "the files are the ones the build made")
@@ -161,7 +165,7 @@ fresh; swap=$X86_64 X86_64=$AARCH64 AARCH64=$swap
 refused "two sums swapped" "is not the file the build made"
 
 # stands BRANCH: the step that asks for main, in a checkout of BRANCH.
-g() { git -C "$tmp/origin" -c user.name=t -c user.email=t@example.invalid "$@"; }
+g() { git -C "$tmp/origin" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 git init -q -b main "$tmp/origin"
 g commit -q --allow-empty -m one && g branch older && g commit -q --allow-empty -m two
 g switch -q -c side && g commit -q --allow-empty -m three && g switch -q main
