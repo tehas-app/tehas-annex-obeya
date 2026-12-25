@@ -5,6 +5,7 @@
 # ripped out for the 2.0 alpha line: the shell that shows the work is
 # industry's, and the pages' types, tests and oracle on the built Obeya
 # went with them. release.yml runs it again before it builds a release.
+# The checks run for this repository's own branches.
 # No secrets are used or needed. Every job runs on the org's own runner,
 # [self-hosted, tehas], as tehas-industry's and tehas's do: rustup, cargo,
 # python3, curl and openssl on its PATH, no sudo.
@@ -21,6 +22,7 @@ permissions:
 
 jobs:
   rust:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, tehas]
     timeout-minutes: 30
     steps:
@@ -66,6 +68,7 @@ jobs:
     # runs the oracle and reports it instead of failing. The plugin is
     # built here first: dist/ is never tracked, and the oracle's built
     # target reads dist/view/.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, tehas]
     timeout-minutes: 30
     steps:
@@ -118,6 +121,7 @@ jobs:
     # view tests borrow the oracle's jsdom for a browser's window, so the
     # oracle is installed first, from its lockfile and with no install
     # scripts; under CI those tests fail rather than skip without it.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, tehas]
     timeout-minutes: 10
     steps:
@@ -142,6 +146,7 @@ jobs:
     # that moves the code to v2, where it runs with --force.
     # Pushes to that branch get no run of their own: everything reaches it
     # through a pull request, which is checked here first.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, tehas]
     timeout-minutes: 5
     steps:
@@ -165,6 +170,7 @@ jobs:
           fi
 
   release:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, tehas]
     timeout-minutes: 15
     steps:
