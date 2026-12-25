@@ -178,6 +178,11 @@ branch, and every one from `v2` on, against the questions in
   `python3 -I scripts/page_models_pure_test.py`. What it
   holds is under "Coding standard".
 - All of these pass, the oracle among them, before a pull request opens.
+- GitHub runs the checks for this repository's own branches. On a pull
+  request from a fork they are skipped, and GitHub counts a skipped check as
+  passed. So such a pull request is never merged from its own page: its
+  commit is read first, then put on a branch here, and checked and merged
+  from there.
 - A change to the prototype adds or updates the scenario that shows it.
 - The tour is the prototype's documentation (decision D4). A change that
   adds, moves or renames a part of the design updates its part of `TOUR`
