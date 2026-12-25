@@ -277,3 +277,10 @@ stays, held to its MANIFEST by `scripts/tehas.py check` and
 To move to a new tehas release, run the pull with the new tag in a pull
 request of its own, and run the program's checks and the oracle, as the
 theme or the business rules may have changed.
+
+## A pull request from a fork
+
+GitHub runs the checks for this repository's own branches. On a pull request
+from a fork they are skipped, and GitHub counts a skipped check as passed. So
+such a pull request is never merged from its own page: its commit is read
+first, then put on a branch here, and checked and merged from there.
