@@ -81,6 +81,14 @@ approves the run: the programme manager approves the alpha, beta and release
 candidate runs it tags (the owner's grant, 2026-12-01), and the owner
 approves a final.
 
+Both jobs refuse a tag whose commit does not stand on `main`.
+
+`release.yml`, `scripts/sign-release.sh` and `scripts/release-version.sh`
+decide what is signed: a pull request that changes one names it in its text.
+
+Right after publishing, compare the text of the release's page with the
+text you wrote for it: the signatures hold the files, not the text.
+
 The scripts the workflow runs, the first and the last in the job `build` and
 the second in the job `release`; they also run by hand:
 

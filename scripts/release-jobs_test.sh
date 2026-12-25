@@ -91,6 +91,10 @@ EOF
 )
 [ "$(sed -n '/^          path: |$/,/^      - /p' <<<"$build" | grep '^            ')" = "$want" ] || fail "the job build uploads other files"
 
+main=$(step build "the tag's commit stands on main")
+[ -n "$main" ] && [ "$main" = "$(step release "the tag's commit stands on main")" ] || fail "the two jobs do not both ask whether the tag's commit stands on main"
+[ "$(grep -cx '          fetch-depth: 0' <<<"$build")" -eq 1 ] && [ "$(grep -cx '          fetch-depth: 0' <<<"$release")" -eq 1 ] ||
+  fail "a job's checkout has no history to find main in"
 take=$(step release "the files are the ones the build made")
 sign=$(step release "sign, and check each signature with the public key")
 sums=$(step build "the three sums, for the job that signs")
@@ -155,6 +159,22 @@ fresh; X86_64=${X86_64^^}
 refused "a sum in capitals" "the build gave no sum"
 fresh; swap=$X86_64 X86_64=$AARCH64 AARCH64=$swap
 refused "two sums swapped" "is not the file the build made"
+
+# stands BRANCH: the step that asks for main, in a checkout of BRANCH.
+g() { git -C "$tmp/origin" -c user.name=t -c user.email=t@example.invalid "$@"; }
+git init -q -b main "$tmp/origin"
+g commit -q --allow-empty -m one && g branch older && g commit -q --allow-empty -m two
+g switch -q -c side && g commit -q --allow-empty -m three && g switch -q main
+stands() {
+  rm -rf "$tmp/checkout"
+  git clone -q -b "$1" "$tmp/origin" "$tmp/checkout"
+  [ $# -eq 1 ] || git -C "$tmp/checkout" update-ref -d refs/remotes/origin/main
+  (cd "$tmp/checkout" && bash --noprofile --norc -eo pipefail -c "$main") >/dev/null 2>&1
+}
+stands main || fail "the newest commit of main was refused"
+stands older || fail "an older commit of main was refused"
+! stands side || fail "a commit beside main was taken"
+! stands main without || fail "a checkout that does not know main was taken"
 
 # proved TAG RESULT: the step that asks for the proofs, with their result.
 proved() { (cd "$root" && env -i PATH="$PATH" TAG="$1" PROOFS="$2" bash --noprofile --norc -eo pipefail -c "$proofs") >/dev/null 2>&1; }
