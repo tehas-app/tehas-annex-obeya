@@ -194,6 +194,10 @@ public half for step 3. By hand:
 A new key later is the same three steps, and every pinned tag after the
 change must be one signed with the new key.
 
+Once a new key stands in the environment `release`, a release run from before
+it is not started again and not approved, by anybody. What it would have
+released goes out under a new tag.
+
 ## Each release
 
 1. In a pull request, set `version` in `crates/obeya/Cargo.toml` to the new
