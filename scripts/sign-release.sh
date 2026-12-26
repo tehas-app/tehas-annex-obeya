@@ -35,7 +35,11 @@ for f in "${tarballs[@]}" "$requires"; do
   # reads an empty one, which only a key without a password takes.
   if [ -n "${OBEYA_MINISIGN_PASSWORD:-}" ]; then printf '%s\n' "$OBEYA_MINISIGN_PASSWORD"; fi |
     minisign -S -s "$secret" -m "$f" -t "tehas-obeya $tag $name" >/dev/null
-  minisign -V -p "$public" -m "$f" | grep -qx "Trusted comment: tehas-obeya $tag $name" ||
-    { echo "$name: the signature does not hold with $public" >&2; exit 1; }
+  # Read whole first: grep -q leaves a pipe at its first match, and what
+  # still writes into it then fails.
+  if ! said=$(minisign -V -p "$public" -m "$f") || ! grep -qxF "Trusted comment: tehas-obeya $tag $name" <<<"$said"; then
+    echo "$name: the signature does not hold with $public" >&2
+    exit 1
+  fi
   echo "signed $name"
 done

@@ -167,7 +167,10 @@ for arch in x86_64 aarch64; do
   [ -f "$tmp/dist/$name" ] || fail "no $name"
   (cd "$tmp/dist" && sha256sum -c "$name.sha256" >/dev/null) || fail "$name.sha256 does not hold"
   [ "$(tar -tzf "$tmp/dist/$name")" = tehas-obeya ] || fail "$name holds more or less than tehas-obeya"
-  tar -tvzf "$tmp/dist/$name" | grep -q '^-rwxr-xr-x 0/0 ' || fail "$name: tehas-obeya is not 0755 and root's"
+  # Read whole first: grep -q leaves a pipe at its first match, and what
+  # still writes into it then fails.
+  listing=$(tar -tvzf "$tmp/dist/$name")
+  grep -q '^-rwxr-xr-x 0/0 ' <<<"$listing" || fail "$name: tehas-obeya is not 0755 and root's"
 done
 mkdir "$tmp/x"
 # As industry unpacks it: the one member, by name.
@@ -297,8 +300,9 @@ for pack_dir in tree-dist tree-arm; do
   (cd "$tmp/$pack_dir" && sha256sum -c "$(basename "$tarball").sha256" >/dev/null) || fail "with a plugin, $(basename "$tarball").sha256 does not hold"
   held=$(tar -tzf "$tarball" | LC_ALL=C sort | tr '\n' ' ')
   [ "$held" = "$want" ] || fail "$(basename "$tarball") holds more or less than the program and the built plugin: $held"
-  tar -tvzf "$tarball" | grep -qv ' 0/0 ' && fail "$(basename "$tarball") holds a file not owned by root"
-  tar -tvzf "$tarball" | grep -q '^-rwxr-xr-x 0/0 .* tehas-obeya$' || fail "$(basename "$tarball"): tehas-obeya is not 0755 and root's"
+  listing=$(tar -tvzf "$tarball")
+  grep -qv ' 0/0 ' <<<"$listing" && fail "$(basename "$tarball") holds a file not owned by root"
+  grep -q '^-rwxr-xr-x 0/0 .* tehas-obeya$' <<<"$listing" || fail "$(basename "$tarball"): tehas-obeya is not 0755 and root's"
   said=$(vouched "$tarball" 2.0 2>&1) || fail "$(basename "$tarball") is not an annex package industry vouches for: $said"
   [ "$said" = "vouched room" ] || fail "$(basename "$tarball") vouches for another set: $said"
 done
@@ -487,13 +491,13 @@ if command -v minisign >/dev/null; then
   env -u OBEYA_MINISIGN_PASSWORD "$root/scripts/sign-release.sh" v0.0.1 "$tmp/dist" "$tmp/key.sec" "$tmp/key.pub" >/dev/null
   for name in tehas-obeya-v0.0.1-linux-x86_64.tar.gz tehas-obeya-v0.0.1-linux-aarch64.tar.gz tehas-obeya-v0.0.1-requires.json; do
     [ -f "$tmp/dist/$name.minisig" ] || fail "$name.minisig is not there after signing"
-    minisign -V -p "$tmp/key.pub" -m "$tmp/dist/$name" | grep -qx "Trusted comment: tehas-obeya v0.0.1 $name" ||
+    said=$(minisign -V -p "$tmp/key.pub" -m "$tmp/dist/$name") && grep -qx "Trusted comment: tehas-obeya v0.0.1 $name" <<<"$said" ||
       fail "$name.minisig does not carry the trusted comment industry checks"
   done
   # A tarball that carries the plugin is signed as any other.
   "$root/scripts/sign-release.sh" v2.0.0-rc.3 "$tmp/tree-dist" "$tmp/key.sec" "$tmp/key.pub" >/dev/null
   name=tehas-obeya-v2.0.0-rc.3-linux-x86_64.tar.gz
-  minisign -V -p "$tmp/key.pub" -m "$tmp/tree-dist/$name" | grep -qx "Trusted comment: tehas-obeya v2.0.0-rc.3 $name" ||
+  said=$(minisign -V -p "$tmp/key.pub" -m "$tmp/tree-dist/$name") && grep -qx "Trusted comment: tehas-obeya v2.0.0-rc.3 $name" <<<"$said" ||
     fail "$name.minisig does not carry the trusted comment industry checks"
   # A release without its requires file is not signed.
   if "$root/scripts/sign-release.sh" v0.0.1 "$tmp/arm" "$tmp/key.sec" "$tmp/key.pub" >/dev/null 2>&1; then
