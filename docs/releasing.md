@@ -11,12 +11,19 @@ A tag `vX.Y.Z`, an alpha `vX.Y.Z-alpha.N`, a beta `vX.Y.Z-beta.N` or a release c
 (`check.yml`). A final and a release candidate run the Kani proofs after
 the gate, at the pinned Kani version, on the tag's exact commit: nothing
 publishes before every proof has passed. An alpha and a beta skip the
-proofs, and pull requests never run them. The run then checks that the tag
-is the version in `crates/obeya/Cargo.toml`,
-pulls the vendored tehas release again and compares, builds `tehas-obeya`
-static (musl) for x86_64 and aarch64, packs and signs each, writes and
-signs the requires file once, and publishes the tag's release with these
-assets:
+proofs, and pull requests never run them.
+
+A release is built on one machine and signed on another. The job `build`
+checks that the tag is the version in `crates/obeya/Cargo.toml`, pulls the
+vendored tehas release again and compares, builds `tehas-obeya` static
+(musl) for x86_64 and aarch64, packs each, and writes the requires file
+once. It hands on those three files and their sums. The job `release` waits
+for its approval, takes the three files, compares each with its sum, writes
+the `.sha256` files, signs, and publishes the tag's release. It builds
+nothing. The files are kept for a week: a run approved later has to be
+started again as a whole. A run whose tag is released already stops before
+it signs. When publishing fails, delete the draft it left and run the job
+`release` again alone. The release has these assets:
 
 | Asset | What |
 | --- | --- |
@@ -74,7 +81,8 @@ approves the run: the programme manager approves the alpha, beta and release
 candidate runs it tags (the owner's grant, 2026-12-01), and the owner
 approves a final.
 
-The scripts the workflow runs, which also run by hand:
+The scripts the workflow runs, the first and the last in the job `build` and
+the second in the job `release`; they also run by hand:
 
 - `scripts/pack-release.sh TAG DIST ARCH PROGRAM` packs one architecture.
   The x86_64 pack also writes the requires file from `PROGRAM requires
@@ -103,9 +111,6 @@ The scripts the workflow runs, which also run by hand:
 - `scripts/sign-release.sh TAG DIST SECRET_KEY_FILE PUBLIC_KEY_FILE` signs
   each tarball of TAG in DIST, the plugin inside it included, and its
   requires file, which must be there, and checks each signature.
-- After signing, the workflow runs the built x86_64 program's
-  `requires --json` again, compares it byte for byte with the signed
-  requires file, and checks that file's signature with the public key.
 - `scripts/pack-release_test.sh` checks both, and also the version and tag
   forms, which tehas check a version's kit gets, and the stage comparison:
   that `release.yml`'s tag filter lists the final and the stages of
@@ -118,7 +123,11 @@ The scripts the workflow runs, which also run by hand:
   the aarch64 pack none, and a stub that fails or answers wrongly stops
   the pack. With `minisign` on PATH it signs with a throwaway key made in
   a temporary directory and removed after, and checks each trusted
-  comment, the requires file's included. The gate runs it.
+  comment, the requires file's included. The gate runs it. It ends with
+  `scripts/release-jobs_test.sh`, which reads what the two jobs of
+  `release.yml` may hold and run, and tries the steps that take the build's
+  files and sign them: a changed, older, added or missing file, a link and
+  an empty sum are each refused.
 
 ## The owner's one-time steps
 
@@ -147,17 +156,22 @@ public half for step 3. By hand:
    password is typed at gh's prompt, so neither is on a command line:
 
    ```
-   gh secret set OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-annex-obeya < obeya-minisign.key
-   gh secret set OBEYA_MINISIGN_PASSWORD --repo tehas-app/tehas-annex-obeya
+   gh secret set OBEYA_MINISIGN_SECRET_KEY --env release --repo tehas-app/tehas-annex-obeya < obeya-minisign.key
+   gh secret set OBEYA_MINISIGN_PASSWORD --env release --repo tehas-app/tehas-annex-obeya
    gh variable set OBEYA_MINISIGN_PUBLIC_KEY --repo tehas-app/tehas-annex-obeya < obeya-minisign.pub
    ```
 
-   Only the release workflow names the two secrets, but that is a
-   convention, not a guard: they are repository secrets (on this plan a
-   private repository has no environment secrets), so a workflow pushed by
-   anyone with write access, on any branch, could read both. The password
-   keeps a copy of the key file alone from signing; it does not keep the
-   two from a workflow written to read them.
+   The two are secrets of the environment `release`, and of nothing else:
+   a run is given them once it is approved there. Where the repository has
+   secrets of these names too, from before 2026-12-25, delete those:
+
+   ```
+   gh secret delete OBEYA_MINISIGN_SECRET_KEY --repo tehas-app/tehas-annex-obeya
+   gh secret delete OBEYA_MINISIGN_PASSWORD --repo tehas-app/tehas-annex-obeya
+   gh secret list --repo tehas-app/tehas-annex-obeya    # names neither
+   ```
+
+   The password keeps a copy of the key file alone from signing.
 
    The secret is the whole key file. The variable is the whole public key
    file, two lines; the workflow checks every signature with it before it
@@ -179,6 +193,10 @@ public half for step 3. By hand:
 
 A new key later is the same three steps, and every pinned tag after the
 change must be one signed with the new key.
+
+Once a new key stands in the environment `release`, a release run from before
+it is not started again and not approved, by anybody. What it would have
+released goes out under a new tag.
 
 ## Each release
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The release's own checks, run by the gate and by the release workflow
-# before it signs: the version and tag forms, which tehas check a version's
+# before it builds: the version and tag forms, which tehas check a version's
 # kit gets, which stages may be released without the Kani proofs, that
 # every crate holding cfg(kani) code is named on release.yml's KANI_CRATES
 # line, that release.yml's tag filter lists the stages that
@@ -18,7 +18,8 @@
 # and that a tree without plugin/room packs as before and says so. With
 # minisign on PATH it also signs the packs and the requires file with a
 # throwaway key made in a temporary directory, removed after, and checks
-# each trusted comment.
+# each trusted comment. It ends with release-jobs_test.sh, the checks of the
+# workflow's two jobs.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -120,14 +121,13 @@ sed '/^release_stage=/d' "$forms" >"$tmp/none.sh"
 [ "$(same_stages "$workflow" "$tmp/dev.sh")" = "> $dev" ] || fail "a stage only in release-version.sh passes the stage check"
 [ "$(same_stages "$tmp/none.yml" "$forms")" = "no tag filter in the workflow" ] || fail "no filter passes the stage check"
 [ "$(same_stages "$workflow" "$tmp/none.sh")" = "no stages in the script" ] || fail "no stages pass the stage check"
-# The release job holds the signing secrets, so every npm ci in the
-# workflow runs no install scripts: the room plugin's lock holds no
-# package that needs one.
+# Every npm ci in the workflow runs no install scripts: the room plugin's
+# lock holds no package that needs one.
 # Comment lines are not runs.
 runs=$(grep -v '^[[:space:]]*#' "$workflow" | grep 'npm ci' || true)
 [ -n "$runs" ] || fail "release.yml runs no npm ci, and the plugin in the tarballs needs its build"
 [ "$(grep -c 'npm ci --ignore-scripts' <<<"$runs")" -eq "$(wc -l <<<"$runs")" ] ||
-  fail "release.yml runs npm ci with install scripts in the job that holds the release secrets"
+  fail "release.yml runs npm ci with install scripts"
 if grep -q '"hasInstallScript": true' "$root/plugin/room/package-lock.json" 2>/dev/null; then
   fail "the room plugin's lock holds a package with an install script, which the release build does not run"
 fi
@@ -518,3 +518,4 @@ if command -v minisign >/dev/null; then
 else
   echo "pack-release: packs hold; minisign is not on PATH, so signing was not tried"
 fi
+"$root/scripts/release-jobs_test.sh"

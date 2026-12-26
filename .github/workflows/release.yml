@@ -1,8 +1,9 @@
 # The release of a tag: the gate, the program for x86_64 and aarch64 built
-# static (musl), packed, signed with Obeya's own key, checked, and published
-# as the tag's release. tehas-industry's `industry annex apply obeya`
-# downloads the assets of the tag its settings pin and checks them with the
-# public half of that key, which the owner keeps in the settings repository.
+# static (musl) and packed on one machine, then signed with Obeya's own key,
+# checked, and published as the tag's release on another. tehas-industry's
+# `industry annex apply obeya` downloads the assets of the tag its settings
+# pin and checks them with the public half of that key, which the owner
+# keeps in the settings repository.
 #
 # Assets of a release vX.Y.Z (or an alpha vX.Y.Z-alpha.N, a beta
 # vX.Y.Z-beta.N or a release candidate vX.Y.Z-rc.N, each published as a
@@ -24,8 +25,8 @@
 # industry checks, so a signed file of another tag or product is refused.
 #
 # Secrets: OBEYA_MINISIGN_SECRET_KEY, the whole secret key file, and
-# OBEYA_MINISIGN_PASSWORD, its password, both needed. Only this job names
-# them. Variable: OBEYA_MINISIGN_PUBLIC_KEY, the public half, the same file
+# OBEYA_MINISIGN_PASSWORD, its password, both needed. Only the job `release`
+# names them. Variable: OBEYA_MINISIGN_PUBLIC_KEY, the public half, the same file
 # the settings repository holds. docs/releasing.md has the owner's one-time
 # steps.
 name: release
@@ -171,31 +172,35 @@ jobs:
           # A shard that runs no proof proves nothing: it fails here.
           [ "$ran" -gt 0 ] || { echo "shard $SHARD of $SHARDS ran no proof" >&2; exit 1; }
 
-  release:
+  build:
     # A final or a release candidate waits for every proof; an alpha or a
     # beta, whose proofs job is skipped, does not. A failed gate or kind
-    # job releases nothing.
+    # job builds nothing. The build hands on three files and their sums.
     needs: [gate, kind, proofs]
     if: >-
       ${{ !cancelled() && needs.gate.result == 'success' && needs.kind.result == 'success' &&
       (needs.proofs.result == 'success' ||
       (needs.proofs.result == 'skipped' && needs.kind.outputs.proofs == 'false')) }}
-    # The org's own runner, as the gate and industry's release run: GitHub's
-    # hosted runners bill the account, and 0.6.5's release was refused there.
-    runs-on: [self-hosted, tehas]
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # The release environment holds the run until someone it names
-    # approves it: the programme manager for alphas, betas and rcs, the
-    # owner for finals. It admits tags that start with v only.
-    environment: release
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      x86_64: ${{ steps.sums.outputs.x86_64 }}
+      aarch64: ${{ steps.sums.outputs.aarch64 }}
+      requires: ${{ steps.sums.outputs.requires }}
     env:
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: the checkout is the tag's commit
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] ||
+            { echo "the checkout is not the tag's commit $COMMIT" >&2; exit 1; }
       - name: the tag is the program's version
         run: |
           . scripts/release-version.sh
@@ -203,6 +208,17 @@ jobs:
           version=$(crate_version)
           [ "v$version" = "$TAG" ] || { echo "crates/obeya is $version, the tag is $TAG" >&2; exit 1; }
           echo "DIST=$RUNNER_TEMP/dist" >>"$GITHUB_ENV"
+      - name: the repository's immutable id
+        # Asked once, for both packs.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          id=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO" | jq -r .node_id)
+          [[ $id =~ ^R_[A-Za-z0-9_-]+$ ]] ||
+            { echo "the repository's node id does not read: $id" >&2; exit 1; }
+          echo "OBEYA_REPO_ID=$id" >>"$GITHUB_ENV"
       - name: the vendored tehas files are the release's
         run: |
           # Fetched again and compared; an alpha's may be unsigned
@@ -230,10 +246,10 @@ jobs:
       - name: build the room plugin
         run: |
           # Each pack carries plugin/room's built dist/ inside its tarball;
-          # a tree without plugin/room has nothing to build. This
-          # job holds the signing secrets, so npm ci runs no install
-          # scripts: the build needs none (its lock holds no package that
-          # has one), and npm run build runs the plugin's own script alone.
+          # a tree without plugin/room has nothing to build. npm ci
+          # runs no install scripts: the build needs none (its lock holds no
+          # package that has one), and npm run build runs the plugin's own
+          # script alone.
           if [ -d plugin/room ]; then
             cd plugin/room && npm ci --ignore-scripts && npm run build
           fi
@@ -242,17 +258,8 @@ jobs:
           # The plugin's manifest in each tarball carries the repository's
           # immutable id and the commit the release is built from, which
           # industry vouches for (plugin standard std4, section 11).
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
           OBEYA_COMMIT: ${{ github.sha }}
         run: |
-          [ "$OBEYA_COMMIT" = "$(git rev-parse HEAD)" ] ||
-            { echo "the checkout is not the tag's commit $OBEYA_COMMIT" >&2; exit 1; }
-          OBEYA_REPO_ID=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$REPO" | jq -r .node_id)
-          [[ $OBEYA_REPO_ID =~ ^R_[A-Za-z0-9_-]+$ ]] ||
-            { echo "the repository's node id does not read: $OBEYA_REPO_ID" >&2; exit 1; }
-          export OBEYA_REPO_ID
           rustup show active-toolchain || rustup toolchain install
           # 0.23.4 on drops -Wl,--fix-cortex-a53-843419, which Rust passes
           # for aarch64 musl and zig refuses (as tehas-industry found).
@@ -274,36 +281,167 @@ jobs:
           # and the development line run on.
           grep -qE '^ *(usage: )?tehas-obeya serve .*--fixture' <<<"$usage" ||
             { echo "the usage does not name --fixture: $usage" >&2; exit 1; }
+      - name: the three files are there, and the requires file is the built program's own answer
+        run: |
+          for name in "tehas-obeya-$TAG-linux-x86_64.tar.gz" "tehas-obeya-$TAG-linux-aarch64.tar.gz" "tehas-obeya-$TAG-requires.json"; do
+            { [ -f "$DIST/$name" ] && [ ! -L "$DIST/$name" ]; } || { echo "$name was not made" >&2; exit 1; }
+          done
+          requires=$DIST/tehas-obeya-$TAG-requires.json
+          program=$RUNNER_TEMP/target/x86_64-unknown-linux-musl/release/tehas-obeya
+          "$program" requires --json | cmp -s - "$requires" ||
+            { echo "$requires is not $program requires --json, byte for byte" >&2; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Kept a week: the approval of the job that signs may come late. A
+        # run started again as a whole replaces the files of the run before.
+        with:
+          name: release-files
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-linux-x86_64.tar.gz
+            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-linux-aarch64.tar.gz
+            ${{ runner.temp }}/dist/tehas-obeya-${{ github.ref_name }}-requires.json
+      - name: the three sums, for the job that signs
+        id: sums
+        run: |
+          sum() { sha256sum <"$DIST/tehas-obeya-$TAG-$2" | sed "s/^\([0-9a-f]\{64\}\) .*/$1=\1/"; }
+          {
+            sum x86_64 linux-x86_64.tar.gz
+            sum aarch64 linux-aarch64.tar.gz
+            sum requires requires.json
+          } >>"$GITHUB_OUTPUT"
+
+  release:
+    # Signs and publishes what the job `build` made, on a machine of its
+    # own. It builds nothing: of this repository it runs
+    # scripts/sign-release.sh, with release-version.sh that it reads.
+    needs: [gate, kind, proofs, build]
+    if: >-
+      ${{ !cancelled() && needs.gate.result == 'success' && needs.kind.result == 'success' &&
+      (needs.proofs.result == 'success' ||
+      (needs.proofs.result == 'skipped' && needs.kind.outputs.proofs == 'false')) &&
+      needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The release environment holds the run until someone it names
+    # approves it: the programme manager for alphas, betas and rcs, the
+    # owner for finals. It admits tags that start with v only.
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: the checkout is the tag's commit
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] ||
+            { echo "the checkout is not the tag's commit $COMMIT" >&2; exit 1; }
+      - name: the tag is the program's version
+        run: |
+          . scripts/release-version.sh
+          release_tag "$TAG" || { echo "not a release tag: $TAG" >&2; exit 1; }
+          version=$(crate_version)
+          [ "v$version" = "$TAG" ] || { echo "crates/obeya is $version, the tag is $TAG" >&2; exit 1; }
+      - name: the tag's proofs passed, or it needs none
+        env:
+          PROOFS: ${{ needs.proofs.result }}
+        run: |
+          . scripts/release-version.sh
+          [ "$PROOFS" = success ] || proofs_optional "$TAG" ||
+            { echo "$TAG needs its proofs, and they are $PROOFS" >&2; exit 1; }
+      - name: the tag has no release yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/releases/tags/$TAG")
+          case $status in
+            404) ;;
+            200) echo "$TAG is released already" >&2; exit 1 ;;
+            *) echo "cannot tell whether $TAG is released already: $status" >&2; exit 1 ;;
+          esac
+      - name: minisign at a pinned version
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/minisign.tar.gz" \
+            https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
+          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  $RUNNER_TEMP/minisign.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/minisign.tar.gz" -C "$RUNNER_TEMP" minisign-linux/x86_64/minisign
+          mkdir "$RUNNER_TEMP/built"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/built
+      - name: the files are the ones the build made
+        env:
+          X86_64: ${{ needs.build.outputs.x86_64 }}
+          AARCH64: ${{ needs.build.outputs.aarch64 }}
+          REQUIRES: ${{ needs.build.outputs.requires }}
+        run: |
+          export LC_ALL=C
+          built=$RUNNER_TEMP/built dist=$RUNNER_TEMP/dist
+          names=("tehas-obeya-$TAG-linux-x86_64.tar.gz" "tehas-obeya-$TAG-linux-aarch64.tar.gz" "tehas-obeya-$TAG-requires.json")
+          sums=("$X86_64" "$AARCH64" "$REQUIRES")
+          shopt -s nullglob dotglob
+          found=("$built"/*)
+          [ "${#found[@]}" -eq 3 ] || { echo "the build handed on ${#found[@]} files, not three" >&2; exit 1; }
+          mkdir "$dist"
+          for i in 0 1 2; do
+            name=${names[i]} sum=${sums[i]}
+            [[ $sum =~ ^[0-9a-f]{64}$ ]] || { echo "$name: the build gave no sum for it" >&2; exit 1; }
+            { [ -f "$built/$name" ] && [ ! -L "$built/$name" ]; } || { echo "$name is not among the build's files" >&2; exit 1; }
+            # The copy is weighed, and only the copy is used from here on.
+            cp -- "$built/$name" "$dist/$name"
+            [ "$(sha256sum <"$dist/$name")" = "$sum  -" ] || { echo "$name is not the file the build made" >&2; exit 1; }
+          done
+          for name in "${names[@]:0:2}"; do
+            (cd "$dist" && sha256sum "$name" >"$name.sha256")
+          done
       - name: sign, and check each signature with the public key
         env:
+          X86_64: ${{ needs.build.outputs.x86_64 }}
+          AARCH64: ${{ needs.build.outputs.aarch64 }}
+          REQUIRES: ${{ needs.build.outputs.requires }}
           OBEYA_MINISIGN_SECRET_KEY: ${{ secrets.OBEYA_MINISIGN_SECRET_KEY }}
           OBEYA_MINISIGN_PASSWORD: ${{ secrets.OBEYA_MINISIGN_PASSWORD }}
           OBEYA_MINISIGN_PUBLIC_KEY: ${{ vars.OBEYA_MINISIGN_PUBLIC_KEY }}
         run: |
+          export PATH=$RUNNER_TEMP/minisign-linux/x86_64:/usr/bin:/bin
+          dist=$RUNNER_TEMP/dist
           [ -n "$OBEYA_MINISIGN_SECRET_KEY" ] || { echo "the secret OBEYA_MINISIGN_SECRET_KEY is not set" >&2; exit 1; }
           [ -n "$OBEYA_MINISIGN_PASSWORD" ] || { echo "the secret OBEYA_MINISIGN_PASSWORD is not set" >&2; exit 1; }
           [ -n "$OBEYA_MINISIGN_PUBLIC_KEY" ] || { echo "the variable OBEYA_MINISIGN_PUBLIC_KEY is not set" >&2; exit 1; }
+          # Exactly the release's files, with the build's sums, before and
+          # after signing: 3 files and 2 sums, then 3 signatures more.
+          holds() {
+            local files name
+            shopt -s nullglob dotglob
+            files=("$dist"/*)
+            [ "${#files[@]}" -eq "$1" ] || { echo "$dist holds ${#files[@]} files, not $1" >&2; return 1; }
+            for name in "tehas-obeya-$TAG-linux-x86_64.tar.gz" "tehas-obeya-$TAG-linux-aarch64.tar.gz"; do
+              [ -f "$dist/$name.sha256" ] || { echo "$dist holds no $name.sha256" >&2; return 1; }
+            done
+            (cd "$dist" && sha256sum --check --strict --quiet) <<END
+          $X86_64  tehas-obeya-$TAG-linux-x86_64.tar.gz
+          $AARCH64  tehas-obeya-$TAG-linux-aarch64.tar.gz
+          $REQUIRES  tehas-obeya-$TAG-requires.json
+          END
+          }
+          holds 5 || exit 1
           umask 077
           key=$(mktemp "$RUNNER_TEMP/key.XXXXXX")
           pub=$(mktemp "$RUNNER_TEMP/pub.XXXXXX")
           trap 'rm -f "$key" "$pub"' EXIT
           printf '%s\n' "$OBEYA_MINISIGN_SECRET_KEY" >"$key"
           printf '%s\n' "$OBEYA_MINISIGN_PUBLIC_KEY" >"$pub"
-          scripts/sign-release.sh "$TAG" "$DIST" "$key" "$pub"
-      - name: the requires file is the built program's own answer, and its signature holds
-        env:
-          OBEYA_MINISIGN_PUBLIC_KEY: ${{ vars.OBEYA_MINISIGN_PUBLIC_KEY }}
-        run: |
-          requires=$DIST/tehas-obeya-$TAG-requires.json
-          program=$RUNNER_TEMP/target/x86_64-unknown-linux-musl/release/tehas-obeya
-          "$program" requires --json | cmp -s - "$requires" ||
-            { echo "$requires is not $program requires --json, byte for byte" >&2; exit 1; }
-          pub=$(mktemp "$RUNNER_TEMP/pub.XXXXXX")
-          trap 'rm -f "$pub"' EXIT
-          printf '%s\n' "$OBEYA_MINISIGN_PUBLIC_KEY" >"$pub"
-          said=$(minisign -V -p "$pub" -m "$requires") &&
-            grep -qx "Trusted comment: tehas-obeya $TAG tehas-obeya-$TAG-requires.json" <<<"$said" ||
-            { echo "$requires: the signature does not hold with the public key" >&2; exit 1; }
+          scripts/sign-release.sh "$TAG" "$dist" "$key" "$pub"
+          holds 8 || exit 1
       - name: publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -323,7 +461,7 @@ jobs:
             exit 1
           }
           id=$(jq -r .id <<<"$release")
-          for f in "$DIST"/*; do
+          for f in "$RUNNER_TEMP/dist"/*; do
             curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$f" \
               "https://uploads.github.com/repos/$REPO/releases/$id/assets?name=$(basename "$f")" >/dev/null
             echo "uploaded $(basename "$f")"

@@ -2557,10 +2557,12 @@ minisign signature, whose trusted comment is `tehas-obeya <tag> <file>`.
 settings pin, checks the signature and the comment with Obeya's public
 key, and unpacks `tehas-obeya` by that name (`docs/releasing.md`,
 "What a release is"); from industry 2.1 it reads `plugin/` out of the
-same checked tarball and keeps the set it vouches for. `scripts/pack-release.sh` writes the tarball and
-the hash, and `scripts/sign-release.sh` makes the signature. The names,
+same checked tarball and keeps the set it vouches for.
+`scripts/pack-release.sh` writes the tarball and a hash,
+`release.yml`'s job `release` writes the published hash from the tarball
+it checked, and `scripts/sign-release.sh` makes the signature. The names,
 the hash and the comment are held by `scripts/pack-release_test.sh`,
-which the gate and the release workflow run before signing. A name is
+which the gate and the release workflow run before anything is built. A name is
 what industry's installer reads, so a change to one goes in parallel
 steps with industry (R9).
 
