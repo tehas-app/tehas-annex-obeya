@@ -30,8 +30,8 @@ use obeya_port::memory::{self, Doc, Find, Hit, Index, Memory};
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya_port::store::{
     Anchors, Chat, ChatKind, Chats, Claim, Cleared, Command, Draft, Fail as StoreFail, File,
-    Holding, Ledger, Line, LineData, Lines, Record, RecordData, RecordKind, Records, Removal,
-    Shared, Speaker, Stale, Store, StoredDraft, Use,
+    Holding, Ledger, Line, LineData, Lines, Owner, Record, RecordData, RecordKind, Records,
+    Removal, Shared, Speaker, Stale, Store, StoredDraft, Use,
 };
 use obeya_store::SqliteStore;
 use serde::de::DeserializeOwned;
@@ -300,6 +300,10 @@ pub struct FakeIndustry {
     reads_over: Mutex<BTreeSet<String>>,
     /// How long each read of the tickets takes, as industry slow to answer.
     tickets_wait: Mutex<std::time::Duration>,
+    /// What `access` answers one session, before what it answers all.
+    access_of: Mutex<HashMap<String, Given>>,
+    /// The sessions whose `access` is held until let go.
+    access_held: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
     /// Set, the next filing computes its answer, waits here, and then
     /// answers: for a test that acts while the answer is on its way.
     file_held: Mutex<Option<ArmedHold>>,
@@ -546,6 +550,27 @@ impl FakeIndustry {
         self.reads_over.lock().unwrap().insert(session.to_owned());
     }
 
+    /// `access` answers session `frame` this, and the others as before.
+    pub fn access_says(&self, frame: &str, doc: Value) {
+        let mut of = self.access_of.lock().unwrap();
+        of.insert(frame.to_owned(), Given::Doc(doc));
+    }
+
+    /// As `access_says`, with a no.
+    pub fn access_fails(&self, frame: &str, f: impl Into<Fail>) {
+        let mut of = self.access_of.lock().unwrap();
+        of.insert(frame.to_owned(), Given::Fail(f.into()));
+    }
+
+    /// Holds each `access` of session `frame` until what this gives gets
+    /// permits; it is heard as asked all the same.
+    pub fn access_waits(&self, frame: &str) -> Arc<tokio::sync::Semaphore> {
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let mut held = self.access_held.lock().unwrap();
+        held.insert(frame.to_owned(), Arc::clone(&gate));
+        gate
+    }
+
     /// Each read of the tickets takes `wait` from now on, as industry slow
     /// to answer; zero answers at once.
     pub fn tickets_take(&self, wait: std::time::Duration) {
@@ -644,7 +669,13 @@ impl Industry for FakeIndustry {
 
     fn access<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Access, Fail>> {
         Box::pin(async move {
-            match self.hear_on(Ask::Access, on, Sent::Nothing) {
+            let all = self.hear_on(Ask::Access, on, Sent::Nothing);
+            let held = self.access_held.lock().unwrap().get(on.session).cloned();
+            if let Some(held) = held {
+                held.acquire().await.unwrap().forget();
+            }
+            let own = self.access_of.lock().unwrap().get(on.session).cloned();
+            match own.or(all) {
                 Some(Given::Hidden) => Ok(Access::Hidden),
                 None => Ok(Access::NotServed),
                 g => answer(g, granted),
@@ -950,6 +981,8 @@ pub struct Script {
     answers: Mutex<VecDeque<Result<Answer, Failure>>>,
     /// When set, every call waits for it first: a turn held in flight.
     pub gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
+    /// How many calls came, those held by `gate` too.
+    pub came: AtomicUsize,
     pub asked: Mutex<Vec<Vec<Message>>>,
     pub tools: Mutex<Vec<Vec<ToolSpec>>>,
 }
@@ -1027,6 +1060,7 @@ impl Model for Script {
         tools: &'a [ToolSpec],
     ) -> Fut<'a, Result<Answer, Failure>> {
         Box::pin(async move {
+            self.came.fetch_add(1, Ordering::SeqCst);
             let gate = self.gate.lock().unwrap().clone();
             if let Some(g) = gate {
                 g.notified().await;
@@ -1114,24 +1148,24 @@ impl FakeMemory {
 }
 
 impl Memory for FakeMemory {
-    fn add(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
+    fn add(&self, owner: &Owner, doc: &Doc) -> Result<(), memory::Fail> {
         self.hear()?;
-        self.local.add(login, doc)
+        self.local.add(owner, doc)
     }
 
     fn search_words(
         &self,
-        login: &str,
+        owner: &Owner,
         words: &str,
         limit: usize,
     ) -> Result<Vec<Hit>, memory::Fail> {
         self.hear()?;
-        self.local.search_words(login, words, limit)
+        self.local.search_words(owner, words, limit)
     }
 
     fn search_meaning(
         &self,
-        login: &str,
+        owner: &Owner,
         words: &str,
         limit: usize,
     ) -> Result<Vec<Hit>, memory::Fail> {
@@ -1139,20 +1173,25 @@ impl Memory for FakeMemory {
         if matches!(*self.play.lock().unwrap(), Some(MemoryPlay::MeaningDown)) {
             return Err(memory::Fail::Down);
         }
-        self.local.search_meaning(login, words, limit)
+        self.local.search_meaning(owner, words, limit)
     }
 
-    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+    fn remove(&self, owner: &Owner, factory: &str, cid: &str) -> Result<(), memory::Fail> {
         self.reach_forget();
         self.hear()?;
-        self.local.remove(login, factory, cid)
+        self.local.remove(owner, factory, cid)
     }
 
-    fn clear(&self, login: &str, factory: Option<&str>) -> Result<(), memory::Fail> {
+    fn clear(&self, owner: &Owner, factories: Option<&[&str]>) -> Result<(), memory::Fail> {
         self.reach_forget();
         self.hear()?;
-        self.local.clear(login, factory)
+        self.local.clear(owner, factories)
     }
+}
+
+/// Whose things a person who goes by `login` meets, as both stores say.
+pub fn own(login: &str) -> Owner {
+    Owner::new(obeya_store::key_of(login), login.to_lowercase())
 }
 
 /// Which part of the store [`FakeStore`] fails, and how. Every row the
@@ -1233,9 +1272,8 @@ struct OwnRows {
 /// The rows of the file every person shares as the fake keeps them: the
 /// people who have been here, in the order they were first seen, the
 /// watch rows, and the shared commands in the order they were shared.
-/// The store's file key is opaque to every caller, so the fake uses the
-/// login itself for it: the round trip from `watchers` to `login_of`
-/// stays inside the fake, as it does inside the store's files.
+/// What is a person's own goes by their owner's key here too, and never by
+/// the login.
 #[derive(Default)]
 struct SharedRows {
     people: Vec<(String, String)>,
@@ -1249,14 +1287,14 @@ struct SharedRows {
 /// every person's rows (this toolchain's `MutexGuard::map` is unstable).
 struct OwnGuard<'a> {
     all: std::sync::MutexGuard<'a, HashMap<String, OwnRows>>,
-    login: String,
+    key: String,
 }
 
 impl std::ops::Deref for OwnGuard<'_> {
     type Target = OwnRows;
     fn deref(&self) -> &OwnRows {
         self.all
-            .get(&self.login)
+            .get(&self.key)
             .expect("asked before the opening registered the person")
     }
 }
@@ -1264,7 +1302,7 @@ impl std::ops::Deref for OwnGuard<'_> {
 impl std::ops::DerefMut for OwnGuard<'_> {
     fn deref_mut(&mut self) -> &mut OwnRows {
         self.all
-            .get_mut(&self.login)
+            .get_mut(&self.key)
             .expect("asked before the opening registered the person")
     }
 }
@@ -1342,8 +1380,8 @@ impl FakeStore {
     /// The draft of a chat becomes a row that does not parse: `text` is
     /// kept as stored, as the real file keeps a damaged one, and reads
     /// unreadable, never absent (OB-73).
-    pub fn corrupt_draft(&self, login: &str, cid: &str, text: &str) {
-        self.set(login, cid, {
+    pub fn corrupt_draft(&self, owner: &Owner, cid: &str, text: &str) {
+        self.set(owner, cid, {
             let text = text.to_owned();
             move |c| c.draft = Some(StoredDraft::Unreadable(text))
         })
@@ -1352,8 +1390,8 @@ impl FakeStore {
 
     /// A kept file as the rows keep it, for the cap tests: the size is
     /// given, so a test fills the cap without making the bytes.
-    pub fn seed_file(&self, login: &str, cid: &str, id: &str, name: &str, size: u64) {
-        let mut rows = self.rows(login);
+    pub fn seed_file(&self, owner: &Owner, cid: &str, id: &str, name: &str, size: u64) {
+        let mut rows = self.rows(owner);
         rows.files.insert(
             id.to_owned(),
             (cid.to_owned(), name.to_owned(), String::new(), size),
@@ -1377,7 +1415,7 @@ impl FakeStore {
     /// which notes that the person has been here. `counted` is the
     /// opening gate's and memory's index's way, which counts the ask in
     /// `opened` as the old pass-through to the real store did.
-    fn ask(&self, login: &str, counted: bool) -> Result<(), StoreFail> {
+    fn ask(&self, owner: &Owner, counted: bool) -> Result<(), StoreFail> {
         if counted {
             self.opened.fetch_add(1, Ordering::SeqCst);
         }
@@ -1387,35 +1425,35 @@ impl FakeStore {
         self.own
             .lock()
             .unwrap()
-            .entry(login.to_lowercase())
+            .entry(owner.key().to_owned())
             .or_default();
         // As the real opening does: a person seen gets a row in the file
-        // every person shares, so `login_of` answers for the watchers.
-        let key = login.to_lowercase();
+        // every person shares, so `owner_of` answers for the watchers.
+        let key = owner.key().to_owned();
         let mut shared = self.shared.lock().unwrap();
         if !shared.people.iter().any(|(k, _)| *k == key) {
-            shared.people.push((key, login.to_lowercase()));
+            shared.people.push((key, owner.login().to_owned()));
         }
         Ok(())
     }
 
     /// A removal or a clearing: the removal play first, then a person's
     /// store that cannot be opened, as the real removal opens it.
-    fn removal(&self, login: &str) -> Result<(), StoreFail> {
+    fn removal(&self, owner: &Owner) -> Result<(), StoreFail> {
         self.reach_files();
         if let Some(StorePlay::Removal(f)) = self.played() {
             return Err(f);
         }
-        self.ask(login, false)
+        self.ask(owner, false)
     }
 
     /// Record-keeping and record-reading answer with this outcome when the
     /// play names records, and as a person's own store does otherwise.
-    fn records_play(&self, login: &str) -> Result<(), StoreFail> {
+    fn records_play(&self, owner: &Owner) -> Result<(), StoreFail> {
         if let Some(StorePlay::Records(f)) = self.played() {
             return Err(f);
         }
-        self.ask(login, false)
+        self.ask(owner, false)
     }
 
     /// The real removal's outcome, with the step after its commit failed
@@ -1428,10 +1466,10 @@ impl FakeStore {
     }
 
     /// The fake's own rows for a person, once the opening has been heard.
-    fn rows(&self, login: &str) -> OwnGuard<'_> {
+    fn rows(&self, owner: &Owner) -> OwnGuard<'_> {
         OwnGuard {
             all: self.own.lock().unwrap(),
-            login: login.to_lowercase(),
+            key: owner.key().to_owned(),
         }
     }
 
@@ -1465,9 +1503,14 @@ impl FakeStore {
 
     /// One field of a chat set, and its version up: a chat that is not
     /// there is a write that failed, as the file's missing row says.
-    fn set(&self, login: &str, cid: &str, field: impl FnOnce(&mut Chat)) -> Result<u32, StoreFail> {
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+    fn set(
+        &self,
+        owner: &Owner,
+        cid: &str,
+        field: impl FnOnce(&mut Chat),
+    ) -> Result<u32, StoreFail> {
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         let Some(c) = rows.chats.iter_mut().find(|c| c.chat.cid == cid) else {
             return Err(StoreFail::Unwritable);
         };
@@ -1476,12 +1519,12 @@ impl FakeStore {
         Ok(c.chat.version)
     }
 
-    /// Everything of a history, of every factory or of `factory` alone,
+    /// Everything of a history, of every factory or of `factories` alone,
     /// out of the person's rows: what it removed, and the chats it took.
     /// As the real clearing's one transaction: anchors and own commands
     /// stay, without the chats they were made in.
-    fn clear_rows(rows: &mut OwnRows, factory: Option<&str>) -> (Cleared, Vec<String>) {
-        let mine = |f: &str| factory.is_none_or(|want| f == want);
+    fn clear_rows(rows: &mut OwnRows, factories: Option<&[&str]>) -> (Cleared, Vec<String>) {
+        let mine = |f: &str| factories.is_none_or(|of| of.contains(&f));
         let chats: Vec<&Chat> = rows
             .chats
             .iter()
@@ -1498,7 +1541,7 @@ impl FakeStore {
             recent: rows.recent.iter().filter(|(f, ..)| mine(f)).count() as u64,
         };
         let gone: Vec<String> = chats.iter().map(|c| c.cid.clone()).collect();
-        let taken = |cid: &str| factory.is_none() || gone.iter().any(|g| g == cid);
+        let taken = |cid: &str| factories.is_none() || gone.iter().any(|g| g == cid);
         rows.chats.retain(|c| !mine(&c.chat.factory));
         rows.lines.retain(|cid, _| !taken(cid));
         rows.files.retain(|_, (cid, ..)| !taken(cid));
@@ -1512,9 +1555,9 @@ impl FakeStore {
         (out, gone)
     }
 
-    /// Every record of `login`, kept or to be read, out of the fake.
-    fn drop_records(&self, login: &str, cid: Option<&str>) {
-        let key = login.to_lowercase();
+    /// Every record of `owner`, kept or to be read, out of the fake.
+    fn drop_records(&self, owner: &Owner, cid: Option<&str>) {
+        let key = owner.key().to_owned();
         self.records
             .lock()
             .unwrap()
@@ -1537,9 +1580,9 @@ impl FakeStore {
 /// the real index's `remember` promises (AGENTS rule 3), a line's words
 /// are matched as the port says, and the index's folder is the fake's.
 impl Index for FakeStore {
-    fn keep(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
-        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
-        let mut rows = self.rows(login);
+    fn keep(&self, owner: &Owner, doc: &Doc) -> Result<(), memory::Fail> {
+        self.ask(owner, true).map_err(|_| memory::Fail::Down)?;
+        let mut rows = self.rows(owner);
         if rows
             .chats
             .iter()
@@ -1550,9 +1593,9 @@ impl Index for FakeStore {
         Ok(())
     }
 
-    fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, memory::Fail> {
-        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
-        let rows = self.rows(login);
+    fn find(&self, owner: &Owner, find: &Find, limit: usize) -> Result<Vec<Doc>, memory::Fail> {
+        self.ask(owner, true).map_err(|_| memory::Fail::Down)?;
+        let rows = self.rows(owner);
         Ok(rows
             .memory
             .iter()
@@ -1562,40 +1605,40 @@ impl Index for FakeStore {
             .collect())
     }
 
-    fn kept(&self, login: &str) -> Result<Vec<Doc>, memory::Fail> {
-        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
-        Ok(self.rows(login).memory.clone())
+    fn kept(&self, owner: &Owner) -> Result<Vec<Doc>, memory::Fail> {
+        self.ask(owner, true).map_err(|_| memory::Fail::Down)?;
+        Ok(self.rows(owner).memory.clone())
     }
 
-    fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
-        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
+    fn forget(&self, owner: &Owner, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+        self.ask(owner, true).map_err(|_| memory::Fail::Down)?;
         // The file drops the rows of one factory and one chat (OB-77g,
         // R7): a row of another factory with the same id stands.
-        self.rows(login)
+        self.rows(owner)
             .memory
             .retain(|d| !(d.factory == factory && d.cid == cid));
         Ok(())
     }
 
-    fn forget_all(&self, login: &str, factory: Option<&str>) -> Result<(), memory::Fail> {
-        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
-        self.rows(login)
+    fn forget_all(&self, owner: &Owner, factories: Option<&[&str]>) -> Result<(), memory::Fail> {
+        self.ask(owner, true).map_err(|_| memory::Fail::Down)?;
+        self.rows(owner)
             .memory
-            .retain(|d| factory.is_some_and(|want| d.factory != want));
+            .retain(|d| factories.is_some_and(|of| !of.contains(&d.factory.as_str())));
         Ok(())
     }
 
-    fn home(&self, login: &str) -> Result<PathBuf, memory::Fail> {
-        self.ask(login, true).map_err(|_| memory::Fail::Down)?;
-        Ok(self.home.join(login.to_lowercase()))
+    fn home(&self, owner: &Owner) -> Result<PathBuf, memory::Fail> {
+        self.ask(owner, true).map_err(|_| memory::Fail::Down)?;
+        Ok(self.home.join(owner.key()))
     }
 }
 
 /// The whole store as the port asks it (OB-77f, R2): the opening gate
 /// counts the ask in `opened`, as the pass-through to the real store did.
 impl Store for FakeStore {
-    fn own(&self, login: &str) -> Result<(), StoreFail> {
-        self.ask(login, true)
+    fn own(&self, owner: &Owner) -> Result<(), StoreFail> {
+        self.ask(owner, true)
     }
 }
 
@@ -1604,7 +1647,11 @@ impl Store for FakeStore {
 /// The plays of the shared file are heard as the real reads and the
 /// sharing of a command fail; noting a watch row answers on, as it did.
 impl Shared for FakeStore {
-    fn login_of(&self, key: &str) -> Result<Option<String>, StoreFail> {
+    fn owner(&self, login: &str) -> Result<Owner, StoreFail> {
+        Ok(own(login))
+    }
+
+    fn owner_of(&self, key: &str) -> Result<Option<Owner>, StoreFail> {
         self.shared_play()?;
         Ok(self
             .shared
@@ -1613,11 +1660,11 @@ impl Shared for FakeStore {
             .people
             .iter()
             .find(|(k, _)| k == key)
-            .map(|(_, l)| l.clone()))
+            .map(|(k, l)| Owner::new(k, l)))
     }
 
-    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), StoreFail> {
-        let key = login.to_lowercase();
+    fn watch(&self, owner: &Owner, factory: &str, issue: u64, cid: &str) -> Result<(), StoreFail> {
+        let key = owner.key().to_owned();
         let mut shared = self.shared.lock().unwrap();
         let row = (key.clone(), factory.to_owned(), issue, cid.to_owned());
         if !shared.watch.contains(&row) {
@@ -1639,9 +1686,9 @@ impl Shared for FakeStore {
             .collect())
     }
 
-    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, StoreFail> {
+    fn watched(&self, owner: &Owner, factory: &str) -> Result<BTreeSet<u64>, StoreFail> {
         self.shared_play()?;
-        let key = login.to_lowercase();
+        let key = owner.key().to_owned();
         Ok(self
             .shared
             .lock()
@@ -1673,11 +1720,19 @@ impl Shared for FakeStore {
             .collect())
     }
 
+    /// The fake keeps the login a command was shared by, and its people
+    /// have no account: whose it is, is who goes by that login.
+    fn others_commands(&self, owner: &Owner, factory: &str) -> Result<Vec<Command>, StoreFail> {
+        let mut all = self.shared_commands(factory)?;
+        all.retain(|c| c.by.as_deref().is_none_or(|by| own(by) != *owner));
+        Ok(all)
+    }
+
     fn share_command(
         &self,
         factory: &str,
         name: &str,
-        by: &str,
+        by: &Owner,
         text: Option<&str>,
         _at: i64,
     ) -> Result<(), StoreFail> {
@@ -1688,7 +1743,7 @@ impl Shared for FakeStore {
                 let row = (
                     factory.to_owned(),
                     name.to_owned(),
-                    by.to_owned(),
+                    by.login().to_owned(),
                     text.to_owned(),
                 );
                 match shared
@@ -1705,29 +1760,29 @@ impl Shared for FakeStore {
             }
             None => shared
                 .commands
-                .retain(|(f, n, b, _)| !(f == factory && n == name && b == by)),
+                .retain(|(f, n, b, _)| !(f == factory && n == name && b == by.login())),
         }
         Ok(())
     }
 
-    /// Removes one chat of `login` and everything of it, asking the
+    /// Removes one chat of `owner` and everything of it, asking the
     /// fake's own chats, lines, records and ledger maps (OB-77f): the
     /// rows go as the real store's one transaction takes them, then the
     /// watch row, then the record rows.
     fn remove_chat(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         cid: &str,
     ) -> Result<Removal<bool>, StoreFail> {
-        self.removal(login)?;
+        self.removal(owner)?;
         let done = {
-            let mut rows = self.rows(login);
+            let mut rows = self.rows(owner);
             FakeStore::drop_chat_rows(&mut rows, factory, cid)
         };
         if done {
-            self.drop_records(login, Some(cid));
-            let key = login.to_lowercase();
+            self.drop_records(owner, Some(cid));
+            let key = owner.key().to_owned();
             self.shared
                 .lock()
                 .unwrap()
@@ -1746,35 +1801,42 @@ impl Shared for FakeStore {
         Ok(self.after(Removal { done, after: None }))
     }
 
-    /// Clears `login`'s history in every factory, or in `factory` alone,
+    /// Clears `owner`'s history in every factory, or in `factories` alone,
     /// asking the fake's own maps: what the real clearing takes and what
     /// it leaves is its `clear_rows`; the watch rows and the record rows
     /// go with it.
-    fn clear(&self, login: &str, factory: Option<&str>) -> Result<Removal<Cleared>, StoreFail> {
-        self.removal(login)?;
+    fn clear(
+        &self,
+        owner: &Owner,
+        factories: Option<&[&str]>,
+    ) -> Result<Removal<Cleared>, StoreFail> {
+        self.removal(owner)?;
         let (out, gone) = {
-            let mut rows = self.rows(login);
-            FakeStore::clear_rows(&mut rows, factory)
+            let mut rows = self.rows(owner);
+            FakeStore::clear_rows(&mut rows, factories)
         };
-        match factory {
-            None => self.drop_records(login, None),
-            Some(_) => gone.iter().for_each(|c| self.drop_records(login, Some(c))),
+        match factories {
+            None => self.drop_records(owner, None),
+            Some(_) => gone.iter().for_each(|c| self.drop_records(owner, Some(c))),
         }
-        let key = login.to_lowercase();
-        self.shared
-            .lock()
-            .unwrap()
-            .watch
-            .retain(|(k, f, ..)| !(*k == key && factory.is_none_or(|want| f == want)));
+        let key = owner.key().to_owned();
+        self.shared.lock().unwrap().watch.retain(|(k, f, ..)| {
+            !(*k == key && factories.is_none_or(|of| of.contains(&f.as_str())))
+        });
         Ok(self.after(Removal {
             done: out,
             after: None,
         }))
     }
 
-    fn people(&self) -> Result<Vec<(String, String)>, StoreFail> {
+    fn people(&self) -> Result<Vec<Owner>, StoreFail> {
         self.shared_play()?;
-        Ok(self.shared.lock().unwrap().people.clone())
+        let shared = self.shared.lock().unwrap();
+        Ok(shared
+            .people
+            .iter()
+            .map(|(k, l)| Owner::new(k, l))
+            .collect())
     }
 }
 
@@ -1783,9 +1845,9 @@ impl Shared for FakeStore {
 /// before any row is read or kept, and the rows answer from the fake's
 /// memory, newest first as the file's `at DESC, rowid DESC` reads them.
 impl Chats for FakeStore {
-    fn chats(&self, login: &str, factory: &str) -> Result<Vec<Chat>, StoreFail> {
-        self.ask(login, false)?;
-        let rows = self.rows(login);
+    fn chats(&self, owner: &Owner, factory: &str) -> Result<Vec<Chat>, StoreFail> {
+        self.ask(owner, false)?;
+        let rows = self.rows(owner);
         let mut seen: Vec<(usize, Chat)> = rows
             .chats
             .iter()
@@ -1797,20 +1859,20 @@ impl Chats for FakeStore {
         Ok(seen.into_iter().map(|(_, c)| c).collect())
     }
 
-    fn chat(&self, login: &str, factory: &str, cid: &str) -> Result<Option<Chat>, StoreFail> {
-        self.ask(login, false)?;
+    fn chat(&self, owner: &Owner, factory: &str, cid: &str) -> Result<Option<Chat>, StoreFail> {
+        self.ask(owner, false)?;
         Ok(self
-            .rows(login)
+            .rows(owner)
             .chats
             .iter()
             .find(|c| c.chat.factory == factory && c.chat.cid == cid)
             .map(|c| c.chat.clone()))
     }
 
-    fn chat_about(&self, login: &str, factory: &str, n: u64) -> Result<Option<Chat>, StoreFail> {
-        self.ask(login, false)?;
+    fn chat_about(&self, owner: &Owner, factory: &str, n: u64) -> Result<Option<Chat>, StoreFail> {
+        self.ask(owner, false)?;
         Ok(self
-            .rows(login)
+            .rows(owner)
             .chats
             .iter()
             .filter(|c| {
@@ -1822,15 +1884,30 @@ impl Chats for FakeStore {
             .map(|c| c.chat.clone()))
     }
 
-    fn has_cid(&self, login: &str, cid: &str) -> Result<bool, StoreFail> {
-        self.ask(login, false)?;
-        Ok(self.rows(login).chats.iter().any(|c| c.chat.cid == cid))
+    fn factories(&self, owner: &Owner) -> Result<Vec<String>, StoreFail> {
+        self.ask(owner, false)?;
+        let rows = self.rows(owner);
+        let chats = rows.chats.iter().map(|c| c.chat.factory.clone());
+        let recent = rows.recent.iter().map(|(f, ..)| f.clone());
+        let memory = rows.memory.iter().map(|d| d.factory.clone());
+        let key = owner.key().to_owned();
+        let shared = self.shared.lock().unwrap();
+        let watched = shared.watch.iter().filter(|(k, ..)| *k == key);
+        let watched = watched.map(|(_, f, ..)| f.clone());
+        let all: std::collections::BTreeSet<String> =
+            chats.chain(recent).chain(memory).chain(watched).collect();
+        Ok(all.into_iter().collect())
+    }
+
+    fn has_cid(&self, owner: &Owner, cid: &str) -> Result<bool, StoreFail> {
+        self.ask(owner, false)?;
+        Ok(self.rows(owner).chats.iter().any(|c| c.chat.cid == cid))
     }
 
     #[allow(clippy::too_many_arguments)] // the chat's own naming, as a chat is made.
     fn make_chat(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         cid: &str,
         kind: ChatKind,
@@ -1838,11 +1915,11 @@ impl Chats for FakeStore {
         title: Option<String>,
         at: i64,
     ) -> Result<Option<Chat>, StoreFail> {
-        self.ask(login, false)?;
+        self.ask(owner, false)?;
         if !obeya_core::decide::refs::is_chat_id(cid) {
             return Ok(None);
         }
-        let mut rows = self.rows(login);
+        let mut rows = self.rows(owner);
         if rows.chats.iter().any(|c| c.chat.cid == cid) {
             return Ok(None);
         }
@@ -1874,9 +1951,9 @@ impl Chats for FakeStore {
         Ok(Some(c))
     }
 
-    fn add_chat(&self, login: &str, chat: &Chat) -> Result<(), StoreFail> {
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+    fn add_chat(&self, owner: &Owner, chat: &Chat) -> Result<(), StoreFail> {
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         if rows.chats.iter().any(|c| c.chat.cid == chat.cid) {
             // The file's primary key is the one thing two chats of one
             // person can never share: keeping a second is a write that
@@ -1890,10 +1967,10 @@ impl Chats for FakeStore {
         Ok(())
     }
 
-    fn turn_started(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
-        self.ask(login, false)?;
+    fn turn_started(&self, owner: &Owner, cid: &str) -> Result<(), StoreFail> {
+        self.ask(owner, false)?;
         if let Some(c) = self
-            .rows(login)
+            .rows(owner)
             .chats
             .iter_mut()
             .find(|c| c.chat.cid == cid)
@@ -1903,10 +1980,10 @@ impl Chats for FakeStore {
         Ok(())
     }
 
-    fn turn_ended(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
-        self.ask(login, false)?;
+    fn turn_ended(&self, owner: &Owner, cid: &str) -> Result<(), StoreFail> {
+        self.ask(owner, false)?;
         if let Some(c) = self
-            .rows(login)
+            .rows(owner)
             .chats
             .iter_mut()
             .find(|c| c.chat.cid == cid)
@@ -1916,10 +1993,10 @@ impl Chats for FakeStore {
         Ok(())
     }
 
-    fn turns_under_way(&self, login: &str) -> Result<Vec<String>, StoreFail> {
-        self.ask(login, false)?;
+    fn turns_under_way(&self, owner: &Owner) -> Result<Vec<String>, StoreFail> {
+        self.ask(owner, false)?;
         let mut cids: Vec<String> = self
-            .rows(login)
+            .rows(owner)
             .chats
             .iter()
             .filter(|c| c.waiting > 0)
@@ -1929,9 +2006,9 @@ impl Chats for FakeStore {
         Ok(cids)
     }
 
-    fn bump(&self, login: &str, cid: &str, seen: u32) -> Result<Result<u32, Stale>, StoreFail> {
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+    fn bump(&self, owner: &Owner, cid: &str, seen: u32) -> Result<Result<u32, Stale>, StoreFail> {
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         let Some(c) = rows.chats.iter_mut().find(|c| c.chat.cid == cid) else {
             return Ok(Err(Stale::Gone));
         };
@@ -1942,39 +2019,39 @@ impl Chats for FakeStore {
         Ok(Ok(c.chat.version))
     }
 
-    fn set_title(&self, login: &str, cid: &str, title: &str) -> Result<u32, StoreFail> {
+    fn set_title(&self, owner: &Owner, cid: &str, title: &str) -> Result<u32, StoreFail> {
         let title = title.to_owned();
-        self.set(login, cid, move |c| c.title = Some(title))
+        self.set(owner, cid, move |c| c.title = Some(title))
     }
 
-    fn set_unread(&self, login: &str, cid: &str, unread: Option<&str>) -> Result<u32, StoreFail> {
+    fn set_unread(&self, owner: &Owner, cid: &str, unread: Option<&str>) -> Result<u32, StoreFail> {
         let unread = unread.map(str::to_owned);
-        self.set(login, cid, move |c| c.unread = unread)
+        self.set(owner, cid, move |c| c.unread = unread)
     }
 
-    fn set_draft(&self, login: &str, cid: &str, draft: Option<&Draft>) -> Result<u32, StoreFail> {
+    fn set_draft(&self, owner: &Owner, cid: &str, draft: Option<&Draft>) -> Result<u32, StoreFail> {
         // As the real store keeps it: what is stored comes back, and a
         // row damaged by `corrupt_draft` reads unreadable, not absent.
         let draft = draft.cloned().map(StoredDraft::Draft);
-        self.set(login, cid, move |c| c.draft = draft)
+        self.set(owner, cid, move |c| c.draft = draft)
     }
 
-    fn set_kept(&self, login: &str, cid: &str, kept: bool) -> Result<u32, StoreFail> {
-        self.set(login, cid, move |c| c.kept = kept)
+    fn set_kept(&self, owner: &Owner, cid: &str, kept: bool) -> Result<u32, StoreFail> {
+        self.set(owner, cid, move |c| c.kept = kept)
     }
 
-    fn set_filed(&self, login: &str, cid: &str, n: u64) -> Result<u32, StoreFail> {
-        self.set(login, cid, move |c| c.filed = Some(n))
+    fn set_filed(&self, owner: &Owner, cid: &str, n: u64) -> Result<u32, StoreFail> {
+        self.set(owner, cid, move |c| c.filed = Some(n))
     }
 
-    fn set_pinned(&self, login: &str, cid: &str, at: Option<i64>) -> Result<u32, StoreFail> {
-        self.set(login, cid, move |c| c.pinned_at = at)
+    fn set_pinned(&self, owner: &Owner, cid: &str, at: Option<i64>) -> Result<u32, StoreFail> {
+        self.set(owner, cid, move |c| c.pinned_at = at)
     }
 
-    fn pins(&self, login: &str, factory: &str) -> Result<Vec<String>, StoreFail> {
-        self.ask(login, false)?;
+    fn pins(&self, owner: &Owner, factory: &str) -> Result<Vec<String>, StoreFail> {
+        self.ask(owner, false)?;
         let mut pins: Vec<(Option<i64>, String)> = self
-            .rows(login)
+            .rows(owner)
             .chats
             .iter()
             .filter(|c| c.chat.factory == factory && c.chat.pinned_at.is_some())
@@ -1991,10 +2068,10 @@ impl Chats for FakeStore {
 /// keeps it. A line of a chat that is not there is a write that failed,
 /// as the file's missing chats row says.
 impl Lines for FakeStore {
-    fn lines(&self, login: &str, cid: &str) -> Result<Vec<Line>, StoreFail> {
-        self.ask(login, false)?;
+    fn lines(&self, owner: &Owner, cid: &str) -> Result<Vec<Line>, StoreFail> {
+        self.ask(owner, false)?;
         Ok(self
-            .rows(login)
+            .rows(owner)
             .lines
             .get(cid)
             .map(|rows| {
@@ -2006,15 +2083,15 @@ impl Lines for FakeStore {
             .unwrap_or_default())
     }
 
-    fn line(&self, login: &str, cid: &str, seq: u64) -> Result<Option<Line>, StoreFail> {
-        self.ask(login, false)?;
+    fn line(&self, owner: &Owner, cid: &str, seq: u64) -> Result<Option<Line>, StoreFail> {
+        self.ask(owner, false)?;
         // The file numbers lines from 1 (`WHERE seq = ?2`): seq 0 is a
         // line that is not there, never the first one.
         let Some(idx) = seq.checked_sub(1) else {
             return Ok(None);
         };
         Ok(self
-            .rows(login)
+            .rows(owner)
             .lines
             .get(cid)
             .and_then(|rows| rows.get(idx as usize))
@@ -2023,15 +2100,15 @@ impl Lines for FakeStore {
 
     fn append(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         at: i64,
         who: Speaker,
         text: &str,
         data: LineData,
     ) -> Result<(Line, u32), StoreFail> {
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         if !rows.chats.iter().any(|c| c.chat.cid == cid) {
             return Err(StoreFail::Unwritable);
         }
@@ -2062,13 +2139,13 @@ impl Lines for FakeStore {
 
     fn set_line_data(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         seq: u64,
         data: &LineData,
     ) -> Result<u32, StoreFail> {
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         if !rows.chats.iter().any(|c| c.chat.cid == cid) {
             return Err(StoreFail::Unwritable);
         }
@@ -2089,14 +2166,14 @@ impl Lines for FakeStore {
 
     fn append_all(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         at: i64,
         lines: &[(Speaker, &str, LineData)],
         draft: Option<(&Draft, Option<&str>)>,
     ) -> Result<Vec<Line>, StoreFail> {
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         if !rows.chats.iter().any(|c| c.chat.cid == cid) {
             return Err(StoreFail::Unwritable);
         }
@@ -2135,13 +2212,13 @@ impl Lines for FakeStore {
 
     fn cut_turns(
         &self,
-        login: &str,
+        owner: &Owner,
         at: i64,
         line: (Speaker, &str, &LineData),
     ) -> Result<Vec<String>, StoreFail> {
-        self.ask(login, false)?;
+        self.ask(owner, false)?;
         let (who, text, data) = line;
-        let mut rows = self.rows(login);
+        let mut rows = self.rows(owner);
         let mut cids: Vec<String> = rows
             .chats
             .iter()
@@ -2172,15 +2249,15 @@ impl Lines for FakeStore {
 
     fn claim_choice(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         seen: u32,
         seq: u64,
         choice: &str,
     ) -> Result<Result<(Line, u32), Claim>, StoreFail> {
-        self.ask(login, false)?;
+        self.ask(owner, false)?;
         use obeya_core::decide::choices::{ChoicePress, LineFacts, choice_now, choice_press};
-        let mut rows = self.rows(login);
+        let mut rows = self.rows(owner);
         let Some(found) = rows.chats.iter().find(|c| c.chat.cid == cid) else {
             return Ok(Err(Claim::Gone));
         };
@@ -2234,7 +2311,7 @@ impl Lines for FakeStore {
 
     fn add_file(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         id: &str,
         name: &str,
@@ -2243,8 +2320,8 @@ impl Lines for FakeStore {
         _at: i64,
     ) -> Result<(), StoreFail> {
         self.reach_files();
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         // The real store tries the row beside its chat before it writes
         // the bytes: an id kept twice, or no chat to hold it, is a write
         // that failed either way.
@@ -2263,9 +2340,9 @@ impl Lines for FakeStore {
         Ok(())
     }
 
-    fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, StoreFail> {
-        self.ask(login, false)?;
-        let rows = self.rows(login);
+    fn files(&self, owner: &Owner, cid: &str, ids: &[String]) -> Result<Vec<File>, StoreFail> {
+        self.ask(owner, false)?;
+        let rows = self.rows(owner);
         let mut out = Vec::new();
         for id in ids {
             if let Some((c, name, kind, size)) = rows.files.get(id)
@@ -2282,9 +2359,9 @@ impl Lines for FakeStore {
         Ok(out)
     }
 
-    fn holding(&self, login: &str) -> Result<Holding, StoreFail> {
-        self.ask(login, false)?;
-        let rows = self.rows(login);
+    fn holding(&self, owner: &Owner) -> Result<Holding, StoreFail> {
+        self.ask(owner, false)?;
+        let rows = self.rows(owner);
         Ok(Holding {
             files: rows.files.len() as u64,
             bytes: rows.files.values().map(|(_, _, _, size)| *size).sum(),
@@ -2299,39 +2376,44 @@ impl Lines for FakeStore {
 /// chats it clears is the fake's own `clear_rows`, so a use forgotten or
 /// a recent cleared answers from the same rows a later read answers.
 impl Ledger for FakeStore {
-    fn anchors(&self, login: &str, factory: &str) -> Result<Anchors, StoreFail> {
-        self.ask(login, false)?;
+    fn anchors(&self, owner: &Owner, factory: &str) -> Result<Anchors, StoreFail> {
+        self.ask(owner, false)?;
         Ok(self
-            .rows(login)
+            .rows(owner)
             .anchors
             .get(factory)
             .copied()
             .unwrap_or_default())
     }
 
-    fn set_anchors(&self, login: &str, factory: &str, anchors: &Anchors) -> Result<(), StoreFail> {
-        self.ask(login, false)?;
-        self.rows(login)
+    fn set_anchors(
+        &self,
+        owner: &Owner,
+        factory: &str,
+        anchors: &Anchors,
+    ) -> Result<(), StoreFail> {
+        self.ask(owner, false)?;
+        self.rows(owner)
             .anchors
             .insert(factory.to_owned(), *anchors);
         Ok(())
     }
 
-    fn toured(&self, login: &str) -> Result<bool, StoreFail> {
-        self.ask(login, false)?;
-        Ok(self.rows(login).toured)
+    fn toured(&self, owner: &Owner) -> Result<bool, StoreFail> {
+        self.ask(owner, false)?;
+        Ok(self.rows(owner).toured)
     }
 
-    fn set_toured(&self, login: &str, at: Option<i64>) -> Result<(), StoreFail> {
-        self.ask(login, false)?;
-        self.rows(login).toured = at.is_some();
+    fn set_toured(&self, owner: &Owner, at: Option<i64>) -> Result<(), StoreFail> {
+        self.ask(owner, false)?;
+        self.rows(owner).toured = at.is_some();
         Ok(())
     }
 
-    fn recent(&self, login: &str, factory: &str) -> Result<Vec<(u64, i64)>, StoreFail> {
-        self.ask(login, false)?;
+    fn recent(&self, owner: &Owner, factory: &str) -> Result<Vec<(u64, i64)>, StoreFail> {
+        self.ask(owner, false)?;
         let mut out: Vec<(i64, u64)> = self
-            .rows(login)
+            .rows(owner)
             .recent
             .iter()
             .filter(|(f, _, _)| f == factory)
@@ -2341,9 +2423,9 @@ impl Ledger for FakeStore {
         Ok(out.into_iter().take(50).map(|(at, n)| (n, at)).collect())
     }
 
-    fn opened(&self, login: &str, factory: &str, issue: u64, at: i64) -> Result<(), StoreFail> {
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+    fn opened(&self, owner: &Owner, factory: &str, issue: u64, at: i64) -> Result<(), StoreFail> {
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         match rows
             .recent
             .iter_mut()
@@ -2365,11 +2447,11 @@ impl Ledger for FakeStore {
         Ok(())
     }
 
-    fn commands(&self, login: &str, factory: &str) -> Result<Vec<Command>, StoreFail> {
-        self.ask(login, false)?;
-        let login = login.to_lowercase();
+    fn commands(&self, owner: &Owner, factory: &str) -> Result<Vec<Command>, StoreFail> {
+        self.ask(owner, false)?;
+        let login = owner.login().to_owned();
         Ok(self
-            .rows(login.as_str())
+            .rows(owner)
             .commands
             .iter()
             .filter(|c| c.factory == factory)
@@ -2386,13 +2468,13 @@ impl Ledger for FakeStore {
 
     fn save_command(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         command: &Command,
         _at: i64,
     ) -> Result<(), StoreFail> {
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         match rows
             .commands
             .iter_mut()
@@ -2416,35 +2498,35 @@ impl Ledger for FakeStore {
         Ok(())
     }
 
-    fn remove_command(&self, login: &str, factory: &str, name: &str) -> Result<bool, StoreFail> {
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+    fn remove_command(&self, owner: &Owner, factory: &str, name: &str) -> Result<bool, StoreFail> {
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         let before = rows.commands.len();
         rows.commands
             .retain(|c| !(c.factory == factory && c.name == name));
         Ok(rows.commands.len() != before)
     }
 
-    fn used(&self, login: &str, what: Use, amount: u64, at: i64) -> Result<(), StoreFail> {
-        self.ask(login, false)?;
-        let mut rows = self.rows(login);
+    fn used(&self, owner: &Owner, what: Use, amount: u64, at: i64) -> Result<(), StoreFail> {
+        self.ask(owner, false)?;
+        let mut rows = self.rows(owner);
         rows.uses.push((at, what.word().to_owned(), amount));
         // Kept two days, enough for a day's count, as the file keeps them.
         rows.uses.retain(|(u, _, _)| *u >= at - 2 * 86_400_000);
         Ok(())
     }
 
-    fn forget_uses(&self, login: &str) -> Result<(), StoreFail> {
-        self.ask(login, false)?;
-        self.rows(login).uses.clear();
+    fn forget_uses(&self, owner: &Owner) -> Result<(), StoreFail> {
+        self.ask(owner, false)?;
+        self.rows(owner).uses.clear();
         Ok(())
     }
 
-    fn uses_since(&self, login: &str, what: Use, since: i64) -> Result<u64, StoreFail> {
-        self.ask(login, false)?;
+    fn uses_since(&self, owner: &Owner, what: Use, since: i64) -> Result<u64, StoreFail> {
+        self.ask(owner, false)?;
         let word = what.word();
         Ok(self
-            .rows(login)
+            .rows(owner)
             .uses
             .iter()
             .filter(|(u, w, _)| w == word && *u >= since)
@@ -2459,24 +2541,30 @@ impl Ledger for FakeStore {
 /// the same moment in the order they were kept, as the real store's
 /// `ORDER BY at, rowid` reads them.
 impl Records for FakeStore {
-    fn record(&self, login: &str, cid: &str, at: i64, data: &RecordData) -> Result<(), StoreFail> {
-        self.records_play(login)?;
+    fn record(
+        &self,
+        owner: &Owner,
+        cid: &str,
+        at: i64,
+        data: &RecordData,
+    ) -> Result<(), StoreFail> {
+        self.records_play(owner)?;
         let Ok(written) = serde_json::to_string(data) else {
             return Err(StoreFail::Unwritable);
         };
         self.records
             .lock()
             .unwrap()
-            .entry((login.to_lowercase(), cid.to_owned()))
+            .entry((owner.key().to_owned(), cid.to_owned()))
             .or_default()
             .push((at, data.kind().word().to_owned(), written));
         Ok(())
     }
 
-    fn records(&self, login: &str, cid: &str) -> Result<Vec<Record>, StoreFail> {
-        self.records_play(login)?;
+    fn records(&self, owner: &Owner, cid: &str) -> Result<Vec<Record>, StoreFail> {
+        self.records_play(owner)?;
         let rows = self.records.lock().unwrap();
-        let Some(rows) = rows.get(&(login.to_lowercase(), cid.to_owned())) else {
+        let Some(rows) = rows.get(&(owner.key().to_owned(), cid.to_owned())) else {
             return Ok(Vec::new());
         };
         let mut out: Vec<Record> = rows
@@ -2546,21 +2634,21 @@ impl FakeIndex {
 }
 
 impl Index for FakeIndex {
-    fn keep(&self, login: &str, doc: &Doc) -> Result<(), memory::Fail> {
+    fn keep(&self, owner: &Owner, doc: &Doc) -> Result<(), memory::Fail> {
         self.hear()?;
         let mut lines = self.lines.lock().unwrap();
         lines
-            .entry(login.to_lowercase())
+            .entry(owner.key().to_owned())
             .or_default()
             .push(doc.clone());
         Ok(())
     }
 
-    fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, memory::Fail> {
+    fn find(&self, owner: &Owner, find: &Find, limit: usize) -> Result<Vec<Doc>, memory::Fail> {
         self.hear()?;
         let lines = self.lines.lock().unwrap();
         Ok(lines
-            .get(&login.to_lowercase())
+            .get(owner.key())
             .into_iter()
             .flatten()
             .filter(|d| FakeIndex::matches(find, &d.text))
@@ -2569,35 +2657,32 @@ impl Index for FakeIndex {
             .collect())
     }
 
-    fn kept(&self, login: &str) -> Result<Vec<Doc>, memory::Fail> {
+    fn kept(&self, owner: &Owner) -> Result<Vec<Doc>, memory::Fail> {
         self.hear()?;
         let lines = self.lines.lock().unwrap();
-        Ok(lines
-            .get(&login.to_lowercase())
-            .cloned()
-            .unwrap_or_default())
+        Ok(lines.get(owner.key()).cloned().unwrap_or_default())
     }
 
-    fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), memory::Fail> {
+    fn forget(&self, owner: &Owner, factory: &str, cid: &str) -> Result<(), memory::Fail> {
         self.hear()?;
         let mut lines = self.lines.lock().unwrap();
-        if let Some(l) = lines.get_mut(&login.to_lowercase()) {
+        if let Some(l) = lines.get_mut(owner.key()) {
             l.retain(|d| !(d.factory == factory && d.cid == cid));
         }
         Ok(())
     }
 
-    fn forget_all(&self, login: &str, factory: Option<&str>) -> Result<(), memory::Fail> {
+    fn forget_all(&self, owner: &Owner, factories: Option<&[&str]>) -> Result<(), memory::Fail> {
         self.hear()?;
-        if let Some(l) = self.lines.lock().unwrap().get_mut(&login.to_lowercase()) {
-            l.retain(|d| factory.is_some_and(|want| d.factory != want));
+        if let Some(l) = self.lines.lock().unwrap().get_mut(owner.key()) {
+            l.retain(|d| factories.is_some_and(|of| !of.contains(&d.factory.as_str())));
         }
         Ok(())
     }
 
-    fn home(&self, login: &str) -> Result<PathBuf, memory::Fail> {
+    fn home(&self, owner: &Owner) -> Result<PathBuf, memory::Fail> {
         self.hear()?;
-        Ok(self.home.join(login.to_lowercase()))
+        Ok(self.home.join(owner.key()))
     }
 }
 

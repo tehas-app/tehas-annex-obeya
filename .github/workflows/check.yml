@@ -120,7 +120,8 @@ jobs:
     # TypeScript through the pinned tsc, from the locked dev tools. The
     # view tests borrow the oracle's jsdom for a browser's window, so the
     # oracle is installed first, from its lockfile and with no install
-    # scripts; under CI those tests fail rather than skip without it.
+    # scripts; under CI those tests fail rather than skip without it. The
+    # forms are sent in a real browser, and fail where there is none.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, tehas]
     timeout-minutes: 10
@@ -132,6 +133,43 @@ jobs:
       - name: The oracle's window for the view tests
         working-directory: plugin/room/prototype/oracle
         run: npm ci --ignore-scripts
+      - name: The browser the room's forms are sent in
+        env:
+          # A new version: one from Chrome for Testing's known-good list, and
+          # the sha256 of its chrome-headless-shell-linux64.zip.
+          BROWSER_VERSION: 157.0.8103.50
+          BROWSER_SHA256: 7bf0d41e424efd1d6281c4162993ab9dc5de92fac213c211614905a71c057d0f
+        run: |
+          # The zip is kept between runs, in a folder of Obeya's own. Its sum
+          # is checked at each run; a zip that is missing or has another sum
+          # is fetched once. It is fetched under a name of its own and moved
+          # into place when its sum is right, so that jobs side by side on
+          # one machine never read half a file.
+          kept=$HOME/.cache/tehas-obeya-browser/$BROWSER_VERSION
+          zip=$kept/chrome-headless-shell-linux64.zip
+          right() { echo "$BROWSER_SHA256  $1" | sha256sum -c --status -; }
+          mkdir -p "$kept"
+          if [ -f "$zip" ] && right "$zip"; then
+            echo "the kept zip has the right sum"
+          else
+            new=$(mktemp "$kept/new.XXXXXX")
+            trap 'rm -f "$new"' EXIT
+            curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors -o "$new" \
+              "https://storage.googleapis.com/chrome-for-testing-public/$BROWSER_VERSION/linux64/chrome-headless-shell-linux64.zip"
+            if ! right "$new"; then
+              echo "the fetched zip does not have the sum $BROWSER_SHA256" >&2
+              exit 1
+            fi
+            mv -f "$new" "$zip"
+            echo "the zip was fetched and has the right sum"
+          fi
+          # The program is unpacked anew for this job alone.
+          dir=$(mktemp -d "$RUNNER_TEMP/browser.XXXXXX")
+          python3 -m zipfile -e "$zip" "$dir"
+          bin=$dir/chrome-headless-shell-linux64/chrome-headless-shell
+          chmod +x "$bin"
+          "$bin" --version
+          echo "OBEYA_TEST_BROWSER=$bin" >> "$GITHUB_ENV"
       - name: The room plugin build and tests
         working-directory: plugin/room
         run: npm ci && npm run build && npm test

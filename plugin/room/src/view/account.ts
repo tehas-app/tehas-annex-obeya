@@ -10,8 +10,9 @@
 // menu and asks nothing of the annex.
 import type { Answer, Route, Source, StateBody, ViewCtx } from "./types.js";
 import { createRoot, html } from "./solid.js";
-import { DOWN } from "./text.js";
+import { DOWN, doneOf, staysOf } from "./text.js";
 import { baseOf, routeFromLocation, writeRoute } from "./route.js";
+import { reloadChats } from "./side.js";
 import { startTour } from "./tour.js";
 
 /** What /state says beyond the store's fields: the lists the menu counts. */
@@ -162,7 +163,9 @@ export async function askPurge(ctx: ViewCtx): Promise<boolean> {
     ctx.toast(whyOf(a));
     return false;
   }
-  ctx.toast("Your history is cleared. No ticket changed.");
+  ctx.toast(doneOf(a, "Your history is cleared. No ticket changed."), staysOf(a));
+  // The side and the search read the chats again, so the cleared ones are gone from both.
+  reloadChats();
   // What needs the person changes with the chats gone: the store hears
   // the state anew, and the menu's counts with it, from a read sent after
   // the clearing even when one sent before it is still on its way.

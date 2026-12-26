@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use obeya_port::random::Random;
+use obeya_port::store::{Account, Owner};
 
 /// How long a session lasts unused, in milliseconds.
 pub const IDLE_MS: i64 = 12 * 3_600_000;
@@ -36,9 +37,11 @@ pub struct Standing {
 
 #[derive(Clone)]
 pub struct Session {
-    pub login: String,
+    pub owner: Owner,
     /// Industry's frame session id: never sent to the page.
     pub industry: String,
+    /// The account that industry named at the sign-in, if it named one.
+    account: Option<Account>,
     last: i64,
     standing: HashMap<String, (i64, Standing)>,
 }
@@ -46,7 +49,7 @@ pub struct Session {
 impl std::fmt::Debug for Session {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Session")
-            .field("login", &self.login)
+            .field("login", &self.owner.login())
             .finish_non_exhaustive()
     }
 }
@@ -61,21 +64,39 @@ impl Sessions {
         self.map.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A new session for `login` holding industry's `industry` session; its
-    /// id, from the secure source `from`.
+    /// A new session for `owner`, whom industry names no account for,
+    /// holding industry's `industry` session; its id, from the secure source
+    /// `from`.
     pub fn start(
         &self,
         from: &dyn Random,
-        login: &str,
+        owner: &Owner,
+        industry: &str,
+        now: i64,
+    ) -> Result<String, String> {
+        self.start_as(from, (owner, None), industry, now)
+    }
+
+    /// The same for the person of an account.
+    pub(crate) fn start_as(
+        &self,
+        from: &dyn Random,
+        person: (&Owner, Option<&Account>),
         industry: &str,
         now: i64,
     ) -> Result<String, String> {
         let id = crate::random::id(from)?;
-        self.keep(id.clone(), login, industry, now);
+        self.keep(id.clone(), person, industry, now);
         Ok(id)
     }
 
-    fn keep(&self, id: String, login: &str, industry: &str, now: i64) {
+    fn keep(
+        &self,
+        id: String,
+        (owner, account): (&Owner, Option<&Account>),
+        industry: &str,
+        now: i64,
+    ) {
         let mut map = self.lock();
         map.retain(|_, s| now - s.last < IDLE_MS);
         if map.len() >= SESSIONS_MAX
@@ -89,8 +110,9 @@ impl Sessions {
         map.insert(
             id,
             Session {
-                login: login.to_lowercase(),
+                owner: owner.clone(),
                 industry: industry.to_owned(),
+                account: account.cloned(),
                 last: now,
                 standing: HashMap::new(),
             },
@@ -115,13 +137,18 @@ impl Sessions {
         self.touch(&id, now).map(|s| (id, s))
     }
 
-    /// Keeps `login` as the person industry's door stands for with its
+    /// Keeps `owner` as the person industry's door stands for with its
     /// frame session `industry`, once industry has said who that is; the
     /// session's id. It ends as a cookie's session does: idle, or when
     /// industry says the frame session is over.
-    pub fn start_at_door(&self, login: &str, industry: &str, now: i64) -> String {
+    pub(crate) fn start_at_door(
+        &self,
+        person: (&Owner, Option<&Account>),
+        industry: &str,
+        now: i64,
+    ) -> String {
         let id = door_id(industry);
-        self.keep(id.clone(), login, industry, now);
+        self.keep(id.clone(), person, industry, now);
         id
     }
 
@@ -159,12 +186,56 @@ impl Sessions {
         self.lock().retain(|_, s| s.industry != industry);
     }
 
-    /// A live industry session of `login`, for work done in the background
+    /// Ends every session of `owner`'s file.
+    pub(crate) fn end_of(&self, owner: &Owner) {
+        self.lock().retain(|_, s| s.owner != *owner);
+    }
+
+    /// Every session of `owner`'s file goes by `owner`'s login from now on.
+    pub(crate) fn renew(&self, owner: &Owner) {
+        let mut map = self.lock();
+        for s in map.values_mut().filter(|s| s.owner == *owner) {
+            s.owner = owner.clone();
+        }
+    }
+
+    /// Who the session of `id` is of, with the login they go by now.
+    pub(crate) fn owner_of(&self, id: &str) -> Option<Owner> {
+        self.lock().get(id).map(|s| s.owner.clone())
+    }
+
+    /// Whether the session of `id` is live and is one of `owner`'s file, its
+    /// idle clock left as it is. The id of a session at industry's door comes
+    /// back at the next sign-in there, which may meet another file.
+    pub(crate) fn is_of(&self, id: &str, owner: &Owner, now: i64) -> bool {
+        let map = self.lock();
+        map.get(id)
+            .is_some_and(|s| s.owner == *owner && now - s.last < IDLE_MS)
+    }
+
+    /// The account of each session that holds industry's session `industry`,
+    /// none for one that was started without.
+    pub(crate) fn accounts_of(&self, industry: &str) -> Vec<Option<Account>> {
+        let map = self.lock();
+        map.values()
+            .filter(|s| s.industry == industry)
+            .map(|s| s.account.clone())
+            .collect()
+    }
+
+    /// Whether a live session of `owner` holds industry's session `industry`.
+    pub(crate) fn is_in(&self, owner: &Owner, industry: &str, now: i64) -> bool {
+        let map = self.lock();
+        map.values()
+            .any(|s| s.owner == *owner && s.industry == industry && now - s.last < IDLE_MS)
+    }
+
+    /// A live industry session of `owner`, for work done in the background
     /// for them (a turn after a ticket changed).
-    pub(crate) fn any_of(&self, login: &str, now: i64) -> Option<String> {
+    pub(crate) fn any_of(&self, owner: &Owner, now: i64) -> Option<String> {
         self.lock()
             .values()
-            .filter(|s| s.login == login && now - s.last < IDLE_MS)
+            .filter(|s| s.owner == *owner && now - s.last < IDLE_MS)
             .max_by_key(|s| s.last)
             .map(|s| s.industry.clone())
     }
@@ -194,11 +265,11 @@ impl Sessions {
     }
 
     /// Forgets what industry said about `factory` for every session of
-    /// `login`, whichever industry session it holds: industry has refused
+    /// `owner`, whichever industry session it holds: industry has refused
     /// the person a read of it, so each of their pages asks again and is
     /// refused, rather than let in from what was kept.
-    pub(crate) fn forget_standing_of(&self, login: &str, factory: &str) {
-        for s in self.lock().values_mut().filter(|s| s.login == login) {
+    pub(crate) fn forget_standing_of(&self, owner: &Owner, factory: &str) {
+        for s in self.lock().values_mut().filter(|s| s.owner == *owner) {
             s.standing.remove(factory);
         }
     }

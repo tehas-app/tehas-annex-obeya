@@ -12,9 +12,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use obeya_port::memory::{Doc, Index};
 use obeya_port::store::{
-    ChatKind, Chats, Command, Ledger, LineData, Lines, Shared, Speaker, Store as StorePort,
+    ChatKind, Chats, Command, Ledger, LineData, Lines, Owner, Shared, Speaker, Store as StorePort,
 };
 use obeya_store::{SqliteStore, key_of};
+
+/// The person who goes by `login`, as the store knows them.
+fn own(login: &str) -> Owner {
+    Owner::new(key_of(login), login)
+}
 
 /// A chat id the store takes: eight a's and a letter of the id's
 /// alphabet.
@@ -66,12 +71,20 @@ fn doc(factory: &str, cid: &str, text: &str) -> Doc {
 /// id, a watch row, and an attachment with its bytes on disk.
 fn seed(s: &dyn StorePort, root: &Path) -> PathBuf {
     let made = s
-        .make_chat("alice", "acme", CID, ChatKind::Ticket, Some(431), None, 100)
+        .make_chat(
+            &own("alice"),
+            "acme",
+            CID,
+            ChatKind::Ticket,
+            Some(431),
+            None,
+            100,
+        )
         .expect("a chat can be made")
         .expect("the chat is made");
     assert_eq!(made.cid, CID, "the chat carries the id it was given");
     s.append(
-        "alice",
+        &own("alice"),
         CID,
         150,
         Speaker::Person,
@@ -79,7 +92,7 @@ fn seed(s: &dyn StorePort, root: &Path) -> PathBuf {
         LineData::default(),
     )
     .expect("a line can be appended");
-    s.keep("alice", &doc("acme", CID, "hello there"))
+    s.keep(&own("alice"), &doc("acme", CID, "hello there"))
         .expect("a line of a chat that is there is kept");
     let command = Command {
         name: "greet".to_owned(),
@@ -89,11 +102,11 @@ fn seed(s: &dyn StorePort, root: &Path) -> PathBuf {
         shared: false,
         builtin: false,
     };
-    s.save_command("alice", "acme", &command, 160)
+    s.save_command(&own("alice"), "acme", &command, 160)
         .expect("a command is saved");
-    s.watch("alice", "acme", 431, CID)
+    s.watch(&own("alice"), "acme", 431, CID)
         .expect("a watch row is kept");
-    s.add_file("alice", CID, "f1", "a.txt", "text/plain", b"abc", 170)
+    s.add_file(&own("alice"), CID, "f1", "a.txt", "text/plain", b"abc", 170)
         .expect("an attachment is kept");
     let bytes = root
         .join("people")
@@ -111,7 +124,7 @@ fn a_removal_of_another_factory_takes_no_rows_and_no_bytes() {
     let bytes = seed(&s, dir.path());
 
     let out = s
-        .remove_chat("alice", "beta", CID)
+        .remove_chat(&own("alice"), "beta", CID)
         .expect("the removal answers");
     assert!(!out.done, "a removal of no chat of the factory is not done");
     assert_eq!(out.after, None, "a removal of nothing has no step after it");
@@ -119,22 +132,24 @@ fn a_removal_of_another_factory_takes_no_rows_and_no_bytes() {
     // memory rows, the command's note, the watch row, the attachment's
     // row, and the bytes the row names.
     assert!(
-        s.chat("alice", "acme", CID)
+        s.chat(&own("alice"), "acme", CID)
             .expect("the chat reads")
             .is_some(),
         "the chat of its own factory stands"
     );
     assert_eq!(
-        s.lines("alice", CID).expect("the lines read").len(),
+        s.lines(&own("alice"), CID).expect("the lines read").len(),
         1,
         "the line of the chat stands"
     );
     assert_eq!(
-        s.kept("alice").expect("the kept rows read").len(),
+        s.kept(&own("alice")).expect("the kept rows read").len(),
         1,
         "the memory row of the chat stands"
     );
-    let listed = s.commands("alice", "acme").expect("the commands read");
+    let listed = s
+        .commands(&own("alice"), "acme")
+        .expect("the commands read");
     assert_eq!(
         listed.iter().map(|c| c.cid.as_deref()).collect::<Vec<_>>(),
         vec![Some(CID)],
@@ -146,7 +161,7 @@ fn a_removal_of_another_factory_takes_no_rows_and_no_bytes() {
         "the watch row stands"
     );
     assert_eq!(
-        s.files("alice", CID, &["f1".to_owned()])
+        s.files(&own("alice"), CID, &["f1".to_owned()])
             .expect("the files read")
             .len(),
         1,
@@ -160,25 +175,29 @@ fn a_removal_of_another_factory_takes_no_rows_and_no_bytes() {
     // The owning factory's removal still takes everything, the bytes
     // first (OB-77g): the check above guards the door, not the work.
     let out = s
-        .remove_chat("alice", "acme", CID)
+        .remove_chat(&own("alice"), "acme", CID)
         .expect("the removal answers");
     assert!(out.done, "the removal of its own chat is done");
     assert!(
-        s.chat("alice", "acme", CID)
+        s.chat(&own("alice"), "acme", CID)
             .expect("the chat reads")
             .is_none(),
         "the chat is gone"
     );
     assert!(
-        s.lines("alice", CID).expect("the lines read").is_empty(),
+        s.lines(&own("alice"), CID)
+            .expect("the lines read")
+            .is_empty(),
         "the lines are gone with it"
     );
     assert!(
-        s.kept("alice").expect("the kept rows read").is_empty(),
+        s.kept(&own("alice"))
+            .expect("the kept rows read")
+            .is_empty(),
         "the memory row is gone with it"
     );
     assert!(
-        s.commands("alice", "acme")
+        s.commands(&own("alice"), "acme")
             .expect("the commands read")
             .iter()
             .all(|c| c.cid.is_none()),
@@ -191,7 +210,7 @@ fn a_removal_of_another_factory_takes_no_rows_and_no_bytes() {
         "the watch row is gone with it"
     );
     assert!(
-        s.files("alice", CID, &["f1".to_owned()])
+        s.files(&own("alice"), CID, &["f1".to_owned()])
             .expect("the files read")
             .is_empty(),
         "the attachment's row is gone with it"

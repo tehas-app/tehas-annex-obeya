@@ -20,7 +20,7 @@ use obeya_port::industry::On;
 use obeya_port::model::{Failure, Message, Shown};
 use obeya_port::store::{
     Action, Chat, ChatKind, Choice, Choices, EditState, Fail as StoreFail, Given, Line, LineData,
-    Press, RecordData, Speaker, Use,
+    Owner, Press, RecordData, Speaker, Use,
 };
 
 const SYSTEM_WIZARD: &str = include_str!("system-wizard.md");
@@ -91,21 +91,28 @@ fn failed_data() -> LineData {
 /// Marks every turn a restart cut short as failed, with the line a failed
 /// turn leaves, so no chat stays busy. How many it marked.
 pub fn recover(stores: &dyn obeya_port::store::Store, now: i64) -> Result<usize, String> {
-    let data = failed_data();
     let mut n = 0;
-    for (_, login) in stores.people()? {
-        n += stores
-            .cut_turns(&login, now, (Speaker::Helper, FAILED, &data))?
-            .len();
+    for owner in stores.people()? {
+        n += cut(stores, &owner, now)?;
     }
     Ok(n)
+}
+
+/// The same for `owner`'s turns alone.
+pub(crate) fn cut(
+    stores: &dyn obeya_port::store::Store,
+    owner: &Owner,
+    now: i64,
+) -> Result<usize, StoreFail> {
+    let line = (Speaker::Helper, FAILED, &failed_data());
+    Ok(stores.cut_turns(owner, now, line)?.len())
 }
 
 /// The words the model is first given, and the ticket as data in them,
 /// which the debug output keeps for each turn (D17).
 fn system(
     app: &App,
-    login: &str,
+    owner: &Owner,
     factory: &str,
     chat: &Chat,
     view: Option<&Verbatim>,
@@ -117,7 +124,9 @@ fn system(
     } else {
         SYSTEM_TICKET
     };
-    let mut out = base.replace("{factory}", factory).replace("{login}", login);
+    let mut out = base
+        .replace("{factory}", factory)
+        .replace("{login}", owner.login());
     out.push_str(SYSTEM_VOICE);
     // After Obeya's own rules, which come first, and before the chat's data.
     out.push_str(&shaping.section);
@@ -173,7 +182,7 @@ fn system(
             // A kind that does not read is none: no session is claimed
             // open, and no turn is said to be whose, never a default kind.
             let kind = read.as_ref().map(|p| p.state.kind.clone());
-            let lines = app.stores.lines(login, &chat.cid)?;
+            let lines = app.stores.lines(owner, &chat.cid)?;
             // D16: a press that waits for the factory, the drafted blueprint
             // a question offers to file, an open session, and a turn the
             // person's own press started.
@@ -205,7 +214,7 @@ fn system(
                         k,
                         crate::web::newest_press(&lines, n),
                         doc.progress().since,
-                        &decide::blueprint::others_pressed(&doc.presses(), login),
+                        &decide::blueprint::others_pressed(&doc.presses(), owner.login()),
                     )
                     .then_some(OwnTurn {
                         started_by: "the person's own press",
@@ -223,7 +232,7 @@ fn system(
     {
         let others: Vec<String> = app
             .stores
-            .chats(login, factory)?
+            .chats(owner, factory)?
             .into_iter()
             .filter(|c| c.cid != chat.cid)
             .take(OTHER_CHATS)
@@ -353,26 +362,37 @@ fn message_of(line: &Line) -> Option<Message> {
 /// or a note saying it could not answer. Whether a decision is now open.
 pub(crate) async fn run(
     app: Arc<App>,
-    login: String,
+    owner: Owner,
     factory: String,
     cid: String,
     mode: Mode,
 ) -> bool {
-    let lock = app.turn_lock(&login, &cid);
-    let _held = lock.lock().await;
+    let held = app.turn_lock(&owner, &cid).lock_owned().await;
+    run_held(held, app, owner, factory, cid, mode).await
+}
+
+/// `run` under the chat's turn lock, which the caller took.
+pub(crate) async fn run_held(
+    _held: tokio::sync::OwnedMutexGuard<()>,
+    app: Arc<App>,
+    owner: Owner,
+    factory: String,
+    cid: String,
+    mode: Mode,
+) -> bool {
     // A store that cannot be read stops the turn with its plain sentence;
     // a chat that is gone ends it quietly, as before. The chat is read
     // through the port first, so a store that cannot be opened is refused
     // here, before any of the turn's own keeping is asked (hard rule 4).
-    let chat = match app.stores.chat(&login, &factory, &cid) {
+    let chat = match app.stores.chat(&owner, &factory, &cid) {
         Ok(Some(chat)) => chat,
         Ok(None) => return false,
         Err(_) => {
-            could_not(&app, &login, &factory, &cid, FAILED, true);
+            could_not(&app, &owner, &factory, &cid, FAILED, true);
             return false;
         }
     };
-    let session = app.session_of(&login);
+    let session = app.session_of(&owner);
     let view = async {
         match (chat.ticket, &session) {
             (Some(n), Some(s)) if chat.kind != ChatKind::Wizard => {
@@ -393,8 +413,8 @@ pub(crate) async fn run(
         }
     };
     let (view, mut shaping) = tokio::join!(view, shaping(&app, session.as_deref(), &factory));
-    let Ok((prompt, given)) = system(&app, &login, &factory, &chat, view.as_ref(), &shaping) else {
-        could_not(&app, &login, &factory, &cid, FAILED, true);
+    let Ok((prompt, given)) = system(&app, &owner, &factory, &chat, view.as_ref(), &shaping) else {
+        could_not(&app, &owner, &factory, &cid, FAILED, true);
         return false;
     };
     // What the helper was given of the ticket at this turn, kept only while
@@ -406,12 +426,12 @@ pub(crate) async fn run(
         let given = Given::new(n, row.as_ref(), given.as_deref());
         let kept = app
             .stores
-            .record(&login, &cid, app.now(), &RecordData::Given(given));
+            .record(&owner, &cid, app.now(), &RecordData::Given(given));
         app.unkept(&cid, "the record of what a turn was given", kept);
     }
     let mut messages = vec![Message::System(prompt)];
-    let Ok(lines) = app.stores.lines(&login, &cid) else {
-        could_not(&app, &login, &factory, &cid, FAILED, true);
+    let Ok(lines) = app.stores.lines(&owner, &cid) else {
+        could_not(&app, &owner, &factory, &cid, FAILED, true);
         return false;
     };
     // A chat once shaped stays shaped: its earlier lines and its draft may
@@ -440,7 +460,7 @@ pub(crate) async fn run(
     }
     let ctx = Ctx {
         app: &app,
-        login: &login,
+        owner: &owner,
         factory: &factory,
         cid: &cid,
         session: session.clone(),
@@ -463,7 +483,7 @@ pub(crate) async fn run(
         // Uses that cannot be counted end the turn, never count as none.
         let Ok(used) = app
             .stores
-            .uses_since(&login, Use::Tokens, now - decide::limits::DAY_MS)
+            .uses_since(&owner, Use::Tokens, now - decide::limits::DAY_MS)
         else {
             failed = Some((FAILED.to_owned(), true));
             break;
@@ -486,7 +506,7 @@ pub(crate) async fn run(
                 // fails whether or not the count is kept.
                 if app
                     .stores
-                    .used(&login, Use::Tokens, tokens, app.now())
+                    .used(&owner, Use::Tokens, tokens, app.now())
                     .is_err()
                 {
                     eprintln!("tehas-obeya: an unreadable answer could not be counted");
@@ -502,7 +522,7 @@ pub(crate) async fn run(
         // A call that cannot be counted ends the turn.
         if app
             .stores
-            .used(&login, Use::Tokens, answer.tokens, app.now())
+            .used(&owner, Use::Tokens, answer.tokens, app.now())
             .is_err()
         {
             failed = Some((FAILED.to_owned(), true));
@@ -561,7 +581,7 @@ pub(crate) async fn run(
         }
     }
     write(
-        &app, &login, &factory, &cid, &mode, reply, left, failed, &shaping,
+        &app, &owner, &factory, &cid, &mode, reply, left, failed, &shaping,
     )
 }
 
@@ -589,21 +609,21 @@ async fn shaping(app: &App, session: Option<&str>, factory: &str) -> decide::ski
 
 /// Leaves the line of a turn that could not answer: a note when trying
 /// again cannot help, else the line that offers it.
-fn could_not(app: &App, login: &str, factory: &str, cid: &str, why: &str, retry: bool) {
+fn could_not(app: &App, owner: &Owner, factory: &str, cid: &str, why: &str, retry: bool) {
     let (who, data) = if retry {
         (Speaker::Helper, failed_data())
     } else {
         (Speaker::Note, LineData::default())
     };
-    let said = app.append(login, factory, cid, who, why, data);
+    let said = app.append(owner, factory, cid, who, why, data);
     app.unkept(cid, "the line of a turn that could not answer", said);
 }
 
 /// A new change to ticket `n`'s text, kept from line `before` on, replaces
 /// the open ones before it: they can no longer be pressed.
-fn replace_edits(app: &App, login: &str, factory: &str, cid: &str, n: u64, before: u64) {
+fn replace_edits(app: &App, owner: &Owner, factory: &str, cid: &str, n: u64, before: u64) {
     // Lines that cannot be read are logged, never read as no lines.
-    let lines = match app.stores.lines(login, cid) {
+    let lines = match app.stores.lines(owner, cid) {
         Ok(lines) => lines,
         Err(e) => {
             eprintln!("tehas-obeya: the open changes could not be replaced: {e}");
@@ -617,7 +637,7 @@ fn replace_edits(app: &App, login: &str, factory: &str, cid: &str, n: u64, befor
         };
         if seq < before && e.state == EditState::Open && e.n == n {
             e.state = EditState::Replaced;
-            app.update_line(login, factory, cid, &l);
+            app.update_line(owner, factory, cid, &l);
         }
     }
 }
@@ -628,7 +648,7 @@ fn replace_edits(app: &App, login: &str, factory: &str, cid: &str, n: u64, befor
 #[allow(clippy::too_many_arguments)]
 fn write(
     app: &App,
-    login: &str,
+    owner: &Owner,
     factory: &str,
     cid: &str,
     mode: &Mode,
@@ -638,7 +658,7 @@ fn write(
     shaping: &decide::skills::Shaping,
 ) -> bool {
     if let Some((why, retry)) = failed {
-        could_not(app, login, factory, cid, &why, retry);
+        could_not(app, owner, factory, cid, &why, retry);
         return false;
     }
     let mut text = decide::presses::own_names(&reply.unwrap_or_default());
@@ -711,7 +731,7 @@ fn write(
     }
     let decision = !items.is_empty() && !offer;
     if text.trim().is_empty() && items.is_empty() && left.drafted.is_none() {
-        could_not(app, login, factory, cid, FAILED, true);
+        could_not(app, owner, factory, cid, FAILED, true);
         return false;
     }
     let mut lines: Vec<(Speaker, &str, LineData)> = Vec::new();
@@ -722,7 +742,7 @@ fn write(
     let title = left.drafted.as_ref().and_then(|d| {
         // A chat that cannot be read keeps the name it has: it is logged,
         // never read as a chat with no name.
-        let untitled = match app.stores.chat(login, factory, cid) {
+        let untitled = match app.stores.chat(owner, factory, cid) {
             Ok(c) => c.is_some_and(|c| c.title.as_deref().is_none_or(|t| t == "New ticket")),
             Err(e) => {
                 eprintln!("tehas-obeya: the chat's name could not be read: {e}");
@@ -739,14 +759,14 @@ fn write(
         lines.push((Speaker::Helper, "", card));
     }
     let draft = left.drafted.as_ref().map(|d| (d, title.as_deref()));
-    let Ok(kept) = app.append_all(login, factory, cid, &lines, draft) else {
-        could_not(app, login, factory, cid, FAILED, true);
+    let Ok(kept) = app.append_all(owner, factory, cid, &lines, draft) else {
+        could_not(app, owner, factory, cid, FAILED, true);
         return false;
     };
     // Only once the new change is kept: else the earlier one stays open.
     let edited = left.edit.as_ref().map(|e| e.n);
     if let (Some(n), Some(first)) = (edited, kept.first()) {
-        replace_edits(app, login, factory, cid, n, first.seq);
+        replace_edits(app, owner, factory, cid, n, first.seq);
     }
     decision
 }

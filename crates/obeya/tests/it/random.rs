@@ -10,7 +10,7 @@ use obeya::session::Sessions;
 use obeya_port::random::{Failed, Random};
 use serde_json::json;
 
-use crate::common::{Ask, NOW, World};
+use crate::common::{Ask, NOW, World, own};
 
 /// A source that fills every byte with its one byte, or fails.
 struct Pinned(Option<u8>);
@@ -80,8 +80,12 @@ async fn a_source_that_fails_starts_no_session() {
 #[test]
 fn the_system_source_gives_ids_nobody_repeats() {
     let sessions = Sessions::default();
-    let a = sessions.start(&System, "alice", "frame-a", NOW).unwrap();
-    let b = sessions.start(&System, "alice", "frame-b", NOW).unwrap();
+    let a = sessions
+        .start(&System, &own("alice"), "frame-a", NOW)
+        .unwrap();
+    let b = sessions
+        .start(&System, &own("alice"), "frame-b", NOW)
+        .unwrap();
     assert_eq!(a.len(), 43);
     assert_ne!(a, b);
     assert!(sessions.get(&a, NOW).is_some() && sessions.get(&b, NOW).is_some());

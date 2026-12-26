@@ -46,6 +46,8 @@
 .obeya-box:focus-within { border-color: var(--good); background: var(--surface); box-shadow: var(--ring); }
 .obeya-box textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 40vh; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: 15px/1.55 var(--font); padding: 6px 0; }
 .obeya-box textarea::placeholder { color: var(--text-faint); }
+/* Files cannot be attached yet: the button shows once they can. */
+.obeya-clip { display: none; }
 .obeya-send { width: 46px; height: 46px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--good); color: var(--text-on-good); cursor: pointer; }
 .obeya-send svg { width: 20px; height: 20px; }
 .obeya-hint { max-width: none; margin: 10px auto 0; font-size: 12px; color: var(--text-faint); text-align: center; }

@@ -27,9 +27,9 @@ use super::{CHOICE, FACTORY, FILING, LOGIN, MOVES_AFTER, NEXT, PLAN, PRESS};
 use crate::web::Fixture;
 use obeya_adapters::industry::read::{self, NO_RELEASES};
 use obeya_core::answers::{
-    self, Access, Answered, Applied, Board, Changed, Comment, Console, Flow, Hint, Me, Placed,
-    Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded, Ticket,
-    Tickets, View,
+    self, Access, AccountSaid, Answered, Applied, Board, Changed, Comment, Console, Flow, Hint, Me,
+    Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
+    Ticket, Tickets, View,
 };
 use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CloseReason, CommentAsk, FileAsk, MoveAsk, Place, Press, PressKind,
@@ -1393,6 +1393,11 @@ impl Industry for FixtureIndustry {
     // Not a factory's route: the person's standing in any factory asked.
     fn access<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<Access, Fail>> {
         Box::pin(async move { self.0.access().await.read(&self.0, read::access) })
+    }
+
+    // The fixture's person has no account.
+    fn access_named<'a>(&'a self, _on: On<'a>) -> Fut<'a, Result<(Access, AccountSaid), Fail>> {
+        Box::pin(async move { self.0.access().await.read(&self.0, read::access_named) })
     }
 
     // ---- the factory's records

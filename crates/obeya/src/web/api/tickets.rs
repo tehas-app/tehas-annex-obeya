@@ -31,16 +31,16 @@ pub(super) async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R
     // kept, as the opening gate did. The keeping itself is a note the
     // person need not see, but a store that answers nothing must not
     // reach the chat read below with the opening lost.
-    let Ok(..) = app.stores.own(&who.login) else {
+    let Ok(..) = app.stores.own(&who.owner) else {
         return store_failed();
     };
-    if let Err(e) = app.stores.opened(&who.login, f, n, app.now()) {
+    if let Err(e) = app.stores.opened(&who.owner, f, n, app.now()) {
         app.warn(format_args!(
             "tehas-obeya: #{n}: its opening was not kept: {e}"
         ));
     }
-    match app.stores.chat_about(&who.login, f, n) {
-        Ok(Some(c)) => return chat_json(app, &who.login, &c),
+    match app.stores.chat_about(&who.owner, f, n) {
+        Ok(Some(c)) => return chat_json(app, &who.owner, &c),
         Ok(None) => {}
         // A chat that cannot be read is not made again beside it.
         Err(_) => return store_failed(),
@@ -60,7 +60,7 @@ pub(super) async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R
     } else {
         ChatKind::Ticket
     };
-    let c = match make_chat(app, &who.login, f, kind, Some(n), Some(t.title.clone())) {
+    let c = match make_chat(app, &who.owner, f, kind, Some(n), Some(t.title.clone())) {
         Ok(c) => c,
         Err(_) => return store_failed(),
     };
@@ -68,23 +68,23 @@ pub(super) async fn ticket_chat(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R
         app.unkept(
             &c.cid,
             &format!("the watch on #{m}"),
-            app.stores.watch(&who.login, f, m, &c.cid),
+            app.stores.watch(&who.owner, f, m, &c.cid),
         );
     }
     let app2 = Arc::clone(app);
-    let (login, f2, cid) = (who.login.clone(), f.to_owned(), c.cid.clone());
+    let (owner, f2, cid) = (who.owner.clone(), f.to_owned(), c.cid.clone());
     let delay = app.delay();
-    app.work(&who.login, f, &c.cid, async move {
+    app.work(&who.owner, f, &c.cid, async move {
         tokio::time::sleep(delay).await;
-        turn::run(app2, login, f2, cid, Mode::Intro).await
+        turn::run(app2, owner, f2, cid, Mode::Intro).await
     });
     let c = app
         .stores
-        .chat(&who.login, f, &c.cid)
+        .chat(&who.owner, f, &c.cid)
         .ok()
         .flatten()
         .unwrap_or(c);
-    chat_json(app, &who.login, &c)
+    chat_json(app, &who.owner, &c)
 }
 
 /// The console of the work on ticket `n`, a piece at a time, as industry
@@ -119,7 +119,7 @@ pub(super) async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     };
     match app.industry.ticket(on, n).await.and_then(Ticket::read) {
         Ok(a) => {
-            chat::tell_millwright(app, &who.login, f, n, &a.read.millwright.acts);
+            chat::tell_millwright(app, &who.owner, f, n, &a.read.millwright.acts);
             ok(&chat::with_stage(app, f, n, &a.read.state, a.doc))
         }
         Err(Fail::Refused(r)) if r.why == Why::Missing => {
@@ -166,17 +166,17 @@ pub(super) async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &B
     };
     match app.industry.comment(on, n, &ask).await {
         Ok(Comment::Posted(c)) => {
-            let about = app.stores.chat_about(&who.login, f, n);
+            let about = app.stores.chat_about(&who.owner, f, n);
             if let Err(e) = &about {
                 eprintln!("tehas-obeya: a chat about #{n}: {e}");
             }
             if let Ok(Some(chat)) = about {
                 let said = app.append(
-                    &who.login,
+                    &who.owner,
                     f,
                     &chat.cid,
                     Speaker::Note,
-                    &format!("@{} posted a comment on #{n}", who.login),
+                    &format!("@{} posted a comment on #{n}", who.owner.login()),
                     LineData::default(),
                 );
                 app.unkept(&chat.cid, "the note of a comment posted", said);
@@ -246,7 +246,7 @@ pub(super) async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64, q: 
     };
     // What cannot be asked is no: filing then does not show.
     let report = can.ok().filter(|r| r.can);
-    let Ok(chats) = app.stores.chats(&who.login, f) else {
+    let Ok(chats) = app.stores.chats(&who.owner, f) else {
         return store_failed();
     };
     // A chat that cannot be read stops the output: one silently left out
@@ -255,8 +255,8 @@ pub(super) async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64, q: 
         .into_iter()
         .filter(|c| c.ticket == Some(n) || c.filed == Some(n))
         .map(|c| {
-            let lines = app.stores.lines(&who.login, &c.cid)?;
-            let records = app.stores.records(&who.login, &c.cid)?;
+            let lines = app.stores.lines(&who.owner, &c.cid)?;
+            let records = app.stores.records(&who.owner, &c.cid)?;
             Ok((c, lines, records))
         })
         .collect();
@@ -273,7 +273,7 @@ pub(super) async fn debug_output(app: &Arc<App>, who: &Who, f: &str, n: u64, q: 
             records,
         })
         .collect();
-    let own = crate::debug::own_events(&who.login, &named);
+    let own = crate::debug::own_events(who.owner.login(), &named);
     let out = crate::debug::output(f, n, &flow, own, app.now());
     let report = match report {
         Some(r) => json!({"can": true, "repo": r.repo, "private": r.private}),

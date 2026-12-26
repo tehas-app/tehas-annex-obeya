@@ -9,7 +9,7 @@
 import type { Answer, ConfirmAsk, Route, ViewCtx } from "./types.js";
 import { createRoot, createSignal, html, insert } from "./solid.js";
 import { baseOf, followRoute, routeFromLocation, writeRoute } from "./route.js";
-import { DOWN, NOT_HERE } from "./text.js";
+import { DOWN, NOT_HERE, doneOf, staysOf } from "./text.js";
 
 // ---- The answers' shapes, read at the seam (std4 R4) ----
 
@@ -578,10 +578,10 @@ async function askRemove(world: World, c: ChatHead, n: number | null): Promise<v
   if (!yes) return;
   const a = await ctx.source.request("DELETE", "/chats/" + encodeURIComponent(c.cid), JSON.stringify({ log: false, answers_ask: false }));
   if (!a.ok) {
-    ctx.toast(refusal(a));
+    ctx.toast(doneOf(a, refusal(a)), staysOf(a));
     return;
   }
-  ctx.toast("The chat is removed.");
+  ctx.toast(doneOf(a, "The chat is removed."), staysOf(a));
   // The side and the search read the chats again, so the chat is gone from both.
   const again = (await findOf(ctx.document)("reloadChats")) as (() => void) | null;
   try {

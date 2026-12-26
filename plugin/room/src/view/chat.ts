@@ -434,8 +434,21 @@ async function openNow(ref: ChatRef | null): Promise<void> {
   // address reads back (a whole number from 1 to 999999999) renames it.
   if (ref.cid !== undefined && c && Number.isInteger(c.ticket) && (c.ticket as number) >= 1 && (c.ticket as number) <= 999999999) byTicket(c.ticket as number);
   publish();
-  if (c && c.unread) void source.request("POST", chatPath(c.cid, "/read"), "{}");
+  // Said too of a chat with a line kept for later: it is answered once the
+  // person is here, if their ticket's work ended while they were signed out,
+  // and the chat is read again to follow that answer.
+  if (c && (c.unread || lineWaits())) sayRead(source, c.cid);
   if (c && model.busy) followChat(c.cid);
+}
+
+/** Whether a line of the chat on screen is kept for later. */
+const lineWaits = (): boolean => model.lines.some((l) => l.queued === "waiting");
+
+/** Says that chat `cid` is read. With a line kept for later the chat is read again after it, to follow the answer. */
+function sayRead(source: Source, cid: string): void {
+  const waits = lineWaits();
+  const said = source.request("POST", chatPath(cid, "/read"), "{}");
+  if (waits) void said.then(() => (model.chat && model.chat.cid === cid ? reloadChat() : undefined));
 }
 
 /** Reads the chat on screen again, as it now stands. */
@@ -497,7 +510,7 @@ export function followChat(cid: string): void {
       return;
     }
     stop();
-    if (here && b.chat && b.chat.unread) void source.request("POST", chatPath(cid, "/read"), "{}");
+    if (here && b.chat && (b.chat.unread || lineWaits())) sayRead(source, cid);
     await readWorld();
     if (!here) {
       const c = model.chats.find((x) => x.cid === cid);

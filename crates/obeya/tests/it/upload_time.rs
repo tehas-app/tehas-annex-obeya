@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use crate::common::{Ask, URL, World, site};
+use crate::common::{Ask, URL, World, own, site};
 
 /// The body limit every body but a steady upload's has (web.rs
 /// `BODY_LIMIT`), written here as the number the tests count to.
@@ -276,7 +276,7 @@ async fn alice(real: bool) -> (World, String, String) {
 fn kept(w: &World, cid: &str) -> usize {
     w.app
         .stores
-        .files("alice", cid, &[FILE_ID.to_owned()])
+        .files(&own("alice"), cid, &[FILE_ID.to_owned()])
         .unwrap()
         .len()
 }

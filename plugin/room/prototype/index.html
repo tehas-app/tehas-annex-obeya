@@ -169,6 +169,8 @@ body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .obeya-k-ticket { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); }
 .obeya-k-epic { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft); }
 .obeya-empty { padding: 6px 12px; font-size: 13px; color: var(--text-faint); }
+/* One that tells the person something they may have to act on. */
+.obeya-empty.obeya-told { color: var(--text-quiet); }
 .obeya-meter { flex: none; width: 46px; height: 6px; border-radius: 99px; background: var(--rule); overflow: hidden; }
 .obeya-meter i { display: block; height: 100%; background: var(--good); border-radius: inherit; }
 
@@ -1021,6 +1023,11 @@ button[aria-busy="true"]::after { content: ""; display: inline-block; width: 0.8
 .obeya-reload[hidden] { display: none; }
 .obeya-toast-act { border: 0; border-radius: 99px; padding: 3px 12px; background: var(--good); color: var(--text-on-good); font-size: 12px; font-weight: 600; cursor: pointer; }
 .obeya-toast[hidden] { display: none !important; }
+/* Shown as popovers, so they lie over an open board; the browser's own look
+   of one is taken back. */
+.obeya-toast[popover], .obeya-reload[popover] { right: auto; margin: 0; border: 0; overflow: visible; }
+.obeya-toast[popover] { top: auto; }
+.obeya-reload[popover] { bottom: auto; }
 @media (prefers-reduced-motion: reduce) {
   button[aria-busy="true"]::after, .obeya-skel, .obeya-row .obeya-spin, .obeya-searching::before, .obeya-save-state.obeya-saving::before { animation: none !important; }
 }
@@ -1224,6 +1231,8 @@ p.obeya-ran { color: var(--text-quiet); font-size: 13px; }
   .obeya-list-body th:first-child button, .obeya-list-body td:first-child { padding-left: 16px; }
   .obeya-list-body th:last-child button, .obeya-list-body td:last-child { padding-right: 16px; }
   .obeya-toast { bottom: calc(84px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); text-align: center; }
+  /* One that stays until it is closed leaves the message box free. */
+  .obeya-toast.obeya-stays { bottom: calc(140px + env(safe-area-inset-bottom)); width: max-content; border-radius: 18px; text-align: start; }
 }
 /* The tour: Obeya's documentation in the page. A modal <dialog> over the
    whole page with a clear backdrop: the hole lights up the part a step is
@@ -1648,6 +1657,18 @@ const HOUR = 3600e3;
 // The sample of a person signing in for the first time (?sample=first-sign-in):
 // the same world, but the store has not offered the tour yet.
 const FIRST_SIGN_IN = new URLSearchParams(location.search).get("sample") === "first-sign-in";
+// The sample of a removal that could not reach the copy of the store
+// (?sample=copy-kept): it is done, and the person hears of the copy and its
+// last day. In ?sample=chat-gone the chat was removed in another window before:
+// the server refuses, and its words show as they come. In ?sample=copy-late
+// the copy could not be taken away on its day, so no day is named.
+const COPY_SAMPLE = new URLSearchParams(location.search).get("sample"), CHAT_GONE = COPY_SAMPLE === "chat-gone";
+const COPY_KEPT = CHAT_GONE || COPY_SAMPLE === "copy-kept" ? " until 25 January" : COPY_SAMPLE === "copy-late" ? "" : null;
+// The sample of a person with no chat in any factory whose older ones no
+// longer open by themselves (?sample=older-chats). The year stands, as this
+// is said for good.
+const OLDER_CHATS = new URLSearchParams(location.search).get("sample") === "older-chats"
+  ? "Chats from before 26 December 2026 no longer open by themselves. If you miss some, ask whoever runs Obeya." : "";
 // The sample of a factory whose people granted a plugin (?sample=plugin, D14):
 // its skill "Spec interview" shapes every turn. What a shaped turn proposes
 // shows its whole text and says it was shaped; a hold's reason, posted in one
@@ -2082,9 +2103,19 @@ function removeChat(c, logged) {
   const i = chats.indexOf(c); if (i >= 0) chats.splice(i, 1);
   attention = attention.filter((x) => x.chat !== c);
   if (current === c) { current = null; startChat("replace"); } else drawSide();
-  toast(logged ? "Added to the logbook of #" + logged + ", and the chat is removed." : "The chat is removed.");
+  if (CHAT_GONE) return doneButForTheCopy("", "This chat is not here.", "something of yours");
+  doneButForTheCopy(logged ? "Added to the logbook of #" + logged + ", and the chat is removed." : "The chat is removed.",
+    logged ? "Added to the logbook of #" + logged + ", and the chat is removed." : "The chat is removed.", "it");
 }
-let toastTimer = null, toastRest = "";
+// What a person took away is gone: `said`. Where the copy of the store may
+// still hold it, `done` and until when: nobody hears it a second time, so
+// that stays until it is closed.
+function doneButForTheCopy(said, done, what) {
+  if (COPY_KEPT === null) return toast(said);
+  toast(done + " A safety copy may still hold " + what + COPY_KEPT + ".", { label: "Close", fn: () => {}, stays: true });
+}
+let toastTimer = null, toastRest = "", toastFrom = null;
+const toastEl = $("obeya-toast");
 // A note with an action of null stands, as the live stream's reason while
 // industry is out of reach; an empty one takes it away. A passing note
 // shows over it, and when it ends the standing note shows again, so the
@@ -2094,16 +2125,47 @@ function toast(text, action) {
   // page says nothing more: what it would say is of a version gone.
   if (!$("obeya-reload").hidden) return;
   if (action === null && (toastRest = text, toastTimer)) return;
-  const t = $("obeya-toast"); t.replaceChildren(document.createTextNode(text)); t.hidden = !text;
+  const t = toastEl; t.replaceChildren(document.createTextNode(text)); t.hidden = !text;
+  t.classList.toggle("obeya-stays", !!(action && action.stays));
   if (action) {
     const b = el("button", "obeya-toast-act", action.label); b.type = "button";
-    b.addEventListener("click", () => { toastEnd(); action.fn(); });
+    // Where the keyboard was before it came here, to go back to.
+    b.addEventListener("focus", (e) => { toastFrom = e.relatedTarget; });
+    b.addEventListener("click", () => { toastEnd(); if (action.stays) backFromToast(); action.fn(); });
+    toastFrom = null;
     t.append(b);
   }
+  if (text) raise(t);
   clearTimeout(toastTimer);
-  toastTimer = action === null ? null : setTimeout(toastEnd, action ? 6000 : 3500);
+  // One that stays has no end of its own, and still lies over the standing note.
+  toastTimer = action === null ? null : action && action.stays ? -1 : setTimeout(toastEnd, action ? 6000 : 3500);
+}
+// Puts a note over an open board or sheet too: a modal dialog covers any
+// z-index, and only what is shown after it, as a popover is, lies over it.
+// It has to stand IN that dialog: what is outside of one can be neither
+// pressed nor reached by the keyboard, nor is it read out.
+const topDialog = () => (document.activeElement && document.activeElement.closest("dialog[open]")) || [...document.querySelectorAll("dialog[open]")].pop() || null;
+const toastKept = new MutationObserver(() => { if (!toastEl.isConnected && toastEl.textContent) raise(toastEl); });
+function raise(t) {
+  const at = topDialog() || document.body;
+  if (t.parentElement !== at) at.append(t);
+  toastKept.disconnect();
+  // A sheet that draws itself anew takes out all that is in it.
+  if (at !== document.body) toastKept.observe(at, { childList: true });
+  if (typeof t.showPopover !== "function") return;
+  t.popover = "manual";
+  if (t.matches(":popover-open")) t.hidePopover();
+  t.showPopover();
 }
 function toastEnd() { clearTimeout(toastTimer); toastTimer = null; toast(toastRest, null); }
+// A dialog that closes gives the note back to the page.
+document.addEventListener("close", (e) => { if (e.target.contains(toastEl)) { document.body.append(toastEl); if (!toastEl.hidden) raise(toastEl); } }, true);
+// The keyboard goes back to where it was, or to what is nearest to that.
+function backFromToast() {
+  const dlg = topDialog();
+  const to = toastFrom && toastFrom.isConnected ? toastFrom : dlg ? dlg.querySelector(".obeya-close, button") : $("obeya-newchat");
+  if (to) to.focus({ preventScroll: true });
+}
 
 // The progress panel. Stages and words are the ticket page's
 // (progress.rs STAGES), said the console's way. Sample states only.
@@ -4021,6 +4083,7 @@ function drawSide() {
 
   const ch = $("obeya-chats"); ch.replaceChildren();
   const list = listed();
+  if (OLDER_CHATS && !chats.some((c) => c.topic || c.named)) ch.append(el("p", "obeya-empty obeya-told", OLDER_CHATS));
   for (const c of list.slice(0, SHOWN)) {
     const r = el("button", "obeya-row " + chatKind(c)[1]); r.type = "button";
     r.setAttribute("aria-current", c === current);
@@ -5508,14 +5571,14 @@ function showCommands() {
     for (const x of visibleCommands()) list.append(cmdRow("/" + x.name, x.text, cmdSource(x), x));
   };
   function cmdRow(name, text, src, x) {
-    const r = el("div", "obeya-cmd-row");
+    const r = el("div", "obeya-cmd-row"); r.dataset.obeyaCmd = name;
     const t = el("div", "obeya-cr-main"); t.append(el("b", null, name), el("p", null, text));
     r.append(t, el("span", "obeya-cr-src" + (x && x.by !== LOGIN ? " obeya-other" : ""), src));
     if (x && x.by === LOGIN) {
       const sh = el("button", "obeya-btn", x.shared ? "Stop sharing" : "Share"); sh.type = "button";
-      sh.addEventListener("click", () => busyThen(sh, null, LAG.short, () => { x.shared = !x.shared; draw(); toast(x.shared ? "/" + x.name + " is shared with the team." : "/" + x.name + " is yours only."); }));
+      sh.addEventListener("click", () => busyThen(sh, null, LAG.short, () => { x.shared = !x.shared; draw(); [...list.children].find((k) => k.dataset.obeyaCmd === name).querySelector("button").focus(); if (x.shared) toast("/" + x.name + " is shared with the team."); else doneButForTheCopy("/" + x.name + " is yours only.", "The command is no longer shared.", "it"); }));
       const del = el("button", "obeya-btn", "Delete"); del.type = "button";
-      del.addEventListener("click", () => busyThen(del, null, LAG.short, () => { COMMANDS = COMMANDS.filter((k) => k !== x); draw(); toast("/" + x.name + " is deleted."); }));
+      del.addEventListener("click", () => busyThen(del, null, LAG.short, () => { COMMANDS = COMMANDS.filter((k) => k !== x); draw(); close.focus(); doneButForTheCopy("/" + x.name + " is deleted.", "The command is removed.", "it"); }));
       r.append(sh, del);
     }
     return r;
@@ -5849,6 +5912,7 @@ function askPurge() {
   keep.focus();
 }
 function purge() {
+  const none = !chats.some((c) => c.topic || c.named);
   chats.length = 0;
   attention = attention.filter((x) => !x.chat);
   pinOrder = [];
@@ -5856,7 +5920,7 @@ function purge() {
   serverWrite("recent", recent);
   current = null;
   startChat("replace");
-  toast("Your history is cleared. No ticket changed.");
+  doneButForTheCopy("Your history is cleared. No ticket changed.", none ? "You have no chats to clear here." : "Your chats in " + FACTORY_NAME + " are removed.", none ? "some of yours" : "them");
 }
 function signOut() {
   const wait = el("div", "obeya-signed-out");
@@ -6617,8 +6681,9 @@ const relay = (() => {
   const waiting = new Map(), streams = new Map();
   const reloadNote = () => {
     clearTimeout(toastTimer); toastTimer = null; toastRest = "";
-    $("obeya-toast").replaceChildren(); $("obeya-toast").hidden = true;
+    toastEl.replaceChildren(); toastEl.hidden = true;
     $("obeya-reload").hidden = false;
+    raise($("obeya-reload"));
   };
   const hear = ({ data: m }) => {
     if (!m || typeof m !== "object" || m.v !== 1) return;
@@ -6691,7 +6756,7 @@ function start(state, rows) {
   // live in, read from a ticket's address; the factory's name until then.
   const named = rows.map((t) => repoName(t.url)).find(Boolean);
   if (named) $("obeya-repo").textContent = named;
-  seedChats();
+  if (!OLDER_CHATS) seedChats();
   seedRooms();
   for (const c of chats.filter((c) => c.topic && [421, 427].includes(c.topic.n))) { c.pinned = true; pinOrder.push(c); }
   drawPipe();

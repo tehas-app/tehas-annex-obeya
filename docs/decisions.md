@@ -1812,6 +1812,37 @@ found, the dialog says the ticket is not open here.
   read, is gone from v2.0.0-rc.3, with no alias. The plugin is signed with
   the program, so it cannot come from another build. The owner's decision,
   2026-12-10, with v2.0.0-rc.3 to carry this change alone.
+- D48. A passing note, and the note that a newer version is ready, is
+  shown as a popover, raised each time it is said, in the prototype and
+  the built room alike. A board or a sheet is a modal dialog, which the
+  browser draws over everything else whatever its `z-index`, so a note
+  said while one was open lay behind it and nobody read it. The note's
+  words, place and time stay as they were. Over a modal dialog a note is
+  for reading alone: the browser gives a press there to what is under
+  it. A move or a press chosen in a chat and refused for certain gets a
+  line in that chat that says so, since the line above shows it as
+  chosen. It does not say that nothing was done: the same press may be
+  sent already.
+- D49. What Obeya writes into a person's chats with no page of theirs
+  asking, a ticket's move, its preview, the refill and what the millwright
+  did, is written only when industry says at that moment that the person may
+  read the factory. Obeya asks with a live session of theirs. With none, or
+  with no answer in a few seconds, nothing is written and no helper's turn
+  starts, and it is not made up for later: the ticket itself shows where it
+  stands. Only the millwright's acts not yet told are told when the person
+  opens the ticket, or at its next act. A line kept while the ticket was
+  frozen goes on waiting then, and is answered when the person next opens
+  that chat and industry says yes. The page tells Obeya of the opening with
+  `POST chats/<cid>/read`, also when nothing is unread. The right is asked
+  as a turn begins, not again while the helper answers.
+- D50. Clearing one's history in every factory at once takes the factories
+  that industry says the person may read, asked as they clear and with the
+  session they clear with. What stays, in a factory they may not read now,
+  one that industry gave no answer for in a few seconds, or one this Obeya
+  no longer serves, is said with one word in the answer, and which factory
+  it is is not said. When nothing may go and industry did not answer, the
+  answer is to try again soon. The room's own menu clears the open factory
+  alone, as before.
 
 ## Open, for the owner
 

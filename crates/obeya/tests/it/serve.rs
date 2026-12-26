@@ -9,7 +9,7 @@ use std::process::{Child, ChildStderr, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use crate::common::{KEY, TestDir, good_config};
+use crate::common::{KEY, TestDir, good_config, own};
 use crate::store::{newer_store, toured_rows, write_locked};
 use obeya_store::SqliteStore;
 
@@ -1005,7 +1005,7 @@ fn a_stop_while_it_starts_is_0() {
     drop(
         SqliteStore::open(&state, obeya::clock::now_ms)
             .unwrap()
-            .person(obeya::fixture::LOGIN)
+            .person(&own(obeya::fixture::LOGIN))
             .unwrap(),
     );
     let lock = write_locked(&state, obeya::fixture::LOGIN);

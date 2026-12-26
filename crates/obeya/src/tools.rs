@@ -22,8 +22,8 @@ use obeya_core::outcomes::Fail;
 use obeya_port::industry::On;
 use obeya_port::model::{Args, Fields, Param, ToolSpec};
 use obeya_port::store::{
-    Act, Action, Adds, Chat, ChatKind, Draft, Edit, EditState, Line, Pin, Queued, Shaped, Speaker,
-    Sub,
+    Act, Action, Adds, Chat, ChatKind, Draft, Edit, EditState, Line, Owner, Pin, Queued, Shaped,
+    Speaker, Sub,
 };
 
 const LIST_MAX: usize = 40;
@@ -41,7 +41,7 @@ const SOURCE: &str = "obeya";
 /// What a turn is about, and who it is for.
 pub(crate) struct Ctx<'a> {
     pub app: &'a App,
-    pub login: &'a str,
+    pub owner: &'a Owner,
     pub factory: &'a str,
     pub cid: &'a str,
     /// The person's industry session, when one is live.
@@ -724,7 +724,7 @@ struct Unread;
 fn chat_of(ctx: &Ctx<'_>, cid: &str) -> Result<Option<Chat>, Unread> {
     ctx.app
         .stores
-        .chat(ctx.login, ctx.factory, cid)
+        .chat(ctx.owner, ctx.factory, cid)
         .map_err(|_| Unread)
 }
 
@@ -734,7 +734,7 @@ fn this_chat(ctx: &Ctx<'_>) -> Result<Option<Chat>, Unread> {
 
 /// The lines of this chat, or the answer that they cannot be read.
 fn these_lines(ctx: &Ctx<'_>) -> Result<Vec<Line>, Unread> {
-    ctx.app.stores.lines(ctx.login, ctx.cid).map_err(|_| Unread)
+    ctx.app.stores.lines(ctx.owner, ctx.cid).map_err(|_| Unread)
 }
 
 /// Whether ticket `t` is this chat's to change: its own ticket, or a ticket
@@ -851,7 +851,7 @@ fn search_memory(ctx: &Ctx<'_>, args: &Args) -> What {
     if words.trim().is_empty() {
         return What::refused("give some words");
     }
-    let Some(hits) = ctx.app.search_messages(ctx.login, ctx.factory, words, 10) else {
+    let Some(hits) = ctx.app.search_messages(ctx.owner, ctx.factory, words, 10) else {
         return What::refused("the person's chats cannot be searched just now");
     };
     let list: Vec<FoundLine> = hits
@@ -868,12 +868,12 @@ fn search_memory(ctx: &Ctx<'_>, args: &Args) -> What {
 
 fn read_chat(ctx: &Ctx<'_>, args: &Args) -> What {
     let cid = args.text("cid").unwrap_or("");
-    let c = match ctx.app.stores.chat(ctx.login, ctx.factory, cid) {
+    let c = match ctx.app.stores.chat(ctx.owner, ctx.factory, cid) {
         Ok(Some(c)) => c,
         Ok(None) => return What::refused(NOT_SHARED),
         Err(_) => return What::refused(CHATS_UNREAD),
     };
-    let Ok(lines) = ctx.app.stores.lines(ctx.login, &c.cid) else {
+    let Ok(lines) = ctx.app.stores.lines(ctx.owner, &c.cid) else {
         return What::refused(CHATS_UNREAD);
     };
     let from = lines.len().saturating_sub(CHAT_LINES);
@@ -1280,7 +1280,7 @@ fn own_turn(
         kind,
         crate::web::newest_press(&lines, n),
         since,
-        &decide::blueprint::others_pressed(presses, ctx.login),
+        &decide::blueprint::others_pressed(presses, ctx.owner.login()),
     ))
 }
 
@@ -1313,7 +1313,7 @@ fn keep_for_later(ctx: &Ctx<'_>) -> What {
     }
     if l.data.queued != Some(Queued::Waiting) {
         l.data.queued = Some(Queued::Waiting);
-        ctx.app.update_line(ctx.login, ctx.factory, ctx.cid, &l);
+        ctx.app.update_line(ctx.owner, ctx.factory, ctx.cid, &l);
     }
     What::Kept {
         kept: true,

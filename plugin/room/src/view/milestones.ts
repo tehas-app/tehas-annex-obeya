@@ -12,6 +12,7 @@
 
 import type { Route, Ticket, TicketsBody, ViewCtx } from "./types.js";
 import { createEffect, createRoot, createSignal, html, insert } from "./solid.js";
+import { drawnIn } from "./note.js";
 import { minor } from "./text.js";
 import { baseOf, followRoute, routeFromLocation, writeRoute } from "./route.js";
 import { firstRead, lookOnly, onReleases, pageGone, readReleases, releasesNow } from "./releases.js";
@@ -183,7 +184,7 @@ const sheetOf = (ctx: ViewCtx): HTMLDialogElement | null => ctx.document.getElem
 /** Whether the sheet holds a drawing that is not this file's (the board, U1's). @param {Element} sheet */
 const othersIn = (sheet: Element): boolean => {
   const mine = own.get(sheet)?.nodes ?? [];
-  return [...sheet.children].some((c) => !mine.includes(c));
+  return drawnIn(sheet).some((c) => !mine.includes(c));
 };
 
 /**
@@ -198,7 +199,7 @@ export function clearNoBoard(ctx: ViewCtx): void {
   own.delete(sheet);
   for (const n of mine.nodes) n.parentNode?.removeChild(n);
   // The width stays while another's drawing is in the sheet: it is that one's now.
-  if (mine.wide && !sheet.children.length) sheet.classList.remove("obeya-wide");
+  if (mine.wide && !drawnIn(sheet).length) sheet.classList.remove("obeya-wide");
 }
 
 /**
@@ -452,7 +453,7 @@ export function showBoard(on: boolean): void {
   if (!quiet) return;
   quiet = false;
   clearNoBoard(ctx);
-  if (sheet.open && !sheet.children.length) sheet.close();
+  if (sheet.open && !drawnIn(sheet).length) sheet.close();
 }
 
 /**
@@ -583,7 +584,7 @@ export function mountMilestones(ctx: ViewCtx): void {
       } else if (showing && r?.view !== "milestones") {
         clearNoBoard(ctx);
         // The sheet closes only when nothing of another is left in it.
-        if (sheet?.open && !sheet.children.length) sheet.close();
+        if (sheet?.open && !drawnIn(sheet).length) sheet.close();
       } else if (showing && now.kind === "read") {
         clearNoBoard(ctx);
       }
@@ -607,7 +608,7 @@ export function mountMilestones(ctx: ViewCtx): void {
       // (the no-board taken away while the board is not drawn yet, or a
       // board that emptied itself before it shut), leaves the view; one
       // shut with another's drawing in it is that one's to follow.
-      if (!showsNoBoard(ctx) && sheet.children.length) return;
+      if (!showsNoBoard(ctx) && drawnIn(sheet).length) return;
       // The sheet held this file's drawing: it clears what it drew.
       clearNoBoard(ctx);
       if (routeNow(ctx)?.view === "milestones") go(ctx, { view: null, plan: false }, "replace");
@@ -618,9 +619,9 @@ export function mountMilestones(ctx: ViewCtx): void {
     // in two steps (emptied, then filled) is not drawn over.
     if (sheet && w) {
       new w.MutationObserver(() => {
-        if (!sheet.children.length) {
+        if (!drawnIn(sheet).length) {
           w.setTimeout(() => {
-            if (!sheet.children.length) sync();
+            if (!drawnIn(sheet).length) sync();
           }, 0);
         }
       }).observe(sheet, { childList: true });

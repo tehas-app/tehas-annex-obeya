@@ -8,11 +8,11 @@ use std::collections::BTreeMap;
 use serde::de::DeserializeOwned;
 
 use obeya_core::answers::{
-    Access, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented, Console,
-    FACTORY_EVENTS, Filed, Flow, Hint, KIND_QUEUE, KIND_REFILL, KIND_RELEASES, KIND_SIGNED_OUT,
-    KIND_TICKET, KIND_TICKETS, Me, Placed, Planned, RefillHint, ReleasePressed, ReleasesAnswer,
-    ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket, TicketHint,
-    Tickets, Verbatim, View,
+    Access, AccountSaid, Answered, Applied, AskWaits, Board, Changed, Closed, Comment, Commented,
+    Console, FACTORY_EVENTS, Filed, Flow, Hint, KIND_QUEUE, KIND_REFILL, KIND_RELEASES,
+    KIND_SIGNED_OUT, KIND_TICKET, KIND_TICKETS, Me, Placed, Planned, RefillHint, ReleasePressed,
+    ReleasesAnswer, ReportCan, Reported, SignedOut, Skills, Standing, Taken, TextAdded, Ticket,
+    TicketHint, Tickets, Verbatim, View,
 };
 use obeya_core::decide::apis::ApiVersion;
 use obeya_core::outcomes::{Down, Fail, Refusal, Why};
@@ -145,6 +145,16 @@ pub fn access(status: u16, bytes: &[u8]) -> Result<Access, Fail> {
         Err(Fail::Refused(r)) if r.why == Why::Forbidden => Ok(Access::Hidden),
         Err(f) => Err(f),
     }
+}
+
+/// The same answer, with the account its yes names.
+pub fn access_named(status: u16, bytes: &[u8]) -> Result<(Access, AccountSaid), Fail> {
+    let access = access(status, bytes)?;
+    let said = match access {
+        Access::Granted(_) => person(status, bytes)?,
+        Access::NotServed | Access::Hidden => AccountSaid::default(),
+    };
+    Ok((access, said))
 }
 
 // ------------------------------------------------- the factory's records

@@ -13,9 +13,10 @@ use crate::live::News;
 use obeya_core::answers::Hint;
 use obeya_core::outcomes::Down;
 use obeya_port::industry::{Asker, Feed, Link, Said};
+use obeya_port::store::Owner;
 
 /// One hint from industry, acted on. False when the session is over.
-async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint) -> bool {
+async fn hint(app: &Arc<App>, factory: &str, owner: &Owner, session: &str, h: Hint) -> bool {
     match h {
         Hint::Tickets | Hint::Queue => {
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
@@ -27,10 +28,15 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
         // ticket event whose data did not read never became this hint.
         Hint::Ticket(n) => {
             app.hub.to_factory(factory, News::TicketChanged { n });
-            millwright_round(app, factory, session, n).await;
             if let Err(Down::SignIn) = app.refresh(factory, session).await {
                 return false;
             }
+            // Beside the stream: it asks industry of each person it tells.
+            let app2 = Arc::clone(app);
+            let (factory, session) = (factory.to_owned(), session.to_owned());
+            app.spawn(async move {
+                millwright_round(&app2, &factory, &session, n).await;
+            });
         }
         Hint::Refill(r) => refill(app, factory, &r),
         Hint::SignedOut => return false,
@@ -38,7 +44,7 @@ async fn hint(app: &Arc<App>, factory: &str, login: &str, session: &str, h: Hint
         // carries it once: to the factory's it would come once a person.
         Hint::Factory { name, envelope } => {
             app.hub
-                .to_person(login, factory, News::Factory { name, envelope });
+                .to_person(owner, factory, News::Factory { name, envelope });
         }
         // A kind Obeya does not act on is passed over.
         Hint::Other => {}
@@ -74,10 +80,10 @@ pub(in super::super) enum Ended {
 /// stayed open for the steady time: back is told only then, never as
 /// this ends. It says only why it ended, to `App::upstream`, and tells no
 /// page to sign in.
-pub(in super::super) async fn upstream(app: &Arc<App>, factory: &str, login: &str) -> Ended {
+pub(in super::super) async fn upstream(app: &Arc<App>, factory: &str, owner: &Owner) -> Ended {
     let asker = Arc::new(Asking {
         app: Arc::clone(app),
-        login: login.to_owned(),
+        owner: owner.clone(),
     });
     let mut feed = app.stream.keep(asker, factory).await;
     loop {
@@ -85,7 +91,7 @@ pub(in super::super) async fn upstream(app: &Arc<App>, factory: &str, login: &st
             tokio::select! {
                 e = feed.link.recv() => break e,
                 () = tokio::time::sleep(KEEPALIVE) => {
-                    if app.hub.listening(login) == 0 {
+                    if app.hub.listening(owner) == 0 {
                         return Ended::Idle;
                     }
                 }
@@ -98,18 +104,18 @@ pub(in super::super) async fn upstream(app: &Arc<App>, factory: &str, login: &st
             // which cannot happen while this is held.
             None => return Ended::Idle,
             Some(Link::Out) => {
-                app.reach(factory, login, false);
+                app.reach(factory, owner, false);
                 continue;
             }
             Some(Link::Back) => {
-                app.reach(factory, login, true);
+                app.reach(factory, owner, true);
                 continue;
             }
-            Some(Link::NotReader) => return not_reader(app, login, factory),
-            Some(Link::Nobody) => nobody(app, login),
-            Some(Link::Refused { asked }) => refused(app, login, &asked),
+            Some(Link::NotReader) => return not_reader(app, owner, factory),
+            Some(Link::Nobody) => nobody(app, owner),
+            Some(Link::Refused { asked }) => refused(app, owner, &asked),
             Some(Link::Opened { hints, asked }) => {
-                read_open(app, factory, login, &mut feed, hints, &asked).await
+                read_open(app, factory, owner, &mut feed, hints, &asked).await
             }
         };
         match word {
@@ -121,16 +127,16 @@ pub(in super::super) async fn upstream(app: &Arc<App>, factory: &str, login: &st
     }
 }
 
-/// Who the person's stream is asked as: this login's session and no one
+/// Who the person's stream is asked as: this person's session and no one
 /// else's, while a page of theirs listens.
 struct Asking {
     app: Arc<App>,
-    login: String,
+    owner: Owner,
 }
 
 impl Asker for Asking {
     fn session(&self) -> Option<String> {
-        wanted(&self.app, &self.login).ok()
+        wanted(&self.app, &self.owner).ok()
     }
 }
 
@@ -138,17 +144,17 @@ impl Asker for Asking {
 /// upstream ends. The asker, the answer when it gave nobody and the check
 /// before each hint all look here. So the first two differ only when a
 /// page or a session came or went between them.
-fn wanted(app: &App, login: &str) -> Result<String, Ended> {
-    if app.hub.listening(login) == 0 {
+fn wanted(app: &App, owner: &Owner) -> Result<String, Ended> {
+    if app.hub.listening(owner) == 0 {
         return Err(Ended::Idle);
     }
-    app.session_of(login).ok_or(Ended::SignedOut)
+    app.session_of(owner).ok_or(Ended::SignedOut)
 }
 
 /// The asker gave nobody to ask as: why the upstream ends, or the word to
 /// ask again when someone has signed in since.
-fn nobody(app: &App, login: &str) -> Result<Said, Ended> {
-    wanted(app, login).map(|_| Said::Again)
+fn nobody(app: &App, owner: &Owner) -> Result<Said, Ended> {
+    wanted(app, owner).map(|_| Said::Again)
 }
 
 /// Industry said the session `asked` is over, whichever way it did: it
@@ -159,9 +165,9 @@ fn nobody(app: &App, login: &str) -> Result<Said, Ended> {
 /// This cannot go on for ever: each word to ask again has ended a session,
 /// and only a sign-in makes another. The fixture's session is always the
 /// same and never ends, so one that is still `asked` is no other.
-fn refused(app: &App, login: &str, asked: &str) -> Result<Said, Ended> {
+fn refused(app: &App, owner: &Owner, asked: &str) -> Result<Said, Ended> {
     app.sessions.end_industry(asked);
-    match app.session_of(login) {
+    match app.session_of(owner) {
         Some(now) if now != asked => Ok(Said::Again),
         _ => Err(Ended::SignedOut),
     }
@@ -179,16 +185,16 @@ fn refused(app: &App, login: &str, asked: &str) -> Result<Said, Ended> {
 async fn read_open(
     app: &Arc<App>,
     factory: &str,
-    login: &str,
+    owner: &Owner,
     feed: &mut Feed,
     mut hints: mpsc::Receiver<Hint>,
     asked: &str,
 ) -> Result<Said, Ended> {
-    if app.session_of(login).is_none() {
+    if app.session_of(owner).is_none() {
         return Err(Ended::SignedOut);
     }
     if let Err(Down::SignIn) = app.refresh(factory, asked).await {
-        return refused(app, login, asked);
+        return refused(app, owner, asked);
     }
     // The adapter counts this open from here: from when the read after it
     // is done, not from before it (OB-98).
@@ -202,9 +208,9 @@ async fn read_open(
             // A word of the stream first, as the steady time was polled
             // first: it is told before a hint.
             e = feed.link.recv() => match e {
-                Some(Link::Out) => app.reach(factory, login, false),
-                Some(Link::Back) => app.reach(factory, login, true),
-                Some(Link::NotReader) => return Err(not_reader(app, login, factory)),
+                Some(Link::Out) => app.reach(factory, owner, false),
+                Some(Link::Back) => app.reach(factory, owner, true),
+                Some(Link::NotReader) => return Err(not_reader(app, owner, factory)),
                 // Nothing is asked until the word that ends this open.
                 Some(Link::Opened { .. } | Link::Refused { .. } | Link::Nobody) | None => {
                     return Err(Ended::Idle);
@@ -212,7 +218,7 @@ async fn read_open(
             },
             // Then the pages, before a hint that is ready.
             _ = pages.tick() => {
-                if app.hub.listening(login) == 0 {
+                if app.hub.listening(owner) == 0 {
                     return Err(Ended::Idle);
                 }
             }
@@ -221,9 +227,9 @@ async fn read_open(
                 // the adapter's policy counts the run of short ones here.
                 None => return Ok(Said::Gone),
                 Some(h) => {
-                    wanted(app, login)?;
-                    if !hint(app, factory, login, asked, h).await {
-                        return refused(app, login, asked);
+                    wanted(app, owner)?;
+                    if !hint(app, factory, owner, asked, h).await {
+                        return refused(app, owner, asked);
                     }
                 }
             },
@@ -236,7 +242,7 @@ async fn read_open(
 /// theirs asks industry again on its next connect, and is refused there,
 /// rather than let in from a kept standing to start the next upstream and
 /// be refused again.
-fn not_reader(app: &App, login: &str, factory: &str) -> Ended {
-    app.sessions.forget_standing_of(login, factory);
+fn not_reader(app: &App, owner: &Owner, factory: &str) -> Ended {
+    app.sessions.forget_standing_of(owner, factory);
     Ended::NotReader
 }

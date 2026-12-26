@@ -8,10 +8,13 @@
 // only when it opened it and nothing else is drawn there. Every write goes
 // to the annex, and the list is read again after it (hard rule 4).
 import type { Route, ViewCtx } from "./types.js";
-import { createRoot, createSignal, html, insert } from "./solid.js";
+import { createRoot, createSignal, flush, html, insert } from "./solid.js";
 import { baseOf, followRoute, routeFromLocation, writeRoute } from "./route.js";
 import { readWorld, refusal, world } from "./chat.js";
 import type { Command } from "./chat.js";
+import { drawnIn } from "./note.js";
+import { doneOf, staysOf } from "./text.js";
+import { onSubmit } from "./forms.js";
 
 /**
  * Where a command comes from, as its row and the box's suggestion say it:
@@ -70,8 +73,8 @@ export function mountCommands(ctx: ViewCtx): void {
   const w = d.defaultView;
   const sheet = d.getElementById("obeya-sheet") as HTMLDialogElement | null;
   if (!sheet || !w) return;
-  const toast = (t: string): void => {
-    if (typeof ctx.toast === "function") ctx.toast(t);
+  const toast = (t: string, how?: "stays"): void => {
+    if (typeof ctx.toast === "function") ctx.toast(t, how);
   };
   const [rev, setRev] = createSignal(0);
   const again = async (): Promise<void> => {
@@ -91,7 +94,7 @@ export function mountCommands(ctx: ViewCtx): void {
     disposeList = null;
     for (const n of own) if (n.parentNode === sheet) sheet.removeChild(n);
     own = [];
-    const mayClose = opened && !sheet.children.length;
+    const mayClose = opened && !drawnIn(sheet).length;
     opened = false;
     if (mayClose && sheet.open) {
       if (typeof sheet.close === "function") sheet.close();
@@ -107,10 +110,20 @@ export function mountCommands(ctx: ViewCtx): void {
     }
     const a = await ctx.source.request(method, path, body);
     if (!a.ok) toast(refusal(a));
-    else toast(said);
+    else toast(doneOf(a, said), staysOf(a));
     await again();
     return a.ok;
   };
+
+  /** A press on a command's row; the list is drawn anew after it, and the keyboard goes to the same row, or to the sheet's close when the row is gone. */
+  const pressRow = (b: HTMLButtonElement, name: string, fn: () => Promise<boolean>): void =>
+    busyThen(b, async () => {
+      await fn();
+      flush();
+      if (d.activeElement && d.activeElement !== d.body) return;
+      const at = [...sheet.querySelectorAll<HTMLElement>(".obeya-cmd-row")].find((x) => x.dataset.obeyaCmd === name);
+      (at?.querySelector<HTMLElement>("button") ?? sheet.querySelector<HTMLElement>(".obeya-close"))?.focus();
+    });
 
   const row = (c: Command, login: string): Node => {
     const mine = !c.builtin && (!c.by || c.by === login);
@@ -118,13 +131,14 @@ export function mountCommands(ctx: ViewCtx): void {
       <div class="obeya-cr-main"><b>${"/" + c.name}</b><p>${c.text}</p></div>
       <span class=${"obeya-cr-src" + (!c.builtin && !mine ? " obeya-other" : "")}>${sourceOf(c, login)}</span>
     </div>` as HTMLElement;
+    r.dataset.obeyaCmd = c.name;
     if (mine) {
       const sh = html`<button class="obeya-btn" type="button">${c.shared ? "Stop sharing" : "Share"}</button>` as HTMLButtonElement;
       sh.addEventListener("click", () =>
-        busyThen(sh, () => write("PATCH", "/commands/" + encodeURIComponent(c.name), JSON.stringify({ shared: !c.shared }), c.shared ? "/" + c.name + " is yours only." : "/" + c.name + " is shared with the team.")),
+        pressRow(sh, c.name, () => write("PATCH", "/commands/" + encodeURIComponent(c.name), JSON.stringify({ shared: !c.shared }), c.shared ? "/" + c.name + " is yours only." : "/" + c.name + " is shared with the team.")),
       );
       const del = html`<button class="obeya-btn" type="button">Delete</button>` as HTMLButtonElement;
-      del.addEventListener("click", () => busyThen(del, () => write("DELETE", "/commands/" + encodeURIComponent(c.name), undefined, "/" + c.name + " is deleted.")));
+      del.addEventListener("click", () => pressRow(del, c.name, () => write("DELETE", "/commands/" + encodeURIComponent(c.name), undefined, "/" + c.name + " is deleted.")));
       r.append(sh, del);
     }
     return r;
@@ -143,8 +157,7 @@ export function mountCommands(ctx: ViewCtx): void {
     const tx = f.querySelector("textarea") as HTMLTextAreaElement;
     const cb = f.querySelector('input[type="checkbox"]') as HTMLInputElement;
     const save = f.querySelector('button[type="submit"]') as HTMLButtonElement;
-    f.addEventListener("submit", (e) => {
-      e.preventDefault();
+    onSubmit(f, () => {
       const name = nm.value.trim().toLowerCase();
       if (!nameOk(name, world().commands)) {
         toast("Use lowercase letters, digits and dashes, and a name not built in.");

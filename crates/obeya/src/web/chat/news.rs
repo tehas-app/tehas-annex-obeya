@@ -1,12 +1,17 @@
 //! The status lines when a ticket moves, told in each chat about it: the
 //! move itself, its preview's address once it is up, the lines kept while
 //! it was frozen answered once it is not, the refill's note, and what the
-//! millwright did on it.
+//! millwright did on it. All of it is told in the background, and only to a
+//! person whom industry says may read the factory now.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use super::super::App;
+use tokio::sync::oneshot;
+use tokio::time::Instant;
+
+use super::super::{App, Who};
 use super::note;
 use crate::turn::{self, Mode};
 use obeya_core::answers::{self, RefillHint, Ticket};
@@ -14,23 +19,23 @@ use obeya_core::decide;
 use obeya_core::decide::news;
 use obeya_core::decide::state::Stage;
 use obeya_port::industry::On;
-use obeya_port::store::{ChatKind, Internal, Line, LineData, Queued, Speaker, Status};
+use obeya_port::store::{Chat, ChatKind, Internal, Line, LineData, Owner, Queued, Speaker, Status};
 
-/// Tells the millwright's actions on ticket `n` in `login`'s chat about it,
+/// Tells the millwright's actions on ticket `n` in `owner`'s chat about it,
 /// each once.
 pub(in super::super) fn tell_millwright(
     app: &App,
-    login: &str,
+    owner: &Owner,
     factory: &str,
     n: u64,
     acts: &[answers::Act],
 ) {
     // A person whose own store cannot be opened is passed by quietly, as
     // before: their note is not what the round is for.
-    let Ok(..) = app.stores.own(login) else {
+    let Ok(..) = app.stores.own(owner) else {
         return;
     };
-    let c = match app.stores.chat_about(login, factory, n) {
+    let c = match app.stores.chat_about(owner, factory, n) {
         Ok(Some(c)) => c,
         Ok(None) => return,
         Err(e) => {
@@ -38,14 +43,14 @@ pub(in super::super) fn tell_millwright(
             return;
         }
     };
-    tell_millwright_in(app, login, factory, &c.cid, None, acts);
+    tell_millwright_in(app, owner, factory, &c.cid, None, acts);
 }
 
-/// Tells the millwright's actions in chat `cid` of `login`, each once. In a
+/// Tells the millwright's actions in chat `cid` of `owner`, each once. In a
 /// chat about more than this ticket, `n` names it.
 fn tell_millwright_in(
     app: &App,
-    login: &str,
+    owner: &Owner,
     factory: &str,
     cid: &str,
     n: Option<u64>,
@@ -55,13 +60,35 @@ fn tell_millwright_in(
     // each on its own thread: the check of what was told and the write
     // are one step under this hold, or two could both find an act untold.
     let _held = app.told.lock().unwrap_or_else(|e| e.into_inner());
+    for (key, text) in acts_untold(app, owner, cid, acts) {
+        let data = LineData {
+            internal: Some(Internal { millwright: key }),
+            ..LineData::default()
+        };
+        let text = match n {
+            Some(n) => format!("#{n}: {text}"),
+            None => text,
+        };
+        let said = app.append(owner, factory, cid, Speaker::Note, &text, data);
+        app.unkept(cid, "a note of the millwright's", said);
+    }
+}
+
+/// The millwright's actions not yet told in chat `cid` of `owner`, each with
+/// its key and its words.
+fn acts_untold(
+    app: &App,
+    owner: &Owner,
+    cid: &str,
+    acts: &[answers::Act],
+) -> Vec<(String, String)> {
     // Lines that cannot be read are logged: read as none, every act would
     // be told again.
-    let lines = match app.stores.lines(login, cid) {
+    let lines = match app.stores.lines(owner, cid) {
         Ok(lines) => lines,
         Err(e) => {
             eprintln!("tehas-obeya: the millwright's notes: {e}");
-            return;
+            return Vec::new();
         }
     };
     let told: std::collections::BTreeSet<String> = lines
@@ -75,18 +102,125 @@ fn tell_millwright_in(
             at: a.at,
         })
         .collect();
-    for (key, text) in news::millwright_news(&acts, &told) {
-        let data = LineData {
-            internal: Some(Internal { millwright: key }),
-            ..LineData::default()
-        };
-        let text = match n {
-            Some(n) => format!("#{n}: {text}"),
-            None => text,
-        };
-        let said = app.append(login, factory, cid, Speaker::Note, &text, data);
-        app.unkept(cid, "a note of the millwright's", said);
+    news::millwright_news(&acts, &told)
+}
+
+/// How long a person's yes holds within one piece of news.
+const YES_HOLDS: Duration = Duration::from_secs(2);
+
+/// Who may read `factory` now, for one piece of news, asked of industry.
+/// What Obeya writes to a person with no page of theirs asking goes by this:
+/// with no live session, a no, or no answer, nothing is written. A no holds
+/// for the piece; a yes only a moment, and while the session that it was
+/// said for is theirs.
+struct Readers<'a> {
+    app: &'a App,
+    factory: &'a str,
+    known: HashMap<Owner, Option<(Instant, String)>>,
+}
+
+impl<'a> Readers<'a> {
+    fn of(app: &'a App, factory: &'a str) -> Readers<'a> {
+        Readers {
+            app,
+            factory,
+            known: HashMap::new(),
+        }
     }
+
+    async fn has(&mut self, owner: &Owner) -> bool {
+        match self.known.get(owner) {
+            Some(None) => return false,
+            Some(Some((yes, of))) if yes.elapsed() < YES_HOLDS && self.app.is_in(owner, of) => {
+                return true;
+            }
+            _ => {}
+        }
+        let of = self.app.reads_now(owner, self.factory).await;
+        let may = of.is_some();
+        self.known
+            .insert(owner.clone(), of.map(|of| (Instant::now(), of)));
+        may
+    }
+}
+
+/// What changed in one read of a factory's tickets, for the chats about them.
+pub(in super::super) struct Moved {
+    /// Industry's session that the tickets were read with.
+    pub(in super::super) session: String,
+    /// Each ticket, its state before and after, and whether a person pressed
+    /// on it here lately.
+    pub(in super::super) changes: Vec<(u64, String, String, bool)>,
+    pub(in super::super) previews: Vec<(u64, decide::tickets::TryIt)>,
+}
+
+/// One factory's changes not yet told, the oldest first, each with the end
+/// that says it is told. One task at a time tells the oldest, so the chats
+/// hear a ticket's changes in their order.
+#[derive(Default)]
+struct Queue {
+    waiting: Mutex<VecDeque<(Moved, oneshot::Sender<()>)>>,
+    turn: tokio::sync::Mutex<()>,
+}
+
+/// The changes not yet told, by factory.
+#[derive(Default)]
+pub(in super::super) struct Untold(Mutex<HashMap<String, Arc<Queue>>>);
+
+impl Untold {
+    fn of(&self, factory: &str) -> Arc<Queue> {
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(map.entry(factory.to_owned()).or_default())
+    }
+
+    /// Puts `moved` after the factory's other changes. What it gives ends
+    /// when it is told, by a task that `tell` starts: one for each.
+    pub(in super::super) fn push(&self, factory: &str, moved: Moved) -> oneshot::Receiver<()> {
+        let (told, heard) = oneshot::channel();
+        let queue = self.of(factory);
+        let mut waiting = queue.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        waiting.push_back((moved, told));
+        heard
+    }
+}
+
+/// The longest that a read of the tickets waits for its changes to be told.
+const TELL_WAIT: Duration = Duration::from_millis(500);
+
+/// Tells the factory's oldest change in the background. The read that
+/// brought `heard` waits a moment, so that its page finds the news in the
+/// chats, but not on an industry that is slow to say who may read.
+pub(in super::super) async fn tell(app: &Arc<App>, factory: &str, heard: oneshot::Receiver<()>) {
+    let (app2, factory) = (Arc::clone(app), factory.to_owned());
+    app.spawn(async move {
+        let queue = app2.untold.of(&factory);
+        let _turn = queue.turn.lock().await;
+        let next = {
+            let mut waiting = queue.waiting.lock().unwrap_or_else(|e| e.into_inner());
+            waiting.pop_front()
+        };
+        // `_told` is dropped at the end, however it ends.
+        let Some((m, _told)) = next else {
+            return;
+        };
+        let mut readers = Readers::of(&app2, &factory);
+        for (n, from, to, pressed) in &m.changes {
+            status_change(&app2, &mut readers, *n, (from, to), *pressed).await;
+        }
+        for (n, link) in &m.previews {
+            preview_up(&app2, &mut readers, *n, link).await;
+        }
+        // Moved without a press here: the millwright may have done it. Told
+        // after the move itself, and beside the news that waits.
+        for (n, ..) in m.changes.into_iter().filter(|(.., pressed)| !pressed) {
+            let app = Arc::clone(&app2);
+            let (factory, session) = (factory.clone(), m.session.clone());
+            app2.spawn(async move {
+                millwright_round(&app, &factory, &session, n).await;
+            });
+        }
+    });
+    let _ = tokio::time::timeout(TELL_WAIT, heard).await;
 }
 
 /// Reads ticket `n` as `session` and tells what the millwright did on it
@@ -107,31 +241,29 @@ pub(in super::super) async fn millwright_round(
     let Ok(a) = app.industry.ticket(on, n).await.and_then(Ticket::read) else {
         return;
     };
+    let acts = &a.read.millwright.acts;
+    let mut readers = Readers::of(app, factory);
     let mut seen = BTreeSet::new();
     for (key, cid) in watching {
         if !seen.insert((key.clone(), cid.clone())) {
             continue;
         }
-        let Some(login) = login_of(app, &key) else {
+        let Some(owner) = owner_of(app, &key) else {
             continue;
         };
+        if acts_untold(app, &owner, &cid, acts).is_empty() || !readers.has(&owner).await {
+            continue;
+        }
         // A chat that cannot be read is logged and not told, as a notice
         // to the chats about a ticket is.
-        let direct = match app.stores.chat(&login, factory, &cid) {
+        let direct = match app.stores.chat(&owner, factory, &cid) {
             Ok(c) => c.is_some_and(|c| c.kind == ChatKind::Ticket && c.ticket == Some(n)),
             Err(e) => {
                 eprintln!("tehas-obeya: the millwright's notes: {e}");
                 continue;
             }
         };
-        tell_millwright_in(
-            app,
-            &login,
-            factory,
-            &cid,
-            (!direct).then_some(n),
-            &a.read.millwright.acts,
-        );
+        tell_millwright_in(app, &owner, factory, &cid, (!direct).then_some(n), acts);
     }
 }
 
@@ -144,27 +276,27 @@ fn watchers(app: &App, factory: &str, n: u64) -> Vec<(String, String)> {
     })
 }
 
-/// The login of a file key; one that cannot be read is logged.
-fn login_of(app: &App, key: &str) -> Option<String> {
-    app.stores.login_of(key).unwrap_or_else(|e| {
+/// The person of a file key; one that cannot be read is logged.
+fn owner_of(app: &App, key: &str) -> Option<Owner> {
+    app.stores.owner_of(key).unwrap_or_else(|e| {
         eprintln!("tehas-obeya: people: {e}");
         None
     })
 }
 
-/// Each chat about ticket `n`, once each: the person's login, the chat's
+/// Each chat about ticket `n`, once each: the person, the chat's
 /// id, and whether it is the ticket's own chat.
-fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, String, bool)> {
+fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(Owner, String, bool)> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for (key, cid) in watchers(app, factory, n) {
         if !seen.insert((key.clone(), cid.clone())) {
             continue;
         }
-        let Some(login) = login_of(app, &key) else {
+        let Some(owner) = owner_of(app, &key) else {
             continue;
         };
-        let chat = match app.stores.chat(&login, factory, &cid) {
+        let chat = match app.stores.chat(&owner, factory, &cid) {
             Ok(Some(chat)) => chat,
             Ok(None) => continue,
             // Logged and not told, never read as a chat that is gone.
@@ -174,7 +306,7 @@ fn chats_about(app: &App, factory: &str, n: u64) -> Vec<(String, String, bool)> 
             }
         };
         let direct = chat.kind == ChatKind::Ticket && chat.ticket == Some(n);
-        out.push((login, cid, direct));
+        out.push((owner, cid, direct));
     }
     out
 }
@@ -189,23 +321,23 @@ fn headed(direct: bool, title: &str, said: String) -> String {
     }
 }
 
-/// A status line in one of `login`'s chats, which comes to the top, marked
+/// A status line in one of `owner`'s chats, which comes to the top, marked
 /// unread with `unread`. False when it could not be kept.
 fn tell_status(
     app: &App,
     factory: &str,
-    at: (&str, &str),
+    at: (&Owner, &str),
     text: &str,
     status: Status,
     unread: &str,
 ) -> bool {
-    let (login, cid) = at;
+    let (owner, cid) = at;
     let data = LineData {
         status: Some(status),
         ..LineData::default()
     };
     if app
-        .append(login, factory, cid, Speaker::Status, text, data)
+        .append(owner, factory, cid, Speaker::Status, text, data)
         .is_err()
     {
         return false;
@@ -213,10 +345,10 @@ fn tell_status(
     app.unkept(
         cid,
         "its unread mark",
-        app.stores.set_unread(login, cid, Some(unread)),
+        app.stores.set_unread(owner, cid, Some(unread)),
     );
-    app.send_chat(login, factory, cid);
-    app.send_needs(login, factory);
+    app.send_chat(owner, factory, cid);
+    app.send_needs(owner, factory);
     true
 }
 
@@ -224,12 +356,15 @@ fn tell_status(
 /// it, which comes to the top, marked unread. A ticket ready to merge says
 /// where to try it, when its preview is up (A22). A ticket chat with
 /// requests kept while it was frozen gets them answered.
-pub(in super::super) fn status_change(app: &Arc<App>, factory: &str, n: u64, from: &str, to: &str) {
-    let by = if app.pressed_lately(factory, n) {
-        "person"
-    } else {
-        "factory"
-    };
+async fn status_change(
+    app: &Arc<App>,
+    readers: &mut Readers<'_>,
+    n: u64,
+    (from, to): (&str, &str),
+    pressed: bool,
+) {
+    let factory = readers.factory;
+    let by = if pressed { "person" } else { "factory" };
     let ticket = app.ticket(factory, n);
     let title = ticket.as_ref().map(|t| t.title.clone()).unwrap_or_default();
     // The factory's own words for where it stands now, beside Obeya's stage.
@@ -241,11 +376,14 @@ pub(in super::super) fn status_change(app: &Arc<App>, factory: &str, n: u64, fro
     let link = ticket
         .and_then(|t| t.try_it)
         .filter(|_| decide::state::is_ready(to));
-    for (login, cid, direct) in chats_about(app, factory, n) {
+    for (owner, cid, direct) in chats_about(app, factory, n) {
+        if !readers.has(&owner).await {
+            continue;
+        }
         let said = if decide::state::is_ready(to) {
             news::ready_said(n, link.as_ref())
         } else {
-            decide::state::said(to, n, &login)
+            decide::state::said(to, n, owner.login())
         };
         let status = Status {
             n,
@@ -259,7 +397,7 @@ pub(in super::super) fn status_change(app: &Arc<App>, factory: &str, n: u64, fro
             preview_up: None,
         };
         let text = headed(direct, &title, said);
-        let at = (login.as_str(), cid.as_str());
+        let at = (&owner, cid.as_str());
         if !tell_status(
             app,
             factory,
@@ -270,14 +408,10 @@ pub(in super::super) fn status_change(app: &Arc<App>, factory: &str, n: u64, fro
         ) {
             continue;
         }
-        // Still frozen through its epic: the epic's last work to end
-        // answers its kept lines, below.
-        if direct
-            && decide::state::own_frozen(from)
-            && !decide::state::own_frozen(to)
-            && app.ticket(factory, n).is_none_or(|t| !t.frozen)
-        {
-            catch_up(app, factory, (&login, &cid));
+        // Still frozen through its epic, they wait on: the epic's last work
+        // to end answers them, below.
+        if direct && decide::state::own_frozen(from) && !decide::state::own_frozen(to) {
+            catch_up_later(app, factory, owner, cid, n);
         }
     }
     // The work on `n` ended, so its epic's other tickets may be free too:
@@ -293,9 +427,9 @@ pub(in super::super) fn status_change(app: &Arc<App>, factory: &str, n: u64, fro
                 if app.ticket(factory, k).is_none_or(|t| t.frozen) {
                     continue;
                 }
-                for (login, cid, direct) in chats_about(app, factory, k) {
+                for (owner, cid, direct) in chats_about(app, factory, k) {
                     if direct {
-                        catch_up(app, factory, (&login, &cid));
+                        catch_up_later(app, factory, owner, cid, k);
                     }
                 }
             }
@@ -303,52 +437,125 @@ pub(in super::super) fn status_change(app: &Arc<App>, factory: &str, n: u64, fro
     }
 }
 
-/// The lines kept in a chat while its ticket was frozen, answered together
-/// by one turn, once the ticket is no longer frozen.
-fn catch_up(app: &Arc<App>, factory: &str, at: (&str, &str)) {
-    let (login, cid) = at;
-    let lines = match app.stores.lines(login, cid) {
-        Ok(lines) => lines,
-        Err(e) => {
-            eprintln!("tehas-obeya: what was kept for later: {e}");
-            return;
-        }
-    };
-    let kept: Vec<Line> = lines
-        .into_iter()
-        .filter(|l| l.data.queued == Some(Queued::Waiting))
-        .collect();
-    if kept.is_empty() {
+/// Whether the work on ticket `n` goes on by the last read of the list, or
+/// that read could not say.
+fn goes_on(app: &App, factory: &str, n: u64) -> bool {
+    let read = app.tickets_read_of(factory);
+    read.left_out.iter().any(|l| l.issue == n)
+        || read.list.iter().any(|t| t.n == n && (t.frozen || t.unread))
+}
+
+/// The lines of `owner`'s chat `cid` kept for later and not answered yet.
+/// Empty when they cannot be read, which is logged.
+fn waiting(app: &App, owner: &Owner, cid: &str) -> Vec<Line> {
+    let mut lines = app.stores.lines(owner, cid).unwrap_or_else(|e| {
+        eprintln!("tehas-obeya: what was kept for later: {e}");
+        Vec::new()
+    });
+    lines.retain(|l| l.data.queued == Some(Queued::Waiting));
+    lines
+}
+
+/// The lines kept in `owner`'s chat about ticket `n` while it was frozen,
+/// answered together by one turn, once the ticket is no longer frozen and
+/// the person may read the factory. Otherwise they go on waiting.
+async fn catch_up(app: &Arc<App>, factory: &str, at: (&Owner, &str), n: u64) {
+    // Entered before anybody is asked: a yes for one person starts nothing
+    // in a file that has gone to another.
+    let mut here = app.at_work.enter(at.0);
+    tokio::select! {
+        biased;
+        () = here.over() => {}
+        () = caught_up(app, factory, at, n) => {}
+    }
+}
+
+async fn caught_up(app: &Arc<App>, factory: &str, (owner, cid): (&Owner, &str), n: u64) {
+    if waiting(app, owner, cid).is_empty() {
         return;
     }
-    let texts: Vec<String> = kept.iter().map(|l| l.text.clone()).collect();
+    // Held from here to the turn's end: the ticket's news and the person's
+    // own page can't both answer a line, and no other turn comes between
+    // the asking and this one.
+    let held = app.turn_lock(owner, cid).lock_owned().await;
+    let kept = waiting(app, owner, cid);
+    if kept.is_empty() || goes_on(app, factory, n) || !app.may_read_now(owner, factory).await {
+        return;
+    }
+    let mut texts = Vec::new();
     for mut l in kept {
         l.data.queued = Some(Queued::Answered);
-        app.update_line(login, factory, cid, &l);
+        // One whose mark is not kept waits on, or it would be answered again.
+        if app.update_line(owner, factory, cid, &l) {
+            texts.push(l.text);
+        }
+    }
+    if texts.is_empty() {
+        return;
     }
     let app2 = Arc::clone(app);
-    let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
+    let (l, f, c) = (owner.clone(), factory.to_owned(), cid.to_owned());
     let delay = app.delay();
-    app.work(login, factory, cid, async move {
+    app.work(owner, factory, cid, async move {
         tokio::time::sleep(delay).await;
-        turn::run(app2, l, f, c, Mode::CatchUp(texts)).await
+        turn::run_held(held, app2, l, f, c, Mode::CatchUp(texts)).await
     });
+}
+
+/// `catch_up` in the background: it may wait for a turn that runs.
+fn catch_up_later(app: &Arc<App>, factory: &str, owner: Owner, cid: String, n: u64) {
+    let (app2, factory) = (Arc::clone(app), factory.to_owned());
+    app.spawn(async move {
+        catch_up(&app2, &factory, (&owner, &cid), n).await;
+    });
+}
+
+/// How long the word that a chat was opened waits for what it starts.
+const OPENED_WAIT: Duration = Duration::from_secs(6);
+
+/// The person opened their ticket's chat `c`: a line kept while the ticket
+/// was frozen, and not answered since as they could not be asked for, is
+/// answered now that it is not. Back once the answer is under way, or there
+/// is none to give, so that the page can follow it.
+pub(in super::super) async fn opened(app: &Arc<App>, who: &Who, factory: &str, c: &Chat) {
+    let Some(n) = c.ticket.filter(|_| c.kind == ChatKind::Ticket) else {
+        return;
+    };
+    if waiting(app, &who.owner, &c.cid).is_empty() {
+        return;
+    }
+    let app2 = Arc::clone(app);
+    let (owner, session) = (who.owner.clone(), who.industry.clone());
+    let (factory, cid) = (factory.to_owned(), c.cid.clone());
+    let (done, under_way) = oneshot::channel::<()>();
+    app.spawn(async move {
+        let _done = done;
+        // A list that can't be read says nothing of the work: it waits on.
+        if app2.frozen_now(&factory, &session, n).await.is_ok() {
+            catch_up(&app2, &factory, (&owner, &cid), n).await;
+        }
+    });
+    let _ = tokio::time::timeout(OPENED_WAIT, under_way).await;
 }
 
 /// Ticket `n` stayed ready to merge and its preview came up, or moved to a
 /// new address: a line in each chat about it that was not told this
 /// address since the ticket became ready (A22).
-pub(in super::super) fn preview_up(
+async fn preview_up(
     app: &Arc<App>,
-    factory: &str,
+    readers: &mut Readers<'_>,
     n: u64,
     link: &decide::tickets::TryIt,
 ) {
+    let factory = readers.factory;
     let title = app.ticket(factory, n).map(|t| t.title).unwrap_or_default();
-    for (login, cid, direct) in chats_about(app, factory, n) {
+    for (owner, cid, direct) in chats_about(app, factory, n) {
+        if !readers.has(&owner).await {
+            continue;
+        }
         // Lines that cannot be read are logged and not told: read as none,
         // the address would be told again.
-        let lines = match app.stores.lines(&login, &cid) {
+        let lines = match app.stores.lines(&owner, &cid) {
             Ok(lines) => lines,
             Err(e) => {
                 eprintln!("tehas-obeya: a chat about #{n}: {e}");
@@ -384,7 +591,7 @@ pub(in super::super) fn preview_up(
             preview_up: Some(true),
         };
         let text = headed(direct, &title, news::ready_said(n, Some(link)));
-        let at = (login.as_str(), cid.as_str());
+        let at = (&owner, cid.as_str());
         tell_status(app, factory, at, &text, data, Stage::Review.name());
     }
 }
@@ -446,15 +653,19 @@ pub(super) fn refill(app: &Arc<App>, factory: &str, r: &RefillHint) {
         },
         decide::filing::listed(&named)
     );
-    let mut told = BTreeSet::new();
-    for n in tickets {
-        for (key, cid) in watchers(app, factory, *n) {
-            if !told.insert((key.clone(), cid.clone())) {
-                continue;
-            }
-            if let Some(login) = login_of(app, &key) {
-                note(app, &login, factory, &cid, &text);
+    let chats: BTreeSet<(String, String)> = tickets
+        .iter()
+        .flat_map(|n| watchers(app, factory, *n))
+        .collect();
+    let (app2, factory) = (Arc::clone(app), factory.to_owned());
+    app.spawn(async move {
+        let mut readers = Readers::of(&app2, &factory);
+        for (key, cid) in chats {
+            if let Some(owner) = owner_of(&app2, &key)
+                && readers.has(&owner).await
+            {
+                note(&app2, &owner, &factory, &cid, &text);
             }
         }
-    }
+    });
 }

@@ -5,6 +5,8 @@
 //! and the bridge fragment. The pages it used to serve were ripped out for
 //! the 2.0 alpha line; the shell that shows the work is industry's.
 
+mod older;
+
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::net::SocketAddr;
@@ -58,6 +60,8 @@ exit: 0 done, 1 failed, 64 bad argument, 78 a setting or secret missing or wrong
     )
 }
 
+/// The state folder: `older` takes it too.
+const STATE: &str = "--state";
 const FIXTURE_LISTEN: &str = "127.0.0.1:8766";
 const FIXTURE_DELAY: Duration = Duration::from_millis(800);
 /// How long a stop lets the open requests and the background work finish.
@@ -120,7 +124,7 @@ fn parse_serve(rest: &[String]) -> Result<Serve, String> {
                 fixture = true;
                 continue;
             }
-            f @ ("--config" | "--state" | "--secrets" | "--listen" | "--gateway" | "--pool"
+            f @ ("--config" | STATE | "--secrets" | "--listen" | "--gateway" | "--pool"
             | "--model") => f,
             _ => return Err(usage()),
         };
@@ -165,7 +169,7 @@ fn parse_serve(rest: &[String]) -> Result<Serve, String> {
         };
         return Ok(Serve::Fixture {
             gateway,
-            state: need("--state")?,
+            state: need(STATE)?,
             listen: flags
                 .get("--listen")
                 .map_or(FIXTURE_LISTEN, |v| v)
@@ -182,7 +186,7 @@ fn parse_serve(rest: &[String]) -> Result<Serve, String> {
     }
     Ok(Serve::Real {
         config: need("--config")?,
-        state: need("--state")?,
+        state: need(STATE)?,
         secrets: need("--secrets")?,
     })
 }
@@ -236,12 +240,29 @@ fn misfits(
 
 /// The stores, brought to this Obeya's schema, with any turn a restart cut
 /// short marked as failed, so no chat stays busy. A store a newer Obeya
-/// wrote is a setting to fix (78), not a fault.
+/// wrote is a setting to fix (78), not a fault. The state folder is held from
+/// before they open until the process ends (`obeya_store::serves`).
 fn open_stores(state: &std::path::Path) -> Result<Arc<dyn Store>, ExitCode> {
-    let stores = SqliteStore::open(state, obeya::clock::now_ms).map_err(|e| {
+    let not_open = |e: obeya_store::OpenError| {
         eprintln!("tehas-obeya: {e}");
         ExitCode::from(if e.newer { 78 } else { 1 })
-    })?;
+    };
+    match obeya_store::serves(state).map_err(not_open)? {
+        Some(held) => std::mem::forget(held),
+        None => {
+            return Err(failed(
+                "somebody's older chats are being opened by hand, or looked at: Obeya starts \
+                 once that has ended",
+            ));
+        }
+    }
+    let stores = SqliteStore::open(state, obeya::clock::now_ms).map_err(not_open)?;
+    for note in stores.said() {
+        eprintln!("tehas-obeya: {note}");
+    }
+    if let Err(e) = stores.says_by_hand(|note| eprintln!("tehas-obeya: {note}")) {
+        eprintln!("tehas-obeya: what was opened by hand could not be read: {e}");
+    }
     match obeya::turn::recover(&stores, obeya::clock::now_ms()) {
         Ok(0) => {}
         Ok(n) => eprintln!("tehas-obeya: {n} turns cut short by a restart are marked failed"),
@@ -509,12 +530,19 @@ fn requires() -> ExitCode {
     }
 }
 
-/// Reads the verb first: `requires` and a bad argument are answered before
-/// any runtime is built. Only `serve` builds one, the runtime
-/// `#[tokio::main]` would give (a thread per core, all its drivers), and
-/// drops it after the serve.
+/// Reads the verb first: `older`, which has a usage of its own, `requires`
+/// and a bad argument are answered before any runtime is built. Only `serve`
+/// builds one, the runtime `#[tokio::main]` would give (a thread per core,
+/// all its drivers), and drops it after the serve.
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some((_, rest)) = args.split_first().filter(|(verb, _)| *verb == "older") {
+        return match older::run(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(older::Ended::Asked) => ExitCode::from(64),
+            Err(older::Ended::Refused) => ExitCode::from(1),
+        };
+    }
     let serve = match parse(&args) {
         Ok(Verb::Serve(s)) => s,
         Ok(Verb::Requires) => return requires(),

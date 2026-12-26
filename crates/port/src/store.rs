@@ -5,16 +5,20 @@
 //! words, and `obeya-store`'s `SqliteStore` is their adapter: nothing
 //! but the adapters names SQLite.
 //!
-//! Every call that speaks of a person names the login, as memory's port
-//! does, and no call reads across logins (AGENTS rule 3). What a person
-//! keeps falls into five parts, each named after what it keeps:
+//! Every call that speaks of a person names them as the store's own
+//! [`Owner`], as memory's port does, and no call reads across persons
+//! (AGENTS rule 3). What a person keeps falls into five parts, each named
+//! after what it keeps:
 //! [`Chats`], [`Lines`], [`Records`], [`Ledger`] (the anchors, the tour,
 //! the tickets opened lately, the person's own commands and the uses the
 //! limits count) and [`Shared`] (who has been here, the watch rows and
 //! the commands people shared). The whole store, as the shell and a turn
 //! use it, is [`Store`].
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
+use std::marker::PhantomData;
+use std::time::Instant;
 
 use obeya_core::asks::{AsCame, DraftKind};
 use obeya_core::decide::state::Stage;
@@ -24,17 +28,144 @@ use serde_json::{Map, Value, json};
 
 use crate::memory::Index;
 
+/// A person as the store knows them: the key of what they keep, and the
+/// login they go by. Whatever finds, keeps or sends what is a person's own
+/// takes this and never a login, so the store alone decides which login
+/// opens which file. Only a store makes one, in
+/// [`Shared::owner`] and its reads. Two owners are the same person when
+/// their key is the same, whatever login each goes by.
+#[derive(Clone)]
+pub struct Owner {
+    key: String,
+    login: String,
+}
+
+impl Owner {
+    /// The owner of the file `key`, who goes by `login`: for a store's
+    /// adapter, which has found the two together.
+    pub fn new(key: impl Into<String>, login: impl Into<String>) -> Owner {
+        Owner {
+            key: key.into(),
+            login: login.into(),
+        }
+    }
+
+    /// The key of the person's file: a name in the store, never shown.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// The login they go by, to show and to ask industry with.
+    pub fn login(&self) -> &str {
+        &self.login
+    }
+}
+
+impl PartialEq for Owner {
+    fn eq(&self, other: &Owner) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for Owner {}
+
+impl std::hash::Hash for Owner {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.key.hash(state);
+    }
+}
+
+impl std::fmt::Debug for Owner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Owner").field(&self.login).finish()
+    }
+}
+
+/// An account at a code host, as industry names it: the host of its web
+/// pages, and the account's id there as text. The two belong together and
+/// are compared as they are; the login is only a name and may change.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Account {
+    host: String,
+    id: String,
+}
+
+impl Account {
+    /// The account `id` at `host`. None when either is not one: a host is
+    /// lower-case ASCII with no port and no path, an id is printable ASCII
+    /// of at most 64 characters, never empty and never `0`.
+    pub fn read(host: &str, id: &str) -> Option<Account> {
+        let is_host = !host.is_empty()
+            && host.len() <= 253
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b));
+        let is_id =
+            id != "0" && (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_graphic());
+        (is_host && is_id).then(|| Account {
+            host: host.to_owned(),
+            id: id.to_owned(),
+        })
+    }
+
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+/// What a store holds for a person who signs in, before anything is
+/// decided or changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    /// The file that belongs to their account.
+    pub own: Option<Owner>,
+    /// Whether `own` holds nothing yet: no chat, no command of its own or
+    /// shared, and no watch row. It says whether asking for `earlier` is
+    /// worth it. [`Shared::take_over`] looks again before it changes
+    /// anything. False when there is no `own`.
+    pub is_own_empty: bool,
+    /// The file that goes by their login and belongs to no account, or the
+    /// one that is theirs without the store having it so yet.
+    pub earlier: Option<Owner>,
+    /// Whether `earlier` itself names their account. It is given to them
+    /// without a question, on any day, and never to anybody else.
+    pub is_theirs: bool,
+    /// Whether a file of somebody who goes, or went, by this login belongs
+    /// to an account.
+    pub is_numbered: bool,
+}
+
+/// What stands against giving an account the earlier file of its login,
+/// whatever the factories say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Against {
+    /// The account was first met under another login. The first one is kept
+    /// with the account and never changes, so a login that somebody took
+    /// later brings them nothing of who had it before.
+    pub is_met_elsewhere: bool,
+    /// The days in which an earlier file still goes to an account are over.
+    pub is_over: bool,
+}
+
 /// A person's chats: each chat's row, its version, its draft and pin,
 /// and the turns under way in it.
 pub trait Chats: Send + Sync {
     /// The person's chats in `factory`, newest first.
-    fn chats(&self, login: &str, factory: &str) -> Result<Vec<Chat>, Fail>;
+    fn chats(&self, owner: &Owner, factory: &str) -> Result<Vec<Chat>, Fail>;
     /// The chat `cid` of `factory`, when it is the person's.
-    fn chat(&self, login: &str, factory: &str, cid: &str) -> Result<Option<Chat>, Fail>;
+    fn chat(&self, owner: &Owner, factory: &str, cid: &str) -> Result<Option<Chat>, Fail>;
     /// The person's chat about ticket or epic `n`.
-    fn chat_about(&self, login: &str, factory: &str, n: u64) -> Result<Option<Chat>, Fail>;
+    fn chat_about(&self, owner: &Owner, factory: &str, n: u64) -> Result<Option<Chat>, Fail>;
+    /// The factories in which the person has anything that a clearing of
+    /// their history takes, by name, a watch row that an earlier one left
+    /// included.
+    fn factories(&self, owner: &Owner) -> Result<Vec<String>, Fail>;
     /// Whether a chat id is taken in any of the person's factories.
-    fn has_cid(&self, login: &str, cid: &str) -> Result<bool, Fail>;
+    fn has_cid(&self, owner: &Owner, cid: &str) -> Result<bool, Fail>;
     /// A new chat of `kind` with the id `cid`, which no chat of the
     /// person's has yet, made at `at` (ms), with a helper whose name none
     /// of the person's chats in `factory` uses yet, while any is free.
@@ -42,7 +173,7 @@ pub trait Chats: Send + Sync {
     #[allow(clippy::too_many_arguments)] // the chat's own naming, as a chat is made.
     fn make_chat(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         cid: &str,
         kind: ChatKind,
@@ -51,39 +182,39 @@ pub trait Chats: Send + Sync {
         at: i64,
     ) -> Result<Option<Chat>, Fail>;
     /// Keeps a chat's row as it is.
-    fn add_chat(&self, login: &str, chat: &Chat) -> Result<(), Fail>;
+    fn add_chat(&self, owner: &Owner, chat: &Chat) -> Result<(), Fail>;
     /// A turn starts in the chat: kept, so a restart that cuts it short
     /// can say so. Not a change the page draws, so no new version.
-    fn turn_started(&self, login: &str, cid: &str) -> Result<(), Fail>;
+    fn turn_started(&self, owner: &Owner, cid: &str) -> Result<(), Fail>;
     /// A turn of the chat ended.
-    fn turn_ended(&self, login: &str, cid: &str) -> Result<(), Fail>;
+    fn turn_ended(&self, owner: &Owner, cid: &str) -> Result<(), Fail>;
     /// The chats with a turn under way, as the store says.
-    fn turns_under_way(&self, login: &str) -> Result<Vec<String>, Fail>;
+    fn turns_under_way(&self, owner: &Owner) -> Result<Vec<String>, Fail>;
     /// The chat's version up, when the caller saw `seen`.
-    fn bump(&self, login: &str, cid: &str, seen: u32) -> Result<Result<u32, Stale>, Fail>;
+    fn bump(&self, owner: &Owner, cid: &str, seen: u32) -> Result<Result<u32, Stale>, Fail>;
     /// One field of a chat set, and its version up.
-    fn set_title(&self, login: &str, cid: &str, title: &str) -> Result<u32, Fail>;
-    fn set_unread(&self, login: &str, cid: &str, unread: Option<&str>) -> Result<u32, Fail>;
-    fn set_draft(&self, login: &str, cid: &str, draft: Option<&Draft>) -> Result<u32, Fail>;
-    fn set_kept(&self, login: &str, cid: &str, kept: bool) -> Result<u32, Fail>;
-    fn set_filed(&self, login: &str, cid: &str, n: u64) -> Result<u32, Fail>;
-    fn set_pinned(&self, login: &str, cid: &str, at: Option<i64>) -> Result<u32, Fail>;
+    fn set_title(&self, owner: &Owner, cid: &str, title: &str) -> Result<u32, Fail>;
+    fn set_unread(&self, owner: &Owner, cid: &str, unread: Option<&str>) -> Result<u32, Fail>;
+    fn set_draft(&self, owner: &Owner, cid: &str, draft: Option<&Draft>) -> Result<u32, Fail>;
+    fn set_kept(&self, owner: &Owner, cid: &str, kept: bool) -> Result<u32, Fail>;
+    fn set_filed(&self, owner: &Owner, cid: &str, n: u64) -> Result<u32, Fail>;
+    fn set_pinned(&self, owner: &Owner, cid: &str, at: Option<i64>) -> Result<u32, Fail>;
     /// Pinned chats of `factory`, in pin order.
-    fn pins(&self, login: &str, factory: &str) -> Result<Vec<String>, Fail>;
+    fn pins(&self, owner: &Owner, factory: &str) -> Result<Vec<String>, Fail>;
 }
 
 /// A person's lines: each line of a chat and the data it carries, as it
 /// has always been stored, and the files attached to them.
 pub trait Lines: Send + Sync {
     /// The lines of a chat, in order.
-    fn lines(&self, login: &str, cid: &str) -> Result<Vec<Line>, Fail>;
+    fn lines(&self, owner: &Owner, cid: &str) -> Result<Vec<Line>, Fail>;
     /// The line `seq` of a chat.
-    fn line(&self, login: &str, cid: &str, seq: u64) -> Result<Option<Line>, Fail>;
+    fn line(&self, owner: &Owner, cid: &str, seq: u64) -> Result<Option<Line>, Fail>;
     /// A new line at the end of a chat; the chat moves to the top and its
     /// version goes up. The line and the new version.
     fn append(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         at: i64,
         who: Speaker,
@@ -91,14 +222,19 @@ pub trait Lines: Send + Sync {
         data: LineData,
     ) -> Result<(Line, u32), Fail>;
     /// A line's data replaced, and the chat's version up.
-    fn set_line_data(&self, login: &str, cid: &str, seq: u64, data: &LineData)
-    -> Result<u32, Fail>;
+    fn set_line_data(
+        &self,
+        owner: &Owner,
+        cid: &str,
+        seq: u64,
+        data: &LineData,
+    ) -> Result<u32, Fail>;
     /// Lines at the end of a chat, all or none, with the chat's draft (and
     /// its title, when given) set together: a turn's whole answer. The
     /// lines kept.
     fn append_all(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         at: i64,
         lines: &[(Speaker, &str, LineData)],
@@ -108,7 +244,7 @@ pub trait Lines: Send + Sync {
     /// marked unread. The chats it ended.
     fn cut_turns(
         &self,
-        login: &str,
+        owner: &Owner,
         at: i64,
         line: (Speaker, &str, &LineData),
     ) -> Result<Vec<String>, Fail>;
@@ -117,7 +253,7 @@ pub trait Lines: Send + Sync {
     /// as marked and the chat's new version.
     fn claim_choice(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         seen: u32,
         seq: u64,
@@ -128,7 +264,7 @@ pub trait Lines: Send + Sync {
     #[allow(clippy::too_many_arguments)] // an attachment whole: its row and its bytes.
     fn add_file(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         id: &str,
         name: &str,
@@ -137,7 +273,7 @@ pub trait Lines: Send + Sync {
         at: i64,
     ) -> Result<(), Fail>;
     /// Files of one chat by id, as a line lists them.
-    fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, Fail>;
+    fn files(&self, owner: &Owner, cid: &str, ids: &[String]) -> Result<Vec<File>, Fail>;
     /// What the person's chats hold in files: how many, and the bytes
     /// they take, as the rows count them. Removing a chat frees its
     /// files. Bytes a failed write left with no row are not counted; a
@@ -146,7 +282,7 @@ pub trait Lines: Send + Sync {
     /// The default keeps a store that does not answer its own rows
     /// closed: an unreadable total, never an empty holding (G4: an
     /// addition to a frozen port carries a default that fails closed).
-    fn holding(&self, _login: &str) -> Result<Holding, Fail> {
+    fn holding(&self, _owner: &Owner) -> Result<Holding, Fail> {
         Err(Fail::Unreadable)
     }
 }
@@ -156,9 +292,9 @@ pub trait Lines: Send + Sync {
 pub trait Records: Send + Sync {
     /// Keeps one record of chat `cid` for its debug output (D17), at `at`
     /// ms, under its kind's word.
-    fn record(&self, login: &str, cid: &str, at: i64, data: &RecordData) -> Result<(), Fail>;
+    fn record(&self, owner: &Owner, cid: &str, at: i64, data: &RecordData) -> Result<(), Fail>;
     /// The records of chat `cid`, oldest first.
-    fn records(&self, login: &str, cid: &str) -> Result<Vec<Record>, Fail>;
+    fn records(&self, owner: &Owner, cid: &str) -> Result<Vec<Record>, Fail>;
 }
 
 /// The rest of a person's own keeping: the anchors, the tour, the tickets
@@ -166,73 +302,258 @@ pub trait Records: Send + Sync {
 /// count.
 pub trait Ledger: Send + Sync {
     /// The person's anchors in `factory`.
-    fn anchors(&self, login: &str, factory: &str) -> Result<Anchors, Fail>;
+    fn anchors(&self, owner: &Owner, factory: &str) -> Result<Anchors, Fail>;
     /// The person's anchors in `factory` set.
-    fn set_anchors(&self, login: &str, factory: &str, anchors: &Anchors) -> Result<(), Fail>;
+    fn set_anchors(&self, owner: &Owner, factory: &str, anchors: &Anchors) -> Result<(), Fail>;
     /// Whether the tour was offered to the person.
-    fn toured(&self, login: &str) -> Result<bool, Fail>;
+    fn toured(&self, owner: &Owner) -> Result<bool, Fail>;
     /// Marks the tour offered at `at`, or, with `None`, not yet offered.
-    fn set_toured(&self, login: &str, at: Option<i64>) -> Result<(), Fail>;
+    fn set_toured(&self, owner: &Owner, at: Option<i64>) -> Result<(), Fail>;
     /// Recently opened tickets, newest first, at most 50.
-    fn recent(&self, login: &str, factory: &str) -> Result<Vec<(u64, i64)>, Fail>;
-    /// Notes that `login` opened `issue` of `factory` at `at`.
-    fn opened(&self, login: &str, factory: &str, issue: u64, at: i64) -> Result<(), Fail>;
+    fn recent(&self, owner: &Owner, factory: &str) -> Result<Vec<(u64, i64)>, Fail>;
+    /// Notes that `owner` opened `issue` of `factory` at `at`.
+    fn opened(&self, owner: &Owner, factory: &str, issue: u64, at: i64) -> Result<(), Fail>;
     /// The person's own commands in `factory`.
-    fn commands(&self, login: &str, factory: &str) -> Result<Vec<Command>, Fail>;
+    fn commands(&self, owner: &Owner, factory: &str) -> Result<Vec<Command>, Fail>;
     /// Saves one of the person's own commands.
     fn save_command(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         command: &Command,
         at: i64,
     ) -> Result<(), Fail>;
     /// Removes one of the person's own commands. False when there was
     /// none.
-    fn remove_command(&self, login: &str, factory: &str, name: &str) -> Result<bool, Fail>;
+    fn remove_command(&self, owner: &Owner, factory: &str, name: &str) -> Result<bool, Fail>;
     /// Records a use and forgets old ones.
-    fn used(&self, login: &str, what: Use, amount: u64, at: i64) -> Result<(), Fail>;
+    fn used(&self, owner: &Owner, what: Use, amount: u64, at: i64) -> Result<(), Fail>;
     /// Forgets every use, so the limits count from now. Only the
     /// fixture's reset does this.
-    fn forget_uses(&self, login: &str) -> Result<(), Fail>;
+    fn forget_uses(&self, owner: &Owner) -> Result<(), Fail>;
     /// The sum of `what` since `since`. A count that cannot be read is a
     /// failure, never 0: the caller decides what it means.
-    fn uses_since(&self, login: &str, what: Use, since: i64) -> Result<u64, Fail>;
+    fn uses_since(&self, owner: &Owner, what: Use, since: i64) -> Result<u64, Fail>;
+}
+
+thread_local! {
+    static FOR_ALL: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Held together with a lock that everybody's sign-in takes: what this
+/// thread does meanwhile waits for no single person's file. A store asks
+/// [`ForAll::is_held`] where it would wait for one.
+pub struct ForAll(PhantomData<*const ()>);
+
+impl ForAll {
+    pub fn held() -> ForAll {
+        FOR_ALL.set(FOR_ALL.get() + 1);
+        ForAll(PhantomData)
+    }
+
+    pub fn is_held() -> bool {
+        FOR_ALL.get() > 0
+    }
+}
+
+impl Drop for ForAll {
+    fn drop(&mut self) {
+        FOR_ALL.set(FOR_ALL.get() - 1);
+    }
+}
+
+/// Something of a person's may still be in the copy from before the last
+/// change of the stores.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kept {
+    /// Until when the copy is kept, in milliseconds. None once that is past
+    /// and the copy is there all the same.
+    pub until: Option<i64>,
 }
 
 /// The file every person shares: who has been here, which chat is about
 /// which ticket, and the commands people shared.
 pub trait Shared: Send + Sync {
-    /// The login of a file key, for a person who has been here.
-    fn login_of(&self, key: &str) -> Result<Option<String>, Fail>;
-    /// Notes that chat `cid` of `login` is about `issue`.
-    fn watch(&self, login: &str, factory: &str, issue: u64, cid: &str) -> Result<(), Fail>;
+    /// Whose things a person who goes by `login` meets, when industry names
+    /// no account. Refused where a file of that login belongs to an account.
+    fn owner(&self, login: &str) -> Result<Owner, Fail>;
+    /// What is here for `login` and `account`, read at one moment. It makes
+    /// and changes nothing. A store that keeps no accounts answers by the
+    /// login when there is none, and refuses one it is given.
+    fn known(&self, login: &str, account: Option<&Account>) -> Result<Known, Fail> {
+        match account {
+            None => Ok(Known {
+                own: None,
+                is_own_empty: false,
+                earlier: Some(self.owner(login)?),
+                is_theirs: false,
+                is_numbered: false,
+            }),
+            Some(_) => Err(Fail::Unreadable),
+        }
+    }
+    /// The file of `account`, made when there is none, with `login` as the
+    /// name they go by from now on, on their shared commands too. The same
+    /// account meets the same file under any login. It never answers a file
+    /// that belongs to no account, whatever login that goes by.
+    fn sign_in(&self, _login: &str, _account: &Account) -> Result<Owner, Fail> {
+        Err(Fail::Unwritable)
+    }
+    /// Gives `earlier`, the file that goes by `login`, to `account`, once
+    /// and for good: its chats, its watch rows and its shared commands are
+    /// then theirs. The caller has made sure that it is theirs, and ends
+    /// every session of both files.
+    ///
+    /// An account that has a file of its own gives it up for `earlier` when
+    /// it is empty, as [`Known::is_own_empty`] has it, and what it used
+    /// counts on in `earlier`. It is looked at while nothing can be written
+    /// to it, and what waited to be written is refused, never lost.
+    ///
+    /// None, with nothing changed, when `earlier` belongs to an account by
+    /// now, is neither the file that goes by `login` nor one that names the
+    /// account itself, or the account's own file is not empty. After a
+    /// failure too nothing has changed, but that `earlier` may name the
+    /// account from then on ([`Known::is_theirs`]).
+    fn take_over(
+        &self,
+        _earlier: &Owner,
+        _login: &str,
+        _account: &Account,
+    ) -> Result<Option<Owner>, Fail> {
+        Err(Fail::Unwritable)
+    }
+    /// [`Shared::known`], with the files that this sign-in may need opened,
+    /// what a stop or a failure left undone for them done, and `earlier`
+    /// opened too. It waits for these files until `until`, [`Fail::Busy`]
+    /// past it; once that is over it takes what is free at once.
+    fn ready(
+        &self,
+        login: &str,
+        account: Option<&Account>,
+        _earlier: Option<&Owner>,
+        _until: Instant,
+    ) -> Result<Known, Fail> {
+        self.known(login, account)
+    }
+    /// [`Shared::known`] by the shared file alone. Whether the account's own
+    /// file is empty is what `before` says of it: a hint, which the take-over
+    /// looks at again.
+    fn known_now(
+        &self,
+        login: &str,
+        account: Option<&Account>,
+        _before: &Known,
+    ) -> Result<Known, Fail> {
+        self.known(login, account)
+    }
+    /// What stands against giving `account` the file that goes by `login`,
+    /// by the shared file alone. An account that is not here yet was met
+    /// nowhere else. Once this has seen the days over they stay so, whatever
+    /// the clock says later. A store that keeps no accounts refuses one.
+    fn against(&self, _login: &str, account: Option<&Account>) -> Result<Against, Fail> {
+        match account {
+            None => Ok(Against::default()),
+            Some(_) => Err(Fail::Unreadable),
+        }
+    }
+    /// What this has to say to whoever keeps the store, a line each, since
+    /// it was last asked. No line names anybody. Nothing by default.
+    fn to_log(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// When it began that files from before no longer open by themselves, in
+    /// milliseconds, where that is to be said to `owner`: they have no chat
+    /// in any factory, their file is not the one of the login their account
+    /// was first met under, and the days are over or they go by another login
+    /// now. It is told from their own row and their own file alone and never
+    /// says whether there is such a file. None where nobody ever had one.
+    ///
+    /// None by default, for a store that keeps no accounts.
+    fn no_longer_opens(&self, _owner: &Owner) -> Result<Option<i64>, Fail> {
+        Ok(None)
+    }
+    /// [`Shared::sign_in`] by the shared file alone, after a
+    /// [`Shared::ready`].
+    fn sign_in_now(&self, _login: &str, _account: &Account) -> Result<Owner, Fail> {
+        Err(Fail::Unwritable)
+    }
+    /// [`Shared::take_over`] with what is free at once, after a
+    /// [`Shared::ready`]: [`Fail::Busy`], with nothing changed, when somebody
+    /// is at the account's own file.
+    fn take_over_now(
+        &self,
+        _earlier: &Owner,
+        _login: &str,
+        _account: &Account,
+    ) -> Result<Option<Owner>, Fail> {
+        Err(Fail::Unwritable)
+    }
+    /// The factories in which the person has a chat, a watch row or a
+    /// command of their own, by name. It waits as [`Shared::ready`] does.
+    fn about(&self, _owner: &Owner, _until: Instant) -> Result<Vec<String>, Fail> {
+        Err(Fail::Unreadable)
+    }
+    /// The time in milliseconds until which the copy from before the last
+    /// change of the stores is kept, when something may still be in it that
+    /// was cleared, removed or is no longer shared. None when it holds no
+    /// such thing, or there is no copy. A copy that cannot be read may hold
+    /// it.
+    fn left_in_copy(&self) -> Result<Option<i64>, Fail> {
+        Err(Fail::Unreadable)
+    }
+    /// Takes out of that copy all that is gone, whoever's it was, and then
+    /// answers for `owner`'s rows alone: whether something of theirs is kept
+    /// there that they cleared, removed or no longer share, None when there
+    /// is nothing. So a person who presses again reaches what an
+    /// earlier press could not, and hears nothing of another's. A copy that
+    /// cannot be read may hold it, for everybody.
+    ///
+    /// None by default, for a store that keeps no copy. A store that keeps a
+    /// copy MUST answer this itself.
+    fn left_in_copy_of(&self, _owner: &Owner) -> Result<Option<Kept>, Fail> {
+        Ok(None)
+    }
+    /// Does what is to be done on a day, once that day has come, and waits
+    /// for it. The program calls it again and again, whether or not anybody
+    /// uses it. Nothing by default.
+    fn days_pass(&self) {}
+    /// The person of a file key, when they have been here.
+    fn owner_of(&self, key: &str) -> Result<Option<Owner>, Fail>;
+    /// Notes that chat `cid` of `owner` is about `issue`.
+    fn watch(&self, owner: &Owner, factory: &str, issue: u64, cid: &str) -> Result<(), Fail>;
     /// The chats about `issue`: (file key, chat id).
     fn watchers(&self, factory: &str, issue: u64) -> Result<Vec<(String, String)>, Fail>;
-    /// The tickets `login` has a chat about in `factory`.
-    fn watched(&self, login: &str, factory: &str) -> Result<BTreeSet<u64>, Fail>;
+    /// The tickets `owner` has a chat about in `factory`.
+    fn watched(&self, owner: &Owner, factory: &str) -> Result<BTreeSet<u64>, Fail>;
     /// The commands shared in `factory`. They carry nothing of their
     /// authors' own chats (AGENTS rule 3).
     fn shared_commands(&self, factory: &str) -> Result<Vec<Command>, Fail>;
+    /// The commands that others than `owner` shared in `factory`, told apart
+    /// by whose they are and never by the login they show: one by somebody
+    /// else of the same login is among them.
+    fn others_commands(&self, _owner: &Owner, _factory: &str) -> Result<Vec<Command>, Fail> {
+        Err(Fail::Unreadable)
+    }
     /// Shares a command, or stops sharing it when `text` is None.
     fn share_command(
         &self,
         factory: &str,
         name: &str,
-        by: &str,
+        by: &Owner,
         text: Option<&str>,
         at: i64,
     ) -> Result<(), Fail>;
-    /// Removes one chat of `login` and everything of it. False when it is
+    /// Removes one chat of `owner` and everything of it. False when it is
     /// not theirs. After a failure the chat is still listed, but some or
     /// all of its files' bytes may already be gone.
-    fn remove_chat(&self, login: &str, factory: &str, cid: &str) -> Result<Removal<bool>, Fail>;
-    /// Clears `login`'s history in every factory, or in `factory` alone
-    /// when one is named. After a failure the history is still listed,
-    /// but some or all of its files' bytes may already be gone.
-    fn clear(&self, login: &str, factory: Option<&str>) -> Result<Removal<Cleared>, Fail>;
-    /// Who has been here, as (key, login).
-    fn people(&self) -> Result<Vec<(String, String)>, Fail>;
+    fn remove_chat(&self, owner: &Owner, factory: &str, cid: &str) -> Result<Removal<bool>, Fail>;
+    /// Clears `owner`'s history in every factory, or in the `factories`
+    /// that are named alone, every row of the person's or none. After a
+    /// failure the history is still listed, but some or all of its files'
+    /// bytes may already be gone.
+    fn clear(&self, owner: &Owner, factories: Option<&[&str]>) -> Result<Removal<Cleared>, Fail>;
+    /// Who has been here.
+    fn people(&self) -> Result<Vec<Owner>, Fail>;
 }
 
 /// The whole store, as the shell and a turn use it: the five parts, and
@@ -245,7 +566,7 @@ pub trait Store: Chats + Lines + Records + Ledger + Shared + Index + Send + Sync
     /// opened on first use opens it now (AGENTS rule 4). It is the gate
     /// the shell and a turn ask first, so no press, note or list is read
     /// after an unopenable store is passed by.
-    fn own(&self, login: &str) -> Result<(), Fail>;
+    fn own(&self, owner: &Owner) -> Result<(), Fail>;
 }
 
 /// Why the store gave no answer. A read that fails says so, and is never
@@ -1235,6 +1556,100 @@ mod tests {
     use super::*;
     use obeya_core::asks::PressKind;
 
+    /// A person is their key. The login they go by is told apart by nobody
+    /// who keeps something under an owner.
+    #[test]
+    fn an_owner_is_its_key_and_not_its_login() {
+        let one = Owner::new("key-1", "alice");
+        assert_eq!(one, Owner::new("key-1", "alicia"));
+        assert_ne!(one, Owner::new("key-2", "alice"));
+        let kept = std::collections::HashSet::from([one]);
+        assert!(kept.contains(&Owner::new("key-1", "alicia")));
+        assert!(!kept.contains(&Owner::new("key-2", "alice")));
+    }
+
+    /// A store that keeps no accounts says so by failing: it opens no file
+    /// for one, gives none away, and never says that nothing is left.
+    #[test]
+    fn a_store_without_accounts_refuses_them() {
+        struct NoAccounts;
+        impl Shared for NoAccounts {
+            fn owner(&self, login: &str) -> Result<Owner, Fail> {
+                Ok(Owner::new("key-1", login))
+            }
+            fn owner_of(&self, _key: &str) -> Result<Option<Owner>, Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn watch(
+                &self,
+                _owner: &Owner,
+                _factory: &str,
+                _issue: u64,
+                _cid: &str,
+            ) -> Result<(), Fail> {
+                Err(Fail::Unwritable)
+            }
+            fn watchers(&self, _factory: &str, _issue: u64) -> Result<Vec<(String, String)>, Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn watched(&self, _owner: &Owner, _factory: &str) -> Result<BTreeSet<u64>, Fail> {
+                Err(Fail::Unreadable)
+            }
+            fn shared_commands(&self, _factory: &str) -> Result<Vec<Command>, Fail> {
+                Ok(Vec::new())
+            }
+            fn share_command(
+                &self,
+                _factory: &str,
+                _name: &str,
+                _by: &Owner,
+                _text: Option<&str>,
+                _at: i64,
+            ) -> Result<(), Fail> {
+                Err(Fail::Unwritable)
+            }
+            fn remove_chat(
+                &self,
+                _owner: &Owner,
+                _factory: &str,
+                _cid: &str,
+            ) -> Result<Removal<bool>, Fail> {
+                Err(Fail::Unwritable)
+            }
+            fn clear(
+                &self,
+                _owner: &Owner,
+                _factories: Option<&[&str]>,
+            ) -> Result<Removal<Cleared>, Fail> {
+                Err(Fail::Unwritable)
+            }
+            fn people(&self) -> Result<Vec<Owner>, Fail> {
+                Ok(Vec::new())
+            }
+        }
+        let s = NoAccounts;
+        let account = Account::read("code.example", "7001").unwrap();
+        let earlier = Owner::new("key-1", "alice");
+        assert_eq!(
+            s.known("alice", None),
+            Ok(Known {
+                own: None,
+                is_own_empty: false,
+                earlier: Some(earlier.clone()),
+                is_theirs: false,
+                is_numbered: false,
+            })
+        );
+        assert_eq!(s.known("alice", Some(&account)), Err(Fail::Unreadable));
+        assert_eq!(s.sign_in("alice", &account), Err(Fail::Unwritable));
+        assert_eq!(
+            s.take_over(&earlier, "alice", &account),
+            Err(Fail::Unwritable)
+        );
+        assert_eq!(s.left_in_copy(), Err(Fail::Unreadable));
+        assert_eq!(s.others_commands(&earlier, "acme"), Err(Fail::Unreadable));
+    }
+
     /// G4: the holding default is the closed one. A store that does not
     /// answer its own rows refuses the totals, and they never read as
     /// empty: the reading side fails closed, as the upload does.
@@ -1242,15 +1657,15 @@ mod tests {
     fn the_holding_default_refuses_and_never_reads_empty() {
         struct NoHolding;
         impl Lines for NoHolding {
-            fn lines(&self, _login: &str, _cid: &str) -> Result<Vec<Line>, Fail> {
+            fn lines(&self, _owner: &Owner, _cid: &str) -> Result<Vec<Line>, Fail> {
                 Err(Fail::Unreadable)
             }
-            fn line(&self, _login: &str, _cid: &str, _seq: u64) -> Result<Option<Line>, Fail> {
+            fn line(&self, _owner: &Owner, _cid: &str, _seq: u64) -> Result<Option<Line>, Fail> {
                 Err(Fail::Unreadable)
             }
             fn append(
                 &self,
-                _login: &str,
+                _owner: &Owner,
                 _cid: &str,
                 _at: i64,
                 _who: Speaker,
@@ -1261,7 +1676,7 @@ mod tests {
             }
             fn set_line_data(
                 &self,
-                _login: &str,
+                _owner: &Owner,
                 _cid: &str,
                 _seq: u64,
                 _data: &LineData,
@@ -1270,7 +1685,7 @@ mod tests {
             }
             fn append_all(
                 &self,
-                _login: &str,
+                _owner: &Owner,
                 _cid: &str,
                 _at: i64,
                 _lines: &[(Speaker, &str, LineData)],
@@ -1280,7 +1695,7 @@ mod tests {
             }
             fn cut_turns(
                 &self,
-                _login: &str,
+                _owner: &Owner,
                 _at: i64,
                 _line: (Speaker, &str, &LineData),
             ) -> Result<Vec<String>, Fail> {
@@ -1288,7 +1703,7 @@ mod tests {
             }
             fn claim_choice(
                 &self,
-                _login: &str,
+                _owner: &Owner,
                 _cid: &str,
                 _seen: u32,
                 _seq: u64,
@@ -1298,7 +1713,7 @@ mod tests {
             }
             fn add_file(
                 &self,
-                _login: &str,
+                _owner: &Owner,
                 _cid: &str,
                 _id: &str,
                 _name: &str,
@@ -1308,11 +1723,19 @@ mod tests {
             ) -> Result<(), Fail> {
                 Err(Fail::Unreadable)
             }
-            fn files(&self, _login: &str, _cid: &str, _ids: &[String]) -> Result<Vec<File>, Fail> {
+            fn files(
+                &self,
+                _owner: &Owner,
+                _cid: &str,
+                _ids: &[String],
+            ) -> Result<Vec<File>, Fail> {
                 Err(Fail::Unreadable)
             }
         }
-        assert_eq!(NoHolding.holding("alice"), Err(Fail::Unreadable));
+        assert_eq!(
+            NoHolding.holding(&Owner::new("a1", "alice")),
+            Err(Fail::Unreadable)
+        );
     }
 
     #[test]

@@ -13,7 +13,7 @@
 import type { NeedRow, Route, ViewCtx, Answer } from "./types.js";
 import { createEffect, createRoot, createSignal, html, insert } from "./solid.js";
 import { baseOf, followRoute, routeFromLocation, writeRoute } from "./route.js";
-import { DOWN, NOTHING_NEEDS, PLACES_UNREAD, short } from "./text.js";
+import { DOWN, NOTHING_NEEDS, PLACES_UNREAD, doneOf, short, staysOf } from "./text.js";
 
 /** How many rows a column shows before its "all" button (the prototype's SHOWN). */
 export const SHOWN = 7;
@@ -67,6 +67,8 @@ export interface World {
   anchors: { tasks: boolean; milestones: boolean };
   recent: { n: number; at: number }[];
   readable: boolean;
+  /** What the person is told in the place of an empty list of chats, "" when nothing. */
+  notice: string;
   tickets: Read;
   list: TicketRow[];
   placesUnread: boolean;
@@ -87,6 +89,7 @@ export const world: World = {
   anchors: { tasks: false, milestones: false },
   recent: [],
   readable: true,
+  notice: "",
   tickets: "idle",
   list: [],
   placesUnread: false,
@@ -132,13 +135,14 @@ export function needState(ctx: ViewCtx): Promise<void> {
   stateRead = ctx.source.get("/state").then((a) => {
     // A read sent before a reloadChats is out of date: the later one answers.
     if (mine !== stateTurn) return;
-    const b = a.body as Partial<{ chats: Chat[]; pins: string[]; anchors: { tasks?: boolean; milestones?: boolean }; recent: { n: number; at: number }[]; readable: boolean }> | null;
+    const b = a.body as Partial<{ chats: Chat[]; pins: string[]; anchors: { tasks?: boolean; milestones?: boolean }; recent: { n: number; at: number }[]; readable: boolean; notice: string }> | null;
     if (a.ok && b && typeof b === "object") {
       world.chats = Array.isArray(b.chats) ? b.chats.filter(isChat) : [];
       world.pins = Array.isArray(b.pins) ? b.pins.filter((x): x is string => typeof x === "string") : [];
       world.anchors = { tasks: !!b.anchors?.tasks, milestones: !!b.anchors?.milestones };
       world.recent = Array.isArray(b.recent) ? b.recent : [];
       world.readable = b.readable !== false;
+      world.notice = typeof b.notice === "string" ? b.notice : "";
       world.state = "ready";
     } else world.state = "down";
     bump();
@@ -222,7 +226,7 @@ export function forgetWorld(): void {
   stateTurn++;
   // The parts that followed a clearing belong to the world forgotten too.
   againers.clear();
-  Object.assign(world, { state: "idle", chats: [], pins: [], anchors: { tasks: false, milestones: false }, recent: [], readable: true, tickets: "idle", list: [], placesUnread: false, leftOut: [], releases: "idle", slots: [], releasesSaid: "", gone: [], cur: {} });
+  Object.assign(world, { state: "idle", chats: [], pins: [], anchors: { tasks: false, milestones: false }, recent: [], readable: true, notice: "", tickets: "idle", list: [], placesUnread: false, leftOut: [], releases: "idle", slots: [], releasesSaid: "", gone: [], cur: {} });
   bump();
 }
 
@@ -360,9 +364,12 @@ async function askRemove(ctx: ViewCtx, c: Chat): Promise<void> {
   if (!yes) return;
   const a = await ctx.source.request("DELETE", "/chats/" + encodeURIComponent(c.cid), JSON.stringify({ log: false, answers_ask: false }));
   if (!a.ok) {
-    ctx.toast(said(a, DOWN));
+    ctx.toast(doneOf(a, said(a, DOWN)), staysOf(a));
     return;
   }
+  // A chat that is gone from the list says so itself: only more is told.
+  const more = doneOf(a, "");
+  if (more) ctx.toast(more, staysOf(a));
   world.chats = world.chats.filter((x) => x.cid !== c.cid);
   world.pins = world.pins.filter((x) => x !== c.cid);
   world.gone = world.gone.concat(c.cid);
@@ -439,6 +446,7 @@ function drawChats(ctx: ViewCtx): unknown {
   worldTick();
   if (world.state === "idle" || world.state === "loading") return skeleton(4);
   if (world.state === "down") return html`<p class="obeya-empty">${DOWN}</p>`;
+  if (!world.chats.length && world.notice) return html`<p class="obeya-empty obeya-told">${world.notice}</p>`;
   const now = Date.now(), cs = listed();
   return [cs.slice(0, SHOWN).map((c) => chatRow(ctx, c, now)), cs.length > SHOWN ? allButton(cs.length, () => openList(ctx.document, { kind: "chats" })) : null];
 }

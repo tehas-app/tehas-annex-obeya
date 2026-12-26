@@ -32,9 +32,9 @@ use tokio::sync::mpsc;
 use super::needs::NEEDS;
 use super::read;
 use obeya_core::answers::{
-    Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint, Me,
-    Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
-    Ticket, Tickets, View,
+    Access, AccountSaid, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow,
+    Hint, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
+    TextAdded, Ticket, Tickets, View,
 };
 use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Place, Press, PressKind, ReleaseKind,
@@ -297,6 +297,14 @@ impl Industry for HttpIndustry {
             let path = format!("{DOOR}/who?factory={}", on.factory);
             let (s, b) = self.get(&path, on.session).await?;
             read::access(s, &b)
+        })
+    }
+
+    fn access_named<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<(Access, AccountSaid), Fail>> {
+        Box::pin(async move {
+            let path = format!("{DOOR}/who?factory={}", on.factory);
+            let (s, b) = self.get(&path, on.session).await?;
+            read::access_named(s, &b)
         })
     }
 

@@ -20,7 +20,7 @@ use obeya_port::store::{
 use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 
-use crate::common::{TestDir, site};
+use crate::common::{TestDir, own, site};
 
 /// Industry's `debug.json` (tehas-industry bb988dbf,
 /// crates/workshop/tests/samples/obeya/debug.json), its body, inlined: the
@@ -578,7 +578,7 @@ async fn with_the_setting_off_nothing_shows_and_nothing_more_is_kept() {
         404
     );
     let cid = fx.talk("How is it going?").await;
-    let p = fx.stores.person("alice").unwrap();
+    let p = fx.stores.person(&own("alice")).unwrap();
     assert_eq!(p.records(&cid).unwrap(), Vec::new());
     assert!(fx.world.filed().is_empty());
 }
@@ -593,7 +593,7 @@ async fn the_output_holds_the_viewers_own_chat_and_never_anothers_or_a_secret() 
     let cid = fx
         .talk(&format!("How is it going? GITHUB_TOKEN={ghp}"))
         .await;
-    let p = fx.stores.person("alice").unwrap();
+    let p = fx.stores.person(&own("alice")).unwrap();
     let kept = p.records(&cid).unwrap();
     assert!(
         kept.iter()
@@ -645,7 +645,7 @@ async fn the_output_holds_the_viewers_own_chat_and_never_anothers_or_a_secret() 
     assert!(
         fx.app
             .stores
-            .remove_chat("alice", fixture::FACTORY, &cid)
+            .remove_chat(&own("alice"), fixture::FACTORY, &cid)
             .unwrap()
             .done
     );
@@ -673,7 +673,7 @@ async fn a_press_is_kept_with_its_answer_or_its_refusal() {
         )
         .await;
     assert_eq!((s1, s2), (200, 409));
-    let p = fx.stores.person("alice").unwrap();
+    let p = fx.stores.person(&own("alice")).unwrap();
     let sent: Vec<Sent> = p
         .records(&cid)
         .unwrap()
@@ -782,7 +782,7 @@ async fn the_report_route_reads_a_body_past_the_common_cap() {
 fn clearing_ones_history_clears_the_records() {
     let dir = TestDir::new();
     let stores = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
-    let p = stores.person("alice").unwrap();
+    let p = stores.person(&own("alice")).unwrap();
     let c = Chat {
         cid: "s6jm98q59".into(),
         factory: "acme".into(),
@@ -806,6 +806,6 @@ fn clearing_ones_history_clears_the_records() {
     )
     .unwrap();
     assert_eq!(p.records("s6jm98q59").unwrap().len(), 1);
-    stores.clear("alice", None).unwrap();
+    stores.clear(&own("alice"), None).unwrap();
     assert_eq!(p.records("s6jm98q59").unwrap(), Vec::new());
 }

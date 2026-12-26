@@ -1032,6 +1032,22 @@ scenario("a drag lands before a unit, in its own column or another, and let go i
   check("it lands in the other column, before that unit", await p.until(() => / 457 424$/.test(orderOf(p, "next")) && !inCol(p, "backlog", 457)));
 });
 
+scenario("a note said while the board is open lies over it", async (p, check) => {
+  await p.drawn();
+  // The window has no popover: this one keeps what is shown, the last on top.
+  const shown = [], proto = p.w.HTMLElement.prototype, matches = proto.matches;
+  const hide = (el) => { if (shown.includes(el)) shown.splice(shown.indexOf(el), 1); };
+  proto.showPopover = function () { shown.push(this); };
+  proto.hidePopover = function () { hide(this); };
+  proto.matches = function (s) { return s === ":popover-open" ? shown.includes(this) : matches.call(this, s); };
+  await openBoard(p);
+  shown.push(p.d.getElementById("obeya-sheet"));
+  (await p.until(() => p.d.querySelector('#obeya-sheet [aria-label="Move #435 up"]:not([disabled])'))).click();
+  const toast = await p.until(() => p.all(".obeya-toast").find((t) => !t.hidden && t.textContent.includes("#435")));
+  check("the note says what came of the press", !!toast);
+  check("and it was shown after the board, so over it", shown.at(-1) === toast);
+});
+
 scenario("a new drawing of the board ends a hold or a drag, and moves nothing", async (p, check) => {
   await p.drawn();
   await openBoard(p);
@@ -2287,6 +2303,67 @@ designed("removing and clearing reach the search too", "not built yet", async (p
   await p.press(".obeya-up-item", "Clear my history");
   await p.press("#obeya-confirm[open] .obeya-btn.obeya-danger");
   check("history cleared", await p.until(() => p.all("#obeya-chats .obeya-row").length <= 1));
+});
+
+// A removal that could not reach the copy of the store is done all the same,
+// and the person hears of the copy and its last day. Nobody says it a second
+// time, so it stays until it is closed.
+const COPY_MAY = (what) => " A safety copy may still hold " + what + " until 25 January.";
+const kept = (p) => p.all(".obeya-toast").find((t) => !t.hidden && t.querySelector("button"));
+const keptSays = (p, text) => p.until(() => kept(p)?.firstChild.textContent === text);
+
+designed("what a person removes says until when a copy may hold it", "not built yet", async (p, check) => {
+  await p.goto("/", "copy-kept");
+  await p.press("#obeya-chats .obeya-row", "Dark mode");
+  await p.until(() => /Dark mode/.test(p.d.getElementById("obeya-topic").textContent));
+  await p.press(".obeya-act", "Remove chat");
+  await p.press("#obeya-confirm[open] .obeya-btn.obeya-danger");
+  check("the chat is removed", !!await keptSays(p, "The chat is removed." + COPY_MAY("it")));
+  await p.wait(7000);
+  check("it stays longer than a passing note", !!kept(p));
+  await p.press(".obeya-toast-act", "Close");
+  check("until it is closed", await p.until(() => !kept(p)));
+  await p.press("#obeya-user");
+  await p.press(".obeya-up-item", "Clear my history");
+  await p.press("#obeya-confirm[open] .obeya-btn.obeya-danger");
+  check("the chats are removed", !!await keptSays(p, "Your chats in acme-web are removed." + COPY_MAY("them")));
+  await p.press("#obeya-user");
+  await p.press(".obeya-up-item", "Clear my history");
+  await p.press("#obeya-confirm[open] .obeya-btn.obeya-danger");
+  check("a second clearing finds none", !!await keptSays(p, "You have no chats to clear here." + COPY_MAY("some of yours")));
+  await p.goto("/?view=commands", "copy-kept");
+  await p.press(".obeya-cmd-row .obeya-btn", "Share");
+  await p.press(".obeya-cmd-row .obeya-btn", "Stop sharing");
+  check("a sharing that ended", !!await keptSays(p, "The command is no longer shared." + COPY_MAY("it")));
+  // Outside the open sheet nothing could press it.
+  const sheet = p.d.getElementById("obeya-sheet"), before = p.d.activeElement;
+  check("it stands in the open sheet, and the keyboard stays where it pressed", sheet.contains(kept(p)) && /Share/.test(before.textContent));
+  kept(p).querySelector("button").focus();
+  await p.press(".obeya-toast-act", "Close");
+  check("closed, the keyboard is back there", await p.until(() => !kept(p)) && p.d.activeElement === before);
+  await p.press(".obeya-cmd-row .obeya-btn", "Delete");
+  check("a command that is removed", !!await keptSays(p, "The command is removed." + COPY_MAY("it")));
+  await p.press(".obeya-sheet-foot button, #obeya-sheet .obeya-close");
+  check("the sheet closes and the note stays, on the page", await p.until(() => !sheet.open) && !!kept(p) && !sheet.contains(kept(p)));
+  await p.goto("/", "chat-gone");
+  await p.press("#obeya-chats .obeya-row", "Dark mode");
+  await p.until(() => /Dark mode/.test(p.d.getElementById("obeya-topic").textContent));
+  await p.press(".obeya-act", "Remove chat");
+  await p.press("#obeya-confirm[open] .obeya-btn.obeya-danger");
+  check("one that is gone already is not said to be removed", !!await keptSays(p, "This chat is not here." + COPY_MAY("something of yours")));
+  await p.goto("/?view=commands", "copy-late");
+  await p.press(".obeya-cmd-row .obeya-btn", "Delete");
+  check("no day that is past", !!await keptSays(p, "The command is removed. A safety copy may still hold it."));
+});
+
+designed("an empty list says that older chats no longer open, once there is no chat at all", "not built yet", async (p, check) => {
+  const said = () => p.byText("#obeya-chats .obeya-empty", "no longer open");
+  await p.drawn();
+  check("not beside chats", !said());
+  await p.goto("/", "older-chats");
+  await p.drawn();
+  check("it is no aside", said()?.classList.contains("obeya-told"));
+  check("the day has its year", said()?.textContent === "Chats from before 26 December 2026 no longer open by themselves. If you miss some, ask whoever runs Obeya.");
 });
 
 // ---- The tour ----

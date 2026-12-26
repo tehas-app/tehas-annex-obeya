@@ -15,7 +15,7 @@ use hyper::Method;
 use obeya::fixture::World as Sample;
 use serde_json::json;
 
-use crate::common::{Ask, Got, World};
+use crate::common::{Ask, Got, World, own};
 use crate::gate::{Gate, LIMIT, until};
 
 /// Repeats this module's tests, when asked to.
@@ -466,7 +466,7 @@ async fn a_busy_removal_of_a_chat_that_has_gone_says_so_on_a_retry() {
     let mut gate = Gate::at(&w.memory.at_forget, vec![std::thread::current().id()]);
     let busy = asked(Call::Remove, &w, &cookie, &cid);
     gate.comes_off_the_runtime("the removal").await;
-    let gone = w.real().remove_chat("alice", "acme", &cid);
+    let gone = w.real().remove_chat(&own("alice"), "acme", &cid);
     assert!(gone.is_ok_and(|r| r.done), "another removal is done");
     let held = alices_files_lock(&w);
     gate.open();

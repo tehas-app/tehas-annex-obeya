@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use obeya_port::memory::{Doc, Fail, Find, Index};
 use rusqlite::params;
 
+use crate::shared::{OF, named};
 use crate::*;
 
 /// A store's own failures, each named, are memory's index out of reach: a
@@ -15,38 +16,38 @@ fn down(_: StoreFail) -> Fail {
 
 /// Memory's index in each person's own file.
 impl Index for SqliteStore {
-    fn keep(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
-        self.person(login)
+    fn keep(&self, owner: &Owner, doc: &Doc) -> Result<(), Fail> {
+        self.person(owner)
             .and_then(|p| p.remember(doc))
             .map_err(down)
     }
 
-    fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, Fail> {
-        self.person(login)
+    fn find(&self, owner: &Owner, find: &Find, limit: usize) -> Result<Vec<Doc>, Fail> {
+        self.person(owner)
             .and_then(|p| p.recall(&fts_of(find), limit))
             .map_err(down)
     }
 
-    fn kept(&self, login: &str) -> Result<Vec<Doc>, Fail> {
-        self.person(login)
+    fn kept(&self, owner: &Owner) -> Result<Vec<Doc>, Fail> {
+        self.person(owner)
             .and_then(|p| p.remembered())
             .map_err(down)
     }
 
-    fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail> {
-        self.person(login)
+    fn forget(&self, owner: &Owner, factory: &str, cid: &str) -> Result<(), Fail> {
+        self.person(owner)
             .and_then(|p| p.forget(factory, cid))
             .map_err(down)
     }
 
-    fn forget_all(&self, login: &str, factory: Option<&str>) -> Result<(), Fail> {
-        self.person(login)
-            .and_then(|p| p.forget_all(factory))
+    fn forget_all(&self, owner: &Owner, factories: Option<&[&str]>) -> Result<(), Fail> {
+        self.person(owner)
+            .and_then(|p| p.forget_all(factories))
             .map_err(down)
     }
 
-    fn home(&self, login: &str) -> Result<PathBuf, Fail> {
-        Ok(self.person(login).map_err(down)?.root().to_owned())
+    fn home(&self, owner: &Owner) -> Result<PathBuf, Fail> {
+        Ok(self.person(owner).map_err(down)?.root().to_owned())
     }
 }
 
@@ -133,12 +134,12 @@ impl Person {
         })
     }
 
-    /// The memory index emptied, or emptied of `factory`'s lines.
-    fn forget_all(&self, factory: Option<&str>) -> Result<(), StoreFail> {
+    /// The memory index emptied, or emptied of the lines of `factories`.
+    fn forget_all(&self, factories: Option<&[&str]>) -> Result<(), StoreFail> {
         self.write(|db| {
             db.execute(
-                "DELETE FROM memory WHERE ?1 IS NULL OR factory = ?1",
-                [factory],
+                &format!("DELETE FROM memory WHERE {OF}"),
+                [named(factories)],
             )
             .map(drop)
         })

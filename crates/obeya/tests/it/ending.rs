@@ -21,7 +21,7 @@ use obeya_port::store::Store;
 use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 
-use crate::common::{KEY, NOW, Script, TestDir, site};
+use crate::common::{KEY, NOW, Script, TestDir, own, site};
 
 const PERSON: [&str; 4] = ["take", "me", "sign_out", "access"];
 const FACTORY: [&str; 20] = [
@@ -193,7 +193,7 @@ async fn every_method_ends_a_lost_sign_in_but_the_one_without_a_session() {
     for name in PERSON.iter().chain(FACTORY.iter()) {
         let id = app
             .sessions
-            .start(app.random(), "alice", "frame-alice", NOW)
+            .start(app.random(), &own("alice"), "frame-alice", NOW)
             .unwrap();
         let heard = ask(&*app.industry, name, "frame-alice").await;
         if *name == "take" {
@@ -222,7 +222,7 @@ async fn every_factory_method_forgets_a_lost_reader_and_the_person_stays() {
     .await;
     let id = app
         .sessions
-        .start(app.random(), "alice", "frame-alice", NOW)
+        .start(app.random(), &own("alice"), "frame-alice", NOW)
         .unwrap();
     let standing = Standing {
         can_read: true,

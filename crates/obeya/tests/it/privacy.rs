@@ -2,9 +2,10 @@
 //! found, read, searched or hinted at, and what is removed is gone.
 
 use hyper::Method;
+use obeya_core::outcomes::{Down, Refusal, Why};
 use serde_json::json;
 
-use crate::common::{Ask, KEY, World, calls, results};
+use crate::common::{Ask, KEY, World, calls, own, results};
 use crate::gateway_port::on_stand_in;
 use crate::gateway_samples::Ear;
 
@@ -285,7 +286,7 @@ fn remembered(w: &World, login: &str) -> Vec<String> {
     use obeya_port::memory::Index as _;
     let mut kept: Vec<String> = w
         .real()
-        .kept(login)
+        .kept(&own(login))
         .unwrap()
         .into_iter()
         .map(|d| d.factory)
@@ -385,7 +386,7 @@ async fn a_factorys_clearing_answers_an_unknown_factory_and_no_standing_as_its_r
     assert_eq!((r.status, r.body["sign_in"].as_bool()), (401, Some(true)));
     // Nothing of beta was cleared.
     use obeya_port::store::Chats as _;
-    let kept = w.store.chats("alice", "beta").unwrap();
+    let kept = w.store.chats(&own("alice"), "beta").unwrap();
     assert_eq!(
         kept.iter().map(|c| c.cid.as_str()).collect::<Vec<_>>(),
         [cid]
@@ -404,6 +405,214 @@ async fn the_persons_clearing_still_clears_every_factory() {
     assert!(chats_in(&w, &alice, "acme").await.is_empty());
     assert!(chats_in(&w, &alice, "beta").await.is_empty());
     assert!(remembered(&w, "alice").is_empty());
+}
+
+/// Alice's chats in `f` as the store has them, whoever may read them now.
+fn stored(w: &World, f: &str) -> Vec<String> {
+    let chats = w.app.stores.chats(&own("alice"), f).unwrap();
+    chats.into_iter().map(|c| c.cid).collect()
+}
+
+/// The whole clearing takes the factories that the person may read as it is
+/// asked, whatever industry said before, and says that something stayed.
+#[tokio::test]
+async fn the_whole_clearing_leaves_a_factory_that_may_not_be_read_now_and_says_so() {
+    for how in ["no", "hidden", "no answer", "failing"] {
+        let w = World::over_real_store();
+        let alice = w.sign_in("alice").await;
+        chat_in(&w, &alice, "acme", "Is dark mode on track").await;
+        let kept = chat_in(&w, &alice, "beta", "Is the beta on track").await;
+        // Industry said a moment ago that she may read beta.
+        match how {
+            "no" => w.industry.set_on(
+                "beta",
+                Ask::Access,
+                json!({"login": "alice", "can_read": false, "can_file": false,
+                       "visibility": "private", "allowed": false}),
+            ),
+            "hidden" => w.industry.hidden("beta"),
+            "no answer" => w.industry.fail_on("beta", Ask::Access, Down::Unreachable),
+            _ => w
+                .industry
+                .fail_on("beta", Ask::Access, Refusal::new(Why::Failed, None)),
+        }
+        let r = w.clear_history(&alice).await;
+        assert_eq!(r.status, 200, "{how}: {}", r.text);
+        assert_eq!(
+            r.body,
+            json!({"removed": {"chats": 1, "drafts": 0, "pins": 0, "recent": 0}, "left": true}),
+            "{how}"
+        );
+        assert!(stored(&w, "acme").is_empty(), "{how}");
+        assert_eq!(stored(&w, "beta"), [kept], "{how}");
+        assert_eq!(remembered(&w, "alice"), ["beta"], "{how}");
+        assert!(
+            !r.text.contains("beta"),
+            "which one is not said: {}",
+            r.text
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_whole_clearing_that_leaves_nothing_says_so() {
+    let w = World::over_real_store();
+    let alice = w.sign_in("alice").await;
+    chat_in(&w, &alice, "acme", "Is dark mode on track").await;
+    chat_in(&w, &alice, "beta", "Is the beta on track").await;
+    let r = w.clear_history(&alice).await;
+    assert_eq!(r.body["left"], false, "{}", r.text);
+    // One factory's clearing says nothing of the others.
+    let r = clear_in(&w, &alice, "acme", json!({"confirm": "clear"})).await;
+    assert_eq!(r.body.get("left"), None, "{}", r.text);
+}
+
+/// No one can be asked who may read a factory that Obeya no longer serves.
+#[tokio::test]
+async fn the_whole_clearing_leaves_a_factory_that_is_no_longer_served() {
+    let w = World::over_real_store();
+    let alice = w.sign_in("alice").await;
+    chat_in(&w, &alice, "acme", "Is dark mode on track").await;
+    w.app.stores.opened(&own("alice"), "gone", 7, 1).unwrap();
+    let r = w.clear_history(&alice).await;
+    assert_eq!(r.body["removed"]["chats"], 1, "{}", r.text);
+    assert_eq!(r.body["left"], true, "{}", r.text);
+    assert!(stored(&w, "acme").is_empty());
+    assert_eq!(w.app.stores.factories(&own("alice")).unwrap(), ["gone"]);
+}
+
+#[tokio::test]
+async fn a_whole_clearing_of_a_session_that_is_over_asks_to_sign_in_and_removes_nothing() {
+    let w = World::over_real_store();
+    let alice = w.sign_in("alice").await;
+    let acme = chat_in(&w, &alice, "acme", "Is dark mode on track").await;
+    let beta = chat_in(&w, &alice, "beta", "Is the beta on track").await;
+    w.industry.fail_on("beta", Ask::Access, Down::SignIn);
+    let r = w.clear_history(&alice).await;
+    assert_eq!((r.status, r.body["sign_in"].as_bool()), (401, Some(true)));
+    assert_eq!(stored(&w, "acme"), [acme]);
+    assert_eq!(stored(&w, "beta"), [beta]);
+}
+
+/// Industry's answer about alice, who may read the factory or not.
+fn may(can_read: bool) -> serde_json::Value {
+    json!({"login": "alice", "can_read": can_read, "can_file": can_read,
+           "visibility": "private", "allowed": can_read})
+}
+
+/// Waits until industry was asked once more than `before` times for a right
+/// with session `frame`, and not for ever.
+async fn asked_past(w: &World, frame: &str, before: usize) {
+    let asked = async {
+        while times_asked(w, frame) <= before {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    };
+    let wait = std::time::Duration::from_secs(4);
+    let heard = tokio::time::timeout(wait, asked).await;
+    assert!(heard.is_ok(), "industry was not asked with {frame}");
+}
+
+fn times_asked(w: &World, frame: &str) -> usize {
+    let of = |s: &&crate::common::Seen| s.session.as_deref() == Some(frame);
+    w.industry.calls(&Ask::Access).iter().filter(of).count()
+}
+
+/// The right is asked for with the session that clears, whichever other
+/// browser is signed in with the same login and was used last.
+#[tokio::test]
+async fn the_whole_clearing_asks_with_the_session_that_clears() {
+    let w = World::over_real_store();
+    let first = w.sign_in_with("alice", "frame-first").await;
+    let acme = chat_in(&w, &first, "acme", "Is dark mode on track").await;
+    let second = w.sign_in_with("alice", "frame-second").await;
+    w.industry.access_says("frame-first", may(true));
+    w.industry.access_says("frame-second", may(false));
+    // The first browser was used last, and the second one clears.
+    let later = std::sync::atomic::Ordering::SeqCst;
+    w.clock.fetch_add(1000, later);
+    w.call(Method::GET, "/api/me", None, Some(&first)).await;
+    w.clock.fetch_sub(1000, later);
+    let before = times_asked(&w, "frame-first");
+    let r = w.clear_history(&second).await;
+    assert_eq!(times_asked(&w, "frame-first"), before);
+    assert_eq!(times_asked(&w, "frame-second"), 1);
+    assert_eq!(r.body["left"], true, "{}", r.text);
+    assert_eq!(r.body["removed"]["chats"], 0, "{}", r.text);
+    assert_eq!(stored(&w, "acme"), [acme]);
+}
+
+/// A session that ends while industry is asked clears nothing, though
+/// another browser of the same login is still signed in.
+#[tokio::test]
+async fn a_whole_clearing_whose_session_ends_meanwhile_removes_nothing() {
+    let w = World::over_real_store();
+    let first = w.sign_in_with("alice", "frame-first").await;
+    let acme = chat_in(&w, &first, "acme", "Is dark mode on track").await;
+    let second = w.sign_in_with("alice", "frame-second").await;
+    let held = w.industry.access_waits("frame-second");
+    let (r, ()) = tokio::join!(w.clear_history(&second), async {
+        asked_past(&w, "frame-second", 0).await;
+        w.call(Method::POST, "/api/signout", Some(json!({})), Some(&second))
+            .await;
+        held.add_permits(20);
+    });
+    assert_eq!((r.status, r.body["sign_in"].as_bool()), (401, Some(true)));
+    assert_eq!(stored(&w, "acme"), [acme]);
+}
+
+/// What comes into a factory that was not asked for, after the question,
+/// stays and is said.
+#[tokio::test]
+async fn the_whole_clearing_takes_only_what_it_asked_for() {
+    let w = World::over_real_store();
+    let alice = w.sign_in("alice").await;
+    chat_in(&w, &alice, "acme", "Is dark mode on track").await;
+    // The chat's own calls asked with this session too; the hold is new.
+    let before = times_asked(&w, "frame-alice");
+    let held = w.industry.access_waits("frame-alice");
+    let (r, ()) = tokio::join!(w.clear_history(&alice), async {
+        asked_past(&w, "frame-alice", before).await;
+        w.app.stores.opened(&own("alice"), "beta", 7, 1).unwrap();
+        held.add_permits(20);
+    });
+    assert_eq!(r.body["removed"]["chats"], 1, "{}", r.text);
+    assert_eq!(r.body["left"], true, "{}", r.text);
+    assert!(stored(&w, "acme").is_empty());
+    assert_eq!(w.app.stores.factories(&own("alice")).unwrap(), ["beta"]);
+}
+
+#[tokio::test]
+async fn a_whole_clearing_that_industry_answers_nothing_for_says_to_try_again() {
+    let w = World::over_real_store();
+    let alice = w.sign_in("alice").await;
+    let acme = chat_in(&w, &alice, "acme", "Is dark mode on track").await;
+    w.industry.fail_on("acme", Ask::Access, Down::Unreachable);
+    let beta = chat_in(&w, &alice, "beta", "Is the beta on track").await;
+    w.industry.set_on("beta", Ask::Access, may(false));
+    let r = w.clear_history(&alice).await;
+    assert_eq!(r.status, 502, "{}", r.text);
+    assert_eq!(r.body.get("removed"), None, "{}", r.text);
+    assert_eq!(stored(&w, "acme"), [acme]);
+    assert_eq!(stored(&w, "beta"), [beta.as_str()]);
+    // Beta's own clearing hears that no as well, not the yes from before.
+    let r = clear_in(&w, &alice, "beta", json!({"confirm": "clear"})).await;
+    assert_eq!(r.status, 403, "{}", r.text);
+    assert_eq!(stored(&w, "beta"), [beta]);
+}
+
+/// No answer in a few seconds is as good as none.
+#[tokio::test(start_paused = true)]
+async fn a_whole_clearing_that_waits_for_industry_in_vain_removes_nothing() {
+    let w = World::over_real_store();
+    let alice = w.sign_in("alice").await;
+    let cid = chat_in(&w, &alice, "acme", "Is dark mode on track").await;
+    let _held = w.industry.access_waits("frame-alice");
+    let started = tokio::time::Instant::now();
+    let r = w.clear_history(&alice).await;
+    assert_eq!(r.status, 502, "{}", r.text);
+    assert!(started.elapsed() < std::time::Duration::from_secs(6));
+    assert_eq!(stored(&w, "acme"), [cid]);
 }
 
 #[tokio::test]

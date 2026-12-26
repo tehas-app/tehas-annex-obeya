@@ -11,7 +11,7 @@ use obeya_port::store::{Fail as StoreFail, Ledger, Line, LineData, Lines, Speake
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, results};
+use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, own, results};
 
 const F: &str = "/api/f/acme";
 
@@ -1003,7 +1003,7 @@ async fn a_damaged_draft_is_unreadable_and_answers_as_none() {
     let got = chat(&w, &c, &cid).await;
     assert_eq!(got["chat"]["draft"], "open");
     let broken = "{ not json";
-    w.store.corrupt_draft("alice", &cid, broken);
+    w.store.corrupt_draft(&own("alice"), &cid, broken);
     let got = chat(&w, &c, &cid).await;
     assert_eq!(
         got["chat"]["draft"], "unreadable",
@@ -1385,7 +1385,7 @@ async fn a_command_the_team_file_cannot_take_is_never_said_shared() {
         "{}",
         got["lines"]
     );
-    let mine = w.real().commands("alice", "acme").unwrap();
+    let mine = w.real().commands(&own("alice"), "acme").unwrap();
     assert!(mine.iter().any(|c| c.name == "standup" && !c.shared));
 }
 
@@ -1694,7 +1694,7 @@ async fn a_line_asked_by_seq_zero_answers_none_never_the_first_line() {
     let (cid, _) = new_chat(&w, &c).await;
     w.store
         .append(
-            "alice",
+            &own("alice"),
             &cid,
             1,
             Speaker::Person,
@@ -1702,8 +1702,8 @@ async fn a_line_asked_by_seq_zero_answers_none_never_the_first_line() {
             LineData::default(),
         )
         .unwrap();
-    assert!(w.store.line("alice", &cid, 1).unwrap().is_some());
-    assert_eq!(w.store.line("alice", &cid, 0).unwrap(), None);
+    assert!(w.store.line(&own("alice"), &cid, 1).unwrap().is_some());
+    assert_eq!(w.store.line(&own("alice"), &cid, 0).unwrap(), None);
 }
 
 #[tokio::test]
@@ -1934,7 +1934,7 @@ async fn a_search_with_the_store_unopenable_is_never_nothing_found() {
     w.store.play(StorePlay::Person(StoreFail::Corrupt));
     assert!(
         w.app
-            .search_messages("alice", "acme", "purple marmalade Tuesday", 10)
+            .search_messages(&own("alice"), "acme", "purple marmalade Tuesday", 10)
             .is_none()
     );
 }
@@ -2468,7 +2468,7 @@ async fn a_status_line_reaches_the_chats_about_a_ticket() {
 #[test]
 fn who_is_asking_prints_no_session() {
     let who = obeya::web::Who {
-        login: "alice".into(),
+        owner: own("alice"),
         id: "cookie-session-id".into(),
         industry: "industry-session-id".into(),
     };
@@ -2482,7 +2482,7 @@ fn an_open_stream_does_not_keep_a_session_alive() {
     use obeya::session::{IDLE_MS, Sessions};
     let s = Sessions::default();
     let id = s
-        .start(&obeya::random::System, "alice", "frame", 0)
+        .start(&obeya::random::System, &own("alice"), "frame", 0)
         .unwrap();
     assert!(s.alive(&id, IDLE_MS - 1));
     // Asking whether it is alive did not move its idle clock on.
@@ -2508,7 +2508,7 @@ async fn a_stream_says_nothing_more_once_its_session_ends() {
         .await;
     assert_eq!(r.status, 200);
     w.app.hub.to_person(
-        "alice",
+        &own("alice"),
         "acme",
         obeya::live::News::LineAdded {
             cid: "k7m2q9x4a".to_owned(),
@@ -4651,7 +4651,7 @@ async fn a_page_that_lagged_is_told_how_industrys_stream_stands() {
     for _ in 0..600 {
         w.app
             .hub
-            .to_person("alice", "acme", obeya::live::News::Opened { at: 0 });
+            .to_person(&own("alice"), "acme", obeya::live::News::Opened { at: 0 });
     }
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     said.extend(said_in(&mut live, std::time::Duration::from_secs(1)).await);

@@ -8,29 +8,41 @@ use serde_json::json;
 use crate::*;
 
 /// The chats part answers its port (OB-77c, R2): the adapter opens the
-/// person's own file by login, as its `Store` does, and keeps and reads
+/// person's own file, as its `Store` does, and keeps and reads
 /// the chat rows there.
 impl Chats for SqliteStore {
-    fn chats(&self, login: &str, factory: &str) -> Result<Vec<Chat>, StoreFail> {
-        self.person(login)?.chats(factory)
+    fn chats(&self, owner: &Owner, factory: &str) -> Result<Vec<Chat>, StoreFail> {
+        self.person(owner)?.chats(factory)
     }
 
-    fn chat(&self, login: &str, factory: &str, cid: &str) -> Result<Option<Chat>, StoreFail> {
-        self.person(login)?.chat(factory, cid)
+    fn chat(&self, owner: &Owner, factory: &str, cid: &str) -> Result<Option<Chat>, StoreFail> {
+        self.person(owner)?.chat(factory, cid)
     }
 
-    fn chat_about(&self, login: &str, factory: &str, n: u64) -> Result<Option<Chat>, StoreFail> {
-        self.person(login)?.chat_about(factory, n)
+    fn chat_about(&self, owner: &Owner, factory: &str, n: u64) -> Result<Option<Chat>, StoreFail> {
+        self.person(owner)?.chat_about(factory, n)
     }
 
-    fn has_cid(&self, login: &str, cid: &str) -> Result<bool, StoreFail> {
-        self.person(login)?.has_cid(cid)
+    fn factories(&self, owner: &Owner) -> Result<Vec<String>, StoreFail> {
+        let own = self.person(owner)?.factories()?;
+        // A watch row that a clearing could not take goes with the next.
+        let watched = self.watched_in(owner)?;
+        Ok(own
+            .into_iter()
+            .chain(watched)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect())
+    }
+
+    fn has_cid(&self, owner: &Owner, cid: &str) -> Result<bool, StoreFail> {
+        self.person(owner)?.has_cid(cid)
     }
 
     #[allow(clippy::too_many_arguments)] // the chat's own naming, as a chat is made.
     fn make_chat(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         cid: &str,
         kind: ChatKind,
@@ -38,56 +50,56 @@ impl Chats for SqliteStore {
         title: Option<String>,
         at: i64,
     ) -> Result<Option<Chat>, StoreFail> {
-        self.person(login)?
+        self.person(owner)?
             .make_chat(factory, cid, kind, ticket, title, at)
     }
 
-    fn add_chat(&self, login: &str, chat: &Chat) -> Result<(), StoreFail> {
-        self.person(login)?.add_chat(chat)
+    fn add_chat(&self, owner: &Owner, chat: &Chat) -> Result<(), StoreFail> {
+        self.person(owner)?.add_chat(chat)
     }
 
-    fn turn_started(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
-        self.person(login)?.turn_started(cid)
+    fn turn_started(&self, owner: &Owner, cid: &str) -> Result<(), StoreFail> {
+        self.person(owner)?.turn_started(cid)
     }
 
-    fn turn_ended(&self, login: &str, cid: &str) -> Result<(), StoreFail> {
-        self.person(login)?.turn_ended(cid)
+    fn turn_ended(&self, owner: &Owner, cid: &str) -> Result<(), StoreFail> {
+        self.person(owner)?.turn_ended(cid)
     }
 
-    fn turns_under_way(&self, login: &str) -> Result<Vec<String>, StoreFail> {
-        self.person(login)?.turns_under_way()
+    fn turns_under_way(&self, owner: &Owner) -> Result<Vec<String>, StoreFail> {
+        self.person(owner)?.turns_under_way()
     }
 
-    fn bump(&self, login: &str, cid: &str, seen: u32) -> Result<Result<u32, Stale>, StoreFail> {
-        self.person(login)?.bump(cid, seen)
+    fn bump(&self, owner: &Owner, cid: &str, seen: u32) -> Result<Result<u32, Stale>, StoreFail> {
+        self.person(owner)?.bump(cid, seen)
     }
 
-    fn set_title(&self, login: &str, cid: &str, title: &str) -> Result<u32, StoreFail> {
-        self.person(login)?.set_title(cid, title)
+    fn set_title(&self, owner: &Owner, cid: &str, title: &str) -> Result<u32, StoreFail> {
+        self.person(owner)?.set_title(cid, title)
     }
 
-    fn set_unread(&self, login: &str, cid: &str, unread: Option<&str>) -> Result<u32, StoreFail> {
-        self.person(login)?.set_unread(cid, unread)
+    fn set_unread(&self, owner: &Owner, cid: &str, unread: Option<&str>) -> Result<u32, StoreFail> {
+        self.person(owner)?.set_unread(cid, unread)
     }
 
-    fn set_draft(&self, login: &str, cid: &str, draft: Option<&Draft>) -> Result<u32, StoreFail> {
-        self.person(login)?.set_draft(cid, draft)
+    fn set_draft(&self, owner: &Owner, cid: &str, draft: Option<&Draft>) -> Result<u32, StoreFail> {
+        self.person(owner)?.set_draft(cid, draft)
     }
 
-    fn set_kept(&self, login: &str, cid: &str, kept: bool) -> Result<u32, StoreFail> {
-        self.person(login)?.set_kept(cid, kept)
+    fn set_kept(&self, owner: &Owner, cid: &str, kept: bool) -> Result<u32, StoreFail> {
+        self.person(owner)?.set_kept(cid, kept)
     }
 
-    fn set_filed(&self, login: &str, cid: &str, n: u64) -> Result<u32, StoreFail> {
-        self.person(login)?.set_filed(cid, n)
+    fn set_filed(&self, owner: &Owner, cid: &str, n: u64) -> Result<u32, StoreFail> {
+        self.person(owner)?.set_filed(cid, n)
     }
 
-    fn set_pinned(&self, login: &str, cid: &str, at: Option<i64>) -> Result<u32, StoreFail> {
-        self.person(login)?.set_pinned(cid, at)
+    fn set_pinned(&self, owner: &Owner, cid: &str, at: Option<i64>) -> Result<u32, StoreFail> {
+        self.person(owner)?.set_pinned(cid, at)
     }
 
-    fn pins(&self, login: &str, factory: &str) -> Result<Vec<String>, StoreFail> {
-        self.person(login)?.pins(factory)
+    fn pins(&self, owner: &Owner, factory: &str) -> Result<Vec<String>, StoreFail> {
+        self.person(owner)?.pins(factory)
     }
 }
 
@@ -166,6 +178,19 @@ impl Person {
                 chat_of,
             )
             .optional()
+        })
+    }
+
+    /// The factories a clearing of the person's history would take anything
+    /// of, in this file.
+    pub fn factories(&self) -> Result<Vec<String>, StoreFail> {
+        self.read(|db| {
+            db.prepare(
+                "SELECT factory FROM chats UNION SELECT factory FROM recent
+                 UNION SELECT factory FROM memory",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect()
         })
     }
 

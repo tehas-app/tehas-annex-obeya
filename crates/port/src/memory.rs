@@ -1,7 +1,7 @@
 //! A person's memory, as Obeya asks it: what was said in their own chats,
-//! found again by words and by meaning. Every call names the login, and no
-//! call reads across logins. The adapters (a local index, and `vipune` for
-//! meaning) are obeya-adapters'.
+//! found again by words and by meaning. Every call names the person as the
+//! store's own [`Owner`], and no call reads across persons. The adapters (a
+//! local index, and `vipune` for meaning) are obeya-adapters'.
 //!
 //! Memory's adapters keep their index through [`Index`], the narrow store
 //! port: the lines a person's memory holds and the folder of their own,
@@ -9,36 +9,38 @@
 
 use std::path::PathBuf;
 
+use crate::store::Owner;
+
 pub trait Memory: Send + Sync {
-    fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
-    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
-    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
-    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail>;
-    /// Every line of the person's forgotten, or only the lines of
-    /// `factory` when one is named.
-    fn clear(&self, login: &str, factory: Option<&str>) -> Result<(), Fail>;
+    fn add(&self, owner: &Owner, doc: &Doc) -> Result<(), Fail>;
+    fn search_words(&self, owner: &Owner, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
+    fn search_meaning(&self, owner: &Owner, words: &str, limit: usize) -> Result<Vec<Hit>, Fail>;
+    fn remove(&self, owner: &Owner, factory: &str, cid: &str) -> Result<(), Fail>;
+    /// Every line of the person's forgotten, or only the lines of the
+    /// `factories` that are named.
+    fn clear(&self, owner: &Owner, factories: Option<&[&str]>) -> Result<(), Fail>;
 }
 
 /// The index memory's adapters keep a person's lines in, for words: the
-/// person's own, by login, never read across logins (AGENTS rule 3). A
+/// person's own, never read across persons (AGENTS rule 3). A
 /// store answers it, and fails as [`Fail::Down`] when the person's index
 /// cannot be reached or read; it does not retry (R6).
 pub trait Index: Send + Sync {
     /// Keeps `doc`, only while its chat is there: a line kept just after
     /// its chat was removed is not kept.
-    fn keep(&self, login: &str, doc: &Doc) -> Result<(), Fail>;
+    fn keep(&self, owner: &Owner, doc: &Doc) -> Result<(), Fail>;
     /// The lines `find` matches, best first, at most `limit`.
-    fn find(&self, login: &str, find: &Find, limit: usize) -> Result<Vec<Doc>, Fail>;
+    fn find(&self, owner: &Owner, find: &Find, limit: usize) -> Result<Vec<Doc>, Fail>;
     /// Every line kept.
-    fn kept(&self, login: &str) -> Result<Vec<Doc>, Fail>;
+    fn kept(&self, owner: &Owner) -> Result<Vec<Doc>, Fail>;
     /// The lines of chat `cid` of `factory` forgotten.
-    fn forget(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail>;
-    /// Every line forgotten, or every line of `factory` when one is
-    /// named.
-    fn forget_all(&self, login: &str, factory: Option<&str>) -> Result<(), Fail>;
+    fn forget(&self, owner: &Owner, factory: &str, cid: &str) -> Result<(), Fail>;
+    /// Every line forgotten, or every line of the `factories` that are
+    /// named, all or none.
+    fn forget_all(&self, owner: &Owner, factories: Option<&[&str]>) -> Result<(), Fail>;
     /// The person's own folder, where an adapter may keep files of its
     /// own (vipune's store).
-    fn home(&self, login: &str) -> Result<PathBuf, Fail>;
+    fn home(&self, owner: &Owner) -> Result<PathBuf, Fail>;
 }
 
 /// What [`Index::find`] looks for: words, never a query language, so
