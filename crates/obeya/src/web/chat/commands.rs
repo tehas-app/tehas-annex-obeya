@@ -14,7 +14,7 @@ use obeya_core::decide;
 use obeya_core::decide::releases::Slot;
 use obeya_port::industry::On;
 use obeya_port::store::{
-    Act, Action, Chat, ChatKind, Choice, Choices, Command, Line, LineData, Speaker,
+    Act, Action, Chat, ChatKind, Choice, Choices, Command, Line, LineData, Owner, Speaker,
 };
 
 /// What the helper says when the person's own store cannot be read: never
@@ -34,7 +34,7 @@ pub(in super::super) const START: &str = "Start a new ticket";
 /// may be left (`offer` true).
 fn helper(
     app: &App,
-    login: &str,
+    owner: &Owner,
     factory: &str,
     cid: &str,
     text: &str,
@@ -54,7 +54,7 @@ fn helper(
             chosen: None,
         });
     }
-    let said = app.append(login, factory, cid, Speaker::Helper, text, data);
+    let said = app.append(owner, factory, cid, Speaker::Helper, text, data);
     app.unkept(cid, "a helper's line", said);
 }
 
@@ -68,10 +68,10 @@ fn mid_question(lines: &[Line]) -> bool {
 }
 
 /// The first question of shaping a ticket.
-fn ask_kind(app: &App, login: &str, factory: &str, cid: &str) -> bool {
+fn ask_kind(app: &App, owner: &Owner, factory: &str, cid: &str) -> bool {
     helper(
         app,
-        login,
+        owner,
         factory,
         cid,
         ASK_KIND,
@@ -106,27 +106,27 @@ fn subject(app: &App, factory: &str, c: &Chat) -> Option<String> {
 /// one fits, else with a helper turn. Whether a decision is now open.
 pub(in super::super) async fn respond(
     app: Arc<App>,
-    login: String,
+    owner: Owner,
     factory: String,
     cid: String,
     seq: u64,
     text: String,
 ) -> bool {
     tokio::time::sleep(app.delay()).await;
-    let chat = match app.stores.chat(&login, &factory, &cid) {
+    let chat = match app.stores.chat(&owner, &factory, &cid) {
         Ok(Some(chat)) => chat,
         Ok(None) => return false,
         Err(_) => {
-            helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
+            helper(&app, &owner, &factory, &cid, CHATS_UNREAD, vec![], false);
             return false;
         }
     };
     let text = text.trim().to_owned();
     if chat.kind == ChatKind::Wizard && text == START {
-        return ask_kind(&app, &login, &factory, &cid);
+        return ask_kind(&app, &owner, &factory, &cid);
     }
     if let Some((name, arg)) = decide::commands::command_of(&text) {
-        return command(&app, &login, &factory, &cid, name, arg).await;
+        return command(&app, &owner, &factory, &cid, name, arg).await;
     }
     let mut wrote = false;
     let mut own = Vec::new();
@@ -134,26 +134,31 @@ pub(in super::super) async fn respond(
         if r == cid {
             continue;
         }
-        match app.stores.chat(&login, &factory, &r) {
+        match app.stores.chat(&owner, &factory, &r) {
             Ok(Some(other)) => {
                 note(
                     &app,
-                    &login,
+                    &owner,
                     &factory,
                     &other.cid,
-                    &format!("Mentioned in {} #{} by @{login}", chat.helper, cid),
+                    &format!(
+                        "Mentioned in {} #{} by @{}",
+                        chat.helper,
+                        cid,
+                        owner.login()
+                    ),
                 );
-                let mark = app.stores.set_unread(&login, &other.cid, Some("mentioned"));
+                let mark = app.stores.set_unread(&owner, &other.cid, Some("mentioned"));
                 app.unkept(&other.cid, "the unread mark of a mention", mark);
-                app.send_chat(&login, &factory, &other.cid);
+                app.send_chat(&owner, &factory, &other.cid);
                 own.push(r);
             }
             Ok(None) => {
-                helper(&app, &login, &factory, &cid, NOT_SHARED, vec![], false);
+                helper(&app, &owner, &factory, &cid, NOT_SHARED, vec![], false);
                 wrote = true;
             }
             Err(_) => {
-                helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
+                helper(&app, &owner, &factory, &cid, CHATS_UNREAD, vec![], false);
                 wrote = true;
             }
         }
@@ -168,7 +173,7 @@ pub(in super::super) async fn respond(
     let mut offered: Vec<u64> = Vec::new();
     let mut items: Vec<(String, Action)> = Vec::new();
     for n in &refs {
-        match app.stores.chat_about(&login, &factory, *n) {
+        match app.stores.chat_about(&owner, &factory, *n) {
             Ok(Some(have)) if have.cid != cid => items.push((
                 format!("Send this to the #{n} chat"),
                 Action::Sendto { cid: have.cid, seq },
@@ -192,7 +197,7 @@ pub(in super::super) async fn respond(
             items.iter().map(|(l, a)| (l.as_str(), a.clone())).collect();
         helper(
             &app,
-            &login,
+            &owner,
             &factory,
             &cid,
             &format!(
@@ -209,10 +214,10 @@ pub(in super::super) async fn respond(
     }
     if !wrote && own.is_empty() {
         let (Ok(lines), Ok(chats)) = (
-            app.stores.lines(&login, &cid),
-            app.stores.chats(&login, &factory),
+            app.stores.lines(&owner, &cid),
+            app.stores.chats(&owner, &factory),
         ) else {
-            helper(&app, &login, &factory, &cid, CHATS_UNREAD, vec![], false);
+            helper(&app, &owner, &factory, &cid, CHATS_UNREAD, vec![], false);
             return false;
         };
         if !mid_question(&lines) {
@@ -237,7 +242,7 @@ pub(in super::super) async fn respond(
                 });
             }
             if let Some(better) = decide::search::better_chat(&cid, &text, &subjects)
-                && let Ok(Some(other)) = app.stores.chat(&login, &factory, better)
+                && let Ok(Some(other)) = app.stores.chat(&owner, &factory, better)
             {
                 let title = other
                     .title
@@ -245,7 +250,7 @@ pub(in super::super) async fn respond(
                     .unwrap_or_else(|| "a new chat".to_owned());
                 helper(
                     &app,
-                    &login,
+                    &owner,
                     &factory,
                     &cid,
                     &format!(
@@ -268,22 +273,22 @@ pub(in super::super) async fn respond(
             }
         }
     }
-    turn::run(Arc::clone(&app), login, factory, cid, Mode::Message).await
+    turn::run(Arc::clone(&app), owner, factory, cid, Mode::Message).await
 }
 
 async fn command(
     app: &Arc<App>,
-    login: &str,
+    owner: &Owner,
     factory: &str,
     cid: &str,
     name: &str,
     arg: &str,
 ) -> bool {
-    let say = |text: &str| helper(app, login, factory, cid, text, vec![], false);
+    let say = |text: &str| helper(app, owner, factory, cid, text, vec![], false);
     match name {
-        "new" => return ask_kind(app, login, factory, cid),
+        "new" => return ask_kind(app, owner, factory, cid),
         "needs" => {
-            let Some(needs) = app.needs(login, factory) else {
+            let Some(needs) = app.needs(owner, factory) else {
                 say(NEEDS_UNREAD);
                 return false;
             };
@@ -305,33 +310,36 @@ async fn command(
                 ));
             }
         }
-        "status" => say(&status(app, login, factory).await),
+        "status" => say(&status(app, owner, factory).await),
         "define" => match decide::commands::definition(arg) {
             Some((n, text)) if decide::commands::is_command_name(n) => {
                 // The opening stays: a store that cannot be opened ends
                 // the press quietly, as it did, before anything is said.
-                let Ok(..) = app.stores.own(login) else {
+                let Ok(..) = app.stores.own(owner) else {
                     return false;
                 };
                 let c = Command {
                     name: n.to_owned(),
                     text: text.to_owned(),
-                    by: Some(login.to_owned()),
+                    by: Some(owner.login().to_owned()),
                     cid: Some(cid.to_owned()),
                     shared: false,
                     builtin: false,
                 };
-                if app
-                    .stores
-                    .save_command(login, factory, &c, app.now())
-                    .is_err()
-                {
+                let turn = app.command_presses.turn(owner).await;
+                let is_kept = turn.is_some()
+                    && app
+                        .stores
+                        .save_command(owner, factory, &c, app.now())
+                        .is_ok();
+                drop(turn);
+                if !is_kept {
                     say("The command could not be saved just now. Try again soon.");
                     return false;
                 }
                 helper(
                     app,
-                    login,
+                    owner,
                     factory,
                     cid,
                     &format!("Saved **/{n}**. Only you can use it for now."),
@@ -352,10 +360,10 @@ async fn command(
         _ => {
             // The opening stays: a store that cannot be opened ends the
             // press quietly, as it did, before anything is said.
-            let Ok(..) = app.stores.own(login) else {
+            let Ok(..) = app.stores.own(owner) else {
                 return false;
             };
-            let Ok(own) = app.stores.commands(login, factory) else {
+            let Ok(own) = app.stores.commands(owner, factory) else {
                 say(CHATS_UNREAD);
                 return false;
             };
@@ -365,10 +373,10 @@ async fn command(
             });
             let found = match found {
                 Some(f) => Some(f),
-                None => match app.stores.shared_commands(factory) {
-                    Ok(shared) => shared
+                None => match app.stores.others_commands(owner, factory) {
+                    Ok(others) => others
                         .into_iter()
-                        .find(|c| c.name == name && c.by.as_deref() != Some(login))
+                        .find(|c| c.name == name)
                         .map(|c| (c.text, format!("from @{}", c.by.unwrap_or_default()))),
                     // A list that cannot be read is said so: telling the
                     // person the command does not exist would be a guess.
@@ -387,14 +395,14 @@ async fn command(
             };
             note(
                 app,
-                login,
+                owner,
                 factory,
                 cid,
                 &format!("Ran /{name} ({src}): {text}"),
             );
             return turn::run(
                 Arc::clone(app),
-                login.to_owned(),
+                owner.clone(),
                 factory.to_owned(),
                 cid.to_owned(),
                 Mode::Message,
@@ -407,9 +415,9 @@ async fn command(
 
 /// How the next release stands, the one the factory works toward, from
 /// industry's releases.
-async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
+async fn status(app: &Arc<App>, owner: &Owner, factory: &str) -> String {
     let unread = "How the next release stands could not be read just now.".to_owned();
-    let Some(session) = app.session_of(login) else {
+    let Some(session) = app.session_of(owner) else {
         return unread;
     };
     let on = On {
@@ -458,7 +466,7 @@ async fn status(app: &Arc<App>, login: &str, factory: &str) -> String {
 /// a blueprint to ask for.
 pub(in super::super) fn filed(
     app: &Arc<App>,
-    login: &str,
+    owner: &Owner,
     factory: &str,
     cid: &str,
     filing: decide::filing::Filing<'_>,
@@ -466,12 +474,12 @@ pub(in super::super) fn filed(
     release: &str,
 ) {
     let app2 = Arc::clone(app);
-    let (login2, factory2, cid2) = (login.to_owned(), factory.to_owned(), cid.to_owned());
+    let (owner2, factory2, cid2) = (owner.clone(), factory.to_owned(), cid.to_owned());
     let subs = filing.subs.to_vec();
     let (number, epic) = (filing.number, filing.epic);
     let release = release.to_owned();
     let delay = app.delay();
-    app.work(login, factory, cid, async move {
+    app.work(owner, factory, cid, async move {
         tokio::time::sleep(delay).await;
         let filing = decide::filing::Filing {
             number,
@@ -480,7 +488,7 @@ pub(in super::super) fn filed(
         };
         helper(
             &app2,
-            &login2,
+            &owner2,
             &factory2,
             &cid2,
             &filing.said(),
@@ -497,7 +505,7 @@ pub(in super::super) fn filed(
         };
         helper(
             &app2,
-            &login2,
+            &owner2,
             &factory2,
             &cid2,
             &where_,

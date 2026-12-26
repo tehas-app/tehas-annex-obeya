@@ -7,9 +7,9 @@ use tokio::sync::mpsc;
 
 use crate::session::Sessions;
 use obeya_core::answers::{
-    self, Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint,
-    Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
-    Tickets, View,
+    self, Access, AccountSaid, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed,
+    Flow, Hint, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
+    TextAdded, Tickets, View,
 };
 use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
@@ -76,6 +76,11 @@ impl Industry for Ending {
     fn access<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Access, Fail>> {
         // Not a factory's route: a 403 there is an answer, not a lost reader.
         Box::pin(async move { self.watch_person(on.session, self.inner.access(on).await) })
+    }
+
+    fn access_named<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<(Access, AccountSaid), Fail>> {
+        // As `access`.
+        Box::pin(async move { self.watch_person(on.session, self.inner.access_named(on).await) })
     }
 
     // ---- the factory's records

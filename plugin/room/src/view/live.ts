@@ -156,10 +156,8 @@ export function mountLive(ctx: ViewCtx): () => void {
   const source = ctx.source as Partial<LiveSource>;
   if (!w || typeof source.subscribe !== "function") return () => {};
   const subscribe = source.subscribe.bind(source);
-  // The shell's toast takes a standing note as its second word (app.ts);
-  // the context types it with the text alone (types.ts), so the second
-  // word is declared here, not cast.
-  const stand: (text: string, action?: null) => void = ctx.toast;
+  // The reach is said as the standing note alone.
+  const stand: (text: string, how: null) => void = ctx.toast;
   let wait = RETRY.first;
   let rush = 0;
   let noted = "";

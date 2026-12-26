@@ -11,64 +11,75 @@ use crate::*;
 const USES_KEPT_MS: i64 = 2 * 86_400_000;
 
 /// The ledger part answers its port (OB-77e, R2): the adapter opens the
-/// person's own file by login, as its `Store` does, and keeps and reads
+/// person's own file, as its `Store` does, and keeps and reads
 /// the anchors, the tour mark, the recents, the person's own commands and
 /// the uses there. The SQL stays with the part's own internals below.
 impl Ledger for SqliteStore {
-    fn anchors(&self, login: &str, factory: &str) -> Result<Anchors, StoreFail> {
-        let (tasks, milestones) = self.person(login)?.anchors(factory)?;
+    fn anchors(&self, owner: &Owner, factory: &str) -> Result<Anchors, StoreFail> {
+        let (tasks, milestones) = self.person(owner)?.anchors(factory)?;
         Ok(Anchors { tasks, milestones })
     }
 
-    fn set_anchors(&self, login: &str, factory: &str, anchors: &Anchors) -> Result<(), StoreFail> {
-        self.person(login)?
+    fn set_anchors(
+        &self,
+        owner: &Owner,
+        factory: &str,
+        anchors: &Anchors,
+    ) -> Result<(), StoreFail> {
+        self.person(owner)?
             .set_anchors(factory, anchors.tasks, anchors.milestones)
     }
 
-    fn toured(&self, login: &str) -> Result<bool, StoreFail> {
-        self.person(login)?.toured()
+    fn toured(&self, owner: &Owner) -> Result<bool, StoreFail> {
+        self.person(owner)?.toured()
     }
 
-    fn set_toured(&self, login: &str, at: Option<i64>) -> Result<(), StoreFail> {
-        self.person(login)?.set_toured(at)
+    fn set_toured(&self, owner: &Owner, at: Option<i64>) -> Result<(), StoreFail> {
+        self.person(owner)?.set_toured(at)
     }
 
-    fn recent(&self, login: &str, factory: &str) -> Result<Vec<(u64, i64)>, StoreFail> {
-        self.person(login)?.recent(factory)
+    fn recent(&self, owner: &Owner, factory: &str) -> Result<Vec<(u64, i64)>, StoreFail> {
+        self.person(owner)?.recent(factory)
     }
 
-    fn opened(&self, login: &str, factory: &str, issue: u64, at: i64) -> Result<(), StoreFail> {
-        self.person(login)?.opened(factory, issue, at)
+    fn opened(&self, owner: &Owner, factory: &str, issue: u64, at: i64) -> Result<(), StoreFail> {
+        self.person(owner)?.opened(factory, issue, at)
     }
 
-    fn commands(&self, login: &str, factory: &str) -> Result<Vec<Command>, StoreFail> {
-        self.person(login)?.commands(factory)
+    fn commands(&self, owner: &Owner, factory: &str) -> Result<Vec<Command>, StoreFail> {
+        let mut all = self.person(owner)?.commands(factory)?;
+        // The login the caller goes by now, which the file's first opening
+        // may not have known.
+        for c in &mut all {
+            c.by = Some(owner.login().to_owned());
+        }
+        Ok(all)
     }
 
     fn save_command(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         command: &Command,
         at: i64,
     ) -> Result<(), StoreFail> {
-        self.person(login)?.save_command(factory, command, at)
+        self.person(owner)?.save_command(factory, command, at)
     }
 
-    fn remove_command(&self, login: &str, factory: &str, name: &str) -> Result<bool, StoreFail> {
-        self.person(login)?.remove_command(factory, name)
+    fn remove_command(&self, owner: &Owner, factory: &str, name: &str) -> Result<bool, StoreFail> {
+        self.person(owner)?.remove_command(factory, name)
     }
 
-    fn used(&self, login: &str, what: Use, amount: u64, at: i64) -> Result<(), StoreFail> {
-        self.person(login)?.used(what, amount, at)
+    fn used(&self, owner: &Owner, what: Use, amount: u64, at: i64) -> Result<(), StoreFail> {
+        self.person(owner)?.used(what, amount, at)
     }
 
-    fn forget_uses(&self, login: &str) -> Result<(), StoreFail> {
-        self.person(login)?.forget_uses()
+    fn forget_uses(&self, owner: &Owner) -> Result<(), StoreFail> {
+        self.person(owner)?.forget_uses()
     }
 
-    fn uses_since(&self, login: &str, what: Use, since: i64) -> Result<u64, StoreFail> {
-        self.person(login)?.uses_since(what, since)
+    fn uses_since(&self, owner: &Owner, what: Use, since: i64) -> Result<u64, StoreFail> {
+        self.person(owner)?.uses_since(what, since)
     }
 }
 
@@ -148,7 +159,7 @@ impl Person {
 
     /// The person's own commands in `factory`.
     pub fn commands(&self, factory: &str) -> Result<Vec<Command>, StoreFail> {
-        let login = self.login.clone();
+        let login = self.owner.login().to_owned();
         self.read(|db| {
             let mut s = db.prepare(
                 "SELECT name, text, shared, cid FROM commands WHERE factory = ?1 ORDER BY at",

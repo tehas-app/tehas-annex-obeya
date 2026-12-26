@@ -18,7 +18,7 @@ use obeya_port::store::{Ledger, Use};
 use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 
-use crate::common::{NOW, TestDir, site};
+use crate::common::{NOW, TestDir, own, site};
 
 struct Fx {
     app: Arc<App>,
@@ -602,14 +602,22 @@ async fn the_sample_chats_keep_the_prototypes_ids_and_lines() {
 async fn reset_forgets_the_message_limit() {
     let fx = Fx::new();
     fx.stores
-        .used(fixture::LOGIN, Use::Message, 30, obeya::clock::now_ms())
+        .used(
+            &own(fixture::LOGIN),
+            Use::Message,
+            30,
+            obeya::clock::now_ms(),
+        )
         .unwrap();
     assert_eq!(
-        fx.stores.uses_since(fixture::LOGIN, Use::Message, 0),
+        fx.stores.uses_since(&own(fixture::LOGIN), Use::Message, 0),
         Ok(30)
     );
     fx.call(Method::POST, "/fixture/reset", None).await;
-    assert_eq!(fx.stores.uses_since(fixture::LOGIN, Use::Message, 0), Ok(0));
+    assert_eq!(
+        fx.stores.uses_since(&own(fixture::LOGIN), Use::Message, 0),
+        Ok(0)
+    );
 }
 
 #[tokio::test]

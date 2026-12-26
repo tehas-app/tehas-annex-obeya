@@ -77,7 +77,7 @@ pub(super) async fn file(
     if c.version != version {
         return stale(c.version);
     }
-    let Some(key) = app.filing_take(format!("{}/{cid}", who.login)) else {
+    let Some(key) = app.filing_take(App::key(&who.owner, cid)) else {
         return error(StatusCode::CONFLICT, "This draft is being filed.");
     };
     // The whole filing is one detached task: a caller that goes away
@@ -87,11 +87,14 @@ pub(super) async fn file(
     let who = who.clone();
     let f = f.to_owned();
     let cid = cid.to_owned();
+    let here = app.at_work.enter(&who.owner);
     let answer = app
         .filing_task(key, move |app| async move {
+            // It is let end, as it is not known halfway what industry filed.
+            let _here = here;
             let ask = file_ask(
                 &d,
-                format!("o{}{}", &obeya_store::key_of(&who.login)[..8], cid),
+                format!("o{}{}", &who.owner.key()[..8], cid),
             );
             let on = On {
                 session: &who.industry,
@@ -131,30 +134,30 @@ pub(super) async fn file(
             app.unkept(
                 &cid,
                 "filed, but the filed mark",
-                app.stores.set_draft(&who.login, &cid, Some(&d)),
+                app.stores.set_draft(&who.owner, &cid, Some(&d)),
             );
             app.unkept(
                 &cid,
                 "filed, but the ticket's number",
-                app.stores.set_filed(&who.login, &cid, n),
+                app.stores.set_filed(&who.owner, &cid, n),
             );
             for t in std::iter::once(n).chain(sub_ns.iter().copied()) {
                 app.unkept(
                     &cid,
                     &format!("filed, but the watch on #{t}"),
-                    app.stores.watch(&who.login, &f, t, &cid),
+                    app.stores.watch(&who.owner, &f, t, &cid),
                 );
             }
-            if let Some(mut l) = draft_line(&app, &who.login, &cid) {
+            if let Some(mut l) = draft_line(&app, &who.owner, &cid) {
                 l.data.draft = Some(d);
-                app.update_line(&who.login, &f, &cid, &l);
+                app.update_line(&who.owner, &f, &cid, &l);
             }
             let said = app.append(
-                &who.login,
+                &who.owner,
                 &f,
                 &cid,
                 Speaker::Note,
-                &filing.note(&who.login),
+                &filing.note(who.owner.login()),
                 LineData::default(),
             );
             app.unkept(&cid, "filed, but the note that says so", said);
@@ -166,10 +169,10 @@ pub(super) async fn file(
                 }
             };
             app.spawn(refresh);
-            chat::filed(&app, &who.login, &f, &cid, filing, slot, &release);
+            chat::filed(&app, &who.owner, &f, &cid, filing, slot, &release);
             let version = app
                 .stores
-                .chat(&who.login, &f, &cid)
+                .chat(&who.owner, &f, &cid)
                 .ok()
                 .flatten()
                 .map_or(version, |c| c.version);
@@ -184,7 +187,7 @@ pub(super) async fn file(
     }
 }
 
-pub(super) fn read(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
+pub(super) async fn read(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
     let c = match own(app, who, f, cid) {
         Ok(c) => c,
         Err(r) => return r,
@@ -193,11 +196,12 @@ pub(super) fn read(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
         app.unkept(
             cid,
             "its read mark",
-            app.stores.set_unread(&who.login, cid, None),
+            app.stores.set_unread(&who.owner, cid, None),
         );
-        app.send_chat(&who.login, f, cid);
+        app.send_chat(&who.owner, f, cid);
     }
-    app.send_needs(&who.login, f);
+    app.send_needs(&who.owner, f);
+    chat::opened(app, who, f, &c).await;
     ok(&json!({"ok": true}))
 }
 
@@ -256,7 +260,7 @@ pub(super) async fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
     }
     // A total that cannot be read is more than any cap, as the message
     // rate's is in say: the cap fails closed.
-    let held = app.stores.holding(&who.login).unwrap_or(Holding {
+    let held = app.stores.holding(&who.owner).unwrap_or(Holding {
         files: u64::MAX,
         bytes: u64::MAX,
     });
@@ -280,10 +284,12 @@ pub(super) async fn upload(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
     let Some(place) = app.file_place().await else {
         return store_failed();
     };
-    let (stores, login, cid) = (Arc::clone(&app.stores), who.login.clone(), cid.to_owned());
+    let (stores, owner, cid) = (Arc::clone(&app.stores), who.owner.clone(), cid.to_owned());
     let (row, now) = (file.clone(), app.now());
+    let here = app.at_work.enter(&who.owner);
     let kept = super::super::file_calls::blocking(place, move || {
-        stores.add_file(&login, &cid, &row.id, &row.name, &row.kind, &bytes, now)
+        let _here = here;
+        stores.add_file(&owner, &cid, &row.id, &row.name, &row.kind, &bytes, now)
     });
     match kept.await {
         Some(Ok(())) => json_reply(StatusCode::CREATED, &json!({"file": file})),

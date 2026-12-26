@@ -3,9 +3,10 @@
 //! and the commands people shared. Each person's chats, lines, drafts, pins,
 //! anchors, recently opened tickets, own commands, uses, memory index and
 //! whether the tour was offered
-//! are in a database of their own, named by a hash of the login, so a
-//! person's words are never in a file another person's are in, and no file
-//! name shows a login.
+//! are in a database of their own, named by a key: a hash of the account at
+//! the code host, or of the login where the file is from before accounts
+//! were kept or industry names none. So a person's words are never in a file
+//! another person's are in, and no file name shows a login.
 //!
 //! Every file is created mode 0600 before SQLite opens it. `secure_delete`
 //! is on, so a removed line does not stay readable in the file.
@@ -14,24 +15,28 @@
 //! them, and how a file is opened and brought to its schema. What each
 //! part keeps, and how it is read and written, is a module of its own:
 //! `shared` (the file every person shares, and the `Store` port's
-//! adapter), `chats` and `lines` (a person's chats and lines), `index`
-//! (memory's index), `records` (the debug records) and `person` (the rest
-//! of a person's own file).
+//! adapter), `accounts` (whose file is whose), `copy` (the copy of the
+//! shared file from before its last change), `chats` and `lines` (a
+//! person's chats and lines), `index` (memory's index), `records` (the
+//! debug records) and `person` (the rest of a person's own file).
 
+mod accounts;
 mod chats;
+mod copy;
 mod index;
 mod lines;
 mod person;
 mod records;
 mod shared;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::TryLockError;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::{
+    DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
+};
 use std::path::{Path, PathBuf};
-#[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, TransactionBehavior};
@@ -41,7 +46,11 @@ use rusqlite::{Connection, TransactionBehavior};
 // ruling of 2026-11-28, shape B: no re-export, the import lines moved).
 // OB-77f: the port's `Store` is the one store trait; what is left here is
 // the adapter's own `SqliteStore` and `Person`, named by no one but it.
-use obeya_port::store::{Cleared, Command, Fail as StoreFail, Removal};
+use obeya_port::store::{Cleared, Command, Fail as StoreFail, ForAll, Owner, Removal};
+
+pub use accounts::OPEN_DAYS;
+pub use accounts::by_hand::{Here, No, Older, Stopped, serves};
+pub use copy::{Note, Went};
 
 const PERSON_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS chats (cid TEXT PRIMARY KEY, factory TEXT NOT NULL, helper TEXT NOT NULL,
@@ -67,7 +76,7 @@ CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, cid TEXT NOT NULL REFEREN
 /// The schema version of the shared file and of each person's file, kept
 /// in SQLite's `user_version`. A file at a higher version was written by a
 /// newer Obeya, and this one refuses it rather than guess at it.
-pub const SHARED_VERSION: i64 = 1;
+pub const SHARED_VERSION: i64 = 2;
 pub const PERSON_VERSION: i64 = 3;
 
 /// One step forward: from version `i` to `i + 1` is `steps[i]`.
@@ -101,6 +110,32 @@ const FILES_WAIT: Duration = Duration::from_secs(5);
 
 /// How often a call that waits for the files lock tries it again.
 const FILES_TRY: Duration = Duration::from_millis(10);
+
+/// How long a call waits for another process that writes the same file.
+const OTHERS_WAIT: Duration = Duration::from_secs(5);
+
+/// A person's connection held for a call that sets how long it waits.
+struct Held<'a>(MutexGuard<'a, Connection>);
+
+impl std::ops::Deref for Held<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Held<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.0
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.busy_timeout(OTHERS_WAIT);
+    }
+}
 
 /// Why the stores could not be opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,9 +174,14 @@ impl From<rusqlite::Error> for OpenError {
 }
 
 /// The file key of a login: the first 32 hex digits of SHA-256 of the
-/// lower-cased login.
+/// lower-cased login. A file without an account always has this key.
 pub fn key_of(login: &str) -> String {
-    let digest = obeya_core::digest::sha256(login.to_lowercase().as_bytes());
+    hashed(&login.to_lowercase())
+}
+
+/// The first 32 hex digits of SHA-256 of `text`.
+fn hashed(text: &str) -> String {
+    let digest = obeya_core::digest::sha256(text.as_bytes());
     obeya_core::digest::hex(&digest)[..32].to_owned()
 }
 
@@ -180,8 +220,13 @@ impl StoreFailOf for StoreFail {
 }
 
 /// A database at `path`: the file made 0600 first, then WAL, a busy wait,
-/// foreign keys and secure delete, then its schema brought to `steps.len()`.
-fn open(path: &Path, steps: &[Step]) -> Result<Connection, OpenError> {
+/// foreign keys and secure delete, then its schema brought to `steps.len()`,
+/// with `before` as [`migrate`] calls it.
+fn open(
+    path: &Path,
+    steps: &[Step],
+    before: impl FnOnce(&Connection, i64) -> Result<(), OpenError>,
+) -> Result<Connection, OpenError> {
     std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -194,12 +239,12 @@ fn open(path: &Path, steps: &[Step]) -> Result<Connection, OpenError> {
         why: format!("{}: {e}", path.display()),
         ..OpenError::from(e)
     })?;
-    db.busy_timeout(Duration::from_secs(5))?;
+    db.busy_timeout(OTHERS_WAIT)?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "foreign_keys", "ON")?;
     db.pragma_update(None, "secure_delete", "ON")?;
     let mut db = db;
-    migrate(&mut db, path, steps)?;
+    migrate(&mut db, path, steps, before)?;
     Ok(db)
 }
 
@@ -207,7 +252,7 @@ fn open(path: &Path, steps: &[Step]) -> Result<Connection, OpenError> {
 /// own secure delete, a removed line's words stay in the index's segments
 /// after the row is gone (AGENTS rule 3).
 fn open_person(path: &Path) -> Result<Connection, OpenError> {
-    let db = open(path, &PERSON_STEPS)?;
+    let db = open(path, &PERSON_STEPS, |_, _| Ok(()))?;
     db.execute(
         "INSERT INTO memory (memory, rank) VALUES ('secure-delete', 1)",
         [],
@@ -217,8 +262,15 @@ fn open_person(path: &Path) -> Result<Connection, OpenError> {
 
 /// Brings a file's schema forward to `steps.len()` in one transaction, so
 /// a failed step leaves the file as it was. A file at a higher version is
-/// refused.
-fn migrate(db: &mut Connection, path: &Path, steps: &[Step]) -> Result<(), OpenError> {
+/// refused. When there is a step to make, `before` is called first in the
+/// same transaction, which keeps every other writer out, with the version
+/// the file has; when it fails, no step is made.
+fn migrate(
+    db: &mut Connection,
+    path: &Path,
+    steps: &[Step],
+    before: impl FnOnce(&Connection, i64) -> Result<(), OpenError>,
+) -> Result<(), OpenError> {
     let want = i64::try_from(steps.len()).unwrap_or(i64::MAX);
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let have: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -233,6 +285,9 @@ fn migrate(db: &mut Connection, path: &Path, steps: &[Step]) -> Result<(), OpenE
         });
     }
     let from = usize::try_from(have.max(0)).unwrap_or(0);
+    if have != want {
+        before(&tx, have)?;
+    }
     for step in &steps[from..] {
         step(&tx)?;
     }
@@ -268,15 +323,31 @@ fn dir(path: &Path) -> Result<(), String> {
 
 pub struct SqliteStore {
     root: PathBuf,
-    shared: Mutex<Connection>,
+    shared: Arc<Mutex<Connection>>,
     people: Mutex<HashMap<String, Arc<Person>>>,
+    /// The files being opened, by key: whoever wants one waits for that one
+    /// alone, and nobody opens one with `people` held.
+    opening: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Stamps when a person was last seen, in milliseconds.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
+    /// Held while a file is given to an account, and while a sign-in notes its
+    /// row: one at a time. Nothing waits there for a person's file (`ForAll`).
+    giving: Mutex<()>,
+    /// The copy from before the shared file's last change.
+    copy: Arc<copy::Copy>,
+    /// What the files that were taken over say of whose they are.
+    marks: Mutex<accounts::mark::Marks>,
+    /// The files that the log said of that they wait.
+    said: Mutex<BTreeSet<String>>,
+    /// What waits to be said to whoever keeps the store.
+    to_log: Mutex<Vec<String>>,
+    notes: Vec<Note>,
+    /// The copy that the start removed, if it did.
+    copy_went: Option<Went>,
 }
 
 pub struct Person {
-    pub key: String,
-    pub login: String,
+    owner: Owner,
     conn: Mutex<Connection>,
     files: PathBuf,
     /// The file whose lock a call holds while it changes `files`
@@ -285,6 +356,9 @@ pub struct Person {
     /// another lock. It holds nothing.
     files_lock: PathBuf,
     root: PathBuf,
+    /// The file was given up for another one of the person's: nothing more
+    /// is written to it (`is_open`).
+    given_up: AtomicBool,
     #[cfg(test)]
     points: Points,
 }
@@ -321,6 +395,17 @@ struct Points {
     refuse_commit: AtomicBool,
     /// While set, SQLite refuses what is sent for a ROLLBACK.
     refuse_rollback: AtomicBool,
+    /// A take-over has found this file empty, and the shared file does not
+    /// say so yet.
+    found_empty: Pause,
+    /// This file says whose it is from now on, and the shared file does not
+    /// say so yet.
+    marked: Pause,
+    /// The shared file says that this file is given up, and it is not closed.
+    given: Pause,
+    /// The uses of a file given up are counted in this one, and that file is
+    /// not closed.
+    uses_counted: Pause,
 }
 
 #[cfg(test)]
@@ -407,9 +492,36 @@ impl Person {
     /// and lose the write with it. So it is rolled back first, and None
     /// says it could not be: the call fails before it does anything (hard
     /// rule 4).
+    ///
+    /// It waits without an end, so never with a lock that others need.
     fn conn(&self) -> Option<MutexGuard<'_, Connection>> {
+        debug_assert!(!ForAll::is_held(), "everybody waits for one person's file");
         let db = lock(&self.conn);
         self.rolled_back(&db).then_some(db)
+    }
+
+    /// [`Person::conn`], waited for until `until`, and with it what another
+    /// process does in the file. Past that it is taken if it is free.
+    fn conn_by(&self, until: Instant) -> Result<Held<'_>, StoreFail> {
+        let db = loop {
+            match self.conn.try_lock() {
+                Ok(db) => break db,
+                Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => {}
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(StoreFail::Busy);
+            }
+            debug_assert!(!ForAll::is_held(), "everybody waits for one person's file");
+            std::thread::sleep(FILES_TRY.min(left));
+        };
+        let db = Held(db);
+        db.busy_timeout(until.saturating_duration_since(Instant::now()))
+            .map_err(|e| StoreFail::of(&e))?;
+        self.rolled_back(&db)
+            .then_some(db)
+            .ok_or(StoreFail::Unwritable)
     }
 
     /// Rolls back a transaction that is open, and says whether the
@@ -425,15 +537,33 @@ impl Person {
         db.is_autocommit()
     }
 
-    /// A write to the person's database, one statement or transaction, its
+    /// A write to the person's database, in one transaction of its own, its
     /// failure named. The memory index lives here too. It stays inside the
     /// store: everything else asks by method.
-    fn write<T>(
-        &self,
-        f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
-    ) -> Result<T, StoreFail> {
-        let mut db = self.conn().ok_or(StoreFail::Unwritable)?;
-        f(&mut db).map_err(|e| StoreFail::of_write(&e))
+    fn write<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, StoreFail> {
+        self.transaction(true, |db| f(db).map_err(|e| StoreFail::of_write(&e)))
+            .0
+    }
+
+    /// What SQLite does outside a transaction alone: a vacuum, a checkpoint.
+    /// It keeps nothing new.
+    fn tidy(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<()>) -> Result<(), StoreFail> {
+        let db = self.conn().ok_or(StoreFail::Unwritable)?;
+        f(&db).map_err(|e| StoreFail::of_write(&e))
+    }
+
+    /// Whether the file still takes writes, asked in each write's own
+    /// transaction. One that was given up for another file of the person's
+    /// takes none: nobody opens it again, so what a call kept there would be
+    /// lost with a success answered.
+    fn is_open(&self, db: &Connection) -> Result<(), StoreFail> {
+        let mark = db
+            .query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))
+            .map_err(|e| StoreFail::of_write(&e))?;
+        if mark == accounts::GIVEN_UP || self.given_up.load(Ordering::SeqCst) {
+            return Err(StoreFail::Unwritable);
+        }
+        Ok(())
     }
 
     /// The person's files lock, held until the file it answers is
@@ -448,16 +578,21 @@ impl Person {
     /// next is not in the order asked. A lock that cannot be had fails the
     /// call before anything changes (hard rule 4).
     fn lock_files(&self) -> Result<std::fs::File, StoreFail> {
+        let wait = FILES_WAIT;
+        #[cfg(test)]
+        let wait = self.points.files_wait.lock().unwrap().unwrap_or(wait);
+        self.lock_files_by(Instant::now() + wait)
+    }
+
+    /// [`Person::lock_files`], waited for until `until`. Past that it is
+    /// taken if it is free.
+    fn lock_files_by(&self, until: Instant) -> Result<std::fs::File, StoreFail> {
         let file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .mode(0o600)
             .open(&self.files_lock)
             .map_err(|_| StoreFail::Unwritable)?;
-        let wait = FILES_WAIT;
-        #[cfg(test)]
-        let wait = self.points.files_wait.lock().unwrap().unwrap_or(wait);
-        let until = Instant::now() + wait;
         loop {
             match file.try_lock() {
                 Ok(()) => return Ok(file),
@@ -470,12 +605,14 @@ impl Person {
             if left.is_zero() {
                 return Err(StoreFail::Busy);
             }
+            debug_assert!(!ForAll::is_held(), "everybody waits for one person's file");
             std::thread::sleep(FILES_TRY.min(left));
         }
     }
 
     /// One IMMEDIATE transaction: committed when `keep` and `f` worked,
-    /// and otherwise rolled back. It says too whether the connection is out
+    /// and otherwise rolled back. `f` runs only in a file that still takes
+    /// writes (`is_open`). It says too whether the connection is out
     /// of it. Where it is not, dropping the transaction tries the rollback
     /// once more, and so does the next call (`conn`).
     fn transaction<T>(
@@ -483,27 +620,28 @@ impl Person {
         keep: bool,
         f: impl FnOnce(&Connection) -> Result<T, StoreFail>,
     ) -> (Result<T, StoreFail>, bool) {
-        let mut over = false;
-        let done = self.write(|db| {
+        let Some(mut db) = self.conn() else {
+            return (Err(StoreFail::Unwritable), false);
+        };
+        let tx = match db.transaction_with_behavior(TransactionBehavior::Immediate) {
+            Ok(tx) => tx,
             // Nothing was open before this, so nothing is if BEGIN fails.
-            over = true;
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut done = f(&tx);
-            if keep && done.is_ok() {
-                #[cfg(test)]
-                let refused = self.points.committing(&tx);
-                #[cfg(test)]
-                refused.expect("the point's row is taken until the COMMIT");
-                // Not `tx.commit()`, which rolls back a failed COMMIT as it
-                // drops and does not say whether that worked.
-                if let Err(e) = tx.execute_batch("COMMIT") {
-                    done = Err(StoreFail::of_write(&e));
-                }
+            Err(e) => return (Err(StoreFail::of_write(&e)), true),
+        };
+        let mut done = self.is_open(&tx).and_then(|()| f(&tx));
+        if keep && done.is_ok() {
+            #[cfg(test)]
+            let refused = self.points.committing(&tx);
+            #[cfg(test)]
+            refused.expect("the point's row is taken until the COMMIT");
+            // Not `tx.commit()`, which rolls back a failed COMMIT as it
+            // drops and does not say whether that worked.
+            if let Err(e) = tx.execute_batch("COMMIT") {
+                done = Err(StoreFail::of_write(&e));
             }
-            over = self.rolled_back(&tx);
-            Ok(done)
-        });
-        (done.and_then(|d| d), over)
+        }
+        let over = self.rolled_back(&tx);
+        (done, over)
     }
 
     /// A change to the person's files and their rows, under the files lock

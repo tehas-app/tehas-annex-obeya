@@ -21,7 +21,7 @@ use obeya_port::industry::{Asker, Feed, Link, Said, Stream};
 use tokio::runtime::{Builder, Handle};
 use tokio::sync::mpsc;
 
-use crate::common::{Heard, HintsAs, World};
+use crate::common::{Heard, HintsAs, World, own};
 use crate::stream_asker::{A, B, limited, limited_on, me, page, secs, sign_in, sign_ins, sign_out};
 use crate::web::{Live, connect, heard, hello, reaches, said_in, told};
 
@@ -222,7 +222,7 @@ async fn opened_before_the_end() {
         w2.clock.fetch_sub(IDLE_MS, Ordering::SeqCst);
         // Read below, after all that was said as the end was decided.
         let mark = News::Opened { at: 0 };
-        w2.app.hub.to_person("alice", "acme", mark);
+        w2.app.hub.to_person(&own("alice"), "acme", mark);
     });
     w.clock.fetch_add(IDLE_MS, Ordering::SeqCst);
     first.says(Link::Nobody).await;
@@ -319,7 +319,7 @@ fn a_live_session_with_no_page_ends_and_tells_nobody() {
         let mut first = feed(&mut feeds).await;
         drop(live);
         let nudge = News::Opened { at: 0 };
-        w.app.hub.to_person("alice", "acme", nudge);
+        w.app.hub.to_person(&own("alice"), "acme", nudge);
         tokio::time::sleep(Duration::from_millis(1)).await;
         sign_out(&w, &a).await;
         assert_eq!(first.asker.session(), None);
@@ -460,7 +460,7 @@ fn a_sign_in_between_the_refusal_and_the_look_starts_one_stream() {
             let now = clock.load(Ordering::SeqCst);
             if on.swap(false, Ordering::SeqCst) {
                 let from = obeya::random::System;
-                sessions.start(&from, "alice", A, now).unwrap();
+                sessions.start(&from, &own("alice"), A, now).unwrap();
             }
             now
         }));
@@ -495,7 +495,7 @@ fn each_start_after_the_last_page_closed_needs_a_page() {
         for _ in 0..20 {
             drop(live);
             let nudge = News::Opened { at: 0 };
-            w.app.hub.to_person("alice", "acme", nudge);
+            w.app.hub.to_person(&own("alice"), "acme", nudge);
             tokio::time::sleep(Duration::from_millis(1)).await;
             let slot = Slot::default();
             let (w2, a2, into) = (Arc::clone(&w), a.clone(), Arc::clone(&slot));
@@ -509,7 +509,7 @@ fn each_start_after_the_last_page_closed_needs_a_page() {
         }
         drop(live);
         let nudge = News::Opened { at: 0 };
-        w.app.hub.to_person("alice", "acme", nudge);
+        w.app.hub.to_person(&own("alice"), "acme", nudge);
         tokio::time::sleep(Duration::from_millis(1)).await;
         play.says(Link::Nobody).await;
         no_feed(&mut feeds).await;
@@ -551,7 +551,7 @@ async fn marks_heard(marks: usize) -> usize {
     first.at_the_end(move || {
         for _ in 0..marks {
             let mark = News::Opened { at: 0 };
-            app.hub.to_person("alice", "acme", mark);
+            app.hub.to_person(&own("alice"), "acme", mark);
         }
     });
     let asked = "fixture".to_owned();
@@ -747,7 +747,7 @@ fn the_pages_are_counted_after_the_look() {
                 let w3 = Arc::clone(&w2);
                 let nudge = std::thread::spawn(move || {
                     let mark = News::Opened { at: 0 };
-                    w3.app.hub.to_person("alice", "acme", mark);
+                    w3.app.hub.to_person(&own("alice"), "acme", mark);
                 });
                 nudge.join().unwrap();
                 // Its task has ended, and let go of all it held, the
@@ -829,7 +829,7 @@ fn a_real_end_with_a_live_session_and_no_page_drops_the_reach_state() {
         fed_and_not_told(&first, &mut live).await;
         drop(live);
         let nudge = News::Opened { at: 0 };
-        w.app.hub.to_person("alice", "acme", nudge);
+        w.app.hub.to_person(&own("alice"), "acme", nudge);
         tokio::time::sleep(Duration::from_millis(1)).await;
         sign_out(&w, &a).await;
         let cookie = Arc::new(Mutex::new(None));

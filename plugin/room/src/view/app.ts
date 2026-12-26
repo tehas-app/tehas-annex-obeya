@@ -19,17 +19,13 @@
 // that stays until the page loads again. The reload is the host's: the
 // element draws its own note and press outside the frame.
 
-import type { ConfirmAsk, HostPort, PageStore, StateBody, TicketsBody, ViewCtx } from "./types.js";
+import type { ConfirmAsk, HostPort, PageStore, StateBody, TicketsBody, ToastAction, ViewCtx } from "./types.js";
 import { createEffect, createRoot, createSignal, html, insert } from "./solid.js";
+import { NOTE, raise, standNote } from "./note.js";
 import { DOWN, repoName } from "./text.js";
+import { takeForms } from "./forms.js";
 import { createSource, readContext } from "./source.js";
 import { useRoom } from "./store.js";
-
-/** A toast's one action, as the 1.x pages had theirs. */
-interface ToastAction {
-  label: string;
-  fn: () => void;
-}
 
 /**
  * The parts of the room, each loaded when the room starts, as the 1.x
@@ -84,59 +80,85 @@ export function boot(w: Window & typeof globalThis, d: Document, port: HostPort)
   });
 }
 
+/** What the page says now: the words, the one press beside them, and whether they stay until it. */
+interface Said {
+  text: string;
+  act: ToastAction | null;
+  stays: boolean;
+}
+
 /**
- * One note at a time, with the standing note under it (the prototype's
- * toast), and its hush: once a newer version is ready the room's own note
- * says so, and the toast says nothing more, the one on screen cleared.
+ * One note at a time (the prototype's toast). A passing one lies over those
+ * that stay until they are closed, the last said on top, and those over the
+ * standing note, so each shows again once what lay over it is gone. And its
+ * hush: once a newer version is ready the room's own note says so, and no
+ * passing or standing note is said. What stays is said once by the server,
+ * so it is still shown, and shut by the person alone.
  */
-function makeToast(d: Document): { toast: (text: string, action?: ToastAction | null) => void; hush: () => void } {
-  const t = d.getElementById("obeya-toast");
+export function makeToast(d: Document): { toast: (text: string, how?: ToastAction | "stays" | null) => void; hush: () => void } {
+  const t = d.getElementById(NOTE);
+  const stand = t ? standNote(t) : null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let rest = "";
+  let kept: string[] = [];
   let hushed = false;
-  const [note, setNote] = createSignal("");
-  const [act, setAct] = createSignal<ToastAction | null>(null);
-  const toastEnd = (): void => {
+  const [now, setNow] = createSignal<Said>({ text: "", act: null, stays: false });
+  const say = (said: Said): void => {
+    // The button on screen goes: the keyboard is not left on it.
+    stand?.leave();
+    setNow(said);
+    stand?.show(said.text !== "");
+  };
+  /** The passing note ends, and what it lay over shows. */
+  const under = (): void => {
     if (timer) clearTimeout(timer);
     timer = null;
-    toast(rest, null);
+    const text = kept.at(-1);
+    if (text === undefined) say({ text: rest, act: null, stays: false });
+    else say({ text, act: { label: "Close", fn: () => close(text) }, stays: true });
   };
-  const toast = (text: string, action?: ToastAction | null): void => {
-    if (hushed) return;
-    if (action === null && ((rest = text), timer)) return;
-    setNote(text);
-    setAct(action ?? null);
-    if (timer) clearTimeout(timer);
-    timer = action === null ? null : setTimeout(toastEnd, action ? 6000 : 3500);
+  const close = (text: string): void => {
+    kept = kept.filter((x) => x !== text);
+    under();
+  };
+  const toast = (text: string, how?: ToastAction | "stays" | null): void => {
+    if (hushed && how !== "stays") return;
+    if (how === null) {
+      rest = text;
+      if (!timer && !kept.length) under();
+    } else if (how === "stays") {
+      // The same words said again are one note.
+      kept = [...kept.filter((x) => x !== text), text];
+      under();
+    } else {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(under, how ? 6000 : 3500);
+      say({ text, act: how ? { label: how.label, fn: () => (under(), how.fn()) } : null, stays: false });
+    }
   };
   if (t) {
     createRoot(() => {
       insert(t, () => {
-        const a = act();
-        return [
-          note(),
-          a
-            ? html`<button class="obeya-toast-act" type="button" onClick=${() => {
-                toastEnd();
-                a.fn();
-              }}>${a.label}</button>`
-            : null,
-        ];
+        const { text, act } = now();
+        if (!act) return text;
+        // Its click is attached, as in makeConfirm below: one drawn through
+        // the html template is not heard.
+        const b = d.createElement("button");
+        b.type = "button";
+        b.className = "obeya-toast-act";
+        b.textContent = act.label;
+        b.addEventListener("click", act.fn);
+        return [text, b];
       });
-      createEffect(
-        () => note(),
-        (text: string) => {
-          t.hidden = text === "";
-        },
-      );
+      createEffect(now, (said: Said) => {
+        t.hidden = said.text === "";
+        t.classList.toggle("obeya-stays", said.stays);
+      });
     });
   }
   const hush = (): void => {
-    if (timer) clearTimeout(timer);
-    timer = null;
     rest = "";
-    setNote("");
-    setAct(null);
+    if (timer || !kept.length) under();
     hushed = true;
   };
   return { toast, hush };
@@ -217,10 +239,11 @@ function drawChrome(d: Document, store: PageStore): void {
 export const NO_FACTORY = "This room has no factory to show.";
 
 /** Shows the note that a newer version is ready. The reload is the host's: it draws its own press outside the frame. */
-function readyNote(d: Document): () => void {
+export function readyNote(d: Document): () => void {
   const note = d.getElementById("obeya-reload");
   return (): void => {
     if (note) note.hidden = false;
+    raise(note);
   };
 }
 
@@ -229,6 +252,7 @@ async function start(d: Document, port: HostPort): Promise<void> {
   const context = await readContext(port);
   d.documentElement.lang = context.locale ?? "en";
   if (context.theme !== null) d.documentElement.dataset.theme = context.theme;
+  takeForms(d);
   const store = useRoom();
   if (context.part === null) {
     // Fail closed: a room with no factory shows none, and says so.

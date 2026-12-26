@@ -20,7 +20,7 @@ use obeya_core::decide::releases::Slot;
 use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::On;
 use obeya_port::store::{
-    Action, EditState, Line, LineData, Pressed, RecordData, Refused, Sent, Speaker,
+    Action, EditState, Line, LineData, Owner, Pressed, RecordData, Refused, Sent, Speaker,
 };
 
 /// The page's view of a ticket: industry's document passed through whole,
@@ -144,20 +144,32 @@ pub(in super::super) async fn press(
     act: &PressAsk,
     here: Option<&str>,
 ) -> Result<Done, Response<Out>> {
+    let r = press_recorded(app, who, factory, n, act, here).await;
+    r.map_err(|r| r.response)
+}
+
+/// [`press`], with the refusal's sentence beside its answer.
+async fn press_recorded(
+    app: &Arc<App>,
+    who: &Who,
+    factory: &str,
+    n: u64,
+    act: &PressAsk,
+    here: Option<&str>,
+) -> Result<Done, Refusal> {
     let r = press_sent(app, who, factory, n, act, here).await;
     if !app.experimental() {
-        return r.map_err(|r| r.response);
+        return r;
     }
     // The press as sent and what came of it, for the debug output (D17).
-    let (answer, refused, back) = match r {
-        Ok(ok) => ("accepted".to_owned(), None, Ok(ok)),
+    let (answer, refused) = match &r {
+        Ok(_) => ("accepted".to_owned(), None),
         Err(r) => (
             format!("refused ({})", r.response.status().as_u16()),
-            Some(r.refused),
-            Err(r.response),
+            Some(r.refused.clone()),
         ),
     };
-    let about = ticket_chat(app, &who.login, factory, n);
+    let about = ticket_chat(app, &who.owner, factory, n);
     if let Some(cid) = here.map(str::to_owned).or(about) {
         let sent = RecordData::Sent(Sent {
             n,
@@ -165,10 +177,10 @@ pub(in super::super) async fn press(
             answer,
             refused,
         });
-        let kept = app.stores.record(&who.login, &cid, app.now(), &sent);
+        let kept = app.stores.record(&who.owner, &cid, app.now(), &sent);
         app.unkept(&cid, "the record of a press sent", kept);
     }
-    back
+    r
 }
 
 async fn press_sent(
@@ -262,11 +274,11 @@ async fn press_sent(
             f => press_refused(app, who, f),
         })?;
     let said = match (press_kind, choice.as_deref()) {
-        (PressKind::Answer, Some(c)) => format!("@{} answered {c} on #{n}", who.login),
-        (PressKind::Reply, _) => format!("@{} replied to the planner on #{n}", who.login),
+        (PressKind::Answer, Some(c)) => format!("@{} answered {c} on #{n}", who.owner.login()),
+        (PressKind::Reply, _) => format!("@{} replied to the planner on #{n}", who.owner.login()),
         _ => format!(
             "@{} pressed {} on #{n}",
-            who.login,
+            who.owner.login(),
             decide::presses::press_words(press_kind)
         ),
     };
@@ -333,7 +345,7 @@ async fn answer_press(
     };
     Ok(Press::Answer(AnswerAsk {
         choice,
-        by: who.login.clone(),
+        by: who.owner.login().to_owned(),
     }))
 }
 
@@ -395,7 +407,7 @@ pub(in super::super) async fn close(
         factory,
         n,
         (
-            &format!("@{} closed #{n} as {words}", who.login),
+            &format!("@{} closed #{n} as {words}", who.owner.login()),
             LineData::default(),
             None,
         ),
@@ -455,7 +467,7 @@ fn pressed(
     here: Option<&str>,
 ) {
     app.note_press(factory, n);
-    let about = ticket_chat(app, &who.login, factory, n);
+    let about = ticket_chat(app, &who.owner, factory, n);
     let mut chats: Vec<String> = about.into_iter().collect();
     if let Some(h) = here
         && !chats.iter().any(|c| c == h)
@@ -463,10 +475,10 @@ fn pressed(
         chats.push(h.to_owned());
     }
     for c in chats {
-        let kept = app.append(&who.login, factory, &c, Speaker::Note, said, data.clone());
+        let kept = app.append(&who.owner, factory, &c, Speaker::Note, said, data.clone());
         app.unkept(&c, "the note of a press", kept);
         if let Some(w) = &waits {
-            note(app, &who.login, factory, &c, w);
+            note(app, &who.owner, factory, &c, w);
         }
     }
     ticket_changed(app, factory, n);
@@ -550,15 +562,15 @@ async fn add_text(
         }
         Err(f) => return Err(app.failed(who, f, TEXT_NOT_NOW)),
     }
-    let said = format!("@{} added a point to #{n}'s text", who.login);
+    let said = format!("@{} added a point to #{n}'s text", who.owner.login());
     let mut chats = vec![cid.to_owned()];
-    if let Some(c) = ticket_chat(app, &who.login, factory, n)
+    if let Some(c) = ticket_chat(app, &who.owner, factory, n)
         && c != cid
     {
         chats.push(c);
     }
     for c in chats {
-        note(app, &who.login, factory, &c, &said);
+        note(app, &who.owner, factory, &c, &said);
     }
     app.hub.to_factory(factory, News::TicketChanged { n });
     Ok(())
@@ -588,7 +600,7 @@ async fn change_text(
         if let Some(e) = l.data.edit.as_mut() {
             e.state = state;
         }
-        app.update_line(&who.login, factory, cid, &l);
+        app.update_line(&who.owner, factory, cid, &l);
     };
     // Whether the ticket is frozen is read, not guessed from an old list:
     // a factory that cannot answer now answers DOWN, so the hold never
@@ -673,15 +685,15 @@ async fn change_text(
         Err(f) => return Err(app.failed(who, f, TEXT_NOT_NOW)),
     }
     mark(EditState::Made);
-    let said = format!("@{} changed #{n}'s text", who.login);
+    let said = format!("@{} changed #{n}'s text", who.owner.login());
     let mut chats = vec![cid.to_owned()];
-    if let Some(c) = ticket_chat(app, &who.login, factory, n)
+    if let Some(c) = ticket_chat(app, &who.owner, factory, n)
         && c != cid
     {
         chats.push(c);
     }
     for c in chats {
-        note(app, &who.login, factory, &c, &said);
+        note(app, &who.owner, factory, &c, &said);
     }
     app.hub.to_factory(factory, News::TicketChanged { n });
     Ok(())
@@ -690,8 +702,8 @@ async fn change_text(
 /// The chat about ticket `n`, if the person has one. One that cannot be read,
 /// or a store that cannot be opened, is logged and read as none: the note it
 /// would get is not the answer.
-fn ticket_chat(app: &App, login: &str, factory: &str, n: u64) -> Option<String> {
-    let about = app.stores.chat_about(login, factory, n);
+fn ticket_chat(app: &App, owner: &Owner, factory: &str, n: u64) -> Option<String> {
+    let about = app.stores.chat_about(owner, factory, n);
     match about {
         Ok(c) => c.map(|c| c.cid),
         Err(e) => {
@@ -708,7 +720,7 @@ pub(in super::super) const CLOSED: &str = "That choice is no longer open.";
 /// pressed, whether or not it is chosen yet: that is the claim's to say.
 pub(in super::super) fn choosable(
     app: &App,
-    login: &str,
+    owner: &Owner,
     cid: &str,
     seq: u64,
     choice: &str,
@@ -716,7 +728,7 @@ pub(in super::super) fn choosable(
     let gone = || error(StatusCode::CONFLICT, CLOSED);
     let line = app
         .stores
-        .line(login, cid, seq)
+        .line(owner, cid, seq)
         .map_err(|_| store_failed())?
         .ok_or_else(gone)?;
     let it = line
@@ -731,6 +743,39 @@ pub(in super::super) fn choosable(
     Ok(())
 }
 
+/// The most characters of a refusal's reason that a chat keeps.
+const WHY_KEPT: usize = 300;
+
+/// Says in the chat that a press was refused, as the line shows it chosen
+/// from then on. Only a refusal that is certain is said: what a factory that
+/// does not answer did with a press is not known. It does not say that
+/// nothing was done: the same press may have been sent before.
+fn press_not_taken(
+    app: &App,
+    owner: &Owner,
+    factory: &str,
+    cid: &str,
+    r: Refusal,
+) -> Response<Out> {
+    let certain = [
+        StatusCode::BAD_REQUEST,
+        StatusCode::NOT_FOUND,
+        StatusCode::CONFLICT,
+    ];
+    if certain.contains(&r.response.status())
+        && let Some(why) = r.refused.sentence()
+    {
+        let why: String = why
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(WHY_KEPT)
+            .collect();
+        let said = format!("That press was refused. {why}");
+        note(app, owner, factory, cid, &said);
+    }
+    r.response
+}
+
 /// What the person chose in `line`, claimed and marked chosen already,
 /// done: a reply goes to the helper, a press is made, a move is asked of
 /// industry. Where the page goes next, if anywhere.
@@ -742,10 +787,10 @@ pub(in super::super) async fn choose(
     line: Line,
     choice: &str,
 ) -> Result<Option<Go>, Response<Out>> {
-    let login = who.login.as_str();
+    let owner = &who.owner;
     // Fail closed, as before: a person whose store cannot be opened is
     // refused here, whatever the choice would go on to ask.
-    let Ok(..) = app.stores.own(login) else {
+    let Ok(..) = app.stores.own(owner) else {
         return Err(error(StatusCode::BAD_GATEWAY, DOWN));
     };
     let gone = || error(StatusCode::CONFLICT, CLOSED);
@@ -761,11 +806,13 @@ pub(in super::super) async fn choose(
     if let Some(w) = app.fixture() {
         tokio::time::sleep(w.choice_time()).await;
     }
-    app.send_line(login, factory, cid, &line);
+    app.send_line(owner, factory, cid, &line);
     let mut go = None;
     match action {
         Action::Press { n, act } => {
-            press(app, who, factory, n, &PressAsk::from(&act), Some(cid)).await?;
+            press_recorded(app, who, factory, n, &PressAsk::from(&act), Some(cid))
+                .await
+                .map_err(|r| press_not_taken(app, owner, factory, cid, r))?;
         }
         Action::Text { n, point } => {
             add_text(app, who, factory, n, &point, cid).await?;
@@ -788,11 +835,15 @@ pub(in super::super) async fn choose(
             match app.industry.move_unit(on, &ask).await {
                 Ok(_) | Err(Fail::Unreadable) => {}
                 Err(Fail::Down(d)) => return Err(app.down(who, d)),
-                Err(Fail::Refused(r)) if r.why == Why::Conflict => {
-                    return Err(error(
-                        StatusCode::CONFLICT,
-                        &r.sentence_or("That move is not allowed now."),
-                    ));
+                Err(Fail::Refused(r))
+                    if matches!(
+                        r.why,
+                        Why::Conflict | Why::Forbidden | Why::Invalid | Why::Missing
+                    ) =>
+                {
+                    let why = r.sentence_or("That move is not allowed now.");
+                    let no = refusal(StatusCode::CONFLICT, &why);
+                    return Err(press_not_taken(app, owner, factory, cid, no));
                 }
                 Err(Fail::Refused(_)) => return Err(error(StatusCode::BAD_GATEWAY, DOWN)),
             }
@@ -803,10 +854,10 @@ pub(in super::super) async fn choose(
             };
             note(
                 app,
-                login,
+                owner,
                 factory,
                 cid,
-                &format!("@{login} moved #{n} to {place}"),
+                &format!("@{} moved #{n} to {place}", owner.login()),
             );
             app.hub.to_factory(factory, News::ReleasesChanged);
         }
@@ -821,38 +872,38 @@ pub(in super::super) async fn choose(
             let other = other.as_str();
             let there = app
                 .stores
-                .chat(login, factory, other)
+                .chat(owner, factory, other)
                 .map_err(|_| store_failed())?;
             let here = app
                 .stores
-                .chat(login, factory, cid)
+                .chat(owner, factory, cid)
                 .map_err(|_| store_failed())?;
             let (Some(there), Some(here)) = (there, here) else {
                 return Err(gone());
             };
             let moved = match seq {
-                Some(s) => app.stores.line(login, cid, s).map_err(|_| store_failed())?,
+                Some(s) => app.stores.line(owner, cid, s).map_err(|_| store_failed())?,
                 None => None,
             }
             .map(|l| l.text)
             .unwrap_or_default();
             note(
                 app,
-                login,
+                owner,
                 factory,
                 cid,
                 &format!("Continued in {} #{}", there.helper, there.cid),
             );
             note(
                 app,
-                login,
+                owner,
                 factory,
                 other,
                 &format!("Continued here from {} #{}", here.helper, here.cid),
             );
             if !moved.is_empty() {
                 app.append(
-                    login,
+                    owner,
                     factory,
                     other,
                     Speaker::Person,
@@ -862,9 +913,9 @@ pub(in super::super) async fn choose(
                 .map_err(|_| store_failed())?;
             }
             let app2 = Arc::clone(app);
-            let (l, f, c) = (login.to_owned(), factory.to_owned(), other.to_owned());
+            let (l, f, c) = (owner.clone(), factory.to_owned(), other.to_owned());
             let delay = app.delay();
-            app.work(login, factory, other, async move {
+            app.work(owner, factory, other, async move {
                 tokio::time::sleep(delay).await;
                 turn::run(app2, l, f, c, Mode::Message).await
             });
@@ -876,9 +927,9 @@ pub(in super::super) async fn choose(
         // chat as it stands.
         Action::Keep | Action::Again => {
             let app2 = Arc::clone(app);
-            let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
+            let (l, f, c) = (owner.clone(), factory.to_owned(), cid.to_owned());
             let delay = app.delay();
-            app.work(login, factory, cid, async move {
+            app.work(owner, factory, cid, async move {
                 tokio::time::sleep(delay).await;
                 turn::run(app2, l, f, c, Mode::Message).await
             });
@@ -887,18 +938,18 @@ pub(in super::super) async fn choose(
             let other = other.as_str();
             let Some(there) = app
                 .stores
-                .chat(login, factory, other)
+                .chat(owner, factory, other)
                 .map_err(|_| store_failed())?
             else {
                 return Err(gone());
             };
             let here = app
                 .stores
-                .chat(login, factory, cid)
+                .chat(owner, factory, cid)
                 .map_err(|_| store_failed())?;
             let text = app
                 .stores
-                .line(login, cid, seq)
+                .line(owner, cid, seq)
                 .map_err(|_| store_failed())?
                 .map(|l| l.text)
                 .unwrap_or_default();
@@ -907,14 +958,14 @@ pub(in super::super) async fn choose(
                 .unwrap_or_default();
             note(
                 app,
-                login,
+                owner,
                 factory,
                 other,
-                &format!("@{login} sent a message here from {from}"),
+                &format!("@{} sent a message here from {from}", owner.login()),
             );
             if !text.is_empty() {
                 app.append(
-                    login,
+                    owner,
                     factory,
                     other,
                     Speaker::Person,
@@ -923,13 +974,13 @@ pub(in super::super) async fn choose(
                 )
                 .map_err(|_| store_failed())?;
             }
-            let mark = app.stores.set_unread(login, other, Some("a message"));
+            let mark = app.stores.set_unread(owner, other, Some("a message"));
             app.unkept(other, "the unread mark of a message sent", mark);
-            app.send_chat(login, factory, other);
+            app.send_chat(owner, factory, other);
             let n = there.ticket;
             note(
                 app,
-                login,
+                owner,
                 factory,
                 cid,
                 &format!("Sent to the #{} chat", n.unwrap_or(0)),
@@ -937,26 +988,29 @@ pub(in super::super) async fn choose(
         }
         Action::Share { name } => {
             let name = name.as_str();
+            let Some(_turn) = app.command_presses.turn(owner).await else {
+                return Err(store_failed());
+            };
             let own = app
                 .stores
-                .commands(login, factory)
+                .commands(owner, factory)
                 .map_err(|_| store_failed())?;
             if let Some(mut c) = own.into_iter().find(|c| c.name == name) {
                 // Said to be shared only once it is: the team's copy
                 // first, then the person's own mark of it.
                 app.stores
-                    .share_command(factory, name, login, Some(&c.text), app.now())
+                    .share_command(factory, name, owner, Some(&c.text), app.now())
                     .map_err(|_| store_failed())?;
                 c.shared = true;
                 app.stores
-                    .save_command(login, factory, &c, app.now())
+                    .save_command(owner, factory, &c, app.now())
                     .map_err(|_| store_failed())?;
                 note(
                     app,
-                    login,
+                    owner,
                     factory,
                     cid,
-                    &format!("@{login} shared /{name}"),
+                    &format!("@{} shared /{name}", owner.login()),
                 );
             }
         }
@@ -966,17 +1020,17 @@ pub(in super::super) async fn choose(
                 shaped: line.data.shaped.clone(),
                 ..LineData::default()
             };
-            app.append(login, factory, cid, Speaker::Person, &label, said)
+            app.append(owner, factory, cid, Speaker::Person, &label, said)
                 .map_err(|_| store_failed())?;
             let app2 = Arc::clone(app);
-            let (l, f, c) = (login.to_owned(), factory.to_owned(), cid.to_owned());
+            let (l, f, c) = (owner.clone(), factory.to_owned(), cid.to_owned());
             let delay = app.delay();
-            app.work(login, factory, cid, async move {
+            app.work(owner, factory, cid, async move {
                 tokio::time::sleep(delay).await;
                 turn::run(app2, l, f, c, Mode::Message).await
             });
         }
     }
-    app.send_needs(login, factory);
+    app.send_needs(owner, factory);
     Ok(go)
 }

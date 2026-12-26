@@ -16,7 +16,7 @@ use obeya_core::asks::DraftKind;
 use obeya_port::store::{Act, Action, Choice, Choices, Draft, LineData, Press, Speaker};
 use serde_json::{Value, json};
 
-use crate::common::{Ask, Got, World, view};
+use crate::common::{Ask, Got, World, own, view};
 use crate::gate::{Gate, LIMIT, until};
 use crate::store::everything;
 
@@ -230,7 +230,7 @@ async fn turn_done(live: &mut crate::web::Live, cid: &str) {
 
 /// Whether the chat's turn is still under way, as the page is told.
 fn busy(w: &World, cid: &str) -> bool {
-    let lines = w.app.stores.lines("alice", cid).unwrap();
+    let lines = w.app.stores.lines(&own("alice"), cid).unwrap();
     lines.last().is_none_or(|l| l.who == Speaker::Person)
 }
 
@@ -252,7 +252,7 @@ async fn filled_by_the_store(w: &Arc<World>, cookie: &str, cid: String) -> Page 
         let (line, _) = w
             .app
             .stores
-            .append("alice", &cid, at, Speaker::Helper, text, data)
+            .append(&own("alice"), &cid, at, Speaker::Helper, text, data)
             .unwrap();
         line.seq
     };
@@ -289,8 +289,10 @@ async fn filled_by_the_store(w: &Arc<World>, cookie: &str, cid: String) -> Page 
         shaped: None,
     };
     let stores = &w.app.stores;
-    stores.set_draft("alice", &cid, Some(&draft)).unwrap();
-    let version = stores.set_unread("alice", &cid, Some("a reply")).unwrap();
+    stores.set_draft(&own("alice"), &cid, Some(&draft)).unwrap();
+    let version = stores
+        .set_unread(&own("alice"), &cid, Some("a reply"))
+        .unwrap();
     Page {
         w: Arc::clone(w),
         cookie: cookie.to_owned(),
@@ -467,7 +469,7 @@ async fn another_chat_cannot_write_to_a_chat_that_a_clearing_took() {
         let at = w.app.now();
         let stores = &w.app.stores;
         let (line, version) = stores
-            .append("alice", &other, at, Speaker::Helper, "Where?", data)
+            .append(&own("alice"), &other, at, Speaker::Helper, "Where?", data)
             .unwrap();
         let count = || w.model.asked.lock().unwrap().len();
         let asked = (w.industry.asked(), count());
@@ -485,7 +487,10 @@ async fn another_chat_cannot_write_to_a_chat_that_a_clearing_took() {
         // The id is in the choice, so only whole cells and words are looked
         // at. The refusal leaves the choice marked as chosen in that chat.
         page.nothing_is_of_the_chat(&what);
-        let chosen = stores.line("alice", &other, line.seq).unwrap().unwrap();
+        let chosen = stores
+            .line(&own("alice"), &other, line.seq)
+            .unwrap()
+            .unwrap();
         let chosen = chosen.data.choices.unwrap().chosen;
         println!("{what}: 409 \"{closed}\", and in the other chat chosen={chosen:?}");
     }
@@ -508,7 +513,7 @@ async fn a_tickets_calls_do_not_reach_its_chat_that_a_clearing_took() {
     // mark then moves the chat's version. So the page reads the version
     // once it is told that the turn is done.
     turn_done(&mut live, &cid).await;
-    let lines = w.app.stores.lines("alice", &cid).unwrap();
+    let lines = w.app.stores.lines(&own("alice"), &cid).unwrap();
     let introduced = lines.iter().any(|l| l.who == Speaker::Helper);
     assert!(introduced, "the ticket's chat has its first words");
     let page = filled(&w, &cookie, cid).await;

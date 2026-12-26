@@ -7,15 +7,21 @@ use rusqlite::params;
 use crate::*;
 
 /// The records part answers its port (OB-77b, R2): the adapter opens the
-/// person's own file by login, as its `Store` does, and keeps and reads
+/// person's own file, as its `Store` does, and keeps and reads
 /// the rows there.
 impl Records for SqliteStore {
-    fn record(&self, login: &str, cid: &str, at: i64, data: &RecordData) -> Result<(), StoreFail> {
-        self.person(login)?.record(cid, at, data)
+    fn record(
+        &self,
+        owner: &Owner,
+        cid: &str,
+        at: i64,
+        data: &RecordData,
+    ) -> Result<(), StoreFail> {
+        self.person(owner)?.record(cid, at, data)
     }
 
-    fn records(&self, login: &str, cid: &str) -> Result<Vec<Record>, StoreFail> {
-        self.person(login)?.records(cid)
+    fn records(&self, owner: &Owner, cid: &str) -> Result<Vec<Record>, StoreFail> {
+        self.person(owner)?.records(cid)
     }
 }
 

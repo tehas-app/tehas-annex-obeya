@@ -376,8 +376,12 @@ only that way.
   (`crates/obeya/src/web/file_calls.rs`), with at most 64 at once for all
   of Obeya. A call waits for its place for at most 5 s, before anything
   is forgotten or changed, and then for the files lock for at most 5 s
-  more. So the two can add up to about 10 s. 64 and both limits are
-  judgements, not measurements. The fixture's reset takes a place too.
+  more. So the two can add up to about 10 s. A clearing of every factory at
+  once asks industry between the two, with its place held, for at most
+  5 s more, so its three can add up to about 15 s. 64 and the limits are
+  judgements, not measurements. That clearing takes files one by one, so
+  a files folder that is itself a link fails it, as it fails the clearing
+  of one factory. The fixture's reset takes a place too.
   Its seed at the start runs on the main thread, before anything is
   served, with none. A removal or a clearing that has started
   goes on when its caller goes away, and the stop counts it. A call that
@@ -407,6 +411,12 @@ only that way.
   can stall the same way, under the files lock and not the connection:
   then that person's other file calls answer Busy after 5 s, with the
   store's general sentence, and slow ones can hold every place.
+- The presses of one person on their commands (one added, defined, shared,
+  no longer shared or removed) go one at a time, in the order they came
+  (`crates/obeya/src/web/one_by_one.rs`), so the last one holds. A press
+  reads the command in its turn, and the turn ends with the work, not with
+  the request. It is waited for as long as a place is; past that the press
+  fails and does nothing later. Nobody waits for another person's.
 
 ### 8. The look
 
@@ -542,9 +552,9 @@ virtual workspace. It names every member and has no `default-members`.
 | --- | --- | --- | --- | --- |
 | `obeya-core` (`crates/core`) | Industry's answers and Obeya's asks as types (`answers`, `asks`); industry's sentences in Obeya's words (`plain`); the outcomes of an ask (`outcomes`: `Fail`, `Down`, `Refusal`, `Why`); the pure decisions (`decide` and its 20 modules, `related`, `bridge`); `digest` (`hex`, `sha256`, from lib.rs) | none | serde, serde_json, ring | O7.4 |
 | `obeya-port` (`crates/port`) | The ports in Obeya's terms: the `Industry` trait and `On`; the model port (`model`); memory's port (`Memory`, `memory::Fail`, `Doc`, `Hit`) and, since OB-15, memory's narrow store port (`memory::Index`, `Find`); since OB-61 the secure random source (`random`: `Random`, `random::Failed`); since OB-77a the store port (`store`: the five part traits `Chats`, `Lines`, `Records`, `Ledger` and `Shared`, the whole `Store`, and the answer types they name, in Obeya's words, beside the traits, with the outcome `Fail`); `Fut`; `Secret` | core | serde, serde_json, tokio (`sync` alone, for the hints' receiver); serde since OB-77a, for the pages' `Serialize` types | O7.5 |
-| `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index`; since OB-16b split by what it keeps, a move; since OB-77a the answer types are owned by the port, named at the crate that owns them with no re-export (the tehas-8d ruling of 2026-11-28); since OB-77f the port's `Store` is the one store trait, answered by `SqliteStore`, `own` and `Shared` in `shared.rs` with the parts beside it, and `lib.rs` keeps no store trait of its own: it keeps how a file is opened, and `shared.rs`, `chats.rs`, `lines.rs`, `index.rs`, `records.rs` and `person.rs` each part's reads and writes | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
+| `obeya-store` (`crates/store`) | The stores: `store.rs` as the crate's `lib.rs` (`Person`, `SqliteStore`, the schema); since OB-15 `SqliteStore` answers memory's `Index`; since OB-16b split by what it keeps, a move; since OB-77a the answer types are owned by the port, named at the crate that owns them with no re-export (the tehas-8d ruling of 2026-11-28); since OB-77f the port's `Store` is the one store trait, answered by `SqliteStore`, `own` and `Shared` in `shared.rs` with the parts beside it, and `lib.rs` keeps no store trait of its own: it keeps how a file is opened, and `shared.rs`, `chats.rs`, `lines.rs`, `index.rs`, `records.rs` and `person.rs` each part's reads and writes; `accounts.rs` whose file is whose and how an earlier file comes to an account; `copy.rs` the copy of `obeya.db` from before its last change | core, port (since OB-15) | rusqlite, serde, serde_json | O7.6 |
 | `obeya-adapters` (`crates/adapters`) | The suppliers: `industry::{http, read}` (`HttpIndustry`), `gateway` (`Gateway`), memory's `LocalMemory` and `VipuneMemory`; since OB-61 `origin` (`authority`), the one reading of an origin, which industry's adapter and the config's check share | core, port (the store until OB-15) | bytes, http-body-util, hyper, hyper-rustls, hyper-util, serde, serde_json, tokio (`rt`, `sync`, `time`) | O7.7 |
-| `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `secrets`, `clock`, `random` (`random::System`, the `Random` port's answer from `ring`'s system source, since OB-61, and since OB-62a the helpers `random::bytes` and `random::id`); `assets` with `build.rs`, and `html` (`html::escape`, since OB-74b), went with the 2.0 alpha page rip-out; `main.rs` and the one binary, `tehas-obeya`; `tests/it` | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
+| `obeya` (`crates/obeya`) | The program: `web/**`, `turn`, `tools`, `fixture`, `session`, `live`, `config`, `debug`, `mask`, `secrets`, `clock`, `random` (`random::System`, the `Random` port's answer from `ring`'s system source, since OB-61, and since OB-62a the helpers `random::bytes` and `random::id`); `assets` with `build.rs`, and `html` (`html::escape`, since OB-74b), went with the 2.0 alpha page rip-out; `claim`, the rule of which file a person who signs in meets, which `web/sign_in.rs` carries out, and `web/at_work.rs`, who works on a file now; `main.rs` and the one binary, `tehas-obeya`; `tests/it` and `tests/account` | all four | as before O7, less what moved; rusqlite a dev-dependency since O7.6, for the store's contract test | v0.6.3, the same name and path |
 
 ### The edges Cargo enforces
 
@@ -702,9 +712,9 @@ move, the frozen list, is written out under "Contract" below.
 | The gateway's route, auth and busy statuses | gateway | `crates/adapters/src/gateway.rs:65,92,106` | none | `gateway-route` | none |
 | The industry API versions Obeya needs (`gateway`, `obeya`) and serves (none yet), each `major.minor`, and the declaration that says them, `{"requires":1,"apis":{...},"serves":{...}}` | industry | `crates/adapters/src/industry/needs.rs`: `NEEDS`, `SERVES` and `Declaration`, written by `tehas-obeya requires --json` (`src/main.rs`) and the release's signed requires file; the version form `ApiVersion` and the fit rule `fits`, with its `Misfit`, are the core's, `crates/core/src/decide/apis.rs` | none: `src/config.rs` reads `industry_apis` into the core's `ApiVersion`; `fits` is called twice, at start by `ready` in `src/main.rs` against `industry_apis`, and on every answer by `HttpIndustry::fit` in `crates/adapters/src/industry/http.rs` against the `x-industry-apis` header, read by `read::served_apis`; the header's name is written in `http.rs` alone | `industry-headers`, `exit-codes` | none |
 | `config.json` keys | industry writes it | `src/config.rs`, the one owner since O6.14b, tested on industry's sample: `Config` and its tables, with the required `industry_apis` (API names to the core's `ApiVersion`, `major.minor`, in `crates/core/src/decide/apis.rs`, #559, required since #443), and `Limits::MESSAGES` and `Limits::TOKENS`, the two limit keys' names, held equal to serde's by a test | none since O6.14b: `App` holds the parsed `config::Config` (`App::config`), `main.rs` hands the loaded one over, the fixture builds its own in `fixture::site` (`src/fixture/model.rs`), and main.rs's `fixture_config` sets only the `--gateway` model on it (O7.2h), and `web/api/chats.rs` `limit_word` reads `Limits::MESSAGES` and `TOKENS`. Before O6.14b `web::Site` restated the fields (`src/web.rs:57-69`), copied field by field at `src/main.rs:274-286`, and `limit_word` wrote two key names again; the check counted 6 then | `config-keys` | done (O6.14b) |
-| The `serve` command line and exit codes | industry's unit | `src/main.rs` | none | `cli-flags`, `exit-codes` | none |
+| The `serve` command line and exit codes | industry's unit | `src/main.rs`; `older` for whoever runs Obeya, `src/older.rs` | none | `cli-flags`, `exit-codes` | none |
 | Environment and secrets: `INDUSTRY_ANNEX_OBEYA_KEY`, the file `INDUSTRY_GATEWAY_KEY_MILLWRIGHT`, the `INDUSTRY_*KEY*` scrub | industry's install | `src/secrets.rs` since O7.2f: the three names, `KEY_MIN`, `scrubbed`, `group_secret` and the key's rule `obeya_key`, named by `obeya::secrets` since OB-62a (re-exported from lib.rs before it); before it split, names in `src/lib.rs:42-61`, rules in `src/main.rs:179-192` | none since O7.2f: `VipuneMemory::new` takes the scrub, handed in by main.rs; before it `src/memory.rs` called `lib::scrubbed` | none | done (O7.2f) |
-| State files: `<state>/obeya.db`, `people/<key>.db`, `people/<key>.files-lock`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/shared.rs` (`SqliteStore::person` names the person's database, its `files` folder and `files-lock` beside it; `SqliteStore::open` the shared `obeya.db`; the crate root only says this in its own text) | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself); `file` in `src/web/api/files.rs` leans on the key's form for a draft id | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
+| State files: `<state>/obeya.db`, `obeya.db.before-2` (`crates/store/src/copy.rs`), `people/<key>.db`, `people/<key>.files-lock`, `people/<key>/files/<id>`, `people/<key>/vipune/` | filesystem | `crates/store/src/shared.rs` (`SqliteStore::person` names the person's database, its `files` folder and `files-lock` beside it; `SqliteStore::open` the shared `obeya.db`; the crate root only says this in its own text) | `crates/adapters/src/memory.rs` (`VipuneMemory::root` and `run`) builds the vipune folders from the person's own folder, `Index::home`, which the store answers with `Person::root()` (since OB-15; before it the adapter read `Person::root()` itself); `file` in `src/web/api/files.rs` leans on the key's form for a draft id | none | closed at O7: the store is obeya-store (O7.6) and vipune's folder the memory adapter's (O7.7); the two places left are named here |
 | The SQLite stores' tables | SQLite | `crates/store/src/lib.rs` | none since O6.12: memory asks the store by method (`Person::remember`, `recall`, `remembered`, `forget`, `forget_all`), and since OB-15 through memory's port, `Index` (`keep`, `find`, `kept`, `forget`, `forget_all`, `home`), which `SqliteStore` answers with those methods; at the fork 7 in `src/memory.rs` (rusqlite, the memory index, a read of `chats`) through `Person::with`, private to the store since O6.13; the tests' SQL lives in the store's contract test alone (`tests/it/store.rs`), which other tests ask by name for a failure play or an old file | `store-sql`, `tests-store-sql` | done (O6.12, O6.13; obeya-store since O7.6) |
 | The memory store: the FTS5 index; vipune's command line and environment | vipune | `crates/adapters/src/memory.rs`, behind the port in `crates/port/src/memory.rs`; since OB-15 the FTS5 expression is the store's (`fts_of`, `crates/store/src/index.rs` since OB-16b), built from the port's `Find`, words alone | the index is created in obeya-store (`crates/store/src/lib.rs`) and its rows removed twice: `Memory::remove` and `clear`, then `SqliteStore`'s `Store::remove_chat` and `clear` (memory first since OB-69); the program name is the adapter's since OB-7G (`VipuneMemory::PROGRAM`, read by main.rs to name the binary and by `root` to name each person's folder) | `store-sql` | done (O7.5, O7.6, O7.7: port, store and adapter in their crates) |
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `crates/core/src/bridge.rs` (fields), `src/web.rs` (the route: the `bridge` arm of `App::handle`; the key: `App::bridge`) | the note sentences written once since O6.3, in `decide::state::Wait::text` (`crates/core/src/decide/state.rs`), at the fork again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and the fixture (`src/fixture/state/`, `src/fixture/world.rs`) | `bridge-fragment` | O6 |
@@ -754,7 +764,7 @@ move, the frozen list, is written out under "Contract" below.
 | Helper tools (`tools::run`, `src/tools.rs`) | `run(ctx, left, &Name, &Args) -> Outcome`, `schemas`, `schemas_for`, `last_schemas` (each `Vec<ToolSpec>`) | `src/tools.rs` | none | no | no signature since OB-10b: a result is `tools::Outcome`, the answers each tool gives as types that write the JSON the model read before (at the fork: args, results, schemas, `Offer.action`, three `Left` fields; 26 signatures, 4 fields; 17 signatures at O7.8). Three private fields hold industry's parts as they came, as `Fields` (a `Value` until #316): `Viewed.actions`, `Viewed.millwright` and `Viewed.waits`, on the R4 pass-through list below, which the PM's one yes covers (below); `ProgressRead.says` and `Blueprint.drafted` are read as types since #316 (`Option<String>`: what does not read is null, never a default) | signatures done (OB-10b); the three fields are on the pass-through list, which the yes covers |
 | `Index` (`crates/port/src/memory.rs`, since OB-15), memory's narrow store port | `keep`, `find(&Find)`, `kept`, `forget`, `forget_all`, `home`; `Find` is `Prefixes` or `AnyWord`, words, never a query language | `SqliteStore` (`crates/store/src/index.rs` since OB-16b), in each person's own file, the FTS5 expression its own; the program hands memory's adapters the `Store`, of which `Index` is a supertrait | `FakeIndex` (`tests/it/common.rs`), each person's lines in a list with no store under it, and a failure every call plays once set; `FakeStore` answers it too, behind its `StorePlay::Person` play (`tests/it/memory.rs`) | yes; `memory::Fail::Down` for any failure of the store, which does not retry (Departures (R6)) | none | done (OB-15) |
 | `Memory` (`crates/port/src/memory.rs`) | `add`, `search_words`, `search_meaning`, `remove`, `clear` | `LocalMemory`, `VipuneMemory` (`crates/adapters/src/memory.rs`) | `FakeMemory` (`tests/it/common.rs`, O6.12): the local index, or a failure play (`Never`, `Late`, `Unreadable`, since OB-63 `Refused`) on every call, or `MeaningDown` on the search by meaning alone; `LocalMemory` on a temporary store, and since OB-15 on `FakeIndex`, the narrow port's fake; fake vipune programs that keep, refuse or garble (`tests/it/memory.rs`) | yes; neither adapter retries (Departures (R6)) | none; since O6.12 the outcomes are `memory::Fail` (`Down`, `Refused`, `Unreadable`), at the fork `String` | done (O6.12; port and adapters in their crates, O7.5, O7.7) |
-| `Store` (`crates/port/src/store.rs`, since OB-77a; answered whole by `obeya-store` since OB-77f), the adapter keeping `Person` | the one store trait since OB-77f, in Obeya's terms: the five parts `Chats`, `Lines`, `Records`, `Ledger` and `Shared` as supertraits, and `own` beside them, the gate the shell and a turn ask before a call that must not be answered from a store it cannot read (hard rule 4); what the shell, a turn and memory ask of the store, each call naming the login (since OB-15 memory asks through `Index`, the `Store`'s supertrait, alone); the old `person`, answering `Arc<Person>`, is the adapter's own, named by `SqliteStore` alone, and its opening answers through the port as `own`; the answer types belong to the port (OB-77a) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a full fake of the port since OB-77f (R7, the tehas-8d ruling of 2026-11-28): each person's chats, lines, files, own commands, anchors, recents, uses, tour mark and memory rows, and the shared file's people, watch and command rows, all in the fake's own maps, answering the adapter's observable semantics (the newest-first list, the version a line moves, a missing chats row as `Unwritable`); no `SqliteStore` under it; it plays `StorePlay::Shared(StoreFail)` on the shared file's reads and the sharing of a command, `StorePlay::Person(StoreFail)` on the opening `own` counts and the person's own calls answer, `StorePlay::AfterRemoval(StoreFail)` on what a removal does after its commit, and `StorePlay::Records` (since OB-69 `StorePlay::Removal`), with one test per play through the app; the corruption and contract tests over the real file (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table) ask the adapter directly, the world they run on being `World::over_real_store`, the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat/, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs, its parts under web/api/, and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above); since OB-10d + OB-13c none: `Record` is a type, its kind `RecordKind` and its data `RecordData`, `Rest` passes through (the R4 pass-through list), and `Sent`'s `refused` keeps the refusal's JSON as text since OB-77g, the way `Args` keeps a call's arguments, its states named (not carried, carried null, the text); the per-item floor item #271's refusal was goes with it | O3; done in O7 (obeya-store, O7.6) |
+| `Store` (`crates/port/src/store.rs`, since OB-77a; answered whole by `obeya-store` since OB-77f), the adapter keeping `Person` | the one store trait since OB-77f, in Obeya's terms: the five parts `Chats`, `Lines`, `Records`, `Ledger` and `Shared` as supertraits, and `own` beside them, the gate the shell and a turn ask before a call that must not be answered from a store it cannot read (hard rule 4); what the shell, a turn and memory ask of the store, each call naming the person's `Owner` (since OB-15 memory asks through `Index`, the `Store`'s supertrait, alone); the old `person`, answering `Arc<Person>`, is the adapter's own, named by `SqliteStore` alone, and its opening answers through the port as `own`; the answer types belong to the port (OB-77a) | SQLite, `SqliteStore` | `FakeStore` (`tests/it/common.rs`), a full fake of the port since OB-77f (R7, the tehas-8d ruling of 2026-11-28): each person's chats, lines, files, own commands, anchors, recents, uses, tour mark and memory rows, and the shared file's people, watch and command rows, all in the fake's own maps, answering the adapter's observable semantics (the newest-first list, the version a line moves, a missing chats row as `Unwritable`); no `SqliteStore` under it; it plays `StorePlay::Shared(StoreFail)` on the shared file's reads and the sharing of a command, `StorePlay::Person(StoreFail)` on the opening `own` counts and the person's own calls answer, `StorePlay::AfterRemoval(StoreFail)` on what a removal does after its commit, and `StorePlay::Records` (since OB-69 `StorePlay::Removal`), with one test per play through the app; the corruption and contract tests over the real file (`break_lines`, `refuse_uses`, `garble_chat`, `garble_lines`, a dropped table) ask the adapter directly, the world they run on being `World::over_real_store`, the garbled rows also played through the app in `tests/it/store.rs` | yes; does not retry (Departures (R6)); `with` is private since O6.13 (`write` since OB-11, beside `read`), the shared reads answer `StoreFail` (`Busy`, `Corrupt`, `Unreadable`), and a chat read that fails answers a failure, never a chat that is not here or has no lines (O6.13b); since O6.13d `Person`'s reads answer `StoreFail` too, and their callers in web/chat/, turn.rs and tools.rs say the failure, never an empty answer; since DRY-R6b their callers in web/api.rs, its parts under web/api/, and web.rs too; since OB-11 its writes, the opening of a person's store and the reads `pins`, `recall` and `remembered` answer `StoreFail` too (`Unwritable` beside the three, for a write), so its public surface answers no `String` (the better-chat offer alone skips itself on a failure, an offer, not an answer) | lines, drafts, records, files; 4 signatures and 2 fields at O7.8, `Record` and `Rest` (the floors above); since OB-10d + OB-13c none: `Record` is a type, its kind `RecordKind` and its data `RecordData`, `Rest` passes through (the R4 pass-through list), and `Sent`'s `refused` keeps the refusal's JSON as text since OB-77g, the way `Args` keeps a call's arguments, its states named (not carried, carried null, the text); the per-item floor item #271's refusal was goes with it | O3; done in O7 (obeya-store, O7.6) |
 | The live hub (`live::Hub`, `src/live.rs`) | `to_person`, `to_factory`, `listen_person`, `listen_factory`, `watching`, `listening` | tokio broadcast; `ChannelBody` | none; tests read the stream through `App::handle` | yes | none since O8.7: `Event` carries `News`; at the fork every event, live.rs 4 signatures, 1 field | done (O8.7) |
 | The page API, inbound (`App::handle`, `src/web.rs`; `api::route`, `src/web/api.rs`) | `handle(Request) -> Response` | hyper | tests call `App::handle` | yes | none since OB-10a: each route reads its body into its own type (beside its handler under `src/web/api/` since #436, or in `src/web/requests.rs` for the routes `api.rs` answers itself) and refuses one that does not read with a 400; at O7.8 the bodies were read by key, web/api.rs 19 signatures, web/chat.rs 5, web.rs 0 | O3, O4 |
 | The turn's context (`crate::web::App` in turn.rs and tools.rs) | `append`, `ticket`, `stores`, `industry`, `model`, and more | `src/web.rs` | none | no; the turn depends on the shell (R8) | `append(.., Value)`, `append_all`; turn.rs no signature since OB-10b (3 at O7.8: `system`, `fit`, `cut`); two `Brief` fields pass the answer's whole documents through (`actions`, `millwright`), on the R4 pass-through list below, and `says` and `text` are read as types since #316 (null when they do not read, never a default) | kept in the program by the O7 cut (decided 2026-11-22: the turn and the tools take `App`), not a crate seam |
@@ -1926,10 +1936,10 @@ second.
   and every one after a wait, is made as the person's live session at
   that moment: the adapter asks the shell's `Asking`
   (`crates/obeya/src/web/chat/upstream.rs`) just before it, which gives that
-  login's live session and no one else's, and only while a page of the
+  person's live session and no one else's, and only while a page of the
   person listens. When industry says a session is over, on an ask or
   during an open, that session alone ends (`refused`): the stream is
-  asked again as another live session of the login, and ends signed out
+  asked again as another live session of the person, and ends signed out
   only when none is left. An end is decided in one hold of
   the reach lock (`App::upstream`, `crates/obeya/src/web.rs`), the lock
   `App::listen` takes to let a page listen and to start its upstream, so
@@ -1948,7 +1958,7 @@ second.
   longer a
   reader, the end wakes the person's streams on the factory once with
   `News::Refused`, an internal kind that is never written, and each ends
-  at once; the standing is forgotten for every session of the login
+  at once; the standing is forgotten for every session of the person
   (`Sessions::forget_standing_of`), so each page asks industry again on
   its next connect, is refused there and drops the reason, and no upstream
   starts again. Each hello takes the page's standing note away, as the
@@ -2638,7 +2648,9 @@ prototype and the built Obeya.
 ### The stores' schema
 
 Under `--state`: `obeya.db`, shared, and `people/<key>.db` per person,
-`<key>` the first 32 hex of the SHA-256 of the lower-cased login;
+`<key>` the first 32 hex of the SHA-256 of `account:<host>:<id>`, the
+person's account at the code host, or of the lower-cased login for a file
+made before accounts were kept, or where industry names none;
 attached files at `people/<key>/files/<id>`, and the lock for changing
 them, `people/<key>.files-lock`, which is empty and is never deleted.
 Folders 0700, files 0600.
@@ -2650,12 +2662,134 @@ there for a person's file and `SHARED_STEPS` in
 `migrate`, `lib.rs`; the exit code in `open_stores`,
 `crates/obeya/src/main.rs`).
 
+Whose file is whose stands in `obeya.db`: a row of `people` names
+the account a file belongs to, its host and its id together, in one row
+at most, and `login` is only what is shown. `met` is the login the account
+was first met under: it is written once, with the account, and an earlier
+file goes by no other login than that one. `given_up` names the empty
+files their person gave up for an earlier one (`crates/store/src/accounts.rs`);
+such a file has `application_id` 0x6f626775 and takes no more writes. One
+that holds a chat all the same, kept there by another process, is never
+noted as `done`, and each start says that there is one.
+
+A file from before accounts that an account took over says so itself too, in
+its table `whose`: the account, and the login it was first met under
+(`crates/store/src/accounts/mark.rs`). `obeya.db` can be put back to an older
+one, and a person's file is not. The mark is written once, after every check
+and before `obeya.db` decides, and no clearing takes it. It is no step of the
+file's schema: the version stays, and an earlier Obeya passes over the table.
+A file with a mark opens for its account and for nobody else, whatever
+`obeya.db` says, also where industry names no account. Its account gets it
+without a proof, on any day. Each start reads the marks and writes the row of
+a file that names an account where `obeya.db` has none for either, so a stop
+between the two is healed there, or at the account's next sign-in. A mark that
+does not read, two files that name one account, or a file that is another's by
+`obeya.db`: such a file stays shut, and the start says how many there are.
+Where one keeps the file of an account from it, that account's sign-in fails.
+
+An earlier file goes to an account for 30 days alone (`OPEN_DAYS`), from
+the first sign-in that names an account. That one writes the one row of
+`begun` together with its row in `people`: the day, the day from which no
+such file goes to an account any more, both as days since 1970, and whether
+there was a file that belongs to none (`held`). The first sign-in with an
+account that sees the last day come writes `over`, and the log has a line:
+a clock that goes back opens nothing again. Nothing is removed on that day,
+and whoever has no chat in any factory then reads what became of older ones,
+unless their file is the one of the login they were first met under. It is
+told from their own row and file alone (`Shared::no_longer_opens`): file or
+no file, the answers are the same. Where industry names no account each file opens by its login as before.
+
+Sign-ins decide one after the other, under one lock, so nothing there
+waits for a person's own file, its files lock or its opening. What does is
+done before it (`Shared::ready`), for that person alone and for 10 seconds
+at most (`crates/obeya/src/web/sign_in.rs`); under the lock a file that is
+in use is `Busy`. The store marks the lock with `ForAll`, and a debug build
+panics where a call would wait with it held.
+
+Before `obeya.db` goes from version 1 to 2 it is copied to
+`obeya.db.before-2` (0600), which SQLite writes and which is opened and
+checked first: without it nothing changes and Obeya does not start. The
+copy goes 30 days after `copied(at)`, at a start or while Obeya runs: the
+program looks once an hour whether a day has come (`Shared::days_pass`), and
+so does a press that has to look through the copy. The machine's clock alone
+decides that, and the log says both days. Where the copy cannot be removed
+the log says so once, it is tried again, and nobody hears of a day that is
+past. A clearing, the
+end of a sharing and each start take out of it what `obeya.db` no longer
+holds (`crates/store/src/copy.rs`). Where one cannot, it is done all the
+same and the person whose rows are left there hears so, with the copy's
+last day (`Shared::left_in_copy_of`). What the last time left in it is
+remembered: nothing, rows of some people, or not known, and a removal says
+so of its own rows in the step that takes them. A press on what is already
+gone hears that. A chat that is not here, removed before, never there or
+somebody else's, is a 404 with the same bytes and the same questions to the
+store, and the copy is told of as something of theirs, in `error` and again in
+`notice`. While Obeya runs the
+copy is looked through beside `obeya.db`, by one at a time and with
+`obeya.db` held for 200 rows of a table at once. A look is due at once when a
+removal took rows. What went while one was under way is taken out by one
+more, however many removals that were. Where something is left after a look,
+the next is due a minute later for the whole program, or when a hand has
+changed the file. Who removed something waits for the look, and so does who
+finds one due: five seconds at most, and nobody else does. Past that it goes
+on, and they hear of the copy. The copy is removed on its day in the same place, so never
+under somebody who looks, and with `obeya.db` held for the removal of its name
+alone. A start goes through the whole copy before it serves anybody. To go
+back to an Obeya from before: stop Obeya, put `obeya.db-wal` and `obeya.db-shm` away, and move the copy
+into the place of `obeya.db`, and `obeya.db.before-2-journal`, if there is
+one, into that of `obeya.db-journal`. A start that finds the copy and no
+`obeya.db`, or an empty one, changes nothing and does not go on.
+
+An Obeya that then has the store again begins anew: with a new copy, new
+first logins and, from the first sign-in that names an account, new days.
+Whoever wrote something under their account before that, in a file made for
+it, meets it again at their next sign-in, as the key of that file is made
+from the account. What they wrote with the earlier Obeya in between is in the
+file of their login. Where the account's own file holds something, that one
+stays shut, without an account and not given up, and the log says once that
+something waits for whoever runs Obeya.
+
+While the earlier Obeya runs, a file goes by its login alone, also one that an
+account had taken over. So the start that raises `obeya.db` notes in `waiting`,
+in the same step, each file that has a mark by then: an ordinary first update
+finds none. Such a file opens for its account under the login of the file, on
+any day, and the note goes. Under another login it waits, whether it was used
+in between or not, also at every later start, and nobody else gets it. The
+account's sign-in goes on with a file of its own, and the log says once in a
+run that a file waits. A file that was not there at that start is not noted,
+so one that was set aside before the way back and is put back after that start
+is its account's under any login. `docs/going-back.md` has the steps for
+whoever runs Obeya.
+
+`tehas-obeya older` opens a file that no sign-in opened, for the account that
+whoever runs Obeya names (`crates/store/src/accounts/by_hand.rs`; its words
+are in `crates/obeya/src/older.rs`). The look at the store changes no byte of
+it, also where a kill left something in SQLite's logs, and every refusal comes
+of it alone. The giving is `handed_over`, the same that a sign-in's take-over
+ends in, but it begins no days: `begun` is a sign-in's. The account need not
+have been here. `serve` holds a shared lock on the state folder itself, from
+before it opens the store until its process ends, and the command holds it
+alone: `older open --yes` to its end, and `older show` and `older open` without
+`--yes` until they have read the store and before they print. The lock is the system's (`flock`), so a kill lets go of it
+and no file is left. A `serve` that meets the command ends with 1. Where the folder takes
+no lock, `serve` says so and goes on, and the command opens nothing. What is
+opened is noted in `by_hand` before the file is touched, and counts once
+`people` says the same, so a stop between the two is ended by the command, a
+start or a sign-in and is in the log all the same. The next start says the day
+alone and writes `said`; the login and the account stand in the table and in
+`older show`. That answer names people and goes to standard output, to whoever
+typed the command: only `older.rs` writes so, and nothing of it is reached
+from `serve`. A word out of the store or the arguments is printed by `shown`,
+which writes out what a terminal would act on or not show. The table is no step of the schema, and an opening makes it.
+
 | File | Version | Tables | First in |
 | --- | --- | --- | --- |
 | `obeya.db` | 1 | `people(key, login, seen)`; `watch(key, factory, issue, cid)`, index `watch_issue`; `commands(factory, name, text, by, cid, at)` | v0.1.0 |
+| `obeya.db` | 2 | `people` with `host, account, met`, index `people_account`; `commands` with `key`, by which each is told from another's; `given_up(key, instead, done)`; `copied(at)`; `begun(day, last, held, over)`; `waiting(key)`; `by_hand(key, login, host, account, at, said)`, made by the first opening by hand | v2.1.0 |
 | `people/<key>.db` | 1 | `chats(cid, factory, helper, title, kind, ticket, draft, filed, pinned_at, unread, waiting, at, version, kept)`, index `chats_factory`; `lines(cid, seq, at, who, text, data)`; `memory` (FTS5: `text`, `factory`, `cid`, `seq`, `at`, `who`); `anchors(factory, tasks, milestones)`; `recent(factory, issue, at)`; `commands(factory, name, text, shared, cid, at)`; `uses(at, what, amount)`, index `uses_at`; `files(id, cid, name, kind, size, at)` | v0.1.0 |
 | `people/<key>.db` | 2 | `toured(at)` | v0.5.2 |
 | `people/<key>.db` | 3 | `records(cid, at, kind, data)`, index `records_cid` | v0.6.2 |
+| `people/<key>.db` | 3 | `whose(one, host, account, met)`, made when an account takes the file over, with no change of the version | v2.1.0 |
 
 The JSON in `lines.data`, `chats.draft` and `records.data` is frozen
 with the schema, each from its table's release above (`lines.data` and

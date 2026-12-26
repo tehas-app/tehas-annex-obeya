@@ -11,6 +11,7 @@
 // is, so it rides in the Err of a Result however large it is.
 #![allow(clippy::result_large_err)]
 
+pub mod claim;
 pub mod clock;
 pub mod config;
 pub mod debug;

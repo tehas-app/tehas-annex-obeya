@@ -32,19 +32,23 @@ use self::commands::{add_command, remove_command, share_command};
 use self::files::{file, read, upload};
 use self::releases::{releases_reply, written};
 use self::tickets::{comment, debug_output, report, session_log, ticket_chat, view};
+use super::at_work::Here;
 use super::chat;
 use super::requests::{
     AnchorsBody, ApplyBody, Body, ClearAsk, MoveBody, ReleaseBody, SessionAsk, TicketAct, Versioned,
 };
+use super::sign_in::By;
 use super::{App, Out, Who, Within, error, json_reply, ok, sign_in, store_failed};
 use crate::live::{ChannelBody, KEEP_OPEN, News};
 use obeya_core::answers::{Board, ReleasesAnswer};
 use obeya_core::asks::{ApplyAsk, MoveAsk, Place, ReleaseKind, ReportAsk};
+use obeya_core::bridge::{date_said, day_said};
 use obeya_core::decide;
 use obeya_core::decide::releases::{Slot, Write};
+use obeya_core::decide::standing::Shut;
 use obeya_core::outcomes::{Down, Fail, Why};
 use obeya_port::industry::On;
-use obeya_port::store::{Anchors, Chat, ChatKind, Command, Line, Speaker, Summary};
+use obeya_port::store::{Anchors, Chat, ChatKind, Command, Kept, Line, Owner, Speaker, Summary};
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const STREAM_LIFE: Duration = Duration::from_secs(600);
@@ -164,7 +168,7 @@ where
         };
         return session(app, &body).await;
     }
-    let (who, st) = match person(app, headers, &s).await {
+    let (who, st, mut here) = match comes_in(app, headers, &s).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -189,7 +193,12 @@ where
     let raw = if *method == Method::GET {
         Bytes::new()
     } else {
-        match app.body(body, body_max(app, method, &s), within).await {
+        let read = tokio::select! {
+            biased;
+            () = here.over() => return sign_in(),
+            read = app.body(body, body_max(app, method, &s), within) => read,
+        };
+        match read {
             Ok(raw) => raw,
             Err(r) => return r,
         }
@@ -198,25 +207,57 @@ where
     // as old as it: the person may have signed out, or lost the factory,
     // while it came. So they are asked again before anything of it is
     // kept. A quicker read goes on as it always has.
-    let (who, st) = if reading.elapsed() > super::BODY_LIMIT {
-        match person(app, headers, &s).await {
+    let (who, st, mut here) = if reading.elapsed() > super::BODY_LIMIT {
+        drop(here);
+        match comes_in(app, headers, &s).await {
             Ok(p) => p,
             Err(r) => return r,
         }
     } else {
-        (who, st)
+        (who, st, here)
     };
     let Some(body) = Body::of(&raw) else {
         return bad(NOT_JSON);
     };
-    match (method, s.as_slice()) {
-        (&Method::GET, ["me"]) => ok(&json!({"login": who.login})),
-        (&Method::POST, ["signout"]) => signout(app, &who).await,
-        (&Method::POST, ["history", "clear"]) => clear(app, &who, None, &body).await,
+    tokio::select! {
+        biased;
+        () = here.over() => sign_in(),
+        r = answered(app, &who, st, method, (&s, q), &body) => r,
+    }
+}
+
+/// [`person`], at work on their file from here on: what the request does ends
+/// when the file goes to somebody's account, and does not begin after that.
+async fn comes_in(
+    app: &Arc<App>,
+    headers: &HeaderMap,
+    s: &[&str],
+) -> Result<(Who, Option<crate::session::Standing>, Here), R> {
+    let (who, st) = person(app, headers, s).await?;
+    let here = app.at_work.enter(&who.owner);
+    if app.fixture().is_none() && !app.sessions.is_of(&who.id, &who.owner, app.now()) {
+        return Err(sign_in());
+    }
+    Ok((who, st, here))
+}
+
+/// The answer to `who` on the route of a path's parts and its query.
+async fn answered(
+    app: &Arc<App>,
+    who: &Who,
+    st: Option<crate::session::Standing>,
+    method: &Method,
+    (s, q): (&[&str], Option<&str>),
+    body: &Body,
+) -> R {
+    match (method, s) {
+        (&Method::GET, ["me"]) => ok(&json!({"login": who.owner.login()})),
+        (&Method::POST, ["signout"]) => signout(app, who).await,
+        (&Method::POST, ["history", "clear"]) => clear(app, who, None, body).await,
         (_, ["f", f, rest @ ..]) => {
             let f = (*f).to_owned();
             match st {
-                Some(st) => factory(app, &who, &f, st, method, rest, q, &body).await,
+                Some(st) => factory(app, who, &f, st, method, rest, q, body).await,
                 // The shape this arm matches is the shape that asked for
                 // standing: no factory name, no answer.
                 None => super::not_found(),
@@ -281,18 +322,18 @@ async fn session(app: &Arc<App>, body: &Body) -> R {
         Ok(_) | Err(_) => return error(StatusCode::BAD_GATEWAY, super::DOWN),
     };
     let frame = frame.as_str();
-    let login = match app.industry.me(frame).await {
-        Ok(m) if !m.login.is_empty() => m.login,
+    let me = match app.industry.me(frame).await {
+        Ok(m) if !m.login.is_empty() => m,
         Err(Fail::Down(Down::Unreachable | Down::Unheard | Down::NotReader)) => {
             return error(StatusCode::BAD_GATEWAY, super::DOWN);
         }
         Ok(_) | Err(_) => return sign_in(),
     };
-    let login = login.to_lowercase();
-    let Ok(id) = app.sessions.start(app.random(), &login, frame, app.now()) else {
-        return store_failed();
+    let (owner, id) = match app.signs_in(&me, frame, By::Cookie).await {
+        Ok(p) => p,
+        Err(r) => return r,
     };
-    with_cookie(ok(&json!({"login": login})), &app.cookie(&id, None))
+    with_cookie(ok(&json!({"login": owner.login()})), &app.cookie(&id, None))
 }
 
 async fn signout(app: &Arc<App>, who: &Who) -> R {
@@ -303,9 +344,10 @@ async fn signout(app: &Arc<App>, who: &Who) -> R {
     with_cookie(ok(&json!({"signed_out": true})), &app.cookie("", Some(0)))
 }
 
-/// Clears the person's history in every factory, or, with `factory`, in
-/// that one alone: the embedded room view reaches only its factory's
-/// routes, as `route` refuses every other path of a call through the door.
+/// Clears the person's history in every factory that they may read now, or,
+/// with `factory`, in that one alone, whose route has asked for it: the
+/// embedded room view reaches only its factory's routes, as `route` refuses
+/// every other path of a call through the door.
 async fn clear(app: &Arc<App>, who: &Who, factory: Option<&str>, body: &Body) -> R {
     let confirmed = body
         .read::<ClearAsk>()
@@ -313,43 +355,90 @@ async fn clear(app: &Arc<App>, who: &Who, factory: Option<&str>, body: &Body) ->
     if !confirmed {
         return bad("Clearing needs its confirmation.");
     }
+    // The place first, so the removal does not wait for one after the yes.
     let Some(place) = app.file_place().await else {
         return store_failed();
     };
+    let of = match factory {
+        Some(f) => vec![f.to_owned()],
+        None => match readable(app, who).await {
+            Ok(of) => of,
+            Err(r) => return r,
+        },
+    };
+    // The whole one alone can leave something, and says whether it did.
+    let whole = factory.is_none();
     let who = who.clone();
-    let factory = factory.map(str::to_owned);
-    app.file_task(place, move |app| cleared(app, &who, factory.as_deref()))
-        .await
+    // A clearing under way is not cut: a take-over waits for it.
+    let here = app.at_work.enter(&who.owner);
+    app.file_task(place, move |app| {
+        let _here = here;
+        cleared(app, &who, &of, whole)
+    })
+    .await
 }
 
-/// A confirmed clearing, whole: it does not stop when its caller goes away.
-fn cleared(app: &App, who: &Who, factory: Option<&str>) -> R {
-    let factories = || {
-        app.config
-            .factories
-            .keys()
-            .filter(move |f| factory.is_none_or(|want| want == f.as_str()))
-    };
+/// The factories with something of the person's history that industry says
+/// they may read, asked now with their own session and not taken from an
+/// answer kept from before, as what goes cannot be brought back. One that
+/// Obeya no longer serves can't be asked for, so it stays. When none may
+/// go and industry did not answer for one, the clearing says so.
+async fn readable(app: &Arc<App>, who: &Who) -> Result<Vec<String>, R> {
+    let all = app
+        .stores
+        .factories(&who.owner)
+        .map_err(|_| store_failed())?;
+    let mut asks = tokio::task::JoinSet::new();
+    for f in all {
+        if app.config.factories.contains_key(&f) {
+            let (app, who) = (Arc::clone(app), who.clone());
+            asks.spawn(async move {
+                app.session_may_read_now(&who.industry, &f)
+                    .await
+                    .map(|()| f)
+            });
+        }
+    }
+    let heard = asks.join_all().await;
+    let over = app.fixture().is_none() && !app.sessions.alive(&who.id, app.now());
+    if over || heard.contains(&Err(Shut::SignIn)) {
+        return Err(sign_in());
+    }
+    let down = heard.contains(&Err(Shut::Down));
+    let mut of: Vec<String> = heard.into_iter().flatten().collect();
+    of.sort();
+    if of.is_empty() && down {
+        return Err(error(StatusCode::BAD_GATEWAY, super::DOWN));
+    }
+    Ok(of)
+}
+
+/// A confirmed clearing of the factories in `of`, whole: it does not stop
+/// when its caller goes away.
+fn cleared(app: &App, who: &Who, of: &[String], whole: bool) -> R {
+    let of: Vec<&str> = of.iter().map(String::as_str).collect();
     // The chats the pages are told are gone; chats that cannot be read
     // stop the clearing before anything is removed.
-    let mut gone: Vec<(String, String)> = Vec::new();
-    for f in factories() {
-        let chats = app.stores.chats(&who.login, f);
-        match chats {
-            Ok(chats) => gone.extend(chats.into_iter().map(|c| (c.factory, c.cid))),
+    let mut listed: Vec<(&str, Vec<String>)> = Vec::new();
+    for f in &of {
+        match app.stores.chats(&who.owner, f) {
+            Ok(chats) => listed.push((f, chats.into_iter().map(|c| c.cid).collect())),
             Err(_) => return store_failed(),
         }
     }
     // Memory first: a refusal leaves everything as it was, and a store
-    // that fails after it leaves nothing that search still finds.
-    if app.memory.clear(&who.login, factory).is_err() {
+    // that fails after it leaves nothing that search still finds. With no
+    // factory to clear, the store still takes the bytes no row names.
+    if app.memory.clear(&who.owner, Some(&of)).is_err() {
         return store_failed();
     }
     // A failure keeps every row, but some or all of the files' bytes may
     // already be gone, and a retry finishes; a step after its commit that
     // fails is said in the log, and the history is gone all the same.
-    let out = match app.stores.clear(&who.login, factory) {
+    let is_whole;
+    let out = match app.stores.clear(&who.owner, Some(&of)) {
         Ok(r) => {
+            is_whole = r.after.is_none();
             if let Some(e) = r.after {
                 app.warn(format_args!(
                     "tehas-obeya: a history was cleared; after it, {e}"
@@ -359,15 +448,41 @@ fn cleared(app: &App, who: &Who, factory: Option<&str>) -> R {
         }
         Err(_) => return error(StatusCode::INTERNAL_SERVER_ERROR, super::HISTORY_FORGOTTEN),
     };
-    for (f, cid) in &gone {
-        chat_gone(app, who, f, cid);
+    for (f, chats) in listed {
+        for cid in chats {
+            chat_gone(app, who, f, &cid);
+        }
+        app.send_needs(&who.owner, f);
     }
-    for f in factories() {
-        app.send_needs(&who.login, f);
+    let mut said = json!({"removed": {"chats": out.chats, "drafts": out.drafts, "pins": out.pins, "recent": out.recent}});
+    if whole {
+        // Read from what is there now, so what came into another factory
+        // meanwhile is said too. A list that cannot be read is no promise
+        // that nothing is left.
+        let left = app.stores.factories(&who.owner);
+        said["left"] = json!(left.map_or(true, |l| l.iter().any(|f| !of.contains(&f.as_str()))));
     }
-    ok(
-        &json!({"removed": {"chats": out.chats, "drafts": out.drafts, "pins": out.pins, "recent": out.recent}}),
-    )
+    let answer = ok(&said);
+    if is_whole {
+        return answer;
+    }
+    let words = match of.as_slice() {
+        _ if whole && said["left"] == json!(false) => "Your chats are removed.".to_owned(),
+        [] => "You have no chats to clear here.".to_owned(),
+        [one] => format!("Your chats in {one} are removed."),
+        [most @ .., last] => format!("Your chats in {} and {last} are removed.", most.join(", ")),
+    };
+    // Where nothing was there to clear, "them" would mean nothing.
+    let it = match said["left"] == json!(true) && of.is_empty() {
+        true => OF_YOURS,
+        false => "them",
+    };
+    let gone = Gone {
+        done: said,
+        words: &words,
+        it,
+    };
+    once_gone(app, who, answer, gone)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -467,7 +582,7 @@ async fn factory(
         (&Method::POST, ["chats", cid, "draft", "file"]) => file(app, who, f, cid, body, &st).await,
         (&Method::POST, ["chats", cid, "draft", "keep"]) => keep(app, who, f, cid, body),
         (&Method::POST, ["chats", cid, "pin"]) => pin(app, who, f, cid, body),
-        (&Method::POST, ["chats", cid, "read"]) => read(app, who, f, cid),
+        (&Method::POST, ["chats", cid, "read"]) => read(app, who, f, cid).await,
         (&Method::POST, ["chats", cid, "files"]) => upload(app, who, f, cid, body).await,
         (&Method::GET, ["t", n]) => match decide::refs::ticket_number(n) {
             Some(n) => ticket_chat(app, who, f, n).await,
@@ -523,20 +638,20 @@ async fn factory(
             };
             match app
                 .stores
-                .set_anchors(&who.login, f, &Anchors { tasks, milestones })
+                .set_anchors(&who.owner, f, &Anchors { tasks, milestones })
             {
                 Ok(()) => ok(&json!({"tasks": tasks, "milestones": milestones})),
                 Err(_) => store_failed(),
             }
         }
         // The tour was offered: it opens on its own only once.
-        (&Method::POST, ["toured"]) => match app.stores.set_toured(&who.login, Some(app.now())) {
+        (&Method::POST, ["toured"]) => match app.stores.set_toured(&who.owner, Some(app.now())) {
             Ok(()) => ok(&json!({"toured": true})),
             Err(_) => store_failed(),
         },
-        (&Method::POST, ["commands"]) => add_command(app, who, f, body),
-        (&Method::PATCH, ["commands", name]) => share_command(app, who, f, name, body),
-        (&Method::DELETE, ["commands", name]) => remove_command(app, who, f, name),
+        (&Method::POST, ["commands"]) => add_command(app, who, f, body).await,
+        (&Method::PATCH, ["commands", name]) => share_command(app, who, f, name, body).await,
+        (&Method::DELETE, ["commands", name]) => remove_command(app, who, f, name).await,
         (&Method::GET, ["live"]) => live(app, who, f),
         _ => super::not_found(),
     }
@@ -553,7 +668,7 @@ fn on<'a>(who: &'a Who, f: &'a str) -> On<'a> {
 /// The commands the person may call in `f`: none, and the server logs why,
 /// when their own or the shared ones cannot be read, never only part of
 /// them.
-fn commands(app: &App, login: &str, f: &str) -> Option<Vec<Command>> {
+fn commands(app: &App, owner: &Owner, f: &str) -> Option<Vec<Command>> {
     let mut out: Vec<Command> = decide::commands::BUILTIN
         .iter()
         .map(|(n, t)| Command {
@@ -565,14 +680,10 @@ fn commands(app: &App, login: &str, f: &str) -> Option<Vec<Command>> {
             builtin: true,
         })
         .collect();
-    let own = app.stores.commands(login, f).ok()?;
+    let own = app.stores.commands(owner, f).ok()?;
     out.extend(own);
-    match app.stores.shared_commands(f) {
-        Ok(shared) => out.extend(
-            shared
-                .into_iter()
-                .filter(|c| c.by.as_deref() != Some(login)),
-        ),
+    match app.stores.others_commands(owner, f) {
+        Ok(others) => out.extend(others),
         Err(e) => {
             eprintln!("tehas-obeya: commands: {e}");
             return None;
@@ -592,21 +703,33 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
     // are read first, so a person whose store cannot be opened is refused
     // here, as the leading opening refused them (hard rule 4): every part
     // of the state opens the same file through the port.
-    let Ok(chats) = app.stores.chats(&who.login, f) else {
+    let Ok(chats) = app.stores.chats(&who.owner, f) else {
         return store_failed();
     };
     let Some(chats) = chats
         .iter()
         .take(decide::limits::CHATS_LISTED)
-        .map(|c| app.summary(&who.login, c))
+        .map(|c| app.summary(&who.owner, c))
         .collect::<Option<Vec<Summary>>>()
     else {
         return store_failed();
     };
+    // To everybody alike who has no chat then, so it does not tell that there
+    // are any.
+    let notice = match app.stores.no_longer_opens(&who.owner) {
+        Ok(since) => since.map(|since| {
+            format!(
+                "Chats from before {} no longer open by themselves. If you miss some, ask \
+                     whoever runs Obeya.",
+                date_said(since)
+            )
+        }),
+        Err(_) => return store_failed(),
+    };
     let (Ok(anchors), Ok(recent), Ok(pins)) = (
-        app.stores.anchors(&who.login, f),
-        app.stores.recent(&who.login, f),
-        app.stores.pins(&who.login, f),
+        app.stores.anchors(&who.owner, f),
+        app.stores.recent(&who.owner, f),
+        app.stores.pins(&who.owner, f),
     ) else {
         return store_failed();
     };
@@ -614,24 +737,28 @@ async fn state(app: &Arc<App>, who: &Who, f: &str, st: &crate::session::Standing
         .into_iter()
         .map(|(n, at)| json!({"n": n, "at": at}))
         .collect();
-    let (Some(needs), Some(commands)) = (app.needs(&who.login, f), commands(app, &who.login, f))
+    let (Some(needs), Some(commands)) = (app.needs(&who.owner, f), commands(app, &who.owner, f))
     else {
         return store_failed();
     };
-    ok(&json!({
-        "login": who.login, "factory": f, "attachments": app.config.obeya.attachments, "canFile": st.can_file,
+    let mut said = json!({
+        "login": who.owner.login(), "factory": f, "attachments": app.config.obeya.attachments, "canFile": st.can_file,
         "experimental": app.experimental(),
         "readable": readable,
         "chats": chats, "pins": pins,
         "anchors": {"tasks": anchors.tasks, "milestones": anchors.milestones}, "recent": recent,
         // A mark that cannot be read offers no tour: it is never pressed on
         // a person twice.
-        "toured": app.stores.toured(&who.login).unwrap_or(true),
+        "toured": app.stores.toured(&who.owner).unwrap_or(true),
         "needs": needs, "commands": commands,
-    }))
+    });
+    if let Some(notice) = notice {
+        said["notice"] = json!(notice);
+    }
+    ok(&said)
 }
 
-fn fresh_cid(app: &App, login: &str) -> Result<String, String> {
+fn fresh_cid(app: &App, owner: &Owner) -> Result<String, String> {
     for _ in 0..16 {
         let bytes = crate::random::bytes::<36>(app.random())?;
         let mut it = bytes.into_iter();
@@ -644,7 +771,7 @@ fn fresh_cid(app: &App, login: &str) -> Result<String, String> {
             ];
             u32::from_le_bytes(b)
         });
-        if !app.stores.has_cid(login, &cid)? {
+        if !app.stores.has_cid(owner, &cid)? {
             return Ok(cid);
         }
     }
@@ -655,25 +782,88 @@ fn fresh_cid(app: &App, login: &str) -> Result<String, String> {
 /// chats here uses yet, while any is free.
 fn make_chat(
     app: &App,
-    login: &str,
+    owner: &Owner,
     f: &str,
     kind: ChatKind,
     ticket: Option<u64>,
     title: Option<String>,
 ) -> Result<Chat, String> {
-    let cid = fresh_cid(app, login)?;
+    let cid = fresh_cid(app, owner)?;
     app.stores
-        .make_chat(login, f, &cid, kind, ticket, title, app.now())?
+        .make_chat(owner, f, &cid, kind, ticket, title, app.now())?
         .ok_or_else(|| "a fresh chat id was taken".to_owned())
 }
 
 /// A chat with its lines; lines that cannot be read fail the answer, never
 /// an empty chat.
-fn chat_json(app: &App, login: &str, c: &Chat) -> R {
-    let (Ok(lines), Some(chat)) = (app.stores.lines(login, &c.cid), app.summary(login, c)) else {
+fn chat_json(app: &App, owner: &Owner, c: &Chat) -> R {
+    let (Ok(lines), Some(chat)) = (app.stores.lines(owner, &c.cid), app.summary(owner, c)) else {
         return store_failed();
     };
-    ok(&json!({"chat": chat, "lines": lines, "busy": app.busy(login, &c.cid)}))
+    ok(&json!({"chat": chat, "lines": lines, "busy": app.busy(owner, &c.cid)}))
+}
+
+/// What the answer on something that a person took away says of it.
+struct Gone<'a> {
+    /// The answer that it is done.
+    done: Value,
+    /// What is done, as a sentence.
+    words: &'a str,
+    /// "it", "them" or [`OF_YOURS`].
+    it: &'a str,
+}
+
+/// What the copy may still hold, where the press found nothing to name.
+const OF_YOURS: &str = "something of yours";
+
+impl Gone<'_> {
+    /// It is done, and the copy may still hold it.
+    fn but_for_the_copy(mut self, kept: Kept) -> R {
+        self.done["notice"] = json!(format!("{} {}", self.words, in_the_copy(self.it, kept)));
+        ok(&self.done)
+    }
+}
+
+/// What a person hears of the copy that may still hold `it`: until which day.
+/// A day that is past is not said, as the copy is there all the same.
+fn in_the_copy(it: &str, kept: Kept) -> String {
+    let until = kept.until.map(|at| format!(" until {}", day_said(at)));
+    format!(
+        "A safety copy may still hold {it}{}.",
+        until.unwrap_or_default()
+    )
+}
+
+/// `said`, the answer on something of `who`'s that is gone, unless it may
+/// still be in the copy of the store from before its last change: then it is
+/// done all the same, and they are told of the copy and its last day. A press
+/// made again tries the copy again.
+fn once_gone(app: &App, who: &Who, said: R, gone: Gone<'_>) -> R {
+    match app.stores.left_in_copy_of(&who.owner) {
+        Ok(None) => said,
+        Ok(Some(kept)) => gone.but_for_the_copy(kept),
+        Err(_) => store_failed(),
+    }
+}
+
+/// The answer to a removal of a chat that is not here: one that was removed
+/// before, one that never was and one of somebody else's are told and
+/// reached alike, as nothing here asks which it is. The copy of the store may
+/// still have something of `who`'s own, whichever chat that was of.
+fn none_to_remove(app: &App, who: &Who) -> R {
+    match app.stores.left_in_copy_of(&who.owner) {
+        Ok(None) => not_here(),
+        Ok(Some(kept)) => {
+            let of_theirs = in_the_copy(OF_YOURS, kept);
+            let said = format!("{} {of_theirs}", super::NOT_HERE);
+            // A removal tells of the copy in `notice`, whatever it found.
+            json_reply(
+                StatusCode::NOT_FOUND,
+                &json!({"error": said, "notice": said}),
+            )
+        }
+        Err(_) => store_failed(),
+    }
 }
 
 /// The person's chat `cid` here: another person's is never found, and a
@@ -685,8 +875,8 @@ fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<Chat, R> {
     // Fail closed, as the comment above promises: a person whose store
     // cannot be opened is refused before anything of the chat is asked,
     // as the opening did before the parts answered their ports.
-    app.stores.own(&who.login).map_err(|_| store_failed())?;
-    match app.stores.chat(&who.login, f, cid) {
+    app.stores.own(&who.owner).map_err(|_| store_failed())?;
+    match app.stores.chat(&who.owner, f, cid) {
         Ok(Some(c)) => Ok(c),
         Ok(None) => Err(not_here()),
         Err(_) => Err(store_failed()),
@@ -696,8 +886,8 @@ fn own(app: &App, who: &Who, f: &str, cid: &str) -> Result<Chat, R> {
 /// The draft line of a chat: the last one with a draft card. Lines that
 /// cannot be read give none, and the server logs it: the draft itself is
 /// kept, and its card shows it when the chat is read again.
-fn draft_line(app: &App, login: &str, cid: &str) -> Option<Line> {
-    match app.stores.lines(login, cid) {
+fn draft_line(app: &App, owner: &Owner, cid: &str) -> Option<Line> {
+    match app.stores.lines(owner, cid) {
         Ok(lines) => lines.into_iter().rev().find(|l| l.data.draft.is_some()),
         Err(e) => {
             eprintln!("tehas-obeya: chat {cid}: {e}");
@@ -710,7 +900,7 @@ fn draft_line(app: &App, login: &str, cid: &str) -> Option<Line> {
 /// removed it (hard rule 3).
 fn chat_gone(app: &App, who: &Who, f: &str, cid: &str) {
     app.hub.to_person(
-        &who.login,
+        &who.owner,
         f,
         News::ChatRemoved {
             cid: cid.to_owned(),
@@ -768,24 +958,24 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
         .collect();
     // A store that cannot be opened is the 500 it always was, before the
     // search is asked.
-    let Ok(..) = app.stores.own(&who.login) else {
+    let Ok(..) = app.stores.own(&who.owner) else {
         return store_failed();
     };
     // A search that cannot be read is named, never answered as nothing
     // found: the page says so in place of the hits.
-    let Some(found) = app.search_messages(&who.login, f, words, SEARCH_MAX) else {
+    let Some(found) = app.search_messages(&who.owner, f, words, SEARCH_MAX) else {
         eprintln!("tehas-obeya: search: the person's chats cannot be read");
         return error(StatusCode::SERVICE_UNAVAILABLE, SEARCH_UNREAD);
     };
     let mut messages: Vec<Hit> = Vec::new();
     for h in found {
-        let c = match app.stores.chat(&who.login, f, &h.cid) {
+        let c = match app.stores.chat(&who.owner, f, &h.cid) {
             Ok(Some(c)) => c,
             Ok(None) => continue,
             Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, SEARCH_UNREAD),
         };
         let by = match Speaker::of(&h.who) {
-            Speaker::Person => format!("@{}", who.login),
+            Speaker::Person => format!("@{}", who.owner.login()),
             Speaker::Helper => c.helper.clone(),
             _ => "a note".to_owned(),
         };
@@ -809,14 +999,15 @@ fn search(app: &Arc<App>, who: &Who, f: &str, q: Option<&str>) -> R {
 /// it open, and an end after ten minutes, when the page connects again.
 fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
     let (tx, rx) = mpsc::channel::<Bytes>(64);
-    let (mut mine, reach) = app.listen(f, &who.login);
+    let (mut mine, reach) = app.listen(f, &who.owner);
     let mut facts = app.hub.listen_factory(f);
     if let Some(w) = app.fixture() {
         Arc::clone(w).news_start();
     }
     let app2 = Arc::clone(app);
     let (who2, f2) = (who.clone(), f.to_owned());
-    tokio::spawn(async move {
+    let (last, mut here) = (tx.clone(), app.at_work.enter(&who.owner));
+    let lines = async move {
         if tx
             .send(News::Opened { at: app2.now() }.frame())
             .await
@@ -831,7 +1022,8 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
         }
         // Nothing more reaches a window whose session ended, signed out in
         // another window or idle too long.
-        let gone = || app2.fixture().is_none() && !app2.sessions.alive(&who2.id, app2.now());
+        let gone =
+            || app2.fixture().is_none() && !app2.sessions.is_of(&who2.id, &who2.owner, app2.now());
         // Nor anything more of the factory once the person may no longer
         // read it: industry refused them a read of it since, so what it said
         // is forgotten or says no. The page asks again, and is told.
@@ -870,7 +1062,7 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                     // What was missed may be the change of industry's reach,
                     // so the page is told how it stands now.
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        match app2.reach_now(&f2, &who2.login) {
+                        match app2.reach_now(&f2, &who2.owner) {
                             Some(n) => n.frame(),
                             None => continue,
                         }
@@ -884,7 +1076,9 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                         if let News::TicketsChanged { .. } = v
                             && !gone()
                         {
-                            let needs = app2.needs(&who2.login, &f2);
+                            // What is theirs goes by the login they have now.
+                            let owner = app2.sessions.owner_of(&who2.id);
+                            let needs = app2.needs(owner.as_ref().unwrap_or(&who2.owner), &f2);
                             if tx.send(v.frame()).await.is_err() {
                                 break;
                             }
@@ -902,6 +1096,10 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
                     Err(_) => break,
                 },
             };
+            // Asked after `out` is made and before it is sent, and not only
+            // where the needs are read: the id of a session at the door may
+            // be another file's by then, and `owner_of` has answered for
+            // that one. `gone` says over for it, so its needs stay here.
             if gone() {
                 let _ = tx.send(signed_out()).await;
                 break;
@@ -912,6 +1110,18 @@ fn live(app: &Arc<App>, who: &Who, f: &str) -> R {
             if tx.send(out).await.is_err() {
                 break;
             }
+        }
+    };
+    tokio::spawn(async move {
+        tokio::select! {
+            biased;
+            // Said only where there is room: a page that reads nothing holds
+            // nobody up.
+            () = here.over() => {
+                let over = News::SessionEnded { error: super::SIGN_IN };
+                let _ = last.try_send(over.frame());
+            }
+            () = lines => {}
         }
     });
     let mut r = Response::new(http_body_util::BodyExt::boxed(ChannelBody(rx)));

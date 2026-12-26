@@ -59,6 +59,7 @@ import type { Answer, ViewCtx } from "./types.js";
 import { createRoot, html } from "./solid.js";
 import { DOWN } from "./text.js";
 import { ASK_MS } from "./source.js";
+import { onSubmit } from "./forms.js";
 
 // ---- Words ----
 
@@ -606,8 +607,7 @@ export function askReply(ctx: ViewCtx, n: number, done?: (a: Answer) => void): H
     go.textContent = "Send the reply";
     why.textContent = said;
   };
-  f.addEventListener("submit", (e) => {
-    e.preventDefault();
+  onSubmit(f, () => {
     const text = words.value.trim();
     if (!text || go.disabled || !live()) return;
     why.textContent = "";

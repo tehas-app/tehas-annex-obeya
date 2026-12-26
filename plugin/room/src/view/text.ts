@@ -4,6 +4,7 @@
 // The words that stand in for what cannot be read name that, and nothing
 // else (hard rule 4). Pure: no DOM, no clock read from the world, no
 // network (std4 R13).
+import type { Answer } from "./types.js";
 
 /** What shows in place of what industry cannot give now. */
 export const DOWN = "Cannot read the factory now.";
@@ -57,3 +58,15 @@ export function repoName(url: string | undefined): string | null {
     return null;
   }
 }
+
+/** What the server tells the person of what is done besides that it is, "" for nothing. */
+function noticeOf(a: Answer): string {
+  const b = a.body as { notice?: unknown } | null;
+  return b && typeof b === "object" && typeof b.notice === "string" ? b.notice : "";
+}
+
+/** The server's notice of what is done, else `words`. @param {Answer} a @param {string} words */
+export const doneOf = (a: Answer, words: string): string => noticeOf(a) || words;
+
+/** How the note of `doneOf` is said: the server says its notice once, so it stays until it is closed. @param {Answer} a */
+export const staysOf = (a: Answer): "stays" | undefined => (noticeOf(a) ? "stays" : undefined);

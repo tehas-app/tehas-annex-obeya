@@ -174,12 +174,22 @@ export interface ConfirmAsk {
   danger?: boolean;
 }
 
+/** A note's one action. */
+export interface ToastAction {
+  label: string;
+  fn: () => void;
+}
+
 // What every part mounts with: the document to draw in, the person's
 // state, the way to the annex, and the page's own notes and questions.
 export interface ViewCtx {
   document: Document;
   store: PageStore;
   source: Source;
-  toast(text: string): void;
+  /**
+   * Says `text` for a moment, with an action a little longer; "stays" until
+   * the person closes it; null for as long as it holds, "" taking it away.
+   */
+  toast(text: string, how?: ToastAction | "stays" | null): void;
   confirm(ask: ConfirmAsk): Promise<boolean>;
 }

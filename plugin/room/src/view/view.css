@@ -54,9 +54,16 @@ body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; border-top: var(--edge) solid var(--rule); color: var(--text-faint); font-size: max(var(--type-small), 12px); }
 .foot a { text-underline-offset: 3px; }
 .foot.slim { margin: 0 clamp(16px, 2.4vw, 32px); padding-block: 0; height: var(--obeya-foot-slim); line-height: calc(var(--obeya-foot-slim) - var(--edge)); }
+/* Industry draws a foot of its own around the page, and nothing writes the
+   release into this one, so it is not shown. */
+body > .foot { display: none; }
 
 /* Top bar */
 .topbar { display: flex; align-items: center; gap: 36px; min-height: 64px; padding: 0 28px; min-width: 0; background: var(--bar); color: var(--bar-text); box-shadow: var(--stripe); }
+.obeya-icon-btn { position: relative; flex: none; width: 40px; height: 40px; display: none; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--bar-text); cursor: pointer; }
+.obeya-icon-btn:hover { background: var(--surface-quiet); }
+.obeya-icon-btn svg { width: 20px; height: 20px; }
+@media (max-width: 700px) { .obeya-search-toggle { display: grid; } }
 .mark { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 /* Sizes from the theme (theme-beesknees26.css, .brand): a square logo, the
    wordmark 28px tall, the product tag in small capitals. */
@@ -154,6 +161,8 @@ body { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .obeya-k-ticket { --obeya-c: var(--stage-line); --obeya-c-soft: var(--stage-line-soft); }
 .obeya-k-epic { --obeya-c: var(--stage-build); --obeya-c-soft: var(--stage-build-soft); }
 .obeya-empty { padding: 6px 12px; font-size: 13px; color: var(--text-faint); }
+/* One that tells the person something they may have to act on. */
+.obeya-empty.obeya-told { color: var(--text-quiet); }
 .obeya-meter { flex: none; width: 46px; height: 6px; border-radius: 99px; background: var(--rule); overflow: hidden; }
 .obeya-meter i { display: block; height: 100%; background: var(--good); border-radius: inherit; }
 
@@ -219,4 +228,14 @@ button[aria-busy="true"]::after { content: ""; display: inline-block; width: 0.8
 .obeya-reload[hidden] { display: none; }
 .obeya-toast-act { border: 0; border-radius: 99px; padding: 3px 12px; background: var(--good); color: var(--text-on-good); font-size: 12px; font-weight: 600; cursor: pointer; }
 .obeya-toast[hidden] { display: none !important; }
+/* Shown as popovers, so they lie over an open board; the browser's own look
+   of one is taken back. */
+.obeya-toast[popover], .obeya-reload[popover] { right: auto; margin: 0; border: 0; overflow: visible; }
+.obeya-toast[popover] { top: auto; }
+.obeya-reload[popover] { bottom: auto; }
+/* One that stays until it is closed leaves the message box free. */
+.obeya-toast.obeya-stays { bottom: 184px; }
+@media (max-width: 700px) {
+  .obeya-toast.obeya-stays { bottom: calc(140px + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 32px); border-radius: 18px; }
+}
 .obeya-mention { color: var(--text-cool); font-weight: 600; }

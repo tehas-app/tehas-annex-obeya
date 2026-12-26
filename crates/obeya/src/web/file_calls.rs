@@ -21,7 +21,7 @@ pub(super) const PLACES: usize = 64;
 
 /// How long a file call waits for its place. Its wait for the files lock,
 /// in the store, comes after this one. A judgement, not a measurement.
-const PLACE_WAIT: Duration = Duration::from_secs(5);
+pub(super) const PLACE_WAIT: Duration = Duration::from_secs(5);
 
 impl App {
     /// A place for one file call, waited for without a thread and before

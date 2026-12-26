@@ -12,6 +12,7 @@ import { createEffect, createRoot, createSignal, html, insert } from "./solid.js
 import { say, useChat, world } from "./chat.js";
 import type { ChatSummary, Command, TicketRow } from "./chat.js";
 import { openCommands, sourceOf } from "./commands.js";
+import { onSubmit, sendForm } from "./forms.js";
 
 /** One row the autocomplete offers. */
 export interface Suggestion {
@@ -181,15 +182,13 @@ export function mountComposer(ctx: ViewCtx): void {
       }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        if (typeof form.requestSubmit === "function") form.requestSubmit();
-        else form.dispatchEvent(new (d.defaultView as Window & typeof globalThis).Event("submit", { cancelable: true }));
+        sendForm(form);
       }
     },
     true,
   );
 
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
+  onSubmit(form, () => {
     acClose();
     const text = box.value.trim();
     if (!text) return;

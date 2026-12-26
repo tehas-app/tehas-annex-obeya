@@ -21,6 +21,7 @@ import { createEffect, createRoot, createSignal } from "./solid.js";
 import { baseOf, followRoute, routeFromLocation, writeRoute } from "./route.js";
 import { DOWN, PLACES_UNREAD, minor } from "./text.js";
 import { askClose, closeReasons } from "./close.js";
+import { onSubmit } from "./forms.js";
 
 // ---- What the annex says ----
 
@@ -647,8 +648,7 @@ export function askHold(ctx: ViewCtx, n: number): void {
   go.type = "submit";
   ft.append(keep, go);
   f.append(h, el(d, "p", null, "The factory leaves it until the hold is lifted. The reason is posted on the ticket."), why, ft);
-  f.addEventListener("submit", (e) => {
-    e.preventDefault();
+  onSubmit(f, () => {
     const reason = why.value.trim();
     if (!reason) {
       why.reportValidity();

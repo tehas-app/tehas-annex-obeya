@@ -6,7 +6,7 @@ use hyper::Method;
 use obeya_port::store::Lines as _;
 use serde_json::{Value, json};
 
-use crate::common::{Ask, World};
+use crate::common::{Ask, World, own};
 
 const F: &str = "/api/f/acme";
 const NOT_READ: &str = "The request does not read as the page sends it.";
@@ -414,7 +414,7 @@ fn upload_data(n: usize) -> String {
 fn seed_files(w: &World, cid: &str, n: usize, size: u64, tag: &str) {
     for i in 0..n {
         w.store
-            .seed_file("alice", cid, &format!("{tag}{i:04}"), "a.txt", size);
+            .seed_file(&own("alice"), cid, &format!("{tag}{i:04}"), "a.txt", size);
     }
 }
 
@@ -437,7 +437,7 @@ async fn a_person_at_the_file_cap_is_refused_in_their_sentence() {
     );
     // The refusal comes before any row or byte: the cap alone is kept.
     assert_eq!(
-        w.store.holding("alice").unwrap().files,
+        w.store.holding(&own("alice")).unwrap().files,
         obeya_core::decide::limits::FILES_KEPT as u64
     );
 }
@@ -457,7 +457,7 @@ async fn the_last_file_under_the_file_cap_is_kept() {
         r.text
     );
     assert_eq!(
-        w.store.holding("alice").unwrap().files,
+        w.store.holding(&own("alice")).unwrap().files,
         obeya_core::decide::limits::FILES_KEPT as u64
     );
 }
@@ -496,7 +496,7 @@ async fn a_person_at_the_bytes_cap_is_refused_in_their_sentence() {
     assert_eq!(d.status, 200, "{}", d.text);
     seed_files(&w, &cid2, 19, 10 * mib, "b");
     w.store
-        .seed_file("alice", &cid2, "br", "b.bin", 10 * mib - 1);
+        .seed_file(&own("alice"), &cid2, "br", "b.bin", 10 * mib - 1);
     let file = json!({"name": "one.txt", "data": upload_data(1)});
     let r = w
         .call(
@@ -577,7 +577,7 @@ async fn an_upload_that_cannot_be_counted_is_refused_as_full() {
         "{}",
         r.text
     );
-    let p = w.real().person("alice").unwrap();
+    let p = w.real().person(&own("alice")).unwrap();
     let kept = std::fs::read_dir(p.root().join("files"))
         .map(|d| d.count())
         .unwrap_or(0);

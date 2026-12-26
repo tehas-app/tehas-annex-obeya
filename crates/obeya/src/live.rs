@@ -17,7 +17,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use obeya_core::answers::LeftOut;
 use obeya_core::decide::{needs::Need, tickets::Ticket};
-use obeya_port::store::{Line, Summary};
+use obeya_port::store::{Line, Owner, Summary};
 
 /// What a page hears on its live stream. Each writes as the page reads it:
 /// its kind first, then its fields in the order below.
@@ -136,14 +136,14 @@ const ROOM: usize = 256;
 
 #[derive(Default)]
 pub struct Hub {
-    people: Mutex<HashMap<String, broadcast::Sender<Event>>>,
+    people: Mutex<HashMap<Owner, broadcast::Sender<Event>>>,
     factories: Mutex<HashMap<String, broadcast::Sender<News>>>,
 }
 
 impl Hub {
-    fn person(&self, login: &str) -> broadcast::Sender<Event> {
+    fn person(&self, owner: &Owner) -> broadcast::Sender<Event> {
         let mut map = self.people.lock().unwrap_or_else(|e| e.into_inner());
-        map.entry(login.to_owned())
+        map.entry(owner.clone())
             .or_insert_with(|| broadcast::channel(ROOM).0)
             .clone()
     }
@@ -155,9 +155,9 @@ impl Hub {
             .clone()
     }
 
-    /// Sends to `login`'s pages on `factory`. Nobody listening is fine.
-    pub fn to_person(&self, login: &str, factory: &str, news: News) {
-        let _ = self.person(login).send(Event {
+    /// Sends to `owner`'s pages on `factory`. Nobody listening is fine.
+    pub fn to_person(&self, owner: &Owner, factory: &str, news: News) {
+        let _ = self.person(owner).send(Event {
             factory: factory.to_owned(),
             news,
         });
@@ -168,8 +168,8 @@ impl Hub {
         let _ = self.factory(factory).send(news);
     }
 
-    pub(crate) fn listen_person(&self, login: &str) -> broadcast::Receiver<Event> {
-        self.person(login).subscribe()
+    pub(crate) fn listen_person(&self, owner: &Owner) -> broadcast::Receiver<Event> {
+        self.person(owner).subscribe()
     }
 
     pub fn listen_factory(&self, factory: &str) -> broadcast::Receiver<News> {
@@ -181,9 +181,9 @@ impl Hub {
         self.factory(factory).receiver_count()
     }
 
-    /// How many pages of `login` are listening.
-    pub(crate) fn listening(&self, login: &str) -> usize {
-        self.person(login).receiver_count()
+    /// How many pages of `owner` are listening.
+    pub(crate) fn listening(&self, owner: &Owner) -> usize {
+        self.person(owner).receiver_count()
     }
 }
 

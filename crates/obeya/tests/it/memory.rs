@@ -14,7 +14,7 @@ use obeya_port::store::{Chat, ChatKind, Chats, Fail as StoreFail, Shared};
 use obeya_store::SqliteStore;
 
 use crate::common::{
-    Ask, FakeIndex, FakeStore, MemoryPlay, Sent, StorePlay, TestDir, World, calls, results,
+    Ask, FakeIndex, FakeStore, MemoryPlay, Sent, StorePlay, TestDir, World, calls, own, results,
 };
 
 const F: &str = "/api/f/acme";
@@ -40,7 +40,7 @@ fn stores(dir: &TestDir) -> Arc<SqliteStore> {
         ("alice", "aaaaaaaa2"),
         ("bob", "bbbbbbbb1"),
     ] {
-        s.add_chat(login, &chat(cid)).unwrap();
+        s.add_chat(&own(login), &chat(cid)).unwrap();
     }
     s
 }
@@ -68,11 +68,16 @@ fn a_line_of_a_chat_that_is_gone_is_not_remembered() {
     let dir = TestDir::new();
     let s = stores(&dir);
     let m = LocalMemory::new(s.clone());
-    assert!(s.remove_chat("alice", "acme", "aaaaaaaa1").unwrap().done);
-    m.add("alice", &doc("aaaaaaaa1", 3, "kept as it went"))
+    assert!(
+        s.remove_chat(&own("alice"), "acme", "aaaaaaaa1")
+            .unwrap()
+            .done
+    );
+    m.add(&own("alice"), &doc("aaaaaaaa1", 3, "kept as it went"))
         .unwrap();
-    m.add("alice", &doc("aaaaaaaa2", 1, "kept here")).unwrap();
-    let left = s.kept("alice").unwrap();
+    m.add(&own("alice"), &doc("aaaaaaaa2", 1, "kept here"))
+        .unwrap();
+    let left = s.kept(&own("alice")).unwrap();
     assert_eq!(left.len(), 1);
 }
 
@@ -80,34 +85,48 @@ fn a_line_of_a_chat_that_is_gone_is_not_remembered() {
 fn words_then_meaning_and_never_another_login() {
     let dir = TestDir::new();
     let m = LocalMemory::new(stores(&dir));
-    m.add("alice", &doc("aaaaaaaa1", 1, "Sign-in feels slow today"))
-        .unwrap();
     m.add(
-        "alice",
+        &own("alice"),
+        &doc("aaaaaaaa1", 1, "Sign-in feels slow today"),
+    )
+    .unwrap();
+    m.add(
+        &own("alice"),
         &doc("aaaaaaaa1", 2, "The console takes ages to load"),
     )
     .unwrap();
     m.add(
-        "alice",
+        &own("alice"),
         &doc("aaaaaaaa2", 1, "Wizard keeps answers across a reload"),
     )
     .unwrap();
-    m.add("bob", &doc("bbbbbbbb1", 1, "slow and quiet"))
+    m.add(&own("bob"), &doc("bbbbbbbb1", 1, "slow and quiet"))
         .unwrap();
-    let words = m.search_words("alice", "slow", 10).unwrap();
+    let words = m.search_words(&own("alice"), "slow", 10).unwrap();
     assert_eq!(words.len(), 1);
     assert_eq!(words[0].seq, 1);
     assert!(!words[0].related);
-    let meaning = m.search_meaning("alice", "slow", 10).unwrap();
+    let meaning = m.search_meaning(&own("alice"), "slow", 10).unwrap();
     assert_eq!(meaning.len(), 1, "{meaning:?}");
     assert_eq!(
         (meaning[0].cid.as_str(), meaning[0].seq, meaning[0].related),
         ("aaaaaaaa1", 2, true)
     );
-    assert!(m.search_words("bob", "console", 10).unwrap().is_empty());
-    assert!(m.search_meaning("alice", "#431", 10).unwrap().is_empty());
+    assert!(
+        m.search_words(&own("bob"), "console", 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        m.search_meaning(&own("alice"), "#431", 10)
+            .unwrap()
+            .is_empty()
+    );
     // FTS syntax in what a person types is only words.
-    assert!(m.search_words("alice", "slow\" OR text:*", 10).is_ok());
+    assert!(
+        m.search_words(&own("alice"), "slow\" OR text:*", 10)
+            .is_ok()
+    );
 }
 
 /// The local index over a store that cannot be opened answers a failure,
@@ -121,17 +140,17 @@ fn local_memory_over_a_store_that_fails_is_a_failure_never_no_hits() {
     let m = LocalMemory::new(s.clone());
     let opened = || s.opened.load(Ordering::SeqCst);
     assert_eq!(
-        m.add("alice", &doc("aaaaaaaa1", 1, "kept")),
+        m.add(&own("alice"), &doc("aaaaaaaa1", 1, "kept")),
         Err(Fail::Down)
     );
     assert_eq!(opened(), 1);
-    assert!(m.search_words("alice", "kept", 10).is_err());
+    assert!(m.search_words(&own("alice"), "kept", 10).is_err());
     assert_eq!(opened(), 2);
-    assert!(m.search_meaning("alice", "kept", 10).is_err());
+    assert!(m.search_meaning(&own("alice"), "kept", 10).is_err());
     assert_eq!(opened(), 3);
-    assert!(m.remove("alice", "acme", "aaaaaaaa1").is_err());
+    assert!(m.remove(&own("alice"), "acme", "aaaaaaaa1").is_err());
     assert_eq!(opened(), 4);
-    assert!(m.clear("alice", None).is_err());
+    assert!(m.clear(&own("alice"), None).is_err());
     assert_eq!(opened(), 5);
 }
 
@@ -143,16 +162,19 @@ fn local_memory_over_an_index_that_fails_is_a_failure_never_no_hits() {
     let dir = TestDir::new();
     let index = Arc::new(FakeIndex::new(dir.path()));
     let m = LocalMemory::new(index.clone());
-    m.add("alice", &doc("aaaaaaaa1", 1, "kept")).unwrap();
+    m.add(&own("alice"), &doc("aaaaaaaa1", 1, "kept")).unwrap();
     index.fail(Fail::Down);
     let heard = || index.heard.load(Ordering::SeqCst);
     assert_eq!(heard(), 1);
-    assert_eq!(m.search_words("alice", "kept", 10), Err(Fail::Down));
+    assert_eq!(m.search_words(&own("alice"), "kept", 10), Err(Fail::Down));
     assert_eq!(heard(), 2);
-    assert!(m.search_meaning("alice", "kept", 10).is_err());
+    assert!(m.search_meaning(&own("alice"), "kept", 10).is_err());
     assert_eq!(heard(), 3);
-    assert_eq!(m.remove("alice", "acme", "aaaaaaaa1"), Err(Fail::Down));
-    assert_eq!(m.clear("alice", None), Err(Fail::Down));
+    assert_eq!(
+        m.remove(&own("alice"), "acme", "aaaaaaaa1"),
+        Err(Fail::Down)
+    );
+    assert_eq!(m.clear(&own("alice"), None), Err(Fail::Down));
     assert_eq!(heard(), 5);
 }
 
@@ -163,26 +185,37 @@ fn local_memory_asks_its_port_for_words_by_login() {
     let dir = TestDir::new();
     let index = Arc::new(FakeIndex::new(dir.path()));
     let m = LocalMemory::new(index.clone());
-    m.add("alice", &doc("aaaaaaaa1", 1, "Sign-in feels slow today"))
+    m.add(
+        &own("alice"),
+        &doc("aaaaaaaa1", 1, "Sign-in feels slow today"),
+    )
+    .unwrap();
+    m.add(&own("alice"), &doc("aaaaaaaa2", 1, "on track for 0.9"))
         .unwrap();
-    m.add("alice", &doc("aaaaaaaa2", 1, "on track for 0.9"))
+    m.add(&own("bob"), &doc("bbbbbbbb1", 1, "slow and quiet"))
         .unwrap();
-    m.add("bob", &doc("bbbbbbbb1", 1, "slow and quiet"))
-        .unwrap();
-    let hits = m.search_words("alice", "sLo\"*", 10).unwrap();
+    let hits = m.search_words(&own("alice"), "sLo\"*", 10).unwrap();
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(
         (hits[0].cid.as_str(), hits[0].related),
         ("aaaaaaaa1", false)
     );
     // Nothing but letters and digits reaches the port: no words, no call.
-    assert!(m.search_words("alice", "\" *", 10).unwrap().is_empty());
+    assert!(
+        m.search_words(&own("alice"), "\" *", 10)
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(index.heard.load(Ordering::SeqCst), 4);
-    m.remove("alice", "acme", "aaaaaaaa1").unwrap();
-    assert!(m.search_words("alice", "slow", 10).unwrap().is_empty());
-    assert_eq!(m.search_words("bob", "slow", 10).unwrap().len(), 1);
-    m.clear("alice", None).unwrap();
-    assert_eq!(index.kept("alice"), Ok(vec![]));
+    m.remove(&own("alice"), "acme", "aaaaaaaa1").unwrap();
+    assert!(
+        m.search_words(&own("alice"), "slow", 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(m.search_words(&own("bob"), "slow", 10).unwrap().len(), 1);
+    m.clear(&own("alice"), None).unwrap();
+    assert_eq!(index.kept(&own("alice")), Ok(vec![]));
 }
 
 /// A person's file that cannot be opened is the index down, never no
@@ -194,24 +227,28 @@ fn the_store_answers_memorys_port_with_words_never_fts_syntax() {
     let dir = TestDir::new();
     let f = FakeStore::new(&dir.path().join("other"));
     f.play(StorePlay::Person(StoreFail::Corrupt));
-    assert_eq!(f.kept("alice"), Err(Fail::Down));
-    assert_eq!(f.home("alice"), Err(Fail::Down));
+    assert_eq!(f.kept(&own("alice")), Err(Fail::Down));
+    assert_eq!(f.home(&own("alice")), Err(Fail::Down));
 }
 
 #[test]
 fn removal_and_clearing_reach_the_memory() {
     let dir = TestDir::new();
     let m = LocalMemory::new(stores(&dir));
-    m.add("alice", &doc("aaaaaaaa1", 1, "on track for 0.9"))
+    m.add(&own("alice"), &doc("aaaaaaaa1", 1, "on track for 0.9"))
         .unwrap();
-    m.add("alice", &doc("aaaaaaaa2", 1, "back on track"))
+    m.add(&own("alice"), &doc("aaaaaaaa2", 1, "back on track"))
         .unwrap();
-    m.remove("alice", "acme", "aaaaaaaa1").unwrap();
-    let hits = m.search_words("alice", "track", 10).unwrap();
+    m.remove(&own("alice"), "acme", "aaaaaaaa1").unwrap();
+    let hits = m.search_words(&own("alice"), "track", 10).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].cid, "aaaaaaaa2");
-    m.clear("alice", None).unwrap();
-    assert!(m.search_words("alice", "track", 10).unwrap().is_empty());
+    m.clear(&own("alice"), None).unwrap();
+    assert!(
+        m.search_words(&own("alice"), "track", 10)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 /// Stores as [`stores`], with one more chat of alice's, in beta, and a
@@ -220,7 +257,7 @@ fn stores_in_two(dir: &TestDir) -> Arc<SqliteStore> {
     let s = stores(dir);
     let mut c = chat("aaaaaaaa3");
     c.factory = "beta".to_owned();
-    s.add_chat("alice", &c).unwrap();
+    s.add_chat(&own("alice"), &c).unwrap();
     s
 }
 
@@ -237,18 +274,19 @@ fn in_beta(cid: &str, text: &str) -> Doc {
 fn a_factorys_clearing_forgets_that_factorys_lines_alone() {
     let dir = TestDir::new();
     let m = LocalMemory::new(stores_in_two(&dir));
-    m.add("alice", &doc("aaaaaaaa1", 1, "on track for 0.9"))
+    m.add(&own("alice"), &doc("aaaaaaaa1", 1, "on track for 0.9"))
         .unwrap();
-    m.add("alice", &in_beta("aaaaaaaa3", "beta on track"))
+    m.add(&own("alice"), &in_beta("aaaaaaaa3", "beta on track"))
         .unwrap();
-    m.add("bob", &doc("bbbbbbbb1", 1, "bob on track")).unwrap();
-    m.clear("alice", Some("acme")).unwrap();
-    let hits = m.search_words("alice", "track", 10).unwrap();
+    m.add(&own("bob"), &doc("bbbbbbbb1", 1, "bob on track"))
+        .unwrap();
+    m.clear(&own("alice"), Some(&["acme"])).unwrap();
+    let hits = m.search_words(&own("alice"), "track", 10).unwrap();
     assert_eq!(
         hits.iter().map(|h| h.cid.as_str()).collect::<Vec<_>>(),
         ["aaaaaaaa3"]
     );
-    assert_eq!(m.search_words("bob", "track", 10).unwrap().len(), 1);
+    assert_eq!(m.search_words(&own("bob"), "track", 10).unwrap().len(), 1);
 }
 
 /// A stand-in `vipune` that keeps what it is given in its home, one line
@@ -297,20 +335,23 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     write_exe(&bin, VIPUNE);
     let s = stores(&dir);
     let m = VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed);
-    m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
+    m.add(
+        &own("alice"),
+        &doc("aaaaaaaa1", 1, "the console is sluggish"),
+    )
+    .unwrap();
+    m.add(&own("alice"), &doc("aaaaaaaa2", 1, "dark colours"))
         .unwrap();
-    m.add("alice", &doc("aaaaaaaa2", 1, "dark colours"))
-        .unwrap();
-    m.add("bob", &doc("bbbbbbbb1", 1, "bob's own words"))
+    m.add(&own("bob"), &doc("bbbbbbbb1", 1, "bob's own words"))
         .unwrap();
     let root = s
-        .person("alice")
+        .person(&own("alice"))
         .unwrap()
         .root()
         .join(VipuneMemory::PROGRAM);
     let kept = std::fs::read_to_string(root.join("kept")).unwrap();
     assert!(kept.contains("sluggish") && !kept.contains("bob"));
-    let hits = m.search_meaning("alice", "slow", 10).unwrap();
+    let hits = m.search_meaning(&own("alice"), "slow", 10).unwrap();
     assert_eq!(hits.len(), 2);
     assert!(hits.iter().all(|h| h.related));
     // The words went on standard input, never among the arguments.
@@ -321,10 +362,10 @@ fn vipune_keeps_a_store_per_person_and_forgets_by_refilling() {
     for word in ["sluggish", "dark", "colours", "slow", "obeya"] {
         assert!(!args.contains(word), "{word} in {args}");
     }
-    m.remove("alice", "acme", "aaaaaaaa1").unwrap();
+    m.remove(&own("alice"), "acme", "aaaaaaaa1").unwrap();
     let kept = std::fs::read_to_string(root.join("kept")).unwrap();
     assert!(!kept.contains("sluggish") && kept.contains("dark colours"));
-    m.clear("alice", None).unwrap();
+    m.clear(&own("alice"), None).unwrap();
     assert!(!root.join("kept").exists());
 }
 
@@ -337,15 +378,18 @@ fn vipune_forgets_one_factory_by_refilling_with_the_rest() {
     write_exe(&bin, VIPUNE);
     let s = stores_in_two(&dir);
     let m = VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed);
-    m.add("alice", &doc("aaaaaaaa1", 1, "the console is sluggish"))
+    m.add(
+        &own("alice"),
+        &doc("aaaaaaaa1", 1, "the console is sluggish"),
+    )
+    .unwrap();
+    m.add(&own("alice"), &in_beta("aaaaaaaa3", "dark colours"))
         .unwrap();
-    m.add("alice", &in_beta("aaaaaaaa3", "dark colours"))
+    m.add(&own("bob"), &doc("bbbbbbbb1", 1, "bob's own words"))
         .unwrap();
-    m.add("bob", &doc("bbbbbbbb1", 1, "bob's own words"))
-        .unwrap();
-    m.clear("alice", Some("acme")).unwrap();
+    m.clear(&own("alice"), Some(&["acme"])).unwrap();
     let root = s
-        .person("alice")
+        .person(&own("alice"))
         .unwrap()
         .root()
         .join(VipuneMemory::PROGRAM);
@@ -373,22 +417,35 @@ fn vipune_outcomes_are_named_and_never_read_as_no_hits() {
         dir.path().join("missing"),
         obeya::secrets::scrubbed,
     );
-    assert_eq!(m.add("alice", &line), Err(Fail::Down));
-    assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Down));
+    assert_eq!(m.add(&own("alice"), &line), Err(Fail::Down));
+    assert_eq!(m.search_meaning(&own("alice"), "slow", 10), Err(Fail::Down));
     // The words went into the local index all the same.
-    assert_eq!(m.search_words("alice", "console", 10).unwrap().len(), 1);
+    assert_eq!(
+        m.search_words(&own("alice"), "console", 10).unwrap().len(),
+        1
+    );
 
     let m = VipuneMemory::new(s.clone(), refuses, obeya::secrets::scrubbed);
-    assert_eq!(m.add("alice", &line), Err(Fail::Refused));
-    assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Refused));
+    assert_eq!(m.add(&own("alice"), &line), Err(Fail::Refused));
+    assert_eq!(
+        m.search_meaning(&own("alice"), "slow", 10),
+        Err(Fail::Refused)
+    );
     // The removal is done once the store is dropped: a line that did not
     // go back in misses only meaning, and the removal still went through.
-    assert_eq!(m.remove("alice", "acme", "aaaaaaaa2"), Ok(()));
-    assert!(!m.search_words("alice", "console", 10).unwrap().is_empty());
+    assert_eq!(m.remove(&own("alice"), "acme", "aaaaaaaa2"), Ok(()));
+    assert!(
+        !m.search_words(&own("alice"), "console", 10)
+            .unwrap()
+            .is_empty()
+    );
 
     let m = VipuneMemory::new(s.clone(), garbles, obeya::secrets::scrubbed);
-    assert_eq!(m.add("alice", &line), Ok(()));
-    assert_eq!(m.search_meaning("alice", "slow", 10), Err(Fail::Unreadable));
+    assert_eq!(m.add(&own("alice"), &line), Ok(()));
+    assert_eq!(
+        m.search_meaning(&own("alice"), "slow", 10),
+        Err(Fail::Unreadable)
+    );
 }
 
 /// Alice's chat with one line of hers and the helper's answer; its id.
@@ -991,11 +1048,14 @@ fn vipune_names_its_program() {
     write_exe(&bin, VIPUNE);
     let s = stores(&dir);
     let m = VipuneMemory::new(s.clone(), bin, obeya::secrets::scrubbed);
-    m.add("alice", &doc("aaaaaaaa1", 1, "the program's own name"))
-        .unwrap();
+    m.add(
+        &own("alice"),
+        &doc("aaaaaaaa1", 1, "the program's own name"),
+    )
+    .unwrap();
     // The store folder is the constant, not a second written word.
     let root = s
-        .person("alice")
+        .person(&own("alice"))
         .unwrap()
         .root()
         .join(VipuneMemory::PROGRAM);

@@ -54,7 +54,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 use crate::common::{
-    Ask, FakeIndustry, KEY, NOW, TestDir, URL, signed_in_industry, site, tickets, view,
+    Ask, FakeIndustry, KEY, NOW, TestDir, URL, own, signed_in_industry, site, tickets, view,
 };
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/gateway-samples");
@@ -408,7 +408,12 @@ impl Room {
         assert_eq!(self.ear.left(), 0, "every scripted answer was asked for");
         let mut names: Vec<(String, String)> = Vec::new();
         for (i, cid) in self.chats.lock().unwrap().iter().enumerate() {
-            let chat = self.app.stores.chat("alice", "acme", cid).unwrap().unwrap();
+            let chat = self
+                .app
+                .stores
+                .chat(&own("alice"), "acme", cid)
+                .unwrap()
+                .unwrap();
             names.push((cid.clone(), format!("<chat {}>", i + 1)));
             names.push((chat.helper, format!("<helper {}>", i + 1)));
         }

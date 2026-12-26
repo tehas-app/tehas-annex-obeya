@@ -10,9 +10,9 @@ use tokio::sync::mpsc;
 
 use crate::Fut;
 use obeya_core::answers::{
-    Access, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow, Hint, Me,
-    Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken, TextAdded,
-    Ticket, Tickets, View,
+    Access, AccountSaid, Answered, Applied, Board, Changed, Closed, Comment, Console, Filed, Flow,
+    Hint, Me, Placed, Planned, ReleasePressed, ReportCan, Reported, SignedOut, Skills, Taken,
+    TextAdded, Ticket, Tickets, View,
 };
 use obeya_core::asks::{
     ApplyAsk, ChangeAsk, Close, CommentAsk, FileAsk, MoveAsk, Press, ReleaseKind, ReportAsk,
@@ -40,6 +40,12 @@ pub trait Industry: Send + Sync {
     /// What the person may do on the factory, or that Obeya is not on for
     /// it, or that the tracker hides it from them.
     fn access<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<Access, Fail>>;
+    /// The same answer, with the account that its yes names: whose standing
+    /// it is. An industry that answers [`Industry::access`] alone names
+    /// none, which proves nothing about anybody.
+    fn access_named<'a>(&'a self, on: On<'a>) -> Fut<'a, Result<(Access, AccountSaid), Fail>> {
+        Box::pin(async move { Ok((self.access(on).await?, AccountSaid::default())) })
+    }
 
     // ---- the factory's records, as the person
 

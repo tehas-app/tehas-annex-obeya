@@ -16,7 +16,7 @@ use tokio::runtime::Builder;
 use tokio::sync::watch;
 use tokio::time::advance;
 
-use crate::common::{APIS_HEADER, APIS_SERVED, FakeIndustry, KEY, World};
+use crate::common::{APIS_HEADER, APIS_SERVED, FakeIndustry, KEY, World, own};
 use crate::stream_asker::{A, limited, limited_on, me, page, secs, sign_in, sign_ins};
 use crate::web::{Live, said_in};
 
@@ -217,7 +217,7 @@ fn a_403_whose_body_stalls_takes_no_standing_away() {
 async fn close(w: &World, live: Live) {
     drop(live);
     let nudge = News::Opened { at: 0 };
-    w.app.hub.to_person("alice", "acme", nudge);
+    w.app.hub.to_person(&own("alice"), "acme", nudge);
     settle().await;
 }
 

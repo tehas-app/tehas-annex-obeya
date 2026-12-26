@@ -10,74 +10,74 @@ use serde_json::json;
 use crate::*;
 
 /// The lines part answers its port (OB-77d, R2): the adapter opens the
-/// person's own file by login, as its `Store` does, and keeps and reads
+/// person's own file, as its `Store` does, and keeps and reads
 /// the line rows and the attachment rows there. An attachment's bytes
 /// rest in the person's own folder, which only this adapter names.
 impl Lines for SqliteStore {
-    fn lines(&self, login: &str, cid: &str) -> Result<Vec<Line>, StoreFail> {
-        self.person(login)?.lines(cid)
+    fn lines(&self, owner: &Owner, cid: &str) -> Result<Vec<Line>, StoreFail> {
+        self.person(owner)?.lines(cid)
     }
 
-    fn line(&self, login: &str, cid: &str, seq: u64) -> Result<Option<Line>, StoreFail> {
-        self.person(login)?.line(cid, seq)
+    fn line(&self, owner: &Owner, cid: &str, seq: u64) -> Result<Option<Line>, StoreFail> {
+        self.person(owner)?.line(cid, seq)
     }
 
     fn append(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         at: i64,
         who: Speaker,
         text: &str,
         data: LineData,
     ) -> Result<(Line, u32), StoreFail> {
-        self.person(login)?.append(cid, at, who, text, data)
+        self.person(owner)?.append(cid, at, who, text, data)
     }
 
     fn set_line_data(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         seq: u64,
         data: &LineData,
     ) -> Result<u32, StoreFail> {
-        self.person(login)?.set_line_data(cid, seq, data)
+        self.person(owner)?.set_line_data(cid, seq, data)
     }
 
     fn append_all(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         at: i64,
         lines: &[(Speaker, &str, LineData)],
         draft: Option<(&Draft, Option<&str>)>,
     ) -> Result<Vec<Line>, StoreFail> {
-        self.person(login)?.append_all(cid, at, lines, draft)
+        self.person(owner)?.append_all(cid, at, lines, draft)
     }
 
     fn cut_turns(
         &self,
-        login: &str,
+        owner: &Owner,
         at: i64,
         line: (Speaker, &str, &LineData),
     ) -> Result<Vec<String>, StoreFail> {
-        self.person(login)?.cut_turns(at, line)
+        self.person(owner)?.cut_turns(at, line)
     }
 
     fn claim_choice(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         seen: u32,
         seq: u64,
         choice: &str,
     ) -> Result<Result<(Line, u32), Claim>, StoreFail> {
-        self.person(login)?.claim_choice(cid, seen, seq, choice)
+        self.person(owner)?.claim_choice(cid, seen, seq, choice)
     }
 
     fn add_file(
         &self,
-        login: &str,
+        owner: &Owner,
         cid: &str,
         id: &str,
         name: &str,
@@ -85,15 +85,15 @@ impl Lines for SqliteStore {
         bytes: &[u8],
         at: i64,
     ) -> Result<(), StoreFail> {
-        self.person(login)?.add_file(cid, id, name, kind, bytes, at)
+        self.person(owner)?.add_file(cid, id, name, kind, bytes, at)
     }
 
-    fn files(&self, login: &str, cid: &str, ids: &[String]) -> Result<Vec<File>, StoreFail> {
-        self.person(login)?.files(cid, ids)
+    fn files(&self, owner: &Owner, cid: &str, ids: &[String]) -> Result<Vec<File>, StoreFail> {
+        self.person(owner)?.files(cid, ids)
     }
 
-    fn holding(&self, login: &str) -> Result<Holding, StoreFail> {
-        self.person(login)?.holding()
+    fn holding(&self, owner: &Owner) -> Result<Holding, StoreFail> {
+        self.person(owner)?.holding()
     }
 }
 
@@ -142,25 +142,23 @@ impl Person {
         data: LineData,
     ) -> Result<(Line, u32), StoreFail> {
         self.write(|db| {
-            let tx = db.transaction()?;
-            let seq: i64 = tx.query_row(
+            let seq: i64 = db.query_row(
                 "SELECT COALESCE(MAX(seq), 0) + 1 FROM lines WHERE cid = ?1",
                 [cid],
                 |r| r.get(0),
             )?;
-            tx.execute(
+            db.execute(
                 "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![cid, seq, at, who.as_str(), text, data.stored()],
             )?;
-            tx.execute(
+            db.execute(
                 "UPDATE chats SET at = ?2, version = version + 1 WHERE cid = ?1",
                 params![cid, at],
             )?;
             let version: u32 =
-                tx.query_row("SELECT version FROM chats WHERE cid = ?1", [cid], |r| {
+                db.query_row("SELECT version FROM chats WHERE cid = ?1", [cid], |r| {
                     r.get(0)
                 })?;
-            tx.commit()?;
             Ok((
                 Line {
                     seq: u64::try_from(seq).unwrap_or(0),
@@ -202,8 +200,7 @@ impl Person {
         draft: Option<(&Draft, Option<&str>)>,
     ) -> Result<Vec<Line>, StoreFail> {
         self.write(|db| {
-            let tx = db.transaction()?;
-            let mut seq: i64 = tx.query_row(
+            let mut seq: i64 = db.query_row(
                 "SELECT COALESCE(MAX(seq), 0) FROM lines WHERE cid = ?1",
                 [cid],
                 |r| r.get(0),
@@ -211,7 +208,7 @@ impl Person {
             let mut out = Vec::with_capacity(lines.len());
             for (who, text, data) in lines {
                 seq += 1;
-                tx.execute(
+                db.execute(
                     "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                     params![cid, seq, at, who.as_str(), text, data.stored()],
                 )?;
@@ -224,19 +221,18 @@ impl Person {
                 });
             }
             if let Some((d, title)) = draft {
-                tx.execute(
+                db.execute(
                     "UPDATE chats SET draft = ?2, kept = 0, title = COALESCE(?3, title) WHERE cid = ?1",
                     params![cid, json!(d).to_string(), title],
                 )?;
             }
-            let n = tx.execute(
+            let n = db.execute(
                 "UPDATE chats SET at = ?2, version = version + 1 WHERE cid = ?1",
                 params![cid, at],
             )?;
             if n == 0 {
                 return Err(rusqlite::Error::QueryReturnedNoRows);
             }
-            tx.commit()?;
             Ok(out)
         })
     }
@@ -250,25 +246,23 @@ impl Person {
     ) -> Result<Vec<String>, StoreFail> {
         let (who, text, data) = line;
         self.write(|db| {
-            let tx = db.transaction()?;
             let cids: Vec<String> = {
-                let mut s = tx.prepare("SELECT cid FROM chats WHERE waiting > 0 ORDER BY cid")?;
+                let mut s = db.prepare("SELECT cid FROM chats WHERE waiting > 0 ORDER BY cid")?;
                 let rows = s.query_map([], |r| r.get(0))?;
                 rows.collect::<rusqlite::Result<_>>()?
             };
             for cid in &cids {
-                tx.execute(
+                db.execute(
                     "INSERT INTO lines (cid, seq, at, who, text, data) VALUES (?1,
                      (SELECT COALESCE(MAX(seq), 0) + 1 FROM lines WHERE cid = ?1), ?2, ?3, ?4, ?5)",
                     params![cid, at, who.as_str(), text, data.written()],
                 )?;
-                tx.execute(
+                db.execute(
                     "UPDATE chats SET waiting = 0, unread = 'a reply', at = ?2,
                      version = version + 1 WHERE cid = ?1",
                     params![cid, at],
                 )?;
             }
-            tx.commit()?;
             Ok(cids)
         })
     }
@@ -285,8 +279,7 @@ impl Person {
         choice: &str,
     ) -> Result<Result<(Line, u32), Claim>, StoreFail> {
         self.write(|db| {
-            let tx = db.transaction()?;
-            let now: Option<u32> = tx
+            let now: Option<u32> = db
                 .query_row("SELECT version FROM chats WHERE cid = ?1", [cid], |r| {
                     r.get(0)
                 })
@@ -295,7 +288,7 @@ impl Person {
                 return Ok(Err(Claim::Gone));
             };
             let lines: Vec<Line> = {
-                let mut s = tx.prepare(
+                let mut s = db.prepare(
                     "SELECT seq, at, who, text, data FROM lines WHERE cid = ?1 ORDER BY seq",
                 )?;
                 let rows = s.query_map([cid], line_of)?;
@@ -325,15 +318,14 @@ impl Person {
                 return Ok(Err(Claim::Closed));
             };
             choices.chosen = Some(choice.to_owned());
-            tx.execute(
+            db.execute(
                 "UPDATE lines SET data = ?3 WHERE cid = ?1 AND seq = ?2",
                 params![cid, i(seq), line.data.written()],
             )?;
-            tx.execute(
+            db.execute(
                 "UPDATE chats SET version = version + 1 WHERE cid = ?1",
                 [cid],
             )?;
-            tx.commit()?;
             Ok(Ok((line, now + 1)))
         })
     }
@@ -353,9 +345,9 @@ impl Person {
     /// - by an older Obeya that shares the store, which takes no files lock
     ///   and does not delete them.
     ///
-    /// No row names such bytes to their chat's removal. A clearing of
-    /// every factory takes them with the folder, if it can; a clearing of
-    /// one factory takes every file in the folder that no row of another
+    /// No row names such bytes to their chat's removal. A clearing
+    /// that names no factory takes them with the folder, if it can; one of
+    /// named factories takes every file in the folder that no row of another
     /// factory names, so such bytes too, whichever chat they were sent to.
     pub fn add_file(
         &self,

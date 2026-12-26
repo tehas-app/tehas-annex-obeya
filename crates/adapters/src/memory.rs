@@ -1,6 +1,6 @@
 //! A person's memory: what was said in their own chats, found again by words
-//! and by meaning. Every call names the login, and no call reads across
-//! logins. Removing a chat or clearing a history removes it here in the
+//! and by meaning. Every call names the person, and no call reads across
+//! persons. Removing a chat or clearing a history removes it here in the
 //! same step (AGENTS rule 3).
 //!
 //! The local adapter keeps an FTS5 index in the person's own database. The
@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use obeya_core::related;
 use obeya_port::memory::{Doc, Fail, Find, Hit, Index, Memory};
+use obeya_port::store::Owner;
 
 /// The words of a query the index takes: letters and digits only, at most
 /// twelve, so what a person types is only words.
@@ -41,7 +42,7 @@ impl LocalMemory {
 
     fn query(
         &self,
-        login: &str,
+        owner: &Owner,
         find: &Find,
         limit: usize,
         word: &str,
@@ -51,7 +52,7 @@ impl LocalMemory {
         if words.is_empty() {
             return Ok(Vec::new());
         }
-        let docs = self.index.find(login, find, limit)?;
+        let docs = self.index.find(owner, find, limit)?;
         Ok(docs
             .into_iter()
             .map(|d| Hit {
@@ -83,29 +84,29 @@ impl LocalMemory {
 }
 
 impl Memory for LocalMemory {
-    fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
+    fn add(&self, owner: &Owner, doc: &Doc) -> Result<(), Fail> {
         if doc.text.trim().is_empty() {
             return Ok(());
         }
-        self.index.keep(login, doc)
+        self.index.keep(owner, doc)
     }
 
-    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
+    fn search_words(&self, owner: &Owner, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
         let t = terms(words);
         let first = t.first().cloned().unwrap_or_default();
-        self.query(login, &Find::Prefixes(t), limit, &first, false)
+        self.query(owner, &Find::Prefixes(t), limit, &first, false)
     }
 
-    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
+    fn search_meaning(&self, owner: &Owner, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
         let near = Self::related_words(words);
         let exact: Vec<(String, u64)> = self
-            .search_words(login, words, limit * 4)?
+            .search_words(owner, words, limit * 4)?
             .into_iter()
             .map(|h| (h.cid, h.seq))
             .collect();
         let mut out = Vec::new();
         for w in &near {
-            for h in self.query(login, &Find::AnyWord(vec![w.clone()]), limit, w, true)? {
+            for h in self.query(owner, &Find::AnyWord(vec![w.clone()]), limit, w, true)? {
                 let key = (h.cid.clone(), h.seq);
                 if !exact.contains(&key) && !out.iter().any(|o: &Hit| (o.cid.clone(), o.seq) == key)
                 {
@@ -117,12 +118,12 @@ impl Memory for LocalMemory {
         Ok(out)
     }
 
-    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail> {
-        self.index.forget(login, factory, cid)
+    fn remove(&self, owner: &Owner, factory: &str, cid: &str) -> Result<(), Fail> {
+        self.index.forget(owner, factory, cid)
     }
 
-    fn clear(&self, login: &str, factory: Option<&str>) -> Result<(), Fail> {
-        self.index.forget_all(login, factory)
+    fn clear(&self, owner: &Owner, factories: Option<&[&str]>) -> Result<(), Fail> {
+        self.index.forget_all(owner, factories)
     }
 }
 
@@ -165,8 +166,8 @@ impl VipuneMemory {
         }
     }
 
-    fn root(&self, login: &str) -> Result<PathBuf, Fail> {
-        Ok(self.index.home(login)?.join(Self::PROGRAM))
+    fn root(&self, owner: &Owner) -> Result<PathBuf, Fail> {
+        Ok(self.index.home(owner)?.join(Self::PROGRAM))
     }
 
     /// Runs `vipune` with `args`, which name no words of the person's, and
@@ -174,8 +175,8 @@ impl VipuneMemory {
     /// in time: `Down` when it did not start or answer in time, `Refused`
     /// when it ended without success, `Unreadable` when it printed more
     /// than memory reads.
-    fn run(&self, login: &str, args: &[&str], input: &str) -> Result<Vec<u8>, Fail> {
-        let root = self.root(login)?;
+    fn run(&self, owner: &Owner, args: &[&str], input: &str) -> Result<Vec<u8>, Fail> {
+        let root = self.root(owner)?;
         std::fs::create_dir_all(&root).map_err(|_| Fail::Down)?;
         let mut cmd = std::process::Command::new(&self.bin);
         (self.scrub)(&mut cmd)
@@ -265,16 +266,16 @@ impl VipuneMemory {
     /// it (AGENTS rule 3). A line that did not go back in misses only
     /// meaning, as a missed add does, and is logged, not made the
     /// removal's failure.
-    fn refill(&self, login: &str) -> Result<(), Fail> {
-        let root = self.root(login)?;
+    fn refill(&self, owner: &Owner) -> Result<(), Fail> {
+        let root = self.root(owner)?;
         if root.exists() {
             std::fs::remove_dir_all(&root).map_err(|_| Fail::Down)?;
         }
-        let rows = self.index.kept(login)?;
+        let rows = self.index.kept(owner)?;
         let mut missed = None;
         for r in &rows {
             let text = Self::tagged(r);
-            if let Err(e) = self.run(login, ADD, &text) {
+            if let Err(e) = self.run(owner, ADD, &text) {
                 missed.get_or_insert(e);
             }
         }
@@ -286,31 +287,31 @@ impl VipuneMemory {
 }
 
 impl Memory for VipuneMemory {
-    fn add(&self, login: &str, doc: &Doc) -> Result<(), Fail> {
-        self.local.add(login, doc)?;
+    fn add(&self, owner: &Owner, doc: &Doc) -> Result<(), Fail> {
+        self.local.add(owner, doc)?;
         let text = Self::tagged(doc);
         // Without vipune the words are still found, as they went into the
         // local index first; the outcome says meaning missed the line.
-        self.run(login, ADD, &text).map(drop)
+        self.run(owner, ADD, &text).map(drop)
     }
 
-    fn search_words(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
-        self.local.search_words(login, words, limit)
+    fn search_words(&self, owner: &Owner, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
+        self.local.search_words(owner, words, limit)
     }
 
-    fn search_meaning(&self, login: &str, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
+    fn search_meaning(&self, owner: &Owner, words: &str, limit: usize) -> Result<Vec<Hit>, Fail> {
         if obeya_core::decide::refs::exact_only(words) || words.trim().is_empty() {
             return Ok(Vec::new());
         }
         let exact: Vec<(String, u64)> = self
             .local
-            .search_words(login, words, limit * 4)?
+            .search_words(owner, words, limit * 4)?
             .into_iter()
             .map(|h| (h.cid, h.seq))
             .collect();
         let n = limit.to_string();
         let out = self.run(
-            login,
+            owner,
             &[
                 "search",
                 "--no-hybrid",
@@ -351,13 +352,13 @@ impl Memory for VipuneMemory {
         Ok(hits)
     }
 
-    fn remove(&self, login: &str, factory: &str, cid: &str) -> Result<(), Fail> {
-        self.local.remove(login, factory, cid)?;
-        self.refill(login)
+    fn remove(&self, owner: &Owner, factory: &str, cid: &str) -> Result<(), Fail> {
+        self.local.remove(owner, factory, cid)?;
+        self.refill(owner)
     }
 
-    fn clear(&self, login: &str, factory: Option<&str>) -> Result<(), Fail> {
-        self.local.clear(login, factory)?;
-        self.refill(login)
+    fn clear(&self, owner: &Owner, factories: Option<&[&str]>) -> Result<(), Fail> {
+        self.local.clear(owner, factories)?;
+        self.refill(owner)
     }
 }

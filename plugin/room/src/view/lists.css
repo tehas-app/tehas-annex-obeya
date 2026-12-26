@@ -79,6 +79,18 @@ mark { background: var(--accent); color: var(--text-cool); font-weight: 600; bor
 /* At the right end of the menu, by the search; its dropdown opens from the
    right edge so it stays under the button. */
 #obeya-pins-btn { margin-left: auto; }
+.obeya-row.obeya-remind .obeya-bell { flex: none; width: 18px; height: 18px; color: var(--stage-review); }
+.obeya-nudge { animation: nudge 4s ease-in-out infinite !important; transform-origin: 50% 50%; }
+@keyframes nudge {
+  0%, 16%, 100% { transform: translateX(0) rotate(0); }
+  2% { transform: translateX(-3px) rotate(-1.5deg); }
+  4% { transform: translateX(3px) rotate(1.5deg); }
+  6% { transform: translateX(-3px) rotate(-1deg); }
+  8% { transform: translateX(2px) rotate(1deg); }
+  10% { transform: translateX(-1px); }
+  12% { transform: translateX(1px); }
+}
+@media (prefers-reduced-motion: reduce) { .obeya-nudge { animation: none !important; } }
 .obeya-row .obeya-pin { flex: none; width: 22px; height: 22px; display: grid; place-items: center; margin-left: -6px; border-radius: 50%; color: var(--text-faint); }
 .obeya-row .obeya-pin svg { width: 13px; height: 13px; }
 .obeya-row .obeya-pin:hover { background: var(--accent); color: var(--text-cool); }

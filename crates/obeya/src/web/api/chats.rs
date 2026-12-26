@@ -12,8 +12,8 @@ use super::super::chat;
 use super::super::requests::{Body, PressAsk};
 use super::super::{App, Who, error, json_reply, ok, store_failed};
 use super::{
-    NOT_READ, R, asked, chat_gone, chat_json, draft_line, make_chat, not_here, own, stale,
-    version_of,
+    Gone, NOT_READ, R, asked, chat_gone, chat_json, draft_line, make_chat, none_to_remove,
+    not_here, once_gone, own, stale, version_of,
 };
 use crate::config::Limits;
 use obeya_core::answers::Comment;
@@ -25,7 +25,7 @@ use obeya_port::store::{Chat, ChatKind, Claim, Line, LineData, Speaker, Stale, U
 pub(super) fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
     // The blank chat already there is the new one; chats that cannot be
     // read make none beside them.
-    let Ok(chats) = app.stores.chats(&who.login, f) else {
+    let Ok(chats) = app.stores.chats(&who.owner, f) else {
         return store_failed();
     };
     let mut blank = None;
@@ -33,7 +33,7 @@ pub(super) fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
         if c.kind != ChatKind::Wizard || c.title.is_some() {
             continue;
         }
-        match app.stores.lines(&who.login, &c.cid) {
+        match app.stores.lines(&who.owner, &c.cid) {
             Ok(l) if l.is_empty() => {
                 blank = Some(c);
                 break;
@@ -46,13 +46,13 @@ pub(super) fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
     // the failure; the next read of the chats shows it.
     let c = match blank {
         Some(c) => c,
-        None => match make_chat(app, &who.login, f, ChatKind::Wizard, None, None) {
+        None => match make_chat(app, &who.owner, f, ChatKind::Wizard, None, None) {
             Ok(c) => c,
             Err(_) => return store_failed(),
         },
     };
-    app.send_chat(&who.login, f, &c.cid);
-    let Some(chat) = app.summary(&who.login, &c) else {
+    app.send_chat(&who.owner, f, &c.cid);
+    let Some(chat) = app.summary(&who.owner, &c) else {
         return store_failed();
     };
     json_reply(StatusCode::CREATED, &json!({"chat": chat}))
@@ -60,7 +60,7 @@ pub(super) fn new_chat(app: &Arc<App>, who: &Who, f: &str) -> R {
 
 pub(super) fn chat_view(app: &Arc<App>, who: &Who, f: &str, cid: &str) -> R {
     match own(app, who, f, cid) {
-        Ok(c) => chat_json(app, &who.login, &c),
+        Ok(c) => chat_json(app, &who.owner, &c),
         Err(r) => r,
     }
 }
@@ -101,7 +101,7 @@ pub(super) async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Bo
     // A count that cannot be read is more than any limit, as before.
     let recent = app
         .stores
-        .uses_since(&who.login, Use::Message, now - decide::limits::WINDOW_MS)
+        .uses_since(&who.owner, Use::Message, now - decide::limits::WINDOW_MS)
         .unwrap_or(u64::MAX);
     if let Err(r) = decide::limits::may_send(
         app.config.obeya.limits.messages_per_10_minutes,
@@ -121,13 +121,13 @@ pub(super) async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Bo
     }
     // The files are read before the version moves, so a failure leaves
     // the chat as it was for a try again.
-    let Ok(files) = app.stores.files(&who.login, cid, &ids) else {
+    let Ok(files) = app.stores.files(&who.owner, cid, &ids) else {
         return store_failed();
     };
     if files.len() != ids.len() {
         return not_here();
     }
-    match app.stores.bump(&who.login, cid, version) {
+    match app.stores.bump(&who.owner, cid, version) {
         Ok(Ok(_)) => {}
         Ok(Err(Stale::Changed(v))) => return stale(v),
         Ok(Err(Stale::Gone)) => return not_here(),
@@ -135,7 +135,7 @@ pub(super) async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Bo
     }
     // A message that cannot be counted is not sent, as a call to the model
     // that cannot be counted ends the turn: the limit fails closed.
-    if app.stores.used(&who.login, Use::Message, 1, now).is_err() {
+    if app.stores.used(&who.owner, Use::Message, 1, now).is_err() {
         return store_failed();
     }
     let mut data = LineData::default();
@@ -149,23 +149,23 @@ pub(super) async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Bo
     {
         let title = app
             .stores
-            .set_title(&who.login, cid, &decide::naming::title_from(&text));
+            .set_title(&who.owner, cid, &decide::naming::title_from(&text));
         app.unkept(cid, "its title", title);
     } else if c.kind == ChatKind::Wizard && c.title.is_none() && text == chat::START {
         app.unkept(
             cid,
             "its title",
-            app.stores.set_title(&who.login, cid, "New ticket"),
+            app.stores.set_title(&who.owner, cid, "New ticket"),
         );
     }
-    let line = match app.append(&who.login, f, cid, Speaker::Person, &text, data) {
+    let line = match app.append(&who.owner, f, cid, Speaker::Person, &text, data) {
         Ok(l) => l,
         Err(_) => return store_failed(),
     };
     if text.is_empty() {
         let app2 = Arc::clone(app);
-        let (login, f2, cid2) = (who.login.clone(), f.to_owned(), cid.to_owned());
-        app.work(&who.login, f, cid, async move {
+        let (owner, f2, cid2) = (who.owner.clone(), f.to_owned(), cid.to_owned());
+        app.work(&who.owner, f, cid, async move {
             tokio::time::sleep(app2.delay()).await;
             let n = files.len();
             let what = if n == 1 {
@@ -174,7 +174,7 @@ pub(super) async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Bo
                 format!("{n} files")
             };
             let said = app2.append(
-                &login,
+                &owner,
                 &f2,
                 &cid2,
                 Speaker::Helper,
@@ -187,17 +187,17 @@ pub(super) async fn say(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Bo
     } else {
         let fut = chat::respond(
             Arc::clone(app),
-            who.login.clone(),
+            who.owner.clone(),
             f.to_owned(),
             cid.to_owned(),
             line.seq,
             text,
         );
-        app.work(&who.login, f, cid, fut);
+        app.work(&who.owner, f, cid, fut);
     }
     let version = app
         .stores
-        .chat(&who.login, f, cid)
+        .chat(&who.owner, f, cid)
         .ok()
         .flatten()
         .map_or(version + 1, |c| c.version);
@@ -241,7 +241,7 @@ pub(super) async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
         Err(r) => return r,
     };
     let choice = choice.as_str();
-    if let Err(r) = chat::choosable(app, &who.login, cid, seq, choice) {
+    if let Err(r) = chat::choosable(app, &who.owner, cid, seq, choice) {
         return r;
     }
     // Not the whole chat's version: a press depends only on its choice
@@ -249,7 +249,7 @@ pub(super) async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
     // came with the choice (decide::choices::choice_press).
     let line = match app
         .stores
-        .claim_choice(&who.login, cid, version, seq, choice)
+        .claim_choice(&who.owner, cid, version, seq, choice)
     {
         Ok(Ok((line, _))) => line,
         Ok(Err(Claim::Stale(v))) => return stale(v),
@@ -261,7 +261,7 @@ pub(super) async fn choose(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
         Ok(go) => {
             let version = app
                 .stores
-                .chat(&who.login, f, cid)
+                .chat(&who.owner, f, cid)
                 .ok()
                 .flatten()
                 .map_or(version, |c| c.version);
@@ -289,7 +289,7 @@ pub(super) async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, bo
         Ok(a) => a,
         Err(r) => return r,
     };
-    let line = match app.stores.line(&who.login, cid, seq) {
+    let line = match app.stores.line(&who.owner, cid, seq) {
         Ok(Some(l)) => l,
         Ok(None) => return not_here(),
         Err(_) => return store_failed(),
@@ -298,7 +298,7 @@ pub(super) async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, bo
         return error(StatusCode::CONFLICT, "There is no press in that line.");
     };
     let n = press.n;
-    match app.stores.bump(&who.login, cid, version) {
+    match app.stores.bump(&who.owner, cid, version) {
         Ok(Ok(_)) => {}
         Ok(Err(Stale::Changed(v))) => return stale(v),
         Ok(Err(Stale::Gone)) => return not_here(),
@@ -309,7 +309,7 @@ pub(super) async fn press_line(app: &Arc<App>, who: &Who, f: &str, cid: &str, bo
         Ok(chat::Done { said, .. }) => {
             let version = app
                 .stores
-                .chat(&who.login, f, cid)
+                .chat(&who.owner, f, cid)
                 .ok()
                 .flatten()
                 .map_or(version, |c| c.version);
@@ -349,7 +349,7 @@ pub(super) fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) 
             "There is no draft to change in this chat.",
         );
     };
-    match app.stores.bump(&who.login, cid, version) {
+    match app.stores.bump(&who.owner, cid, version) {
         Ok(Ok(_)) => {}
         Ok(Err(Stale::Changed(v))) => return stale(v),
         Ok(Err(Stale::Gone)) => return not_here(),
@@ -362,16 +362,16 @@ pub(super) fn draft(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) 
     for (s, on) in d.subs.iter_mut().zip(subs.unwrap_or_default()) {
         s.on = on;
     }
-    if app.stores.set_draft(&who.login, cid, Some(&d)).is_err() {
+    if app.stores.set_draft(&who.owner, cid, Some(&d)).is_err() {
         return store_failed();
     }
-    if let Some(mut l) = draft_line(app, &who.login, cid) {
+    if let Some(mut l) = draft_line(app, &who.owner, cid) {
         l.data.draft = Some(d.clone());
-        app.update_line(&who.login, f, cid, &l);
+        app.update_line(&who.owner, f, cid, &l);
     }
     let version = app
         .stores
-        .chat(&who.login, f, cid)
+        .chat(&who.owner, f, cid)
         .ok()
         .flatten()
         .map_or(version, |c| c.version);
@@ -398,12 +398,12 @@ pub(super) fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -
     }
     // The person's press: a write that fails is said, never answered as
     // held (Departures (R6)).
-    if app.stores.set_kept(&who.login, cid, true).is_err() {
+    if app.stores.set_kept(&who.owner, cid, true).is_err() {
         return store_failed();
     }
     if app
         .append(
-            &who.login,
+            &who.owner,
             f,
             cid,
             Speaker::Note,
@@ -416,7 +416,7 @@ pub(super) fn keep(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -
     }
     let version = app
         .stores
-        .chat(&who.login, f, cid)
+        .chat(&who.owner, f, cid)
         .ok()
         .flatten()
         .map_or(version, |c| c.version);
@@ -441,7 +441,7 @@ pub(super) fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) ->
     if on && c.pinned_at.is_none() {
         // Pins that cannot be read are never none: a sixth never goes
         // through.
-        let Ok(pins) = app.stores.pins(&who.login, f) else {
+        let Ok(pins) = app.stores.pins(&who.owner, f) else {
             return store_failed();
         };
         if pins.len() >= decide::limits::PINS_MAX {
@@ -449,16 +449,16 @@ pub(super) fn pin(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) ->
         }
         if app
             .stores
-            .set_pinned(&who.login, cid, Some(app.now()))
+            .set_pinned(&who.owner, cid, Some(app.now()))
             .is_err()
         {
             return store_failed();
         }
-    } else if !on && app.stores.set_pinned(&who.login, cid, None).is_err() {
+    } else if !on && app.stores.set_pinned(&who.owner, cid, None).is_err() {
         return store_failed();
     }
-    app.send_chat(&who.login, f, cid);
-    match app.stores.pins(&who.login, f) {
+    app.send_chat(&who.owner, f, cid);
+    match app.stores.pins(&who.owner, f) {
         Ok(pins) => ok(&json!({"pins": pins})),
         Err(_) => store_failed(),
     }
@@ -495,6 +495,16 @@ struct RemoveBody {
 pub(super) async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: &Body) -> R {
     let c = match own(app, who, f, cid) {
         Ok(c) => c,
+        // What is no id of a chat never was one, so no copy has it.
+        Err(r) if r.status() == StatusCode::NOT_FOUND && decide::refs::is_chat_id(cid) => {
+            let Some(place) = app.file_place().await else {
+                return store_failed();
+            };
+            let who = who.clone();
+            return app
+                .file_task(place, move |app| none_to_remove(app, &who))
+                .await;
+        }
         Err(r) => return r,
     };
     let RemoveBody { log, answers_ask } = match asked(body, NOT_READ) {
@@ -510,10 +520,10 @@ pub(super) async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
             );
         };
         // Lines that cannot be read post no logbook entry, never an empty one.
-        let Ok(lines) = app.stores.lines(&who.login, cid) else {
+        let Ok(lines) = app.stores.lines(&who.owner, cid) else {
             return store_failed();
         };
-        let text = as_comment(&who.login, &c, &lines);
+        let text = as_comment(who.owner.login(), &c, &lines);
         // Where the millwright asks, the logbook entry is its answer only
         // when the person has said so (A15).
         let ask = CommentAsk {
@@ -561,8 +571,21 @@ pub(super) async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
         return store_failed();
     };
     let (who, f, cid) = (who.clone(), f.to_owned(), cid.to_owned());
-    app.file_task(place, move |app| removed(app, &who, &f, &cid, logged))
-        .await
+    let here = app.at_work.enter(&who.owner);
+    app.file_task(place, move |app| {
+        let _here = here;
+        removed(app, &who, &f, &cid, logged)
+    })
+    .await
+}
+
+/// A chat that is removed, and its entry in the ticket's logbook.
+fn gone_chat(logged: Option<String>) -> Gone<'static> {
+    Gone {
+        done: json!({"removed": true, "logged": logged}),
+        words: "The chat is removed.",
+        it: "it",
+    }
 }
 
 /// A chat's removal, whole, once its logbook entry is posted: it does not
@@ -570,18 +593,20 @@ pub(super) async fn remove(app: &Arc<App>, who: &Who, f: &str, cid: &str, body: 
 fn removed(app: &App, who: &Who, f: &str, cid: &str, logged: Option<String>) -> R {
     // Memory first, as in `clear`; the pages hear the chat is gone only
     // once the store has removed it.
-    if app.memory.remove(&who.login, f, cid).is_err() {
+    if app.memory.remove(&who.owner, f, cid).is_err() {
         return store_failed();
     }
-    match app.stores.remove_chat(&who.login, f, cid) {
+    let is_whole;
+    match app.stores.remove_chat(&who.owner, f, cid) {
         Ok(r) if r.done => {
+            is_whole = r.after.is_none();
             if let Some(e) = r.after {
                 app.warn(format_args!(
                     "tehas-obeya: chat {cid}: removed; after it, {e}"
                 ));
             }
         }
-        Ok(_) => return not_here(),
+        Ok(_) => return none_to_remove(app, who),
         Err(_) => {
             return error(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -590,8 +615,14 @@ fn removed(app: &App, who: &Who, f: &str, cid: &str, logged: Option<String>) -> 
         }
     }
     chat_gone(app, who, f, cid);
-    app.send_needs(&who.login, f);
-    ok(&json!({"removed": true, "logged": logged}))
+    app.send_needs(&who.owner, f);
+    let gone = gone_chat(logged);
+    let said = ok(&gone.done);
+    if is_whole {
+        said
+    } else {
+        once_gone(app, who, said, gone)
+    }
 }
 
 #[cfg(test)]

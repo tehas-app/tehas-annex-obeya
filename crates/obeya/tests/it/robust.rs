@@ -16,7 +16,7 @@ use obeya_port::store::{Chat, ChatKind, Draft, LineData, Speaker, StoredDraft};
 use obeya_store::SqliteStore;
 use serde_json::{Value, json};
 
-use crate::common::{self, Ask, NOW, Sent, TestDir, URL, World, site};
+use crate::common::{self, Ask, NOW, Sent, TestDir, URL, World, own, site};
 use crate::store::{break_lines, later_line, many_chats};
 
 const F: &str = "/api/f/acme";
@@ -106,7 +106,7 @@ fn an_unreadable_yes_is_a_failure_never_an_empty_answer() {
 fn a_turns_lines_and_draft_are_kept_all_or_none() {
     let dir = TestDir::new();
     let s = SqliteStore::open(dir.path(), obeya::clock::now_ms).unwrap();
-    let p = s.person("alice").unwrap();
+    let p = s.person(&own("alice")).unwrap();
     p.add_chat(&chat("k7m2q9x4a")).unwrap();
     p.append(
         "k7m2q9x4a",
@@ -200,7 +200,7 @@ async fn half_a_turn_is_never_stored() {
     assert_eq!(l[0]["text"], "Make the footer quieter");
     assert_eq!(l[1]["failed"], true);
     assert_eq!(got["chat"]["draft"], "none");
-    let p = w.real().person("alice").unwrap();
+    let p = w.real().person(&own("alice")).unwrap();
     let row = p.chat("acme", &cid).unwrap().unwrap();
     assert!(row.draft.is_none());
     assert_ne!(row.title.as_deref(), Some("Quieter footer"));
@@ -225,13 +225,13 @@ async fn a_turn_in_flight_is_marked_failed_on_start() {
     // Let the turn reach the model, where it waits.
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(w.model.asked.lock().unwrap().is_empty(), "still waiting");
-    let p = w.real().person("alice").unwrap();
+    let p = w.real().person(&own("alice")).unwrap();
     assert_eq!(p.turns_under_way().unwrap(), vec![cid.clone()]);
 
     // Obeya restarts while the turn waits: the same files, opened again.
     let again = SqliteStore::open(&w.dir.path().join("state"), obeya::clock::now_ms).unwrap();
     assert_eq!(obeya::turn::recover(&again, NOW + 5).unwrap(), 1);
-    let p2 = again.person("alice").unwrap();
+    let p2 = again.person(&own("alice")).unwrap();
     assert!(p2.turns_under_way().unwrap().is_empty());
     let l = p2.lines(&cid).unwrap();
     assert_eq!(l.len(), 2);
@@ -269,7 +269,13 @@ async fn a_finished_turn_leaves_nothing_under_way() {
     )
     .await;
     w.app.settled().await;
-    assert!(w.app.stores.turns_under_way("alice").unwrap().is_empty());
+    assert!(
+        w.app
+            .stores
+            .turns_under_way(&own("alice"))
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(obeya::turn::recover(w.app.stores.as_ref(), NOW).unwrap(), 0);
 }
 
@@ -321,14 +327,20 @@ async fn the_stop_lets_a_turn_finish_within_the_grace_and_no_longer() {
             .expect("the serve returned within 30 s of the stop")
             .unwrap();
         if finishes {
-            assert!(w.app.stores.turns_under_way("alice").unwrap().is_empty());
-            let l = w.app.stores.lines("alice", &cid).unwrap();
+            assert!(
+                w.app
+                    .stores
+                    .turns_under_way(&own("alice"))
+                    .unwrap()
+                    .is_empty()
+            );
+            let l = w.app.stores.lines(&own("alice"), &cid).unwrap();
             assert!(l.iter().any(|l| l.text == "It stands well."), "{l:?}");
         } else {
             let took = asked.elapsed();
             assert!(took >= grace, "it returned before the grace: {took:?}");
             assert_eq!(
-                w.app.stores.turns_under_way("alice").unwrap(),
+                w.app.stores.turns_under_way(&own("alice")).unwrap(),
                 vec![cid.clone()]
             );
             gate.notify_one();

@@ -10,6 +10,7 @@
 // and the close keeps it busy until industry has answered.
 import type { Answer, ViewCtx } from "./types.js";
 import { createRoot } from "./solid.js";
+import { onSubmit } from "./forms.js";
 
 /** The ways to close a ticket (D15): industry's word, the dialog's label, and how it reads after "closed as". */
 export const CLOSE_AS: readonly [string, string, string][] = [
@@ -178,8 +179,7 @@ export function askClose(ctx: ViewCtx, n: number, reasons: string[], from: HTMLB
     dup.setCustomValidity("");
     if (isDup) fill();
   });
-  f.addEventListener("submit", (e) => {
-    e.preventDefault();
+  onSubmit(f, () => {
     if (go.getAttribute("aria-busy") === "true") return;
     err.hidden = true;
     const reason = chosen();

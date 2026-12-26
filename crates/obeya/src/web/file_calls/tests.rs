@@ -18,7 +18,7 @@ use obeya_port::Fut;
 use obeya_port::industry::{Asker, Feed, Industry, On, Stream};
 use obeya_port::memory::{self, Doc, Hit, Memory};
 use obeya_port::model::{Answer, Failure, Message, Model, ToolSpec};
-use obeya_port::store::Store;
+use obeya_port::store::{Owner, Store};
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -103,19 +103,19 @@ impl Heard {
 }
 
 impl Memory for Heard {
-    fn add(&self, _: &str, _: &Doc) -> Result<(), memory::Fail> {
+    fn add(&self, _: &Owner, _: &Doc) -> Result<(), memory::Fail> {
         self.hear()
     }
-    fn search_words(&self, _: &str, _: &str, _: usize) -> Result<Vec<Hit>, memory::Fail> {
+    fn search_words(&self, _: &Owner, _: &str, _: usize) -> Result<Vec<Hit>, memory::Fail> {
         self.hear()
     }
-    fn search_meaning(&self, _: &str, _: &str, _: usize) -> Result<Vec<Hit>, memory::Fail> {
+    fn search_meaning(&self, _: &Owner, _: &str, _: usize) -> Result<Vec<Hit>, memory::Fail> {
         self.hear()
     }
-    fn remove(&self, _: &str, _: &str, _: &str) -> Result<(), memory::Fail> {
+    fn remove(&self, _: &Owner, _: &str, _: &str) -> Result<(), memory::Fail> {
         self.hear()
     }
-    fn clear(&self, _: &str, _: Option<&str>) -> Result<(), memory::Fail> {
+    fn clear(&self, _: &Owner, _: Option<&[&str]>) -> Result<(), memory::Fail> {
         self.hear()
     }
 }

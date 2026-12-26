@@ -7,16 +7,19 @@
 //! it without a socket.
 
 mod api;
+mod at_work;
 mod chat;
 mod ending;
 mod file_calls;
+mod one_by_one;
 mod requests;
+mod sign_in;
 
 pub(crate) use chat::newest_press;
 
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -43,7 +46,7 @@ use obeya_port::industry::{Industry, On, Stream};
 use obeya_port::memory::{Hit, Memory};
 use obeya_port::model::Model;
 use obeya_port::random::Random;
-use obeya_port::store::{Chat, Draft, Line, LineData, Speaker, Store, Summary};
+use obeya_port::store::{Chat, Draft, Line, LineData, Owner, Speaker, Store, Summary};
 use obeya_port::{Fut, Secret};
 
 pub type Out = BoxBody<Bytes, Infallible>;
@@ -218,6 +221,14 @@ const LIVE_CONNS: usize = 512;
 /// these too is closed unanswered.
 const REFUSALS: usize = 32;
 
+/// How often the program looks whether a day has come on which the stores
+/// have something to do, whether or not anybody uses it.
+const DAYS_PASS: Duration = Duration::from_secs(60 * 60);
+
+/// How long industry may take to say whether a person may read a factory,
+/// for news written to them, and for a clearing of their whole history.
+const READ_ASK: Duration = Duration::from_secs(5);
+
 /// How long a refused connection's request is read before the 503 is
 /// written, and how long what it sends after is read and dropped. A socket
 /// closed with bytes unread answers with a reset, which can lose the 503
@@ -343,7 +354,7 @@ impl TicketsRead {
 /// Who is asking, once their session is known.
 #[derive(Clone)]
 pub struct Who {
-    pub login: String,
+    pub owner: Owner,
     /// The cookie's session id.
     pub id: String,
     /// Industry's frame session.
@@ -354,7 +365,7 @@ pub struct Who {
 impl std::fmt::Debug for Who {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Who")
-            .field("login", &self.login)
+            .field("login", &self.owner.login())
             .finish_non_exhaustive()
     }
 }
@@ -385,21 +396,35 @@ pub struct App {
     /// it does not change once the ticket is finished, so it never expires.
     took: Mutex<HashMap<(String, u64), Option<i64>>>,
     filing: Mutex<HashSet<String>>,
-    upstreams: Mutex<HashSet<(String, String)>>,
+    upstreams: Mutex<HashSet<(String, Owner)>>,
     /// Whether industry's stream is out of reach, by factory and person,
     /// once it has been: what a page opened since is told after its hello.
     /// Taken first: then hub, sessions or upstreams, and never this while
     /// holding any of them.
-    reach: Mutex<HashMap<(String, String), bool>>,
+    reach: Mutex<HashMap<(String, Owner), bool>>,
     /// What the hints every person's stream carries have had told
     /// (`chat::Told`). Taken first: a note written while it is held takes
     /// `pending`, the hub's and the store's own, and nothing takes this
     /// while holding any of them.
     told: Mutex<chat::Told>,
+    /// The tickets' changes that the chats about them have still to hear.
+    /// The lock of what waits is taken under `tickets`, never the other way.
+    untold: chat::Untold,
     tasks: Arc<AtomicUsize>,
     /// Each refresh takes the next number as its read begins, so the cache
     /// can tell a newer snapshot from an older one out of order (#461).
     refresh_seq: AtomicU64,
+    /// Who works for each person's file now, which a take-over ends.
+    at_work: at_work::AtWork,
+    /// One sign-in at a time opens a file. Nothing is waited for and nobody
+    /// is asked while it is held.
+    opening: Mutex<()>,
+    /// Whether the log has said that industry names no account.
+    named_nobody: AtomicBool,
+    /// Whose sign-in holds a thread that waits for their file.
+    waiters: sign_in::Waiters,
+    /// Whose press on their commands is under way: the next one waits.
+    command_presses: one_by_one::OneByOne,
     /// The places for calls that change a person's files (`file_calls`).
     file_calls: Arc<tokio::sync::Semaphore>,
     /// The [`SLOW_UPLOADS`] places for uploads read past [`BODY_LIMIT`].
@@ -707,8 +732,14 @@ impl App {
             upstreams: Mutex::new(HashSet::new()),
             reach: Mutex::new(HashMap::new()),
             told: Mutex::new(chat::Told::default()),
+            untold: chat::Untold::default(),
             tasks: Arc::new(AtomicUsize::new(0)),
             refresh_seq: AtomicU64::new(0),
+            at_work: at_work::AtWork::default(),
+            opening: Mutex::new(()),
+            named_nobody: AtomicBool::new(false),
+            command_presses: one_by_one::OneByOne::default(),
+            waiters: Default::default(),
             file_calls: Arc::new(tokio::sync::Semaphore::new(file_calls::PLACES)),
             slow_uploads: Arc::new(tokio::sync::Semaphore::new(SLOW_UPLOADS)),
             key,
@@ -814,6 +845,24 @@ impl App {
         }
     }
 
+    /// Says to the log what the stores have for it.
+    fn logs_the_stores(&self) {
+        for note in self.stores.to_log() {
+            self.warn(format_args!("tehas-obeya: {note}"));
+        }
+    }
+
+    /// What the stores do on a day that has come ([`Shared::days_pass`]), on
+    /// a thread of its own, and what the log hears of it.
+    ///
+    /// [`Shared::days_pass`]: obeya_port::store::Shared::days_pass
+    async fn days_pass(&self) {
+        let stores = Arc::clone(&self.stores);
+        // One that dies has said what it could, and the next one comes.
+        let _ = tokio::task::spawn_blocking(move || stores.days_pass()).await;
+        self.logs_the_stores();
+    }
+
     /// Forgets what the fixture changes: tickets read, turns, presses.
     fn forget(&self) {
         self.tickets
@@ -862,12 +911,20 @@ impl App {
             .into()
         };
         tokio::pin!(stop);
+        // The first when Obeya has run for that long: its start has done what
+        // was due then.
+        let mut days = tokio::time::interval_at(tokio::time::Instant::now() + DAYS_PASS, DAYS_PASS);
         loop {
             // The stop first: nothing is accepted once it has come.
             let accepted = tokio::select! {
                 biased;
                 () = &mut stop => break,
                 Some(_) = conns.join_next(), if !conns.is_empty() => continue,
+                _ = days.tick() => {
+                    let app = Arc::clone(&self);
+                    self.spawn(async move { app.days_pass().await });
+                    continue;
+                }
                 a = listener.accept() => a,
             };
             let Ok((stream, _)) = accepted else {
@@ -1160,7 +1217,7 @@ impl App {
     async fn who(&self, headers: &HeaderMap) -> Result<Who, Response<Out>> {
         if let Some(w) = &self.fixture {
             return Ok(Who {
-                login: w.login().to_owned(),
+                owner: self.stores.owner(w.login()).map_err(|_| store_failed())?,
                 id: "fixture".to_owned(),
                 industry: "fixture".to_owned(),
             });
@@ -1180,7 +1237,7 @@ impl App {
         .ok_or_else(sign_in)?;
         let s = self.sessions.get(&id, self.now()).ok_or_else(sign_in)?;
         Ok(Who {
-            login: s.login,
+            owner: s.owner,
             id,
             industry: s.industry,
         })
@@ -1193,21 +1250,21 @@ impl App {
         let now = self.now();
         if let Some((id, s)) = self.sessions.at_door(frame, now) {
             return Ok(Who {
-                login: s.login,
+                owner: s.owner,
                 id,
                 industry: s.industry,
             });
         }
-        let login = match self.industry.me(frame).await {
-            Ok(m) if !m.login.is_empty() => m.login.to_lowercase(),
+        let me = match self.industry.me(frame).await {
+            Ok(m) if !m.login.is_empty() => m,
             Err(Fail::Down(Down::Unreachable | Down::Unheard | Down::NotReader)) => {
                 return Err(error(StatusCode::BAD_GATEWAY, DOWN));
             }
             Ok(_) | Err(_) => return Err(sign_in()),
         };
-        let id = self.sessions.start_at_door(&login, frame, now);
+        let (owner, id) = self.signs_in(&me, frame, sign_in::By::Door).await?;
         Ok(Who {
-            login,
+            owner,
             id,
             industry: frame.to_owned(),
         })
@@ -1249,7 +1306,7 @@ impl App {
             session: &who.industry,
             factory,
         };
-        let read = match decide::standing::heard(self.industry.access(on).await) {
+        let read = match self.heard(&who.industry, self.industry.access_named(on).await) {
             Heard::Granted(read) => read,
             Heard::Last => return self.last_standing(who, factory),
             Heard::Hidden => {
@@ -1313,12 +1370,62 @@ impl App {
         }
     }
 
-    /// A live industry session of `login`, for work in the background.
-    pub(crate) fn session_of(&self, login: &str) -> Option<String> {
+    /// Whether the person of the industry session `session` may read
+    /// `factory`, as industry says now, whatever it said a moment ago, or
+    /// why they are not let in. No answer in [`READ_ASK`] is [`Shut::Down`].
+    async fn session_may_read_now(&self, session: &str, factory: &str) -> Result<(), Shut> {
+        let on = On { session, factory };
+        let ask = tokio::time::timeout(READ_ASK, self.industry.access_named(on)).await;
+        let said = match ask.map(|answer| self.heard(session, answer)) {
+            Ok(Heard::Granted(read)) => decide::standing::gate(read.can_read),
+            Ok(Heard::Hidden) => Err(Shut::NotReader),
+            Ok(Heard::Shut(shut)) => Err(shut),
+            Ok(Heard::Last) | Err(_) => Err(Shut::Down),
+        };
+        match said {
+            // Its own routes hear the no too, not a yes kept from before.
+            Err(Shut::NotReader) => self.sessions.forget_standing(session, factory),
+            Err(Shut::SignIn) => self.sessions.end_industry(session),
+            _ => {}
+        }
+        said
+    }
+
+    /// Whether `owner` may read `factory`, as industry says now, for what is
+    /// written to them with no page of theirs asking. No live session, and
+    /// no answer in [`READ_ASK`], is a no.
+    pub(crate) async fn may_read_now(&self, owner: &Owner, factory: &str) -> bool {
+        self.reads_now(owner, factory).await.is_some()
+    }
+
+    /// The live industry session of `owner` that industry says may read
+    /// `factory` now.
+    pub(crate) async fn reads_now(&self, owner: &Owner, factory: &str) -> Option<String> {
+        let mut last = None;
+        while let Some(industry) = self.session_of(owner).filter(|s| last.as_ref() != Some(s)) {
+            match self.session_may_read_now(&industry, factory).await {
+                Ok(()) if self.is_in(owner, &industry) => return Some(industry),
+                // This one is over, or was signed out while industry was
+                // asked; another browser of theirs may be in.
+                Ok(()) | Err(Shut::SignIn) => {}
+                Err(_) => return None,
+            }
+            last = Some(industry);
+        }
+        None
+    }
+
+    /// Whether `owner` is signed in still with industry's session `industry`.
+    pub(crate) fn is_in(&self, owner: &Owner, industry: &str) -> bool {
+        self.fixture.is_some() || self.sessions.is_in(owner, industry, self.now())
+    }
+
+    /// A live industry session of `owner`, for work in the background.
+    pub(crate) fn session_of(&self, owner: &Owner) -> Option<String> {
         if self.fixture.is_some() {
             return Some("fixture".to_owned());
         }
-        self.sessions.any_of(login, self.now())
+        self.sessions.any_of(owner, self.now())
     }
 
     // ----------------------------------------------------------- tickets
@@ -1452,7 +1559,7 @@ impl App {
             at: self.now(),
             started,
         };
-        let (changes, previews, moved, changed) = {
+        let (news, moved, changed) = {
             let mut cache = self.tickets.lock().unwrap_or_else(|e| e.into_inner());
             // A read that began after this one may already be kept: this
             // one came from before it, so it neither replaces that nor
@@ -1477,7 +1584,21 @@ impl App {
                     || o.places_unread != fresh.places_unread
             });
             cache.insert(factory.to_owned(), fresh.clone());
-            (changes, previews, moved, changed)
+            let changes: Vec<(u64, String, String, bool)> = changes
+                .into_iter()
+                .map(|(n, from, to)| (n, from, to, self.pressed_lately(factory, n)))
+                .collect();
+            // Queued before the next read can take this one's place, so the
+            // chats hear the changes in their order.
+            let news = (!changes.is_empty() || !previews.is_empty()).then(|| {
+                let moved = chat::Moved {
+                    session: session.to_owned(),
+                    changes,
+                    previews,
+                };
+                self.untold.push(factory, moved)
+            });
+            (news, moved, changed)
         };
         if changed {
             self.hub.to_factory(
@@ -1497,20 +1618,8 @@ impl App {
         for n in moved {
             self.hub.to_factory(factory, News::TicketChanged { n });
         }
-        for (n, from, to) in changes {
-            let pressed = self.pressed_lately(factory, n);
-            chat::status_change(self, factory, n, &from, &to);
-            // Moved without a press here: the millwright may have done it.
-            if !pressed {
-                let app = Arc::clone(self);
-                let (factory, session) = (factory.to_owned(), session.to_owned());
-                self.spawn(async move {
-                    chat::millwright_round(&app, &factory, &session, n).await;
-                });
-            }
-        }
-        for (n, link) in previews {
-            chat::preview_up(self, factory, n, &link);
+        if let Some(heard) = news {
+            chat::tell(self, factory, heard).await;
         }
         Ok(fresh)
     }
@@ -1550,26 +1659,26 @@ impl App {
 
     // ------------------------------------------------------------- chats
 
-    fn key(login: &str, cid: &str) -> String {
-        format!("{login}/{cid}")
+    fn key(owner: &Owner, cid: &str) -> String {
+        format!("{}/{cid}", owner.key())
     }
 
-    pub(crate) fn turn_lock(&self, login: &str, cid: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(crate) fn turn_lock(&self, owner: &Owner, cid: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut map = self.turn_locks.lock().unwrap_or_else(|e| e.into_inner());
-        Arc::clone(map.entry(Self::key(login, cid)).or_default())
+        Arc::clone(map.entry(Self::key(owner, cid)).or_default())
     }
 
-    fn busy(&self, login: &str, cid: &str) -> bool {
+    fn busy(&self, owner: &Owner, cid: &str) -> bool {
         self.pending
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(&Self::key(login, cid))
+            .get(&Self::key(owner, cid))
             .is_some_and(|n| *n > 0)
     }
 
-    fn pending_add(&self, login: &str, cid: &str, by: isize) {
+    fn pending_add(&self, owner: &Owner, cid: &str, by: isize) {
         let mut map = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        let k = Self::key(login, cid);
+        let k = Self::key(owner, cid);
         let n = map.entry(k.clone()).or_insert(0);
         *n = n.saturating_add_signed(by);
         if *n == 0 {
@@ -1579,10 +1688,10 @@ impl App {
 
     /// The page's view of one chat. None, and the server logs why, when
     /// its lines cannot be read: never a chat with no open question.
-    fn summary(&self, login: &str, c: &Chat) -> Option<Summary> {
-        let lines = self.stores.lines(login, &c.cid);
+    fn summary(&self, owner: &Owner, c: &Chat) -> Option<Summary> {
+        let lines = self.stores.lines(owner, &c.cid);
         match lines {
-            Ok(l) => Some(c.summary(self.busy(login, &c.cid), open_choice(&l))),
+            Ok(l) => Some(c.summary(self.busy(owner, &c.cid), open_choice(&l))),
             Err(e) => {
                 eprintln!("tehas-obeya: chat {}: {e}", c.cid);
                 None
@@ -1592,13 +1701,13 @@ impl App {
 
     /// Tells the person's pages that a chat changed. A chat that cannot be
     /// read is not told; the server logs why.
-    fn send_chat(&self, login: &str, factory: &str, cid: &str) {
-        let chat = self.stores.chat(login, factory, cid);
+    fn send_chat(&self, owner: &Owner, factory: &str, cid: &str) {
+        let chat = self.stores.chat(owner, factory, cid);
         match chat {
             Ok(Some(c)) => {
-                if let Some(chat) = self.summary(login, &c) {
+                if let Some(chat) = self.summary(owner, &c) {
                     self.hub
-                        .to_person(login, factory, News::ChatChanged { chat });
+                        .to_person(owner, factory, News::ChatChanged { chat });
                 }
             }
             Ok(None) => {}
@@ -1610,14 +1719,14 @@ impl App {
     /// None, and the server logs why, when the person's chats or watches
     /// cannot be read: needs are never guessed from part of them, and never
     /// nothing.
-    fn needs(&self, login: &str, factory: &str) -> Option<Vec<decide::needs::Need>> {
+    fn needs(&self, owner: &Owner, factory: &str) -> Option<Vec<decide::needs::Need>> {
         let tickets = self.tickets_of(factory);
         let read = || -> Result<_, String> {
-            let watched = self.stores.watched(login, factory)?;
-            let chats = self.stores.chats(login, factory)?;
+            let watched = self.stores.watched(owner, factory)?;
+            let chats = self.stores.chats(owner, factory)?;
             let open = chats
                 .iter()
-                .map(|c| self.stores.lines(login, &c.cid).map(|l| open_choice(&l)))
+                .map(|c| self.stores.lines(owner, &c.cid).map(|l| open_choice(&l)))
                 .collect::<Result<Vec<bool>, _>>()?;
             Ok((watched, chats, open))
         };
@@ -1639,23 +1748,28 @@ impl App {
                 at: c.at,
             })
             .collect();
-        Some(decide::needs::needs(login, &tickets, &watched, &facts))
+        Some(decide::needs::needs(
+            owner.login(),
+            &tickets,
+            &watched,
+            &facts,
+        ))
     }
 
     /// Tells the person's pages what needs them; needs that cannot be read
     /// are not told, so the pages keep the last they heard.
-    fn send_needs(&self, login: &str, factory: &str) {
-        if let Some(needs) = self.needs(login, factory) {
+    fn send_needs(&self, owner: &Owner, factory: &str) {
+        if let Some(needs) = self.needs(owner, factory) {
             self.hub
-                .to_person(login, factory, News::NeedsChanged { needs });
+                .to_person(owner, factory, News::NeedsChanged { needs });
         }
     }
 
-    /// A line at the end of one of `login`'s chats: kept, remembered, and
+    /// A line at the end of one of `owner`'s chats: kept, remembered, and
     /// sent to their pages.
     pub(crate) fn append(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         cid: &str,
         who: Speaker,
@@ -1664,17 +1778,17 @@ impl App {
     ) -> Result<Line, String> {
         let (line, _) = self
             .stores
-            .append(login, cid, self.now(), who, text, data)?;
-        self.kept(login, factory, cid, &line);
-        self.send_chat(login, factory, cid);
+            .append(owner, cid, self.now(), who, text, data)?;
+        self.kept(owner, factory, cid, &line);
+        self.send_chat(owner, factory, cid);
         Ok(line)
     }
 
-    /// Lines at the end of one of `login`'s chats, and the draft they show,
+    /// Lines at the end of one of `owner`'s chats, and the draft they show,
     /// kept all or none, then remembered and sent to their pages.
     pub(crate) fn append_all(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         cid: &str,
         lines: &[(Speaker, &str, LineData)],
@@ -1682,16 +1796,16 @@ impl App {
     ) -> Result<Vec<Line>, String> {
         let kept = self
             .stores
-            .append_all(login, cid, self.now(), lines, draft)?;
+            .append_all(owner, cid, self.now(), lines, draft)?;
         for line in &kept {
-            self.kept(login, factory, cid, line);
+            self.kept(owner, factory, cid, line);
         }
-        self.send_chat(login, factory, cid);
+        self.send_chat(owner, factory, cid);
         Ok(kept)
     }
 
     /// A kept line remembered for search and sent to the person's pages.
-    fn kept(&self, login: &str, factory: &str, cid: &str, line: &Line) {
+    fn kept(&self, owner: &Owner, factory: &str, cid: &str, line: &Line) {
         if line.who != Speaker::Status {
             let doc = obeya_port::memory::Doc {
                 factory: factory.to_owned(),
@@ -1701,12 +1815,12 @@ impl App {
                 who: line.who.as_str().to_owned(),
                 text: line.text.clone(),
             };
-            if let Err(e) = self.memory.add(login, &doc) {
+            if let Err(e) = self.memory.add(owner, &doc) {
                 eprintln!("tehas-obeya: memory: {e}");
             }
         }
         self.hub.to_person(
-            login,
+            owner,
             factory,
             News::LineAdded {
                 cid: cid.to_owned(),
@@ -1715,43 +1829,50 @@ impl App {
         );
     }
 
-    /// A line's data changed: kept and sent.
-    pub(crate) fn update_line(&self, login: &str, factory: &str, cid: &str, line: &Line) {
+    /// A line's data changed: kept and sent. False when it could not be kept.
+    pub(crate) fn update_line(&self, owner: &Owner, factory: &str, cid: &str, line: &Line) -> bool {
         // A line not kept is not sent, and its failure is said.
-        match self.stores.set_line_data(login, cid, line.seq, &line.data) {
-            Ok(_) => self.send_line(login, factory, cid, line),
-            Err(e) => self.unkept(cid, "a change to a line", Err::<(), _>(e)),
+        match self.stores.set_line_data(owner, cid, line.seq, &line.data) {
+            Ok(_) => {
+                self.send_line(owner, factory, cid, line);
+                true
+            }
+            Err(e) => {
+                self.unkept(cid, "a change to a line", Err::<(), _>(e));
+                false
+            }
         }
     }
 
     /// A line as kept now, and its chat, sent to the person's pages.
-    fn send_line(&self, login: &str, factory: &str, cid: &str, line: &Line) {
+    fn send_line(&self, owner: &Owner, factory: &str, cid: &str, line: &Line) {
         self.hub.to_person(
-            login,
+            owner,
             factory,
             News::LineAdded {
                 cid: cid.to_owned(),
                 line: Box::new(line.clone()),
             },
         );
-        self.send_chat(login, factory, cid);
+        self.send_chat(owner, factory, cid);
     }
 
     /// Runs helper work for a chat in the background: the chat shows it is
     /// busy, and when it is done it is marked unread, and the pages hear.
-    fn work<F>(self: &Arc<Self>, login: &str, factory: &str, cid: &str, fut: F)
+    fn work<F>(self: &Arc<Self>, owner: &Owner, factory: &str, cid: &str, fut: F)
     where
         F: Future<Output = bool> + Send + 'static,
     {
-        self.pending_add(login, cid, 1);
+        let mut here = self.at_work.enter(owner);
+        self.pending_add(owner, cid, 1);
         // Kept in the file too, so a restart that cuts the work short says
         // so in the chat instead of leaving it busy.
-        let opened = match self.stores.own(login) {
+        let opened = match self.stores.own(owner) {
             Ok(..) => {
                 self.unkept(
                     cid,
                     "the mark of a turn started",
-                    self.stores.turn_started(login, cid),
+                    self.stores.turn_started(owner, cid),
                 );
                 true
             }
@@ -1760,27 +1881,40 @@ impl App {
                 false
             }
         };
-        self.send_chat(login, factory, cid);
+        self.send_chat(owner, factory, cid);
         let app = Arc::clone(self);
-        let (login, factory, cid) = (login.to_owned(), factory.to_owned(), cid.to_owned());
+        let (owner, factory, cid) = (owner.clone(), factory.to_owned(), cid.to_owned());
         self.spawn(async move {
-            let decision = fut.await;
+            let done = tokio::select! {
+                biased;
+                () = here.over() => None,
+                decision = fut => Some(decision),
+            };
+            let Some(decision) = done else {
+                // The file goes to somebody's account. Said in the chat as
+                // after a restart, and by this work itself: nobody else is
+                // sure to be there after it.
+                app.pending_add(&owner, &cid, -1);
+                let cut = crate::turn::cut(&*app.stores, &owner, app.now());
+                app.unkept(&cid, "the line of a turn cut short", cut);
+                return;
+            };
             if opened {
                 app.unkept(
                     &cid,
                     "the mark of a turn ended",
-                    app.stores.turn_ended(&login, &cid),
+                    app.stores.turn_ended(&owner, &cid),
                 );
             }
-            app.pending_add(&login, &cid, -1);
-            if !app.busy(&login, &cid) {
+            app.pending_add(&owner, &cid, -1);
+            if !app.busy(&owner, &cid) {
                 app.unkept(
                     &cid,
                     "the unread mark of a reply",
-                    app.stores.set_unread(&login, &cid, Some("a reply")),
+                    app.stores.set_unread(&owner, &cid, Some("a reply")),
                 );
                 app.hub.to_person(
-                    &login,
+                    &owner,
                     &factory,
                     News::TurnEnded {
                         cid: cid.clone(),
@@ -1788,8 +1922,8 @@ impl App {
                     },
                 );
             }
-            app.send_chat(&login, &factory, &cid);
-            app.send_needs(&login, &factory);
+            app.send_chat(&owner, &factory, &cid);
+            app.send_needs(&owner, &factory);
         });
     }
 
@@ -1800,7 +1934,7 @@ impl App {
     /// related hits, since the words were found without it.
     pub fn search_messages(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         words: &str,
         limit: usize,
@@ -1808,12 +1942,12 @@ impl App {
         // Fail closed, as the comment above promises: a person whose store
         // cannot be opened is None before anything is asked, not an empty
         // list that reads as nothing found. The gate is the point.
-        self.stores.own(login).ok()?;
+        self.stores.own(owner).ok()?;
         let mut out: Vec<Hit> = Vec::new();
-        let exact = self.memory.search_words(login, words, limit * 2).ok()?;
+        let exact = self.memory.search_words(owner, words, limit * 2).ok()?;
         let near = self
             .memory
-            .search_meaning(login, words, limit * 2)
+            .search_meaning(owner, words, limit * 2)
             .unwrap_or_else(|e| {
                 eprintln!("tehas-obeya: memory: {e}");
                 Vec::new()
@@ -1826,7 +1960,7 @@ impl App {
             let here = match alive.get(&h.cid) {
                 Some(here) => *here,
                 None => {
-                    let here = self.stores.chat(login, factory, &h.cid).ok()?.is_some();
+                    let here = self.stores.chat(owner, factory, &h.cid).ok()?.is_some();
                     alive.insert(h.cid.clone(), here);
                     here
                 }
@@ -1839,18 +1973,18 @@ impl App {
         Some(out)
     }
 
-    /// Keeps one upstream stream from industry for `factory` and `login`
+    /// Keeps one upstream stream from industry for `factory` and `owner`
     /// while the person has a page open, and turns its hints into reads.
     /// Called by `listen` with the reach lock held (`_held`), as its end
     /// takes the same lock: a page that opens as an upstream ends either
     /// finds it still running or starts the next one.
     fn upstream(
         self: &Arc<Self>,
-        _held: &HashMap<(String, String), bool>,
+        _held: &HashMap<(String, Owner), bool>,
         factory: &str,
-        login: &str,
+        owner: &Owner,
     ) {
-        let k = (factory.to_owned(), login.to_owned());
+        let k = (factory.to_owned(), owner.clone());
         {
             let mut ups = self.upstreams.lock().unwrap_or_else(|e| e.into_inner());
             if !ups.insert(k.clone()) {
@@ -1858,14 +1992,29 @@ impl App {
             }
         }
         let app = Arc::clone(self);
+        let mut here = self.at_work.enter(owner);
         tokio::spawn(async move {
             loop {
-                let ended = chat::upstream(&app, &k.0, &k.1).await;
+                let ended = tokio::select! {
+                    biased;
+                    () = here.over() => None,
+                    ended = chat::upstream(&app, &k.0, &k.1) => Some(ended),
+                };
                 // All that follows is done in one hold of the reach lock,
                 // the one that `listen` takes to subscribe a page and to
                 // start its upstream. So a page either listens by now, and
                 // is counted below, or comes after it and starts the next.
                 let mut map = app.reach.lock().unwrap_or_else(|e| e.into_inner());
+                // The file goes to somebody's account. Its pages are told by
+                // their own streams, and the next page starts from nothing.
+                let Some(ended) = ended else {
+                    app.upstreams
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&k);
+                    map.remove(&k);
+                    break;
+                };
                 // Somebody may have signed in since the end was decided,
                 // and their page found this one still running. The
                 // fixture's session is always live, so it shows nothing.
@@ -1919,16 +2068,16 @@ impl App {
         });
     }
 
-    /// Tells `login`'s pages on `factory` that industry's stream went out of
+    /// Tells `owner`'s pages on `factory` that industry's stream went out of
     /// reach, or came back, once on each change and not on every retry. The
     /// pages are told under the lock that `listen` takes, so a page opening
     /// meanwhile hears the change once: in its hello's wake or as it happens.
     /// The state is kept once the stream has been out of reach, so a page
     /// that reconnected and missed the change hears it after its hello; an
     /// empty reason takes only the standing note away, never a passing one.
-    fn reach(&self, factory: &str, login: &str, up: bool) {
+    fn reach(&self, factory: &str, owner: &Owner, up: bool) {
         let mut map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
-        let k = (factory.to_owned(), login.to_owned());
+        let k = (factory.to_owned(), owner.clone());
         let away = map.get(&k).copied().unwrap_or(false);
         if away == up {
             map.insert(k, !up);
@@ -1938,7 +2087,7 @@ impl App {
                 if up { "back" } else { "out of reach" }
             );
             let error = if up { "" } else { UNREACHABLE };
-            self.hub.to_person(login, factory, News::Reach { error });
+            self.hub.to_person(owner, factory, News::Reach { error });
         }
     }
 
@@ -1949,32 +2098,32 @@ impl App {
     fn listen(
         self: &Arc<Self>,
         factory: &str,
-        login: &str,
+        owner: &Owner,
     ) -> (tokio::sync::broadcast::Receiver<Event>, Option<News>) {
         let map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
-        let mine = self.hub.listen_person(login);
-        let told = Self::reach_told(&map, factory, login);
-        self.upstream(&map, factory, login);
+        let mine = self.hub.listen_person(owner);
+        let told = Self::reach_told(&map, factory, owner);
+        self.upstream(&map, factory, owner);
         (mine, told)
     }
 
     /// What the page is told of industry's stream now, if it has ever been
     /// out of reach.
     fn reach_told(
-        map: &HashMap<(String, String), bool>,
+        map: &HashMap<(String, Owner), bool>,
         factory: &str,
-        login: &str,
+        owner: &Owner,
     ) -> Option<News> {
-        map.get(&(factory.to_owned(), login.to_owned()))
+        map.get(&(factory.to_owned(), owner.clone()))
             .map(|&away| News::Reach {
                 error: if away { UNREACHABLE } else { "" },
             })
     }
 
     /// The same, for a page's stream that missed an event.
-    fn reach_now(&self, factory: &str, login: &str) -> Option<News> {
+    fn reach_now(&self, factory: &str, owner: &Owner) -> Option<News> {
         let map = self.reach.lock().unwrap_or_else(|e| e.into_inner());
-        Self::reach_told(&map, factory, login)
+        Self::reach_told(&map, factory, owner)
     }
 
     fn filing_start(&self, key: &str) -> bool {

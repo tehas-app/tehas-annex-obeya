@@ -23,11 +23,65 @@ pub fn notes_fresh(age_ms: i64, watched: bool) -> bool {
     watched || (0..=NOTES_FRESH_MS).contains(&age_ms)
 }
 
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// The day of `ms` since the epoch in UTC, as the page says a day:
+/// "24 January".
+pub fn day_said(ms: i64) -> String {
+    let (_, m, d) = civil(ms.div_euclid(86_400_000));
+    let month = usize::try_from(m - 1).ok().and_then(|m| MONTHS.get(m));
+    format!("{d} {}", month.copied().unwrap_or_default())
+}
+
+/// The day of `ms` since the epoch in UTC with its year, for a day that may
+/// be long past: "24 January 2027".
+pub fn date_said(ms: i64) -> String {
+    let (y, _, _) = civil(ms.div_euclid(86_400_000));
+    format!("{} {y}", day_said(ms))
+}
+
 /// `ms` since the epoch as RFC 3339 in UTC, to the second.
 pub fn rfc3339(ms: i64) -> String {
     let secs = ms.div_euclid(1000);
-    let days = secs.div_euclid(86_400);
     let rest = secs.rem_euclid(86_400);
+    let (y, m, d) = civil(secs.div_euclid(86_400));
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
+}
+
+/// The time that `said` names in the form of [`rfc3339`], in milliseconds.
+/// None for any other form, and for a day that no calendar has.
+pub fn ms_of(said: &str) -> Option<i64> {
+    let n = |at: std::ops::Range<usize>| said.get(at)?.parse::<i64>().ok();
+    let (y, m, d) = (n(0..4)?, n(5..7)?, n(8..10)?);
+    let secs = n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?;
+    // Howard Hinnant's days-from-civil.
+    let (y, m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let (era, yoe) = (y.div_euclid(400), y.rem_euclid(400));
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + (153 * m + 2) / 5 + d - 1;
+    let ms = ((era * 146_097 + doe - 719_468) * 86_400 + secs) * 1000;
+    (rfc3339(ms) == said).then_some(ms)
+}
+
+/// The year, month and day that is `days` after the first of 1970.
+fn civil(days: i64) -> (i64, i64, i64) {
     // Howard Hinnant's days-to-civil.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -38,13 +92,7 @@ pub fn rfc3339(ms: i64) -> String {
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    format!(
-        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
-        rest / 3600,
-        rest % 3600 / 60,
-        rest % 60
-    )
+    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 /// The note a ticket's state gives, if any.

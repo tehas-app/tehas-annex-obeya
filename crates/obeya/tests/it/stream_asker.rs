@@ -16,7 +16,7 @@ use obeya_core::answers::Hint;
 use obeya_core::outcomes::Down;
 use tokio::time::Instant;
 
-use crate::common::{Ask, Heard, HintsAs, World};
+use crate::common::{Ask, Heard, HintsAs, World, own};
 use crate::web::{Live, heard, reaches, said_in, stream, told};
 
 /// Industry's sessions of alice's two sign-ins.
@@ -93,7 +93,9 @@ pub(crate) async fn me(w: &World, cookie: &str) -> u16 {
 /// Closes a page, and has its stream find that out.
 async fn close(w: &World, live: Live) {
     drop(live);
-    w.app.hub.to_person("alice", "acme", News::Opened { at: 0 });
+    w.app
+        .hub
+        .to_person(&own("alice"), "acme", News::Opened { at: 0 });
     tokio::time::sleep(Duration::from_millis(50)).await;
 }
 

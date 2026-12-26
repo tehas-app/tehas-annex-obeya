@@ -17,7 +17,7 @@ use obeya_port::Fut;
 use obeya_port::memory::Memory;
 use obeya_port::model::{Answer, Args, Failure, Message, Model, ToolCall, ToolSpec};
 use obeya_port::store::{
-    Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Speaker, Store,
+    Action, ChatKind, Choice, Choices, Draft, Filed, LineData, Owner, Speaker, Store,
 };
 
 /// Canned helper turns, by the prototype's rules.
@@ -731,29 +731,30 @@ pub fn seed(
     first: bool,
     now: i64,
 ) -> Result<(), String> {
+    let (alice, bobby) = (&stores.owner(LOGIN)?, &stores.owner(OTHER)?);
     // The read of the person's own commands opens their file first, so a
     // store that cannot be opened fails the seed here, as it did.
-    for c in stores.commands(LOGIN, FACTORY)? {
-        stores.remove_command(LOGIN, FACTORY, &c.name)?;
-        stores.share_command(FACTORY, &c.name, LOGIN, None, 0)?;
+    for c in stores.commands(alice, FACTORY)? {
+        stores.remove_command(alice, FACTORY, &c.name)?;
+        stores.share_command(FACTORY, &c.name, alice, None, 0)?;
     }
-    if let Some(e) = stores.clear(LOGIN, None)?.after {
+    if let Some(e) = stores.clear(alice, None)?.after {
         return Err(e.into());
     }
-    memory.clear(LOGIN, None).map_err(|e| e.to_string())?;
-    stores.forget_uses(LOGIN)?;
-    stores.set_anchors(LOGIN, FACTORY, &obeya_port::store::Anchors::default())?;
-    stores.set_toured(LOGIN, (!first).then_some(now))?;
+    memory.clear(alice, None).map_err(|e| e.to_string())?;
+    stores.forget_uses(alice)?;
+    stores.set_anchors(alice, FACTORY, &obeya_port::store::Anchors::default())?;
+    stores.set_toured(alice, (!first).then_some(now))?;
     let h = |hours: i64| now - hours * 3_600_000;
     let title = |n: u64| world.title(n).unwrap_or_default();
 
     let line =
         |cid: &str, at: i64, who: Speaker, text: &str, data: LineData| -> Result<(), String> {
-            let (l, _) = stores.append(LOGIN, cid, at, who.clone(), text, data)?;
+            let (l, _) = stores.append(alice, cid, at, who.clone(), text, data)?;
             if who != Speaker::Status {
                 memory
                     .add(
-                        LOGIN,
+                        alice,
                         &obeya_port::memory::Doc {
                             factory: FACTORY.to_owned(),
                             cid: cid.to_owned(),
@@ -770,7 +771,7 @@ pub fn seed(
     // The prototype's chat ids, so an address to one holds across resets.
     let chat = |cid: &str, kind: ChatKind, ticket: Option<u64>, t: Option<String>| {
         stores
-            .make_chat(LOGIN, FACTORY, cid, kind, ticket, t, now)?
+            .make_chat(alice, FACTORY, cid, kind, ticket, t, now)?
             .ok_or_else(|| format!("the chat id {cid} cannot be used"))
     };
     let ask_kind = "Is this an idea for something new or better, or is something not working?";
@@ -826,8 +827,8 @@ pub fn seed(
                 &format!("@{LOGIN} filed #{n}"),
                 LineData::default(),
             )?;
-            stores.set_filed(LOGIN, &c.cid, n)?;
-            stores.watch(LOGIN, FACTORY, n, &c.cid)?;
+            stores.set_filed(alice, &c.cid, n)?;
+            stores.watch(alice, FACTORY, n, &c.cid)?;
         }
     }
 
@@ -884,9 +885,9 @@ pub fn seed(
         }),
         shaped: None,
     };
-    stores.set_draft(LOGIN, &c.cid, Some(&d))?;
-    stores.set_filed(LOGIN, &c.cid, 436)?;
-    stores.watch(LOGIN, FACTORY, 436, &c.cid)?;
+    stores.set_draft(alice, &c.cid, Some(&d))?;
+    stores.set_filed(alice, &c.cid, 436)?;
+    stores.watch(alice, FACTORY, 436, &c.cid)?;
 
     // A ticket's chat opens with the helper's word on it, as a new one does.
     let c = chat("dk4m6de2h", ChatKind::Epic, Some(421), Some(title(421)))?;
@@ -912,9 +913,9 @@ pub fn seed(
         LineData::default(),
     )?;
     for n in [421, 422, 423, 424] {
-        stores.watch(LOGIN, FACTORY, n, &c.cid)?;
+        stores.watch(alice, FACTORY, n, &c.cid)?;
     }
-    stores.set_pinned(LOGIN, &c.cid, Some(now - 2))?;
+    stores.set_pinned(alice, &c.cid, Some(now - 2))?;
 
     let c = chat("w4z7rdk2a", ChatKind::Ticket, Some(427), Some(title(427)))?;
     line(
@@ -938,8 +939,8 @@ pub fn seed(
         SEEDED_427,
         LineData::default(),
     )?;
-    stores.watch(LOGIN, FACTORY, 427, &c.cid)?;
-    stores.set_pinned(LOGIN, &c.cid, Some(now - 1))?;
+    stores.watch(alice, FACTORY, 427, &c.cid)?;
+    stores.set_pinned(alice, &c.cid, Some(now - 1))?;
 
     let c = chat(
         "sb9x4tk3q",
@@ -986,7 +987,7 @@ pub fn seed(
         (431, 3),
         (427, 1),
     ] {
-        stores.opened(LOGIN, FACTORY, n, h(hours))?;
+        stores.opened(alice, FACTORY, n, h(hours))?;
     }
     let standup = obeya_port::store::Command {
         name: "standup".to_owned(),
@@ -996,29 +997,29 @@ pub fn seed(
         shared: false,
         builtin: false,
     };
-    stores.save_command(LOGIN, FACTORY, &standup, now)?;
+    stores.save_command(alice, FACTORY, &standup, now)?;
     stores.share_command(
         FACTORY,
         "check",
-        "bobby",
+        bobby,
         Some("Check what merged since the last release for anything that could break, and summarise it."),
         now,
     )?;
     stores.share_command(
         FACTORY,
         "risks",
-        "sam",
+        &stores.owner("sam")?,
         Some("List the open tickets most likely to slip from the next release, and why."),
         now,
     )?;
     // Another person's own chat about #431, which alice's debug output
     // never shows (D17, AGENTS rule 3).
-    if let Some(e) = stores.clear(OTHER, None)?.after {
+    if let Some(e) = stores.clear(bobby, None)?.after {
         return Err(e.into());
     }
     let c = stores
         .make_chat(
-            OTHER,
+            bobby,
             FACTORY,
             OTHER_CHAT,
             ChatKind::Ticket,
@@ -1028,7 +1029,7 @@ pub fn seed(
         )?
         .ok_or_else(|| format!("the chat id {OTHER_CHAT} cannot be used"))?;
     stores.append(
-        OTHER,
+        bobby,
         &c.cid,
         h(5),
         Speaker::Person,
@@ -1088,39 +1089,43 @@ pub struct FixtureMemory {
 impl Memory for FixtureMemory {
     fn add(
         &self,
-        login: &str,
+        owner: &Owner,
         doc: &obeya_port::memory::Doc,
     ) -> Result<(), obeya_port::memory::Fail> {
-        self.inner.add(login, doc)
+        self.inner.add(owner, doc)
     }
     fn search_words(
         &self,
-        login: &str,
+        owner: &Owner,
         words: &str,
         limit: usize,
     ) -> Result<Vec<obeya_port::memory::Hit>, obeya_port::memory::Fail> {
         if self.world.search_down.load(Ordering::Relaxed) {
             return Err(obeya_port::memory::Fail::Unreadable);
         }
-        self.inner.search_words(login, words, limit)
+        self.inner.search_words(owner, words, limit)
     }
     fn search_meaning(
         &self,
-        login: &str,
+        owner: &Owner,
         words: &str,
         limit: usize,
     ) -> Result<Vec<obeya_port::memory::Hit>, obeya_port::memory::Fail> {
-        self.inner.search_meaning(login, words, limit)
+        self.inner.search_meaning(owner, words, limit)
     }
     fn remove(
         &self,
-        login: &str,
+        owner: &Owner,
         factory: &str,
         cid: &str,
     ) -> Result<(), obeya_port::memory::Fail> {
-        self.inner.remove(login, factory, cid)
+        self.inner.remove(owner, factory, cid)
     }
-    fn clear(&self, login: &str, factory: Option<&str>) -> Result<(), obeya_port::memory::Fail> {
-        self.inner.clear(login, factory)
+    fn clear(
+        &self,
+        owner: &Owner,
+        factories: Option<&[&str]>,
+    ) -> Result<(), obeya_port::memory::Fail> {
+        self.inner.clear(owner, factories)
     }
 }

@@ -2,6 +2,45 @@
 
 Obeya's changes, one section per release, newest first. Obeya kept no changelog before 2.0.0; the notes of its earlier releases are on the repository's [releases page](https://github.com/tehas-app/tehas-annex-obeya/releases).
 
+## v2.1.0
+
+Your chats are kept by your account, a removal reaches the safety copy too, and the room says more plainly what happened. It runs beside the same industry as v2.0.0. Chats are kept by account only beside industry v2.3.0 or later, which names it; beside an earlier one they open by login, as in v2.0.0.
+
+### For whoever runs Obeya
+
+- **The first start changes the shared file, `obeya.db`.** It keeps a safety copy of it first, beside it and for 30 days, and the log names the day on which the copy goes. That day goes by the machine's clock, so see that it is right before you update. Leave room on the disk for a second `obeya.db`.
+- **The first start can take a minute or more,** with some thousand people or an `obeya.db` of some hundred MB. `industry annex apply` may then give up and say that it failed. Obeya goes on starting, and people can open it as soon as it answers. Don't run the command again meanwhile, as that starts Obeya anew: [When a start takes long](docs/going-back.md#when-a-start-takes-long). Beside an industry before v2.3.0, wait until it answers and then run the command once more: only then can people open it. Where every start takes longer than the command waits, update industry first. To see before the update how large yours is: `sudo incus exec obeya -- sh -c 'cd /var/lib/tehas-obeya && du -h obeya.db && ls people | grep -c "\.db$"'` shows the size of the file and the number of people.
+- **Update industry first, to v2.3.0 or later, and then Obeya, on one day if you can.** The way back is then still open when the change begins to work.
+- **Where all your factories have public repositories, read [Opening somebody's older chats](docs/opening-older-chats.md) before you update.** No older chats open by themselves there. You open them before anybody signs in, as somebody's can't be opened any more once they have begun something new.
+- **Before the update, look whether a login has changed hands since people began to use Obeya.** Within the 30 days the older chats of a login open for whoever has it now, if they may read one of the private factories that the chats are about, also if somebody else wrote them. If one has, open those chats for the right person before anybody signs in: [Opening somebody's older chats](docs/opening-older-chats.md).
+- **Everywhere else, have everybody sign in once, soon after both are updated, with the login they had before.** Older chats then open by themselves if their owner signs in within 30 days, and if at least one of them is about a factory with a private repository that the owner may read. The days begin with the first sign-in after both updates. Chats that don't open are not deleted, and you can open them for the person they belong to, as long as that person has begun nothing new. Tell whoever misses theirs to begin nothing until they are open: [Opening somebody's older chats](docs/opening-older-chats.md).
+- **Going back to v2.0.0 takes more than setting the tag back,** as v2.0.0 does not start on the changed file. It is possible until the safety copy goes, 30 days after the first start, also if industry is updated later than Obeya. In v2.0.0 only those have their older chats who have signed in since the update and still have the login that those were kept under. Everybody else's are set aside until you update again. Shared commands and followed tickets are then as they were on the day of the update. The way back needs `sqlite3` and `gh` on the host. Read [Going back to v2.0.0](docs/going-back.md) before you do it.
+
+### Changes
+
+- Beside industry v2.3.0 or later, your chats, drafts, commands and files are kept by your account at the code host, and stay yours when your login changes.
+- What you remove goes from the safety copy too. Where something may still be in it, the answer says so, with the day on which the copy goes.
+- `POST /api/history/clear` clears your history in every factory that you may read as you clear it. Its answer says with `left` whether something stayed. When nothing may go and industry does not answer, nothing is removed and it says to try again. The room's own menu clears the open factory.
+- While you are signed out, or after 12 hours without using Obeya, a chat gets no news of its ticket. Open the ticket to see where it stands. A line you kept for later is answered when you next open that chat.
+- Inside industry's page a chat message, and every other form of the room, can be sent.
+- A refused press says why. A move or a press that a helper offered in a chat, once refused, is answered with the reason, and the chat keeps a line with it.
+- A message is shown over the open board or sheet, and its button can be pressed there. One that tells of the safety copy stays until you close it.
+- The bell of a reminder has its right size, and two buttons that did nothing are hidden.
+- New for whoever runs Obeya: `tehas-obeya older` lists the older chats that have not opened, without their titles or text, and opens somebody's for their account.
+- New in the answers: `notice`, a sentence for the person, in the state and in the answers to a removal; and `left`, as above.
+
+### Known issues
+
+- Those of v2.0.0 stand.
+- Older chats can't be opened for somebody who has begun something new since the update, be it an empty chat, a command or a followed ticket, as the two can't be joined yet. Both stay as they are.
+- A refused change to a ticket's text that a helper offered shows its reason, and the chat keeps no line of it.
+- A chat that is open while you clear your history stays on the screen until you open another.
+
+### Adopter action
+
+- Where all your factories have public repositories, or a login has changed hands, don't do the next step yet: follow [Opening somebody's older chats](docs/opening-older-chats.md), which has the update in it.
+- Everywhere else, set `[annex.obeya.release] tag = "v2.1.0"` in industry's settings repository and merge it. Have the host fetch it now with `sudo systemctl start industry-pull.service`, as it does so every five minutes only. Then run `sudo industry annex apply obeya`. It must say `Obeya v2.1.0 fits this industry`: if it names another version, the new tag has not arrived, so fetch it and run the command again. Then have everybody sign in once, as above.
+
 ## v2.0.0 (2026-12-16)
 
 Obeya 2.0 is Obeya as an annex of industry: it runs behind industry's annex door, ships no pages of its own, and its room is a plugin that travels inside each program tarball and that industry's shell frames.

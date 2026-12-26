@@ -12,7 +12,7 @@
 
 use super::App;
 use obeya_core::asks::PressKind;
-use obeya_port::store::{Line, LineData, Speaker};
+use obeya_port::store::{Line, LineData, Owner, Speaker};
 
 mod commands;
 mod news;
@@ -20,15 +20,15 @@ mod presses;
 mod upstream;
 
 pub(super) use self::commands::{START, filed, respond};
-pub(super) use self::news::{Told, millwright_round, preview_up, status_change, tell_millwright};
+pub(super) use self::news::{Moved, Told, Untold, opened, tell, tell_millwright};
 pub(super) use self::presses::{
     CLOSED, Chosen, Done, NOT_A_PRESS, choosable, choose, close, press, with_stage,
 };
 pub(super) use self::upstream::{Ended, upstream};
 
-fn note(app: &App, login: &str, factory: &str, cid: &str, text: &str) {
+fn note(app: &App, owner: &Owner, factory: &str, cid: &str, text: &str) {
     let said = app.append(
-        login,
+        owner,
         factory,
         cid,
         Speaker::Note,

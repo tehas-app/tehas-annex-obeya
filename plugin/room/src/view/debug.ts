@@ -13,6 +13,7 @@
 import type { Answer, ViewCtx } from "./types.js";
 import { createRoot } from "./solid.js";
 import { whyOf } from "./account.js";
+import { onSubmit } from "./forms.js";
 
 /**
  * The document event a ticket's action row sends to ask for the press:
@@ -270,6 +271,8 @@ export function openDebug(ctx: ViewCtx, n: number): void {
     return r;
   };
   const isOut = (r: DebugOut | Answer): r is DebugOut => "output" in r;
+  // When the question came, on the clock of the page's events.
+  let asked = 0;
   createRoot((dispose) => {
     dlg.addEventListener("click", (e) => {
       if (e.target === dlg) dlg.close();
@@ -284,8 +287,7 @@ export function openDebug(ctx: ViewCtx, n: number): void {
       form.hidden = false;
       title.focus();
     });
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
+    onSubmit(form, () => {
       if (!out || form.getAttribute("aria-busy") === "true") return;
       // Spaces alone pass the field's own check: they are asked for again.
       const blank = !title.value.trim() ? title : !expected.value.trim() ? expected : null;
@@ -311,10 +313,15 @@ export function openDebug(ctx: ViewCtx, n: number): void {
         body.value = got.output;
         form.hidden = true;
         confirm.hidden = false;
-        go.focus();
+        // Its press stands where the form's stood: a second Enter goes back
+        // rather than files, as in the question of a close.
+        asked = performance.now();
+        back.focus();
       });
     });
-    go.addEventListener("click", () => {
+    go.addEventListener("click", (e) => {
+      // The second half of a double press on the form, by mouse or finger, is no answer.
+      if (e.detail > 1 || (e.detail === 1 && e.timeStamp - asked < 500)) return;
       if (!out || go.getAttribute("aria-busy") === "true") return;
       const repo = out.report.repo ?? "";
       go.disabled = true;
