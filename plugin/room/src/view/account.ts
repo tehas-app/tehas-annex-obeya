@@ -1,13 +1,13 @@
 // The account menu (U8): who is signed in, the Commands view, the tour
-// again, clearing one's own history (asked first, in the page's confirm
-// dialog), and signing out, under the account button the top bar carries
+// again, and clearing one's own history (asked first, in the page's confirm
+// dialog), under the account button the top bar carries
 // (the prototype's drawUserMenu, askPurge and purge). It also keeps the
 // read of /state for the counts the menu and its question say: the store
 // carries the person, the debug setting and the tour's mark, not the
 // lists. Counts that could not be read are said to be unknown, never 0.
-// In the embedded room view signing out belongs to the host, not to the
-// view: the menu draws it as the prototype does, and the press closes the
-// menu and asks nothing of the annex.
+// In the embedded room view signing out belongs to the host, which offers
+// the view no way to it yet. So the menu leaves out the prototype's "Sign
+// out": nobody is to think that they signed out here.
 import type { Answer, Route, Source, StateBody, ViewCtx } from "./types.js";
 import { createRoot, html } from "./solid.js";
 import { DOWN, doneOf, staysOf } from "./text.js";
@@ -82,8 +82,6 @@ const TOUR_ICON = (): Element =>
   html`<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="m10.2 5.8-1.3 3.1-3.1 1.3 1.3-3.1z" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/></svg>`;
 const BIN_ICON = (): Element =>
   html`<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const BYE_ICON = (): Element =>
-  html`<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3.5v10H6M10 5l3 3-3 3M13 8H6.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 /** How many a list /state named holds, 0 when it named none. @param {unknown} v */
 const count = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
@@ -220,11 +218,6 @@ export function mountAccount(ctx: ViewCtx): void {
         item(TOUR_ICON, "Take the tour", () => startTour(btn)),
         item(BIN_ICON, "Clear my history…", () => void askPurge(ctx)),
         note,
-        d.createElement("hr"),
-        // Signing out is the host's in the embedded room view: the view has
-        // no way to the person's session, and the host offers it no hook
-        // yet. The item stays as the prototype draws it and asks nothing.
-        item(BYE_ICON, "Sign out", () => {}),
       );
       if (focus) (pop.querySelector(".obeya-up-item") as HTMLElement | null)?.focus();
     };
