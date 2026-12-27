@@ -1269,9 +1269,25 @@ export function mountChat(ctx: ViewCtx): void {
   const inner = html`<div class="obeya-inner"></div>` as HTMLElement;
   stream.replaceChildren(inner);
   const thinking = d.getElementById("obeya-thinking");
+  let shown = "";
+  let shownLine: number | null = null;
+  let own = 0;
+  // One rule for whatever changes a height here, a line, the message box or
+  // the window: who stood at the end as it was last drawn sees the new end, and
+  // who reads back stays. Asked of the place itself, as a browser tells of a
+  // scroll only with its next drawing.
+  let end = 0;
+  const keep = (move = false): void => {
+    if (move || stream.scrollTop >= end - 2) stream.scrollTop = stream.scrollHeight;
+    end = stream.scrollHeight - stream.clientHeight;
+  };
+  const sizes = typeof w.ResizeObserver === "function" ? new w.ResizeObserver(() => keep()) : null;
+  sizes?.observe(stream);
+  sizes?.observe(inner);
   createRoot((dispose) => {
     unmount = () => {
       unfollow();
+      sizes?.disconnect();
       newChat?.removeEventListener("click", fresh);
       dispose();
     };
@@ -1290,11 +1306,20 @@ export function mountChat(ctx: ViewCtx): void {
         // The line an address names (#m-3) is shown and marked; else the newest.
         for (const f of inner.querySelectorAll(".obeya-found")) f.classList.remove("obeya-found");
         const line = m !== null ? inner.querySelector('[data-obeya-seq="' + m + '"]') : null;
+        const now = model.key + (model.loading ? " loading" : "");
+        const mine = model.pending.length + model.lines.filter((l) => l.who === "person").length;
+        const move = now !== shown || mine > own || (m !== null && m !== shownLine);
+        [shown, shownLine, own] = [now, m, mine];
         if (line) {
           const target = line.matches(".obeya-msg, .obeya-note") ? line : (line.querySelector(".obeya-msg") ?? line);
           target.classList.add("obeya-found");
-          if (typeof (target as HTMLElement).scrollIntoView === "function") (target as HTMLElement).scrollIntoView({ block: "center" });
-        } else stream.scrollTop = stream.scrollHeight;
+          if (move && typeof (target as HTMLElement).scrollIntoView === "function") {
+            (target as HTMLElement).scrollIntoView({ block: "center" });
+            end = stream.scrollHeight - stream.clientHeight;
+            return;
+          }
+        }
+        keep(move);
       },
     );
   });

@@ -40,22 +40,25 @@ const SEEN = {
 export const VIEW_OF_443 = SEEN;
 const STATE = { login: "alice", factory: "acme-web", attachments: true, canFile: true, experimental: true, readable: true, chats: [CHAT], pins: [], anchors: { tasks: false, milestones: false }, recent: [], toured: true, needs: [], commands: [{ name: "commands", text: "See and manage commands", by: null, cid: null, shared: false, builtin: true }] };
 
-/** What the annex answers. @param {string} method @param {string} path under the factory's scope */
-function answer(method, path, body, seq) {
+/** What the annex answers; what was said in the chat is kept in `lines`, and `busy` says that its helper works. @param {string} method @param {string} path under the factory's scope */
+function answer(method, path, body, seq, { lines, busy, needs }) {
   const ok = (b) => ({ status: 200, body: b });
   const p = path.split("?")[0];
-  if (p === "state") return ok(STATE);
+  if (p === "state") return ok({ ...STATE, needs });
   if (p === "tickets") return ok({ tickets: [TICKET], left_out: [], places_unread: false });
   if (p === "releases") return ok({ slots: [] });
   if (method === "POST" && p === "chats") return ok({ chat: FRESH });
-  if (p === "t/443") return ok({ chat: CHAT, lines: [], busy: false });
+  if (p === "t/443") return ok({ chat: CHAT, lines, busy });
   if (p === "t/443/view") return ok(SEEN);
   if (p === "t/443/debug") return ok({ title: "", capped: false, report: { can: true, repo: "acme/reports", private: true }, text: "What happened.", flow: "What happened.", markdown: "What happened.", jsonl: "{}" });
   if (p === "t/443/act") return ok({ said: "Done.", view: SEEN });
   if (p === "t/443/report") return ok({ number: 7, url: "https://example.com/acme/reports/issues/7", repo: "acme/reports" });
   if (p === "commands") return ok({ command: { ...body, by: "alice", cid: null, builtin: false } });
-  if (/^chats\/[^/]+\/say$/.test(p)) return ok({ line: { seq, at: 1798271692706, who: "person", text: body.text }, version: body.version + 1 });
-  if (/^chats\/[^/]+$/.test(p)) return ok({ chat: p.endsWith(CHAT.cid) ? CHAT : FRESH, lines: [], busy: false });
+  if (/^chats\/[^/]+\/say$/.test(p)) {
+    lines.push({ seq, at: 1798271692706, who: "person", text: body.text });
+    return ok({ line: lines.at(-1), version: body.version + 1 });
+  }
+  if (/^chats\/[^/]+$/.test(p)) return ok({ chat: p.endsWith(CHAT.cid) ? CHAT : FRESH, lines, busy });
   return { status: 404, body: { error: "Not found." } };
 }
 
@@ -126,8 +129,9 @@ export async function serveWorld(given) {
     req.on("end", () => {
       const { method, path, body } = JSON.parse(text);
       rooms[id].at = Date.now();
+      if (method === "GET") rooms[id].reads++;
       if (method !== "GET" && !/\/read$/.test(path)) rooms[id].asked.push([method, path, body]);
-      const made = answer(method, path.replace(/^f\/acme-web\//, ""), body, ++seq);
+      const made = answer(method, path.replace(/^f\/acme-web\//, ""), body, ++seq, rooms[id]);
       // A write takes its time, so that a second press finds the first on its way.
       setTimeout(() => send(res, 200, "application/json", JSON.stringify(made)), method === "GET" ? 0 : 150);
     });
@@ -138,9 +142,9 @@ export async function serveWorld(given) {
     /** A room in the frame `name`: the address of the page around it, and what it has asked. @param {keyof typeof FRAMES} name */
     room(name) {
       const asked = [];
-      const room = { frame: FRAMES[name], asked, at: Date.now() };
+      const room = { frame: FRAMES[name], asked, lines: [], busy: false, needs: [], reads: 0, at: Date.now() };
       const id = rooms.push(room) - 1;
-      return { url: `${host}/host?${id}`, asked, /** How long the room has asked nothing (ms). */ quiet: () => Date.now() - room.at };
+      return { url: `${host}/host?${id}`, asked, /** The room as the annex has it: its lines, whether its helper works, and what needs the person. */ kept: room, /** How long the room has asked nothing (ms). */ quiet: () => Date.now() - room.at };
     },
     close: () => [view, page].forEach((s) => (s.closeAllConnections(), s.close())),
   };
