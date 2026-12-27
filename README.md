@@ -1,4 +1,4 @@
-# Tehas obeya
+# Obeya Annex (tehas-annex-obeya)
 
 A factory's big room. A person sits in, asks how the work stands, talks it
 through, and decides where it goes next: new tickets, the order of the work,
