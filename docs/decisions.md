@@ -1843,12 +1843,14 @@ found, the dialog says the ticket is not open here.
   it is is not said. When nothing may go and industry did not answer, the
   answer is to try again soon. The room's own menu clears the open factory
   alone, as before.
-- D51. The room shows no button that does nothing yet. The built room
+- D51. Decided by the programme manager, not the owner: the room shows no
+  button that does nothing yet, and its tour names none. The built room
   leaves out three that the prototype has: "Sign out" in the menu under the
   account, as signing out is the host's and the host offers the room no way
   to it; "Rooms" at the foot of the list, as no room can be opened yet; and
   the button that attaches files, as none can be attached. The prototype
-  keeps them as they are designed, and each comes back with what it does.
+  keeps them as they are designed, so until each comes back with what it
+  does, this departs from the rule that the built room follows it.
   The button that opens the list of chats needs no decision: on a wide
   page the prototype hides it too.
 
