@@ -244,6 +244,13 @@ for (const [frame, { sandbox }] of Object.entries(FRAMES)) describe("in " + fram
     assert.equal(said, sandbox === undefined ? "allow-scripts" : sandbox);
   }));
 
+  law("the room opens at its front", () => inRoom(frame, {}, async (r) => {
+    const shows = () => ({ hello: !!document.querySelector(".obeya-hello"), chat: document.querySelector(".obeya-chat")?.innerText ?? "" });
+    const got = await r.until("a chat or the front", () => r.run(shows).then((s) => s.chat && s));
+    assert.ok(got.hello, got.chat);
+    await r.none();
+  }));
+
   for (const [name, form] of Object.entries(FORMS)) {
     /** Fills the form, sends it by `how`, and holds what the annex was asked. */
     const once = (how, size = {}) => inRoom(frame, size, async (r) => {

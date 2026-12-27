@@ -48,6 +48,15 @@ test("once the page has written a hash route, the hash is the route", () => {
   assert.equal(r.view, "ticket");
 });
 
+test("with no base the hash alone is the route, and the file's own path is the front", () => {
+  // As the host's frame has the room: the path is the file's, under the version.
+  const file = "/_v/2.1.0/plugin/room/dist/view/index.html";
+  assert.deepEqual(route.routeFromLocation(loc(file)), route.parseRoute("/"), "no hash: the front, never an unknown chat");
+  assert.deepEqual(route.routeFromLocation(loc(file, "?view=ticket", "#m-3")), route.parseRoute("/"), "nor does the file's query or a plain hash name a place");
+  const t = route.routeFromLocation(loc(file, "", "#/t/431?view=ticket"));
+  assert.deepEqual([t.chat, t.view], [{ n: 431 }, "ticket"], "a hash route is still the route");
+});
+
 test("an address outside the base reads as no known chat, never as a guess", () => {
   const r = route.routeFromLocation(loc("/elsewhere/x"), "/app");
   assert.deepEqual(r.chat, { cid: "" }, "an unknown address names no chat");

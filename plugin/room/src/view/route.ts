@@ -147,11 +147,14 @@ export function baseOf(d: Document): string {
  * built driver and industry's shell alike the page sits at a path under
  * its base, route and query and hash and all, as the prototype's address
  * is its hash. Once the page has written a hash route, that is the route.
+ * With no base, as in the host's frame, the path names the page's file and
+ * never a route: with no hash route either, the room opens at its front.
  * @param {Location} location @param {string} [base]
  */
 export function routeFromLocation(location: Location, base = ""): Route {
   if (location.hash.startsWith("#/")) return parseRoute(location.hash.slice(1));
-  const under = base && (location.pathname === base || location.pathname.startsWith(base + "/"));
+  if (!base) return parseRoute("/");
+  const under = location.pathname === base || location.pathname.startsWith(base + "/");
   const path = under ? location.pathname.slice(base.length) : location.pathname;
   return parseRoute((path || "/") + location.search + location.hash);
 }
