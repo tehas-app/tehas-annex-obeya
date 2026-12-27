@@ -66,6 +66,10 @@ export function mountSearch(ctx: ViewCtx): void {
   const show = (on: boolean): void => {
     res.hidden = !on;
   };
+  /** On a phone the box opens over the bar, and folds once it is left empty. */
+  const open = (on: boolean): void => {
+    d.body.classList.toggle("obeya-search-open", on);
+  };
   /** Names the words in the address while their results show. */
   const say = (text: string): void => {
     const r = here(d);
@@ -80,6 +84,7 @@ export function mountSearch(ctx: ViewCtx): void {
     setHits(null);
     if (!text) {
       show(false);
+      if (d.activeElement !== q) open(false);
       return;
     }
     show(true);
@@ -166,13 +171,17 @@ export function mountSearch(ctx: ViewCtx): void {
     const t = k.target as Element | null;
     if (t && t.closest && t.closest("input, textarea, dialog")) return;
     e.preventDefault();
+    open(true);
     q.focus();
   });
   d.getElementById("obeya-search-toggle")?.addEventListener("click", (e: Event) => {
     e.stopPropagation();
-    d.body.classList.add("obeya-search-open");
+    open(true);
     q.focus();
   });
+  q.addEventListener("blur", () => setTimeout(() => {
+    if (!q.value && !(box ?? res).contains(d.activeElement)) open(false);
+  }, 150));
 
   // The address's words: searched at once when the page opens on them,
   // and again when a step of history names other words.

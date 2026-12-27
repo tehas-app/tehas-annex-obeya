@@ -167,3 +167,29 @@ a.obeya-btn { text-decoration: none; color: var(--text); }
 .obeya-row .obeya-epic-id, .obeya-tp-row .obeya-epic-id { min-width: 46px; margin-top: 1px; line-height: 1.5; }
 .obeya-num.obeya-epic-id { font-size: 13px; padding: 1px 8px 1px 6px; }
 .obeya-near-tag { margin-left: 8px; padding: 0 7px; border-radius: 99px; background: var(--stage-proto-soft); color: var(--stage-proto); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: 1px; }
+
+/* Tablets and phones: the top bar keeps to the page's width. */
+@media (max-width: 900px) {
+  .topbar { position: relative; gap: 6px; padding: 0 10px 0 6px; }
+  .obeya-nav { gap: 2px; }
+  .obeya-nav-btn { padding: 8px 10px; }
+  .obeya-nav-btn .obeya-mini, .obeya-nav-btn .obeya-caret { display: none; }
+}
+/* Phones: the marks without their words, which a screen reader still says, and the search as a box over the bar. */
+@media (max-width: 700px) {
+  .mark .obeya-wordmark, .obeya-repo { display: none; }
+  .mark .obeya-logo { width: 36px; height: 36px; }
+  .obeya-nav { gap: 0; }
+  .obeya-nav-btn { flex: none; padding: 8px 6px; gap: 6px; }
+  /* What the bar has no room for is the milestone's tag, which ends in dots. */
+  #obeya-milestones { flex: 0 1 auto; min-width: 0; }
+  #obeya-milestones .obeya-live-tag { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #obeya-milestones .obeya-live-tag i { display: inline-block; margin-right: 6px; }
+  .obeya-user .obeya-caret { display: none; }
+  .obeya-nav-btn .obeya-nl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #obeya-tasks-btn::before { content: ""; width: 14px; height: 12px; background: repeating-linear-gradient(currentColor 0 2px, transparent 2px 5px); }
+  .obeya-search { display: none; }
+  body.obeya-search-open .obeya-search, .obeya-search:has(input:not(:placeholder-shown)) { display: block; position: absolute; left: 10px; right: 10px; top: 12px; z-index: 12; }
+  .obeya-search input { height: 40px; font-size: 16px; }
+  #obeya-results { position: fixed; left: 8px; right: 8px; top: 68px; width: auto; max-height: calc(100dvh - 80px); }
+}

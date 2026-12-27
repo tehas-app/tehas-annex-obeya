@@ -494,6 +494,23 @@ function follow(d: Document): void {
   followRoute(w, take);
 }
 
+/** On a narrow page the side is a drawer: its button opens and shuts it, and a press beside it, Escape or a chat chosen shuts it. */
+function bindDrawer(d: Document): void {
+  const w = d.defaultView;
+  if (!w) return;
+  const isOpen = (): boolean => d.body.classList.contains("obeya-side-open");
+  d.getElementById("obeya-side-toggle")?.addEventListener("click", () => showSide(!isOpen()));
+  d.getElementById("obeya-side-scrim")?.addEventListener("click", () => showSide(false));
+  d.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && isOpen() && !d.querySelector("dialog[open]")) showSide(false);
+  });
+  // The chat on screen, pressed again, writes no address: the row says it too.
+  d.getElementById("obeya-side")?.addEventListener("click", (e) => {
+    if ((e.target as Element).closest(".obeya-row, .obeya-newchat")) showSide(false);
+  });
+  followRoute(w, () => showSide(false));
+}
+
 /** The side: the needs, as the server last said them, then the chats and the tickets. */
 export function mountSide(ctx: ViewCtx): void {
   const d = ctx.document;
@@ -537,6 +554,17 @@ export function mountSide(ctx: ViewCtx): void {
         },
       );
     }
+    // Where the side is a drawer, its button says it instead.
+    const onButton = d.getElementById("obeya-side-n");
+    if (onButton) {
+      createEffect(
+        () => ctx.store.state.needs.length,
+        (len: number) => {
+          onButton.hidden = !len;
+          onButton.textContent = String(len);
+        },
+      );
+    }
     const card = d.getElementById("obeya-needs");
     if (card) {
       createEffect(
@@ -552,5 +580,8 @@ export function mountSide(ctx: ViewCtx): void {
     const recent = d.getElementById("obeya-epics");
     if (recent) insert(recent, () => drawRecent(ctx));
   });
-  if (live) bindTabs(d);
+  if (live) {
+    bindTabs(d);
+    bindDrawer(d);
+  }
 }

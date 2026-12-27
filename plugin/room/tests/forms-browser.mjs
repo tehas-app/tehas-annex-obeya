@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 const ENGINES = ["chromium", "firefox", "webkit"];
 /** Where industry's gate keeps the browser it fetched. The room job of check.yml names its own by OBEYA_TEST_BROWSER. */
 const KEPT = ".cache/tehas-industry-browser/157.0.8103.50/chrome-headless-shell-linux64/chrome-headless-shell";
-const KEYS = { Enter: 13, Tab: 9, " ": 32 };
+const KEYS = { Enter: 13, Tab: 9, " ": 32, Escape: 27 };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The settings, read once; what is wrong with them is said at once. */
@@ -52,7 +52,8 @@ async function byPlaywright({ engine, driver, program }) {
         click: (x, y, count = 1) => page.mouse.click(x, y, { clickCount: count }),
         tap: (x, y) => page.touchscreen.tap(x, y),
         key: (key, shift = false) => page.keyboard.press((shift ? "Shift+" : "") + (key === " " ? "Space" : key)),
-        type: (text) => page.keyboard.type(text),
+        text: (text) => page.keyboard.type(text),
+        size: (width, height) => page.setViewportSize({ width, height }),
         compose: null,
         picture: async () => (await page.screenshot()).toString("base64"),
         close: () => context.close(),
@@ -171,7 +172,8 @@ async function byPipe({ program }) {
           await send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", text, ...k }, sessionId);
           await send("Input.dispatchKeyEvent", { type: "keyUp", ...k }, sessionId);
         },
-        type: (text) => send("Input.insertText", { text }, sessionId),
+        text: (text) => send("Input.insertText", { text }, sessionId),
+        size: (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch }, sessionId),
         /** A word under composition, as an input method leaves it: Enter then ends the word. */
         compose: (text) => send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length }, sessionId),
         picture: async () => (await send("Page.captureScreenshot", { format: "png" }, sessionId)).data,

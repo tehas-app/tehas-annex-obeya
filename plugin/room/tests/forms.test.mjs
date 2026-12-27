@@ -64,7 +64,7 @@ const FORMS = {
   },
   "a close": {
     file: "close.ts",
-    fill: async (r) => (await more(r, "Close ticket"), await r.press("form.obeya-close-form input[value=not_planned]"), await r.press("form.obeya-close-form textarea"), await r.type("Not this year")),
+    fill: async (r) => (await more(r, "Close ticket", "#obeya-closing"), await r.press("form.obeya-close-form input[value=not_planned]"), await r.press("form.obeya-close-form textarea"), await r.type("Not this year")),
     go: ["form.obeya-close-form button", "Close #443"],
     // The form asks first; the question's own press is the send.
     then: ["#obeya-confirm button", "Close #443"],
@@ -88,7 +88,7 @@ const FORMS = {
   "a report of the debug output": {
     file: "debug.ts",
     fill: async (r) => {
-      await more(r, "Debug output");
+      await more(r, "Debug output", "dialog.obeya-debug");
       await r.press(".obeya-debug-file");
       await r.press("form.obeya-debug-form textarea[name=expected]");
       await r.type("It goes on");
@@ -108,16 +108,21 @@ async function ticket(r) {
   await r.see("#obeya-presses .obeya-btn", "Hold");
 }
 
-/** Presses what the row of the ticket's chat keeps under More actions. */
-async function more(r, text) {
+/** Presses what the row of the ticket's chat keeps under More actions, until the dialog `opens` is there. */
+async function more(r, text, opens) {
   await ticket(r);
-  // The row is drawn anew while the room still reads, and its menu is shut then.
+  let presses = 0;
+  // The row is drawn anew while the room still reads: its menu is shut then, and a press on its old item is lost.
   await r.until(text, async () => {
+    if (await r.run((sel) => !!document.querySelector(sel), opens + "[open]")) return true;
     await r.press("#obeya-presses .obeya-more-btn");
     await sleep(100);
-    return r.run(FIND, ".obeya-more-item", text);
+    const at = await r.run(FIND, ".obeya-more-item", text);
+    if (at) presses++, await r.click(at.x, at.y);
+    await sleep(100);
+    return false;
   });
-  await r.press(".obeya-more-item", text);
+  if (presses > 1) console.log(`"${text}" under More actions took ${presses} presses until its dialog was open`);
 }
 
 let world;
@@ -153,9 +158,10 @@ const FIND = (sel, text) => {
   return null;
 };
 
-/** Opens the room in `frame`, runs `fn` on it, and holds that the page is where it was. */
-async function inRoom(frame, size, fn) {
-  const { url, asked, quiet } = world.room(frame);
+/** Opens the room in `frame`, runs `fn` on it, and holds that the page is where it was. `needs` is what needs the person. */
+async function inRoom(frame, size, fn, needs = []) {
+  const { url, asked, kept, quiet } = world.room(frame);
+  kept.needs = needs;
   const page = await browser.open(url, size);
   const until = async (what, f, ms = 15000) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) {
@@ -174,8 +180,16 @@ async function inRoom(frame, size, fn) {
   });
   const r = {
     ...page,
+    kept,
     until,
     see: at,
+    /** As a person does: Enter alone would send what stands before a line's end. */
+    async type(text) {
+      for (const [i, line] of text.split("\n").entries()) {
+        if (i) await page.key("Enter", true);
+        if (line) await page.text(line);
+      }
+    },
     async press(sel, text, count) {
       const { x, y } = await at(sel, text);
       if (!size?.touch) return page.click(x, y, count);
@@ -196,6 +210,9 @@ async function inRoom(frame, size, fn) {
   };
   try {
     await until("the room itself: its page did not load, or it did not start", () => page.run(() => document.body.dataset.obeyaLogin && !document.body.hasAttribute("aria-busy")));
+    // A browser drops what is pressed before it has drawn the page once, and on a busy machine that took 2.9 to 3.7 s.
+    // WebKit says of a frame like this one that it tells nothing of its drawings: there is nothing to wait for then.
+    await until("the page's first drawing", () => page.run(() => !PerformanceObserver.supportedEntryTypes.includes("paint") || performance.getEntriesByName("first-contentful-paint").length > 0));
     const where = await page.run(() => document.URL);
     await page.run(() => ((window.gone = 0), addEventListener("pagehide", () => window.gone++)));
     await fn(r);
@@ -315,7 +332,7 @@ for (const [frame, { sandbox }] of Object.entries(FRAMES)) describe("in " + fram
     await r.none();
   }));
 
-  // Held sideways: upright, the list of chats leaves the message box no width in the built room.
+  // Held sideways; upright is below.
   law("a finger sends on a phone", () => inRoom(frame, { width: 844, height: 390, touch: true }, async (r) => {
     await r.press("#obeya-box");
     await r.type("From the train");
@@ -366,12 +383,269 @@ for (const [frame, { sandbox }] of Object.entries(FRAMES)) describe("in " + fram
   });
 });
 
+// Where things stand: the chat scrolls inside its frame, the bar stays above it and the message box at the foot.
+for (const frame of ["industry v2.2.3", "industry v2.3"]) for (const [width, height] of [[390, 780], [1280, 800], [2560, 1300]]) {
+  test(`a chat of no, 5 and 80 lines keeps the bar, the message box and its newest line on the screen, at ${width}x${height} in ${frame}`, { timeout: 120000 }, () => inRoom(frame, { width, height }, async (r) => {
+    const stands = async (lines) => {
+      const at = await r.run(() => {
+        const [root, stream] = [document.documentElement, document.getElementById("obeya-stream")];
+        const place = (sel) => document.querySelector(sel).getBoundingClientRect().toJSON();
+        root.scrollTop = 1e6;
+        return { page: root.scrollTop, wide: root.scrollWidth, bar: place(".topbar"), box: place(".obeya-box"), chat: place("#obeya-stream"), beside: getComputedStyle(document.querySelector(".obeya-chat")).marginLeft, left: stream.scrollHeight - stream.clientHeight - stream.scrollTop, more: stream.scrollHeight - stream.clientHeight };
+      });
+      const say = lines + " lines: " + JSON.stringify(at);
+      assert.equal(at.page, 0, "the page scrolls, " + say);
+      assert.equal(at.wide, width, "the page is wider than the screen, " + say);
+      assert.equal(at.bar.top, 0, "the bar is gone, " + say);
+      assert.ok(at.chat.height > 100 && at.box.top >= at.chat.bottom - 1 && at.box.bottom <= height && at.box.top > height / 2, "the message box is not at the foot, " + say);
+      assert.equal(at.beside, width === 390 ? "10px" : "12px", "the space beside the chat, " + say);
+      assert.ok(at.left < 2, "the newest line is not in sight, " + say);
+      if (lines === 80) assert.ok(at.more > 200, "the chat does not scroll, " + say);
+    };
+    await r.see("#obeya-box");
+    await stands(0);
+    for (const lines of [5, 80]) {
+      await r.press("#obeya-box");
+      await r.type(Array.from({ length: lines }, (_, n) => "Line " + n).join("\n"));
+      await r.press(".obeya-send");
+      await r.until("the message in the chat", () => r.run((last) => [...document.querySelectorAll("#obeya-stream .obeya-me")].some((e) => e.textContent.includes(last)), "Line " + (lines - 1)));
+      await r.until("the message box free again", () => r.run(() => document.getElementById("obeya-box").value === "" && !document.querySelector(".obeya-send").disabled));
+      await sleep(300);
+      await stands(lines);
+    }
+  }));
+}
+
+// Who reads back in a chat stays there, whatever the room reads and draws meanwhile.
+for (const [width, height] of [[390, 780], [1280, 800]]) {
+  test(`who reads back stays at the line they read while the helper works, at ${width}x${height} in industry v2.3`, { timeout: 120000 }, () => inRoom("industry v2.3", { width, height }, async (r) => {
+    const at = () => r.run(() => { const s = document.getElementById("obeya-stream"); return { top: Math.round(s.scrollTop), left: Math.round(s.scrollHeight - s.clientHeight - s.scrollTop), busy: !document.getElementById("obeya-thinking").hidden }; });
+    const reads = async (n) => { const from = r.kept.reads; await r.until(n + " more reads", async () => r.kept.reads >= from + n); await sleep(100); };
+    r.kept.busy = true;
+    await r.press("#obeya-box");
+    await r.type(Array.from({ length: 80 }, (_, n) => "Line " + n).join("\n"));
+    await r.press(".obeya-send");
+    await r.until("the helper at work", async () => (await at()).busy && r.kept.lines.length === 1);
+    await reads(2);
+    assert.ok((await at()).left < 2, "the newest line is not in sight while the helper works: " + JSON.stringify(await at()));
+    await r.run(() => { document.getElementById("obeya-stream").scrollTop = 40; });
+    await reads(3);
+    assert.deepEqual(await at(), { ...(await at()), top: 40, busy: true }, "the chat left the line that was read");
+    // A browser tells of a scroll with its next drawing: an answer can be drawn before that.
+    await r.run(() => { document.getElementById("obeya-stream").scrollTop = 1e6; });
+    await reads(2);
+    await r.run(() => { const s = document.getElementById("obeya-stream"); s.addEventListener("scroll", window.untold = (e) => e.stopImmediatePropagation(), true); s.scrollTop = 40; });
+    await reads(3);
+    assert.equal((await at()).top, 40, "an answer that came before the scroll was told took the reader away");
+    await r.run(() => { const s = document.getElementById("obeya-stream"); s.removeEventListener("scroll", window.untold, true); });
+    // An answer moves nobody who reads back, and goes on in sight of who is at the end.
+    const says = async (seq, text, last = text) => {
+      r.kept.lines.push({ seq, at: 1798271692999, who: "assistant", text });
+      await r.until("the answer", () => r.run((last) => document.getElementById("obeya-stream").textContent.includes(last), last));
+      await sleep(100);
+    };
+    await says(900, "It is halfway.");
+    assert.equal((await at()).top, 40, "an answer took the reader away");
+    await r.run(() => { document.getElementById("obeya-stream").scrollTop = 1e6; });
+    await sleep(100);
+    await says(901, Array.from({ length: 9 }, (_, n) => "Step " + n).join("\n\n"), "Step 8");
+    assert.ok((await at()).left < 2, "the answer is not in sight: " + JSON.stringify(await at()));
+    // The person's own line shows, wherever they were.
+    await r.run(() => { document.getElementById("obeya-stream").scrollTop = 40; });
+    await sleep(100);
+    await r.press("#obeya-box");
+    await r.type("And now?");
+    await r.press(".obeya-send");
+    await r.until("the person's line", async () => r.kept.lines.length === 4);
+    await reads(2);
+    assert.ok((await at()).left < 2, "the person's own line is not in sight: " + JSON.stringify(await at()));
+    // And once the helper is done, reading back is as before.
+    r.kept.busy = false;
+    await r.until("the helper done", async () => !(await at()).busy);
+    await r.run(() => { document.getElementById("obeya-stream").scrollTop = 40; });
+    await sleep(300);
+    assert.equal((await at()).top, 40);
+  }));
+}
+
+// One rule: who stands at the end sees the new end, who reads back stays, whatever changes a height,
+// and also when the browser has not told of the person's scroll yet.
+for (const [width, height] of [[390, 780], [1280, 800]]) {
+  test(`whatever changes a height in a chat, its end stays in sight and who reads back stays, at ${width}x${height} in industry v2.3`, { timeout: 240000 }, () => inRoom("industry v2.3", { width, height }, async (r) => {
+    const ANSWER = "It is halfway.";
+    for (let seq = 1; seq <= 40; seq++) r.kept.lines.push({ seq, at: 1798271692634 + seq, who: seq % 2 ? "person" : "assistant", text: "Line " + seq });
+    r.kept.lines.push({ seq: 41, at: 1798271692999, who: "assistant", text: ANSWER });
+    r.kept.busy = true;
+    if (width < 900) await r.press("#obeya-side-toggle");
+    await ticket(r);
+    const at = () => r.run(() => { const s = document.getElementById("obeya-stream"); return { top: Math.round(s.scrollTop), left: Math.round(s.scrollHeight - s.clientHeight - s.scrollTop), all: s.scrollHeight, high: s.clientHeight, /** Where a line stands in the chat's frame. */ read: Math.round(s.querySelector('[data-obeya-seq="38"]').getBoundingClientRect().top - s.getBoundingClientRect().top) }; });
+    const drawn = (text) => r.until("the answer: " + text.slice(-10), () => r.run((text) => [...document.querySelectorAll("#obeya-stream .obeya-msg")].at(-1).textContent.includes(text), text));
+    const box = () => r.run(() => document.getElementById("obeya-box").value);
+    const draws = () => r.run(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
+    await drawn(ANSWER);
+    const last = r.kept.lines.at(-1);
+    /** Each: what changes, and how it is taken back. */
+    const CHANGES = {
+      "a new line": [async () => { r.kept.lines.push({ ...last, seq: 42, text: "And one more." }); await drawn("And one more."); }, async () => { r.kept.lines.pop(); }],
+      "an answer that grows": [async () => { r.kept.lines[40] = { ...last, text: Array.from({ length: 9 }, (_, n) => "Step " + n).join("\n\n") }; await drawn("Step 8"); }, async () => { r.kept.lines[40] = last; }],
+      "a message box that grows": [async () => { await r.type("One\nTwo\nThree\nFour\nFive\nSix"); await r.until("six lines in the box", async () => (await box()).endsWith("Six")); }, () => r.run(() => { const b = document.getElementById("obeya-box"); b.value = ""; b.dispatchEvent(new Event("input", { bubbles: true })); })],
+      "a fold that opens": [() => r.run(() => { const sheet = new CSSStyleSheet(); sheet.replaceSync('.obeya-inner::after { content: ""; display: block; flex: none; height: 200px }'); document.adoptedStyleSheets = [sheet]; }), () => r.run(() => { document.adoptedStyleSheets = []; })],
+      "a window that is turned": [() => r.size(width, height - 160), () => r.size(width, height)],
+    };
+    for (const told of [true, false]) for (const [what, [change, back]] of Object.entries(CHANGES)) for (const above of [0, 30]) {
+      const name = `${what}, ${above ? above + " px above the end" : "at the end"}${told ? "" : ", the scroll not told of yet"}`;
+      await r.run(() => document.getElementById("obeya-box").focus());
+      await drawn(ANSWER);
+      await draws(); // what was taken back
+      await r.run((above, told) => {
+        const s = document.getElementById("obeya-stream");
+        window.untold ??= (e) => e.stopImmediatePropagation();
+        s.removeEventListener("scroll", window.untold, true);
+        if (!told) s.addEventListener("scroll", window.untold, true);
+        s.scrollTop = s.scrollHeight;
+        s.scrollTop -= above;
+      }, above, told);
+      if (told) await draws();
+      const was = await at();
+      assert.ok(Math.abs(was.left - above) < 2, name + ": the place to begin with " + JSON.stringify(was));
+      await change();
+      await r.until(name + ": a height that changed", async () => { const now = await at(); return now.all !== was.all || now.high !== was.high; }, 4000);
+      if (!above) await r.until(name + ": the end in sight", async () => (await at()).left < 2, 4000);
+      await sleep(200);
+      const now = await at();
+      if (above) assert.equal(now.read, was.read, name + ": who reads back was moved, " + JSON.stringify([was, now]));
+      else assert.ok(now.left < 2, name + ": the end is not in sight, " + JSON.stringify([was, now]));
+      await back();
+    }
+  }));
+}
+
+// A chat that was there before: its progress and its actions come after its lines, and take their height from them.
+for (const [width, height] of [[390, 780], [1280, 800]]) {
+  test(`a ticket's long chat opens at its newest line and keeps it while the message box grows, at ${width}x${height} in industry v2.3`, { timeout: 120000 }, () => inRoom("industry v2.3", { width, height }, async (r) => {
+    for (let seq = 1; seq <= 40; seq++) r.kept.lines.push({ seq, at: 1798271692634 + seq, who: seq % 2 ? "person" : "assistant", text: "Line " + seq });
+    const left = () => r.run(() => { const s = document.getElementById("obeya-stream"); return Math.round(s.scrollHeight - s.clientHeight - s.scrollTop); });
+    if (width < 900) await r.press("#obeya-side-toggle");
+    await ticket(r);
+    await r.until("the chat's lines", () => r.run(() => document.getElementById("obeya-stream").textContent.includes("Line 40")));
+    await r.until("the newest line in sight", async () => (await left()) < 2, 4000);
+    await sleep(300);
+    assert.ok((await left()) < 2, "the newest line did not stay in sight: " + (await left()));
+    await r.press("#obeya-box");
+    await r.type("One\nTwo\nThree\nFour\nFive\nSix");
+    await r.until("the newest line in sight above a message of six lines", async () => (await left()) < 2, 4000);
+    await sleep(300);
+    assert.ok((await left()) < 2, "the message box took the newest line: " + (await left()));
+    // Who reads back is not moved by it.
+    await r.run(() => { document.getElementById("obeya-stream").scrollTop = 40; });
+    await sleep(100);
+    await r.type("\nSeven\nEight");
+    await sleep(300);
+    assert.equal(await r.run(() => Math.round(document.getElementById("obeya-stream").scrollTop)), 40);
+  }));
+}
+
+// A window with little height: what does not fit is reached by scrolling the chat's own frame.
+for (const [width, height, name] of [[844, 390, "on a phone held sideways"], [740, 360, "on a phone held sideways"], [1280, 520, "in a low window"]]) {
+  test(`a ticket's chat shows its newest line, its actions and its last word, ${name} of ${width}x${height} in industry v2.3`, { timeout: 120000 }, () => inRoom("industry v2.3", { width, height, touch: width < 900 }, async (r) => {
+    if (width < 900) await r.press("#obeya-side-toggle");
+    await r.run(() => { document.getElementById("obeya-side").scrollTop = 1e6; });
+    await ticket(r);
+    await r.press("#obeya-box");
+    await r.type("Line one\nLine two");
+    await r.press(".obeya-send");
+    await r.asked();
+    const sees = (sel) => r.run((sel) => {
+      const chat = document.querySelector(".obeya-chat");
+      if (getComputedStyle(chat).overflowY !== "auto") return "the frame does not scroll";
+      const [e, frame] = [[...document.querySelectorAll(sel)].findLast((x) => x.getClientRects().length), chat.getBoundingClientRect()];
+      e.scrollIntoView({ block: "nearest" });
+      const b = e.getBoundingClientRect();
+      return b.height > 0 && b.top >= frame.top && b.bottom <= frame.bottom && e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) ? "seen" : JSON.stringify([b, frame]);
+    }, sel);
+    for (const sel of [".obeya-topic", "#obeya-stream .obeya-me", "#obeya-box", "#obeya-presses .obeya-btn", ".obeya-hint"]) assert.equal(await sees(sel), "seen", sel);
+    assert.ok(await r.run(() => document.getElementById("obeya-stream").clientHeight >= 150), "the lines have no height");
+    assert.equal(await r.run(() => ((document.documentElement.scrollTop = 1e6), document.documentElement.scrollTop)), 0, "the page scrolls");
+  }));
+}
+
+// Where the side is a drawer, its button says how many things need the person.
+for (const [width, height] of [[390, 780], [820, 1180]]) {
+  test(`the drawer's button says how many things need the person, at ${width}x${height} in industry v2.3`, { timeout: 120000 }, async () => {
+    const says = (r) => r.run(() => { const e = document.getElementById("obeya-side-n"); return e.getClientRects().length ? e.textContent : ""; });
+    await inRoom("industry v2.3", { width, height }, async (r) => (await r.see("#obeya-side-toggle"), assert.equal(await says(r), "")));
+    const needs = [443, 444].map((n) => ({ kind: "ask", n, text: "Waiting on an answer" }));
+    await inRoom("industry v2.3", { width, height }, async (r) => (await r.see("#obeya-side-toggle"), assert.equal(await says(r), "2")), needs);
+  });
+}
+
+// A phone held upright: the side is a drawer, and the chat has the width.
+for (const [width, height] of [[390, 844], [360, 640]]) {
+  const size = { width, height, touch: true };
+  const upright = `, on a phone of ${width}x${height} in industry v2.3`;
+  const isOpen = (r) => r.run(() => document.getElementById("obeya-side").getClientRects().length > 0);
+
+  test("a message is written and sent once" + upright, { timeout: 120000 }, () => inRoom("industry v2.3", size, async (r) => {
+    await r.press("#obeya-box");
+    await r.type("Held upright");
+    await r.press(".obeya-send");
+    assert.deepEqual(await r.asked(2), [["POST", "f/acme-web/chats", {}], ["POST", "f/acme-web/chats/new2aaaaa/say", { text: "Held upright", files: [], version: 1 }]]);
+  }));
+
+  test("the top bar keeps to the screen, with the search and the account menu" + upright, { timeout: 120000 }, () => inRoom("industry v2.3", size, async (r) => {
+    const wide = () => r.run(() => document.documentElement.scrollWidth);
+    assert.equal(await wide(), width, "the page is wider than the screen");
+    assert.deepEqual(await r.run(() => {
+      const all = [...document.querySelectorAll(".topbar > button, .topbar > .mark, .obeya-nav > button, #obeya-user")].map((e) => [e.id || "mark", e.getBoundingClientRect()]).sort((a, b) => a[1].left - b[1].left);
+      return all.filter(([, b], i) => i && b.left < all[i - 1][1].right).map(([id]) => id);
+    }), [], "one lies over another in the bar");
+    await r.press("#obeya-user");
+    await r.see("#obeya-user-pop button");
+    assert.equal(await wide(), width, "the account menu makes the page wider");
+    await r.press("#obeya-search-toggle");
+    await r.see("#obeya-q");
+    assert.ok(await r.run(() => document.activeElement.id === "obeya-q"), "the search's box does not have the cursor");
+    assert.equal(await wide(), width, "the search makes the page wider");
+    // Left empty, the box folds, and the bar is there again.
+    await r.press("#obeya-box");
+    await r.see("#obeya-search-toggle");
+    await r.press("#obeya-side-toggle");
+    await r.press("#obeya-chats *", "Ticket page shows who asked");
+    await r.see("#obeya-box");
+    assert.equal(await wide(), width, "a ticket's chat is wider than the screen");
+  }));
+
+  test("the drawer opens another chat and is shut then" + upright, { timeout: 120000 }, () => inRoom("industry v2.3", size, async (r) => {
+    const toggle = "#obeya-side-toggle";
+    const row = ["#obeya-chats *", "Ticket page shows who asked"];
+    assert.equal(await isOpen(r), false, "the side is open from the start");
+    await r.press(toggle);
+    assert.equal(await isOpen(r), true, "the button does not open the side");
+    await r.key("Escape");
+    assert.equal(await isOpen(r), false, "Escape does not shut the side");
+    await r.press(toggle);
+    await r.press("#obeya-side-scrim");
+    assert.equal(await isOpen(r), false, "a press beside the side does not shut it");
+    await r.press(toggle);
+    await r.press(...row);
+    assert.equal(await isOpen(r), false, "the side is open over the chat chosen");
+    // The chat on screen, pressed again: the address stays, and the side is shut all the same.
+    await r.press(toggle);
+    await r.press(...row);
+    assert.equal(await isOpen(r), false, "the side is open over the chat that was there");
+    await r.press("#obeya-box");
+    await r.type("How far is it?");
+    await r.press(".obeya-send");
+    assert.deepEqual(await r.asked(), FORMS["a chat message"].asks);
+  }));
+}
+
 test("the prototype sends a message once, and stays where it is", { timeout: 60000 }, async () => {
   const page = await browser.open(world.host + "/prototype");
   try {
     for (const end = Date.now() + 15000; Date.now() < end && !(await page.top(() => !!document.getElementById("obeya-box") && !document.querySelector(".obeya-skel-wrap"))); ) await sleep(50);
     await page.top(() => (document.querySelector("dialog[open]")?.close(), document.getElementById("obeya-box").focus()));
-    await page.type("Once from the prototype");
+    await page.text("Once from the prototype");
     await page.key("Enter");
     await sleep(1500);
     assert.equal(await page.top(() => [...document.querySelectorAll(".obeya-msg.obeya-me")].filter((x) => x.textContent.includes("Once from the prototype")).length), 1);

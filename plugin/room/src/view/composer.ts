@@ -89,8 +89,12 @@ export function mountComposer(ctx: ViewCtx): void {
   let token: { start: number; end: number } | null = null;
 
   const fit = (): void => {
+    // Measured with its row held as high as it is: else the lines above come
+    // down for that moment, and the newest is no longer in sight.
+    form.style.minHeight = form.offsetHeight + "px";
     box.style.height = "auto";
     if (box.scrollHeight) box.style.height = box.scrollHeight + "px";
+    form.style.minHeight = "";
   };
   const acClose = (): void => {
     token = null;
@@ -202,6 +206,7 @@ export function mountComposer(ctx: ViewCtx): void {
     if (find && q) {
       // The words go to the search as if typed there.
       q.value = (find[1] ?? "").trim();
+      d.body.classList.add("obeya-search-open");
       q.focus();
       q.dispatchEvent(new (d.defaultView as Window & typeof globalThis).Event("input"));
       return;

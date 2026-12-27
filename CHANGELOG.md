@@ -23,6 +23,8 @@ Your chats are kept by your account, a removal reaches the safety copy too, and 
 - `POST /api/history/clear` clears your history in every factory that you may read as you clear it. Its answer says with `left` whether something stayed. When nothing may go and industry does not answer, nothing is removed and it says to try again. The room's own menu clears the open factory.
 - While you are signed out, or after 12 hours without using Obeya, a chat gets no news of its ticket. Open the ticket to see where it stands. A line you kept for later is answered when you next open that chat.
 - Inside industry's page a chat message, and every other form of the room, can be sent.
+- A long chat scrolls inside its own frame and opens at its newest line, and the message box stays at the foot. Read back in it, and you stay there while an answer comes, until you write. In a very low window, as on a phone held sideways, scroll the frame down to the message box.
+- On a phone held upright you can write: the list of chats is a drawer there, opened by the button at the top left, and the top bar fits the screen. Tablets and phones held sideways have the drawer too, and its button shows how many things need you.
 - A refused press says why. A move or a press that a helper offered in a chat, once refused, is answered with the reason, and the chat keeps a line with it.
 - A message is shown over the open board or sheet, and its button can be pressed there. One that tells of the safety copy stays until you close it.
 - The bell of a reminder has its right size, and two buttons that did nothing are hidden.
@@ -34,6 +36,10 @@ Your chats are kept by your account, a removal reaches the safety copy too, and 
 - Those of v2.0.0 stand.
 - Older chats can't be opened for somebody who has begun something new since the update, be it an empty chat, a command or a followed ticket, as the two can't be joined yet. Both stay as they are.
 - A refused change to a ticket's text that a helper offered shows its reason, and the chat keeps no line of it.
+- At the side the list you haven't chosen shows too, so Chats and Tickets stand one below the other. Only the one you chose can be pressed. It is the same in v2.0.0.
+- On a phone the names of a ticket's steps lie over each other in its sheet.
+- At the end of a chat, opening a fold in its last card, such as What and Done when, goes to the card's foot. Scroll up to what you opened. This is new since v2.0.0.
+- A press under More actions can go unheard while the row of actions is drawn anew. Press it again. It is the same in v2.0.0.
 - A chat that is open while you clear your history stays on the screen until you open another.
 
 ### Adopter action
