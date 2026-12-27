@@ -88,6 +88,14 @@ Everything shows it is busy: a press greys out and turns, lists show
 placeholders while they load, and work goes on in the background when the
 person moves to another chat.
 
+## Front end
+
+Before you change a page or a view, and again in review, read the
+[Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance) 1.x
+guides for the features you touch. Use existing code first, then what the
+browser has natively. It is coding rule R16 of tehas-standard, which has the details.
+Run its tool at an exact version, with `DISABLE_TELEMETRY=1`.
+
 ## How UI work goes
 
 The owner's method for changing the interface, in three steps:
