@@ -1906,9 +1906,16 @@ found, the dialog says the ticket is not open here.
   again, and sends nothing when the comment is there or the ticket cannot be
   read. An answer that did not come is said as not known, never as not
   posted, and the words stay until they are posted, for as long as the page
-  is open. A page loaded again has neither the words nor the name: the
-  ticket shows whether the comment is there. Words that were changed are
-  another comment. The person's own chat about the ticket may note a comment
+  is open. They leave the box on one of two proofs: the press that carried
+  them was answered, or those very words stand on the ticket, whole. industry
+  gives the first 2000 characters of a comment, so a longer one that begins
+  alike proves nothing: the room says that one is there, sends nothing, and
+  the person looks. Words that were changed are another comment, and the
+  press of the first is kept beside it while its end is not known.
+
+  This holds while the page is open. A page loaded again has neither the
+  words nor the name, so the same words typed again are posted again: look at
+  the ticket first. The person's own chat about the ticket may note a comment
   twice when the answer was lost between Obeya and the page; the ticket has
   it once.
 

@@ -4,14 +4,19 @@
 // offered as the answer, and it says what a comment does there and what it
 // does not.
 //
+// The words leave the box on one of two proofs: the annex answered the press
+// that carried them, or those very words stand on the ticket, whole. An entry
+// that came cut proves nothing of what lies behind the cut, so it is only told.
+//
 // A comment is not posted twice when its answer is lost. Each press has a
 // name, kept with the words until they are posted: sent again it is the same
 // press, and industry, which keeps a press by that name for half an hour once
 // its end is not known, and for good once it posted, posts it once. Beside
-// that, a press sent again reads the ticket first and sends nothing when the
-// words are there, or when the ticket cannot be read. So an answer that did
-// not come is said as not known, never as not posted. The words are kept for
-// each ticket as long as the page is open, and no longer.
+// that, a press whose end is not known reads the ticket before it is sent
+// again, and sends nothing when the words are there, or when the ticket cannot
+// be read. So an answer that did not come is said as not known, never as not
+// posted. Every press of that kind is kept, also while other words are
+// written, for each ticket as long as the page is open, and no longer.
 //
 // ticket.ts places the one element, and draws the rest of its view round it.
 import type { Answer } from "./types.js";
@@ -23,6 +28,7 @@ import { readView, refusal } from "./topic.js";
 export const COMMENT_MAX = 60000;
 export const UNKNOWN = "It is not known yet whether the comment is posted, and the ticket does not show it. Your words stay here. Check and post looks for it first, so it is not posted twice.";
 export const UNREAD = "The ticket cannot be read now, so it is not known whether the comment is posted. Nothing was sent. Your words stay here.";
+export const LIKE = "A comment of yours on the ticket begins like this one, and only its beginning can be read here. So it is not known whether this one is posted. Your words stay here. Look at the ticket's own page, and press again only if this comment is not there.";
 export const DONE = "The comment is on the ticket.";
 
 // ---- Pure parts (no DOM, no clock, no network) ----
@@ -54,36 +60,119 @@ export function spotOf(v: TicketView): Spot {
 
 const plain = (s: string): string => s.replace(/\r\n?/g, "\n").trim();
 
-/** Whether a logbook entry holds `words`: whole, or as far as the annex gave it. @param {LogEntry} e @param {string} words */
-export function holds(e: LogEntry, words: string): boolean {
+const own = (v: TicketView): LogEntry[] =>
+  v.log.filter((e) => e.kind !== "opened" && e.kind !== "closed" && v.you !== "" && e.who.toLowerCase() === v.you.toLowerCase());
+
+/** How many comments of the person's own on the ticket are `words`, read whole. @param {TicketView} v @param {string} words */
+export const wholeOn = (v: TicketView, words: string): number => own(v).filter((e) => !e.more && plain(e.text) === plain(words)).length;
+
+/** How many of them came cut and begin as `words` do. @param {TicketView} v @param {string} words */
+export function likeOn(v: TicketView, words: string): number {
   const mine = plain(words);
-  if (!e.more) return plain(e.text) === mine;
-  const start = plain(e.text.replace(/…$/, ""));
-  return start !== "" && mine.length > start.length && mine.startsWith(start);
+  return own(v).filter((e) => {
+    const start = e.more ? plain(e.text.replace(/…$/, "")) : "";
+    return start !== "" && mine.length > start.length && mine.startsWith(start);
+  }).length;
 }
 
-/** How many comments of the person's own on the ticket hold `words`. @param {TicketView} v @param {string} words */
-export const mineOn = (v: TicketView, words: string): number =>
-  v.log.filter((e) => e.kind !== "opened" && e.kind !== "closed" && v.you !== "" && e.who.toLowerCase() === v.you.toLowerCase() && holds(e, words)).length;
-
-/** A press of a comment: its name, its words, and how many of the person's comments said the same when it was first made. */
-export interface Sending {
+/** A press of a comment, by its name and its words. */
+export interface Press {
   press: string;
   words: string;
+  /** How many of the person's comments were these words when it was first made. */
   had: number;
+  /** How many cut ones that begin as they do the person knows of. */
+  like: number;
+  /** Whether it was sent and its end is not known. */
+  doubt: boolean;
+}
+
+/** What is kept for a ticket while its words are not posted. */
+export interface Kept {
+  text: string;
+  said: string;
+  busy: boolean;
+  /** The last press, and every other whose end is not known. */
+  presses: Press[];
+}
+
+export const nothingKept = (): Kept => ({ text: "", said: "", busy: false, presses: [] });
+
+/** The press the words in the box went by, or undefined. @param {Kept} k */
+export const pressOf = (k: Kept): Press | undefined => k.presses.find((p) => p.words === k.text.trim());
+
+/** The words of `p` are on the ticket: they leave the box, and the other presses stay. */
+function settle(k: Kept, p: Press): void {
+  Object.assign(k, { text: "", said: "", presses: k.presses.filter((o) => o !== p) });
 }
 
 /**
- * The press that `words` go by: the one made before when they are the same
- * words, else a new one, named by `fresh`.
- * @param {Sending | null} was @param {TicketView} v @param {string} words @param {() => string} fresh
+ * What the ticket as `v` reads says of `p`, whose end is not known: "" when
+ * its words are there, [`LIKE`] when one is there that may be it, told once
+ * for each such comment, or null when it shows nothing of it.
  */
-export function sendingOf(was: Sending | null, v: TicketView, words: string, fresh: () => string): Sending {
-  return was && was.words === words ? was : { press: fresh(), words, had: mineOn(v, words) };
+function told(p: Press, v: TicketView): string | null {
+  if (wholeOn(v, p.words) > p.had) return "";
+  const like = likeOn(v, p.words);
+  if (like <= p.like) return null;
+  p.like = like;
+  return LIKE;
 }
 
-/** Whether the ticket shows what `s` posted. @param {Sending} s @param {TicketView} v */
-export const isThere = (s: Sending, v: TicketView): boolean => mineOn(v, s.words) > s.had;
+/** The ticket is shown as `v`: true when it came to show the words in the box, which then leave it. @param {Kept} k @param {TicketView} v */
+export function seen(k: Kept, v: TicketView): boolean {
+  const p = pressOf(k);
+  if (!p || !p.doubt || k.busy) return false;
+  const why = told(p, v);
+  if (why === "") settle(k, p);
+  else if (why) k.said = why;
+  return why === "";
+}
+
+/** The ways out of the page that a press takes. */
+export interface Ways {
+  /** The ticket as it is now, or null when it cannot be read. */
+  look(): Promise<TicketView | null>;
+  post(p: Press): Promise<Answer>;
+}
+
+/**
+ * The words in the box are pressed, on the ticket as `v` reads: true once they
+ * are on the ticket, and then they have left the box. Else `k` says why not.
+ * The same words go by the press they went by, others by one named by `fresh`.
+ * @param {Kept} k @param {TicketView} v @param {Ways} ways @param {() => string} fresh
+ */
+export async function press(k: Kept, v: TicketView, ways: Ways, fresh: () => string): Promise<boolean> {
+  const words = k.text.trim();
+  const p = pressOf(k) ?? { press: fresh(), words, had: wholeOn(v, words), like: likeOn(v, words), doubt: false };
+  Object.assign(k, { busy: true, said: "", presses: [...k.presses.filter((o) => o.doubt && o !== p), p] });
+  const why = await sent(p, ways);
+  k.busy = false;
+  if (why) k.said = why;
+  else settle(k, p);
+  return !why;
+}
+
+/** Sends `p`, unless its end is not known and the ticket says something of it; what to tell, "" once its words are on the ticket. */
+async function sent(p: Press, ways: Ways): Promise<string> {
+  const look = async (unread: string): Promise<string | null> => {
+    const v = await ways.look().catch(() => null);
+    return v ? told(p, v) : unread;
+  };
+  if (p.doubt) {
+    const why = await look(UNREAD);
+    if (why !== null) return why;
+  }
+  const came = cameOf(await ways.post(p).catch(() => ({ ok: false, status: 0, body: null })));
+  if (came.how === "posted") return "";
+  // A refusal is of this sending: one before it whose end is not known stays so.
+  if (came.how === "refused") return came.why;
+  // A question the view did not show yet: the ticket is read again, and the
+  // place then says that the words are its answer.
+  if (came.how === "asks") return "The millwright waits for an answer here, so your words would be taken as it. Nothing was posted. Press again to post them as the answer.";
+  p.doubt = true;
+  return (await look(UNKNOWN)) ?? UNKNOWN;
+}
 
 /** What came of a press. */
 export type Came = { how: "posted" } | { how: "asks" } | { how: "refused"; why: string } | { how: "unknown" };
@@ -101,16 +190,6 @@ export function cameOf(a: Answer): Came {
 }
 
 // ---- The place ----
-
-/** What is kept for a ticket while its words are not posted. */
-interface Kept {
-  text: string;
-  said: string;
-  sending: Sending | null;
-  /** Whether a press was made whose end is not known. */
-  doubt: boolean;
-  busy: boolean;
-}
 
 /** The one element ticket.ts places, and how it says which ticket it is for. */
 export interface Place {
@@ -169,7 +248,7 @@ export function commentPlace(world: World): Place {
   const keptOf = (k: number): Kept => {
     const had = drafts.get(k);
     if (had) return had;
-    const made: Kept = { text: "", said: "", sending: null, doubt: false, busy: false };
+    const made = nothingKept();
     drafts.set(k, made);
     return made;
   };
@@ -209,19 +288,16 @@ export function commentPlace(world: World): Place {
     if (words.value !== k.text) words.value = k.text;
     words.readOnly = k.busy;
     text(said, k.said);
-    text(go, k.busy ? "Posting…" : k.doubt ? "Check and post" : spot.ask ? "Post the answer" : "Post the comment");
+    text(go, k.busy ? "Posting…" : pressOf(k)?.doubt ? "Check and post" : spot.ask ? "Post the answer" : "Post the comment");
     go.disabled = k.busy || spot.off;
     if (k.busy) go.setAttribute("aria-busy", "true");
     else go.removeAttribute("aria-busy");
   };
   const typed = (value: string): void => {
     const k = keptOf(n);
-    k.text = value;
     // Other words are another comment: what was said of the last is not of it.
-    if (k.sending && value.trim() !== k.sending.words) {
-      k.doubt = false;
-      k.said = "";
-    }
+    if (value.trim() !== k.text.trim()) k.said = "";
+    k.text = value;
     draw();
   };
   words.addEventListener("input", () => typed(words.value));
@@ -231,23 +307,6 @@ export function commentPlace(world: World): Place {
     const a = await ctx.source.get("/t/" + at + "/view");
     const v = a.ok ? readView(a.body) : null;
     return v && v.issue === at ? v : null;
-  };
-  /** Sends `k`'s words to ticket `at`, unless the ticket shows them already; says what to tell, "" once they are posted. */
-  const send = async (at: number, k: Kept, s: Sending, again: boolean, answers: boolean): Promise<string> => {
-    if (again) {
-      const v = await look(at);
-      if (!v) return UNREAD;
-      if (isThere(s, v)) return "";
-    }
-    const came = cameOf(await ctx.source.request("POST", "/t/" + at + "/comment", JSON.stringify({ text: s.words, answers_ask: answers, press: s.press })));
-    if (came.how === "posted") return "";
-    if (came.how === "refused") return came.why;
-    // A question the view did not show yet: the ticket is read again, and the
-    // place then says that the words are its answer.
-    if (came.how === "asks") return "The millwright waits for an answer here, so your words would be taken as it. Nothing was posted. Press again to post them as the answer.";
-    k.doubt = true;
-    const v = await look(at);
-    return v && isThere(s, v) ? "" : UNKNOWN;
   };
   onSubmit(f, () => {
     const at = n;
@@ -261,29 +320,22 @@ export function commentPlace(world: World): Place {
       words.reportValidity();
       return;
     }
-    const again = k.sending !== null && k.sending.words === now;
-    const s = (k.sending = sendingOf(k.sending, v, now, () => named(d.defaultView)));
-    k.busy = true;
-    k.said = "";
+    const answers = spotOf(v).ask !== null;
+    const ways: Ways = {
+      look: () => look(at),
+      post: async (p) => ctx.source.request("POST", "/t/" + at + "/comment", JSON.stringify({ text: p.words, answers_ask: answers, press: p.press })),
+    };
+    const end = press(k, v, ways, () => named(d.defaultView));
     draw();
-    void send(at, k, s, again, spotOf(v).ask !== null)
-      .catch(() => {
-        k.doubt = true;
-        return UNKNOWN;
-      })
-      .then((why) => {
-        k.busy = false;
-        k.said = why;
-        const here = n === at && f.isConnected && view !== null;
-        if (!why) {
-          drafts.delete(at);
-          ctx.toast(DONE);
-        } else if (!here) ctx.toast("#" + at + ": " + why);
-        if (n === at) draw();
-        // The press went off under the keyboard: it goes back to the words.
-        if (here && (d.activeElement === d.body || f.contains(d.activeElement))) words.focus();
-        world.again();
-      });
+    void end.then((done) => {
+      const here = n === at && f.isConnected && view !== null;
+      if (done) ctx.toast(DONE);
+      else if (!here) ctx.toast("#" + at + ": " + k.said);
+      if (n === at) draw();
+      // The press went off under the keyboard: it goes back to the words.
+      if (here && (d.activeElement === d.body || f.contains(d.activeElement))) words.focus();
+      world.again();
+    });
   });
   return {
     node: f,
@@ -292,10 +344,7 @@ export function commentPlace(world: World): Place {
       view = v;
       const k = drafts.get(at);
       // The ticket came to show a comment whose end was not known.
-      if (v && k && k.doubt && !k.busy && k.sending && isThere(k.sending, v)) {
-        drafts.delete(at);
-        ctx.toast(DONE);
-      }
+      if (v && k && seen(k, v)) ctx.toast(DONE);
       draw();
     },
     leave() {

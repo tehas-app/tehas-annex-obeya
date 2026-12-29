@@ -68,23 +68,97 @@ test("only a refusal is said as one; an answer that did not come is not known", 
   assert.equal(came(409, { error: "It waits.", ask: { question: "Q?", options: [] } }), "asks");
 });
 
-test("whatever is on the ticket, a comment is there once one more of the person's says the same", () => {
-  let seed = 7;
-  const next = (n) => (seed = (seed * 48271) % 2147483647) % n;
-  const texts = ["+1", "It fails.", "It fails.\nTwice.", "x".repeat(2300), "x".repeat(2000) + "y".repeat(300)];
-  // As industry sends it: line ends as the tracker keeps them, a long text cut.
-  const sent = (t, who) => (t.length > 2000 ? said(t.slice(0, 2000) + "…", who, t.length - 2000) : said(t.replace(/\n/g, "\r\n"), who));
-  for (let run = 0; run < 500; run++) {
-    const words = texts[next(texts.length)];
-    const log = Array.from({ length: next(6) }, () => sent(texts[next(texts.length)], ["alice", "ALICE", "bea", "tehas[bot]"][next(4)]));
-    const before = view({ logbook: log });
-    const s = comment.sendingOf(null, before, words, () => "p" + run);
-    assert.equal(comment.isThere(s, before), false, "not there before it is posted");
-    assert.equal(comment.sendingOf(s, view(), words, () => "other"), s, "the same words are the same press");
-    assert.notEqual(comment.sendingOf(s, before, words + "!", () => "other").press, s.press, "other words are another");
-    assert.equal(comment.isThere(s, view({ logbook: [...log, sent(words, "bea")] })), false, "another person's is not this one");
-    assert.equal(comment.isThere(s, view({ logbook: [...log, sent(words, "alice")] })), true, "there once posted");
+// A ticket at the code host, industry before it and a page over both, all made
+// up from `seed`: the page may show an old view, a press may be lost before or
+// after it posted, or land late, and industry may have lost its name since.
+const HEAD = "x".repeat(2000);
+const TEXTS = ["+1", "It fails.", "It fails.\nTwice.", HEAD, HEAD + " first end", HEAD + " other end", HEAD + " first end, mended"];
+// As industry sends it: line ends as the tracker keeps them, a long text cut.
+const sent = (t, who) => (t.length > 2000 ? said(t.slice(0, 2000) + "…", who, t.length - 2000) : said(t.replace(/\n/g, "\r\n"), who));
+async function madeUp(seed, steps) {
+  let at = seed;
+  const next = (n) => (at = (at * 48271) % 2147483647) % n;
+  const pick = (list) => list[next(list.length)];
+  const ticket = Array.from({ length: next(4) }, () => ({ who: pick(["alice", "bea", "tehas[bot]"]), text: pick(TEXTS) }));
+  const before = new Map(TEXTS.map((t) => [t, ticket.filter((e) => e.who === "alice" && e.text === t).length]));
+  const on = (t) => ticket.filter((e) => e.who === "alice" && e.text === t).length;
+  const read = () => view({ logbook: ticket.map((e) => sent(e.text, pick([e.who, e.who.toUpperCase()]))) });
+  const keys = new Map(); // by a press's name: "posted", "open", or gone
+  const late = [];
+  const done = new Map(TEXTS.map((t) => [t, 0]));
+  const warned = new Map(TEXTS.map((t) => [t, 0]));
+  const lose = { ok: false, status: 0, body: null };
+  let names = 0;
+  let down = false;
+  let shown = read();
+  const k = comment.nothingKept();
+  const ways = {
+    look: async () => (down ? null : read()),
+    post: async (p) => {
+      assert.equal(down && p.doubt, false, "nothing is sent again while the ticket cannot be read");
+      const key = keys.get(p.press);
+      if (key === "posted") return next(3) ? { ok: true, status: 200, body: { url: "u" } } : lose;
+      if (key === "open") return { ok: false, status: 409, body: { error: "It is on its way." } };
+      const how = pick(["ok", "ok", "refused", "lost before", "lost after", "forgotten", "late"]);
+      if (how === "refused") return { ok: false, status: 409, body: { error: "No." } };
+      if (how === "lost before") return lose;
+      if (how === "late") return keys.set(p.press, "open"), late.push(p), lose;
+      ticket.push({ who: "alice", text: p.words });
+      if (how !== "forgotten") keys.set(p.press, "posted");
+      return how === "ok" ? { ok: true, status: 200, body: { url: "u" } } : lose;
+    },
+  };
+  const trail = [];
+  for (let i = 0; i < steps; i++) {
+    const what = pick(["type", "press", "press", "press", "land", "show", "down"]);
+    const words = k.text;
+    trail.push(what + (what === "press" ? " " + TEXTS.indexOf(words) : ""));
+    let gone = false;
+    if (what === "type") k.text = pick(TEXTS);
+    else if (what === "down") down = !down;
+    else if (what === "land" && late.length) {
+      const p = late.shift();
+      ticket.push({ who: "alice", text: p.words });
+      keys.set(p.press, "posted");
+    } else if (what === "show") {
+      if (!down) shown = read();
+      gone = comment.seen(k, shown);
+    } else if (what === "press" && words) gone = await comment.press(k, shown, ways, () => "p" + names++);
+    const story = `seed ${seed}: ${trail.join(", ")}`;
+    assert.equal(k.busy, false, story);
+    if (what === "press" || what === "show") assert.equal(k.text, gone ? "" : words, "the words leave the box when they are posted, and only then; " + story);
+    if (gone) {
+      done.set(words, done.get(words) + 1);
+      assert.ok(on(words) > 0, "words left the box that are not on the ticket; " + story);
+    }
+    if (words && k.said === comment.LIKE) warned.set(words, warned.get(words) + 1);
+    for (const t of TEXTS) {
+      const open = k.presses.some((p) => p.words === t && p.doubt) ? 1 : 0;
+      assert.ok(on(t) - before.get(t) <= done.get(t) + open + (t.length > 2000 ? warned.get(t) : 0), "a comment stands there once more than it was pressed; " + story);
+    }
   }
+  return { done, warned };
+}
+
+test("whatever is lost and however old the view, only words on the ticket leave the box, and none is posted twice", async () => {
+  let done = 0;
+  let warned = 0;
+  for (let seed = 1; seed <= 3000; seed++) {
+    const r = await madeUp(seed, 24);
+    for (const t of TEXTS) {
+      done += r.done.get(t);
+      warned += r.warned.get(t);
+    }
+  }
+  assert.ok(done > 3000 && warned > 300, `the cases reach both ends: ${done} posted, ${warned} told of one alike`);
+});
+
+test("a comment that came cut is only one that begins alike, and another person's is none", () => {
+  const v = (...log) => view({ logbook: log });
+  const long = HEAD + " first end";
+  assert.deepEqual([comment.wholeOn(v(sent(long, "alice")), long), comment.likeOn(v(sent(long, "ALICE")), long)], [0, 1]);
+  assert.equal(comment.likeOn(v(sent(long, "alice")), HEAD), 0, "one that is longer than the words");
+  assert.deepEqual([comment.wholeOn(v(sent("a\nb", "ALICE")), "a\nb"), comment.wholeOn(v(sent("a", "bea")), "a"), comment.likeOn(v(sent(long, "bea")), long)], [1, 0, 0]);
 });
 
 /** The ticket view over an annex of the test's own; `post` answers a comment. */
@@ -189,4 +263,28 @@ test("a refusal is said in the annex's words, and the words stay", async () => {
   assert.deepEqual([p.area.value, p.form.querySelector(".obeya-comment-said").textContent, p.go.textContent], ["It fails.", "Comments wait until it stops.", "Post the comment"]);
   await p.press("   ");
   assert.equal(p.world.sent.length, 1, "spaces are no comment");
+});
+
+const refusal = { ok: false, status: 409, body: { error: "No." } };
+for (const [how, second] of [["is lost too", lost], ["is refused, and pressed again", refusal]])
+  test("a long comment that lands late does not pass for one with another end that " + how, async () => {
+    let n = 0;
+    const p = await openView(() => (n++ ? second : lost));
+    await p.press(HEAD + " first end");
+    p.world.log.push(sent(HEAD + " first end", "alice"));
+    await p.press(HEAD + " other end");
+    if (second === refusal) await p.press();
+    assert.equal(p.area.value, HEAD + " other end", "it was never posted, so its words stay");
+    assert.ok(!p.notes.includes(comment.DONE));
+    assert.equal(p.form.querySelector(".obeya-comment-said").textContent, second === refusal ? "No." : comment.LIKE);
+  });
+
+test("words whose end is not known are still looked for after others were pressed", async () => {
+  let n = 0;
+  const p = await openView((world, b) => [() => lost, () => refusal, () => (world.log.push(said(b.text)), { ok: true, status: 200, body: {} })][n++]());
+  await p.press("It fails.");
+  p.world.log.push(said("It fails."));
+  await p.press("Another.");
+  await p.press("It fails.");
+  assert.deepEqual([p.world.sent.length, p.world.log.length, p.area.value, p.notes.at(-1)], [2, 1, "", comment.DONE]);
 });
