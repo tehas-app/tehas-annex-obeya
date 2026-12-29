@@ -64,8 +64,12 @@ export function md(text: string): string {
       i++;
       continue;
     }
+    // What no branch above took is a paragraph's first line, whatever it
+    // looks like, as a heading's mark with nothing after it: so each turn
+    // takes a line, and the text comes to its end.
     const para: string[] = [];
-    while (i < lines.length && (lines[i] as string).trim() && !/^(```|\s*[-*] |\s*\d+[.)] |&gt; ?|#{1,6} )/.test(lines[i] as string)) para.push(inline(lines[i++] as string));
+    do para.push(inline(lines[i++] as string));
+    while (i < lines.length && (lines[i] as string).trim() && !/^(```|\s*[-*] |\s*\d+[.)] |&gt; ?|#{1,6} )/.test(lines[i] as string));
     out.push("<p>" + para.join("<br>") + "</p>");
   }
   return out.join("");
