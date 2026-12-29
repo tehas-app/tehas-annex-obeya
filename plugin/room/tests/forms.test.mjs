@@ -244,6 +244,21 @@ for (const [frame, { sandbox }] of Object.entries(FRAMES)) describe("in " + fram
     assert.equal(said, sandbox === undefined ? "allow-scripts" : sandbox);
   }));
 
+  law("no button is shown that does nothing", () => inRoom(frame, {}, async (r) => {
+    const items = () => {
+      const pop = document.getElementById("obeya-user-pop");
+      if (pop.hidden) document.getElementById("obeya-user").click();
+      return [...pop.querySelectorAll(".obeya-up-item")].map((b) => b.textContent);
+    };
+    const menu = await r.until("the account menu", () => r.run(items).then((s) => s.length && s));
+    assert.deepEqual(menu, ["Commands…", "Take the tour", "Clear my history…"]);
+    const heights = () => ["obeya-box", "obeya-rooms", "obeya-clip"].map((id) => document.getElementById(id).offsetHeight);
+    const [box, rooms, clip] = await r.run(heights);
+    assert.ok(box > 0, "the message box is drawn");
+    assert.deepEqual([rooms, clip], [0, 0], "Rooms, and the button for files");
+    await r.none();
+  }));
+
   for (const [name, form] of Object.entries(FORMS)) {
     /** Fills the form, sends it by `how`, and holds what the annex was asked. */
     const once = (how, size = {}) => inRoom(frame, size, async (r) => {

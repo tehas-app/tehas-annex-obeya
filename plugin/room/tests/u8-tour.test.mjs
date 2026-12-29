@@ -160,3 +160,10 @@ test("the tour's stylesheet parses whole, its dialog rule kept", async (t) => {
   const rules = [...style.sheet.cssRules].map((r) => r.selectorText).filter(Boolean);
   assert.ok(rules.includes("dialog.obeya-tour"), "the tour dialog's own rule is there");
 });
+
+test("the tour promises nothing that the room leaves out", async () => {
+  const { TOUR } = await part("tour");
+  const said = TOUR.flatMap((p) => p.steps.map((s) => s.text));
+  assert.ok(said.length > 10, "the steps are read");
+  assert.deepEqual(said.filter((text) => /sign(ing)? out|images|files|\brooms\b/i.test(text)), []);
+});

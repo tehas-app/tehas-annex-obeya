@@ -112,8 +112,9 @@ body > .foot { display: none; }
 /* The page */
 .obeya-page { position: relative; display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); min-height: 0; }
 .obeya-side { overflow: auto; padding: 24px 8px 32px 20px; display: flex; flex-direction: column; }
-/* Rooms, pinned at the foot of the column; the list opens upward. */
-.obeya-rooms { position: sticky; bottom: -32px; margin: auto 0 -32px; padding: 10px 0 16px; background: var(--field); box-shadow: 0 -1px 0 var(--rule); z-index: 2; }
+/* Rooms, pinned at the foot of the column; the list opens upward. None can
+   be opened yet: the button shows once they can. */
+.obeya-rooms { display: none; position: sticky; bottom: -32px; margin: auto 0 -32px; padding: 10px 0 16px; background: var(--field); box-shadow: 0 -1px 0 var(--rule); z-index: 2; }
 .obeya-rooms-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: var(--frame); border-radius: 14px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 .obeya-rooms-btn:hover { box-shadow: var(--shadow-card); }
 .obeya-rooms-btn > svg { width: 18px; height: 18px; flex: none; color: var(--text-quiet); }
