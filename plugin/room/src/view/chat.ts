@@ -1198,7 +1198,7 @@ function notHere(d: Document): Node {
   const n = html`<div class="obeya-note">${NOT_HERE + " "}</div>` as HTMLElement;
   const a = d.createElement("a");
   a.textContent = "Start a new chat";
-  a.href = baseOf(d) ? baseOf(d) + "/" : "#/";
+  a.href = chatAddress(d, null);
   a.addEventListener("click", (e) => {
     e.preventDefault();
     go(null, "push", null);

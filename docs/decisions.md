@@ -1911,7 +1911,9 @@ found, the dialog says the ticket is not open here.
   gives the first 2000 characters of a comment, so a longer one that begins
   alike proves nothing: the room says that one is there, sends nothing, and
   the person looks. Words that were changed are another comment, and the
-  press of the first is kept beside it while its end is not known.
+  press of the first is kept beside it while its end is not known. When the
+  ticket shows it, the room names it and lets it go: the same words written
+  after that are a comment of their own, such as "Yes" to another question.
 
   This holds while the page is open. A page loaded again has neither the
   words nor the name, so the same words typed again are posted again: look at

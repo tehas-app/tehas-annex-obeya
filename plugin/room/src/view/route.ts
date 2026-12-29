@@ -151,8 +151,8 @@ export function baseOf(d: Document): string {
  */
 export const addressOf = (base: string, r: Route): string => (base || "#") + hrefRoute(r);
 
-/** The address of a chat with nothing over it, for a link in `d`. @param {Document} d @param {ChatRef} chat */
-export const chatAddress = (d: Document, chat: ChatRef): string => addressOf(baseOf(d), { chat, view: null, plan: false, list: null, q: "", m: null });
+/** The address of a chat, or of the room's front for null, with nothing over it, for a link in `d`. @param {Document} d @param {ChatRef | null} chat */
+export const chatAddress = (d: Document, chat: ChatRef | null): string => addressOf(baseOf(d), { chat, view: null, plan: false, list: null, q: "", m: null });
 
 /**
  * The location's route, read the way the page is opened: under the kit's

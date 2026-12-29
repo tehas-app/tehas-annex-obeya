@@ -30,6 +30,8 @@ export const UNKNOWN = "It is not known yet whether the comment is posted, and t
 export const UNREAD = "The ticket cannot be read now, so it is not known whether the comment is posted. Nothing was sent. Your words stay here.";
 export const LIKE = "A comment of yours on the ticket begins like this one, and only its beginning can be read here. So it is not known whether this one is posted. Your words stay here. Look at the ticket's own page, and press again only if this comment is not there.";
 export const DONE = "The comment is on the ticket.";
+/** What is told of a comment whose words are no longer in the box. @param {string} words */
+export const landed = (words: string): string => "Your comment “" + (words.length > 60 ? words.slice(0, 60).trimEnd() + "…" : words) + "” is on the ticket.";
 
 // ---- Pure parts (no DOM, no clock, no network) ----
 
@@ -94,16 +96,31 @@ export interface Kept {
   busy: boolean;
   /** The last press, and every other whose end is not known. */
   presses: Press[];
+  /** How many of the person's comments were these words when the page last knew of one: a view may be older. */
+  known: Map<string, number>;
+  /** The words of those that came to the ticket while others were in the box, until the person is told. */
+  landed: string[];
 }
 
-export const nothingKept = (): Kept => ({ text: "", said: "", busy: false, presses: [] });
+export const nothingKept = (): Kept => ({ text: "", said: "", busy: false, presses: [], known: new Map(), landed: [] });
 
 /** The press the words in the box went by, or undefined. @param {Kept} k */
 export const pressOf = (k: Kept): Press | undefined => k.presses.find((p) => p.words === k.text.trim());
 
-/** The words of `p` are on the ticket: they leave the box, and the other presses stay. */
-function settle(k: Kept, p: Press): void {
-  Object.assign(k, { text: "", said: "", presses: k.presses.filter((o) => o !== p) });
+/** The words of `p` are on the ticket, where `count` comments are these words: `p` is over, and the words leave the box if they are in it. */
+function settle(k: Kept, p: Press, count: number): void {
+  if (pressOf(k) === p) Object.assign(k, { text: "", said: "" });
+  else k.landed.push(p.words);
+  k.presses = k.presses.filter((o) => o !== p);
+  k.known.set(p.words, Math.max(count, k.known.get(p.words) ?? 0));
+}
+
+/** Each press whose end was not known and whose words the ticket shows is over, whatever is in the box. */
+function settleShown(k: Kept, v: TicketView): void {
+  for (const p of k.presses) {
+    const count = wholeOn(v, p.words);
+    if (p.doubt && count > p.had) settle(k, p, count);
+  }
 }
 
 /**
@@ -121,12 +138,13 @@ function told(p: Press, v: TicketView): string | null {
 
 /** The ticket is shown as `v`: true when it came to show the words in the box, which then leave it. @param {Kept} k @param {TicketView} v */
 export function seen(k: Kept, v: TicketView): boolean {
+  if (k.busy) return false;
   const p = pressOf(k);
-  if (!p || !p.doubt || k.busy) return false;
-  const why = told(p, v);
-  if (why === "") settle(k, p);
-  else if (why) k.said = why;
-  return why === "";
+  settleShown(k, v);
+  if (!p || !p.doubt) return false;
+  if (!k.presses.includes(p)) return true;
+  k.said = told(p, v) ?? k.said;
+  return false;
 }
 
 /** The ways out of the page that a press takes. */
@@ -144,12 +162,12 @@ export interface Ways {
  */
 export async function press(k: Kept, v: TicketView, ways: Ways, fresh: () => string): Promise<boolean> {
   const words = k.text.trim();
-  const p = pressOf(k) ?? { press: fresh(), words, had: wholeOn(v, words), like: likeOn(v, words), doubt: false };
+  const p = pressOf(k) ?? { press: fresh(), words, had: Math.max(wholeOn(v, words), k.known.get(words) ?? 0), like: likeOn(v, words), doubt: false };
   Object.assign(k, { busy: true, said: "", presses: [...k.presses.filter((o) => o.doubt && o !== p), p] });
   const why = await sent(p, ways);
   k.busy = false;
   if (why) k.said = why;
-  else settle(k, p);
+  else settle(k, p, p.had + 1);
   return !why;
 }
 
@@ -293,6 +311,10 @@ export function commentPlace(world: World): Place {
     if (k.busy) go.setAttribute("aria-busy", "true");
     else go.removeAttribute("aria-busy");
   };
+  /** Tells of the comments that came to the ticket while other words were in the box. */
+  const tellLanded = (k: Kept): void => {
+    for (const w of k.landed.splice(0)) ctx.toast(landed(w));
+  };
   const typed = (value: string): void => {
     const k = keptOf(n);
     // Other words are another comment: what was said of the last is not of it.
@@ -329,6 +351,7 @@ export function commentPlace(world: World): Place {
     draw();
     void end.then((done) => {
       const here = n === at && f.isConnected && view !== null;
+      tellLanded(k);
       if (done) ctx.toast(DONE);
       else if (!here) ctx.toast("#" + at + ": " + k.said);
       if (n === at) draw();
@@ -344,7 +367,11 @@ export function commentPlace(world: World): Place {
       view = v;
       const k = drafts.get(at);
       // The ticket came to show a comment whose end was not known.
-      if (v && k && seen(k, v)) ctx.toast(DONE);
+      if (v && k) {
+        const done = seen(k, v);
+        tellLanded(k);
+        if (done) ctx.toast(DONE);
+      }
       draw();
     },
     leave() {

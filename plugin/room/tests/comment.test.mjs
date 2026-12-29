@@ -87,6 +87,7 @@ async function madeUp(seed, steps) {
   const late = [];
   const done = new Map(TEXTS.map((t) => [t, 0]));
   const warned = new Map(TEXTS.map((t) => [t, 0]));
+  const told = new Map(TEXTS.map((t) => [t, 0])); // of those that came while others were in the box
   const lose = { ok: false, status: 0, body: null };
   let names = 0;
   let down = false;
@@ -127,14 +128,13 @@ async function madeUp(seed, steps) {
     const story = `seed ${seed}: ${trail.join(", ")}`;
     assert.equal(k.busy, false, story);
     if (what === "press" || what === "show") assert.equal(k.text, gone ? "" : words, "the words leave the box when they are posted, and only then; " + story);
-    if (gone) {
-      done.set(words, done.get(words) + 1);
-      assert.ok(on(words) > 0, "words left the box that are not on the ticket; " + story);
-    }
+    if (gone) done.set(words, done.get(words) + 1);
+    for (const t of k.landed.splice(0)) told.set(t, told.get(t) + 1);
+    for (const t of TEXTS) assert.ok(done.get(t) + told.get(t) <= on(t) - before.get(t), "words are said to be on the ticket oftener than this page's comments say them; " + story);
     if (words && k.said === comment.LIKE) warned.set(words, warned.get(words) + 1);
     for (const t of TEXTS) {
       const open = k.presses.some((p) => p.words === t && p.doubt) ? 1 : 0;
-      assert.ok(on(t) - before.get(t) <= done.get(t) + open + (t.length > 2000 ? warned.get(t) : 0), "a comment stands there once more than it was pressed; " + story);
+      assert.ok(on(t) - before.get(t) <= done.get(t) + told.get(t) + open + (t.length > 2000 ? warned.get(t) : 0), "a comment stands there once more than it was pressed; " + story);
     }
   }
   return { done, warned };
@@ -279,12 +279,29 @@ for (const [how, second] of [["is lost too", lost], ["is refused, and pressed ag
     assert.equal(p.form.querySelector(".obeya-comment-said").textContent, second === refusal ? "No." : comment.LIKE);
   });
 
+test("words that came to the ticket while others stood in the box are posted anew when they are written again", async () => {
+  let n = 0;
+  const p = await openView((world, b) => (n++ ? (world.log.push(said(b.text)), { ok: true, status: 200, body: {} }) : lost));
+  await p.press("Yes");
+  p.type("Something else");
+  p.world.log.push(said("Yes"));
+  topic.ticketChanged(p.d);
+  await p.until(() => p.d.querySelector("#obeya-sheet .obeya-comment"));
+  await p.until(() => p.notes.includes(comment.landed("Yes")));
+  assert.equal(p.area.value, "Something else");
+  await p.press("Yes");
+  assert.deepEqual([p.world.sent.length, p.world.log.length, p.area.value], [2, 2, ""], "the answer to another question");
+  assert.notEqual(p.world.sent[1].press, p.world.sent[0].press);
+});
+
 test("words whose end is not known are still looked for after others were pressed", async () => {
   let n = 0;
   const p = await openView((world, b) => [() => lost, () => refusal, () => (world.log.push(said(b.text)), { ok: true, status: 200, body: {} })][n++]());
   await p.press("It fails.");
-  p.world.log.push(said("It fails."));
   await p.press("Another.");
+  await new Promise((r) => setTimeout(r, 50));
+  // It lands, and the view on the screen does not show it yet.
+  p.world.log.push(said("It fails."));
   await p.press("It fails.");
   assert.deepEqual([p.world.sent.length, p.world.log.length, p.area.value, p.notes.at(-1)], [2, 1, "", comment.DONE]);
 });
