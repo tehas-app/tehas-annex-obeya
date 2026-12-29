@@ -5346,8 +5346,9 @@ function md(text) {
     const h = l.match(/^(#{1,6}) (.+)$/);
     if (h) { const tag = h[1].length <= 2 ? "h3" : "h4"; out.push("<" + tag + ">" + inline(h[2]) + "</" + tag + ">"); i++; continue; }
     if (!l.trim()) { i++; continue; }
-    const para = [];
-    while (i < lines.length && lines[i].trim() && !/^(```|\s*[-*] |\s*\d+[.)] |&gt; ?|#{1,6} )/.test(lines[i])) para.push(inline(lines[i++]));
+    const para = []; // Always its first line, so that every text comes to its end.
+    do para.push(inline(lines[i++]));
+    while (i < lines.length && lines[i].trim() && !/^(```|\s*[-*] |\s*\d+[.)] |&gt; ?|#{1,6} )/.test(lines[i]));
     out.push("<p>" + para.join("<br>") + "</p>");
   }
   return out.join("");
