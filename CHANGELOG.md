@@ -2,6 +2,30 @@
 
 Obeya's changes, one section per release, newest first. Obeya kept no changelog before 2.0.0; the notes of its earlier releases are on the repository's [releases page](https://github.com/tehas-app/tehas-annex-obeya/releases).
 
+## v2.1.1 (2026-12-29)
+
+A page of the room no longer hangs on a text with an empty heading, and two buttons that did nothing are gone. It runs beside the same industry as v2.1.0.
+
+### For whoever runs Obeya
+
+- **From v2.1.0** the update changes no file on the machine. You can go back to v2.1.0 by setting its tag again and taking the same steps.
+- **From v2.0.0** this is the update to v2.1.0 as well: the first start changes `obeya.db` and keeps a safety copy for 30 days, older chats open by the rules of v2.1.0, and going back takes more than setting the tag. Read [For whoever runs Obeya](https://github.com/tehas-app/tehas-annex-obeya/releases/tag/v2.1.0) of v2.1.0 before you begin. Where it or a page that it names says `v2.1.0` for the tag to set, write `v2.1.1`.
+
+### Changes
+
+- **A text with an empty heading no longer hangs the page.** A line with only a heading's mark and a space, such as `## `, made the browser's page of the room stop answering, in a ticket's text, a comment, a release's notes or a chat. Such a line is shown as it was written now. It was so since v2.0.0, so update if people write on your tickets whom you don't know.
+- "Sign out" in the menu under your account and "Rooms" at the foot of the list are gone, as neither did anything. Sign out on the workshop's own page.
+
+### Known issues
+
+- Those of v2.1.0 stand, but for the two buttons. The room still opens with "This chat is not here." in its middle: press **New chat**, and it is at its beginning.
+
+### Adopter action
+
+- From v2.0.0, first do what v2.1.0 asks before its update.
+- Set `[annex.obeya.release] tag = "v2.1.1"` in industry's settings repository and merge it. Have the host fetch it now with `sudo systemctl start industry-pull.service`, as it does so every five minutes only. Then run `sudo industry annex apply obeya`. It must say `Obeya v2.1.1 fits this industry`: if it names another version, the new tag has not arrived, so fetch it and run the command again.
+- Reload the room in the browser and open the menu under your account. It worked when "Sign out" is no longer in it.
+
 ## v2.1.0 (2026-12-28)
 
 Your chats are kept by your account, a removal reaches the safety copy too, and the room says more plainly what happened. It runs beside the same industry as v2.0.0. Chats are kept by account only beside industry v2.3.0 or later, which names it; beside an earlier one they open by login, as in v2.0.0.
