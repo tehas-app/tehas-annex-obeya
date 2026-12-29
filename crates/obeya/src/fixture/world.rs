@@ -1141,15 +1141,13 @@ impl World {
                 (Some(PressKind::Retry), STATE_STOP) => Some(STATE_BUILD),
                 (Some(PressKind::Start), STATE_APPROVE) => Some(STATE_QUEUE),
                 (Some(PressKind::Answer), STATE_ASK) => Some(STATE_PLAN),
-                // A plan or a refine, as industry's queue takes them:
+                // A blueprint, as industry's queue takes it:
                 // only for a ticket not ready or in line, and not held.
-                (Some(PressKind::Plan | PressKind::Refine), _)
-                    if w.lock().held.contains_key(&n) =>
-                {
+                (Some(PressKind::Plan), _) if w.lock().held.contains_key(&n) => {
                     return conflict(HELD_REFUSED);
                 }
-                (Some(PressKind::Plan | PressKind::Refine), STATE_QUEUE | STATE_APPROVE) => None,
-                (Some(PressKind::Plan | PressKind::Refine), now) => {
+                (Some(PressKind::Plan), STATE_QUEUE | STATE_APPROVE) => None,
+                (Some(PressKind::Plan), now) => {
                     return conflict(refused_why(now));
                 }
                 (Some(PressKind::Top | PressKind::Hold | PressKind::Release), _) => None,

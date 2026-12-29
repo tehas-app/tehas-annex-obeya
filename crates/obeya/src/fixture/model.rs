@@ -495,7 +495,7 @@ impl FixtureModel {
             };
             return done(
                 format!(
-                    "That is not in #{n}'s text yet, so a refine would not see it. Press {} to add it under {}. {}",
+                    "That is not in #{n}'s text yet, so a blueprint would not see it. Press {} to add it under {}. {}",
                     decide::text::ADD_TO_TICKET,
                     AGREED,
                     decide::text::ENDS_GO_AHEAD

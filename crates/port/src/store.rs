@@ -15,12 +15,14 @@
 //! the commands people shared). The whole store, as the shell and a turn
 //! use it, is [`Store`].
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
 use std::time::Instant;
 
-use obeya_core::asks::{AsCame, DraftKind};
+use obeya_core::asks::{AsCame, DraftKind, PressKind};
+use obeya_core::decide::presses::REFINE_GONE;
 use obeya_core::decide::state::Stage;
 use obeya_core::decide::tickets::{Ticket, TryIt};
 use serde::{Deserialize, Serialize};
@@ -1008,11 +1010,12 @@ pub struct Line {
 }
 
 /// The line as the page reads it: its data's fields beside its own, as
-/// stored. A choice's action and Obeya's own marks stay here.
+/// stored. A choice's action and Obeya's own marks stay here, and a press
+/// Obeya makes no more is not offered.
 impl Serialize for Line {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut v = json!({"seq": self.seq, "at": self.at, "who": self.who, "text": self.text});
-        if let Ok(Value::Object(fields)) = serde_json::to_value(&self.data) {
+        if let Ok(Value::Object(fields)) = serde_json::to_value(self.data.offered().as_ref()) {
             for (k, field) in &fields {
                 if k == "choices" {
                     let mut c = field.clone();
@@ -1200,6 +1203,25 @@ impl LineData {
                     .is_err()
     }
 
+    /// The data with no press offered that Obeya makes no more (D53), as a
+    /// line kept from before may hold one: its button is closed and says
+    /// why, and a press the line offers on its own is left out.
+    fn offered(&self) -> Cow<'_, LineData> {
+        let press_gone = self.press.as_ref().is_some_and(|p| p.action.gone());
+        let choice_gone = |c: &Choices| c.items.iter().any(|i| i.action.gone());
+        if !press_gone && !self.choices.as_ref().is_some_and(choice_gone) {
+            return Cow::Borrowed(self);
+        }
+        let mut data = self.clone();
+        data.press = data.press.filter(|p| !p.action.gone());
+        let items = data.choices.iter_mut().flat_map(|c| &mut c.items);
+        for item in items.filter(|i| i.action.gone()) {
+            item.enabled = false;
+            item.why = Some(REFINE_GONE.to_owned());
+        }
+        Cow::Owned(data)
+    }
+
     /// The data as it is written: damaged data as it was stored, while no
     /// field is set on it; a field set wins over it, as over a key kept.
     pub fn written(&self) -> String {
@@ -1326,7 +1348,19 @@ pub struct Act {
     pub text: Option<String>,
 }
 
+impl Action {
+    /// Whether it is a press Obeya makes no more.
+    pub fn gone(&self) -> bool {
+        matches!(self, Action::Press { act, .. } if act.gone())
+    }
+}
+
 impl Act {
+    /// Whether it is a press Obeya makes no more.
+    pub fn gone(&self) -> bool {
+        PressKind::gone(&self.kind)
+    }
+
     /// An act of a kind, with nothing else.
     pub fn of(kind: &str) -> Act {
         Act {
@@ -1554,7 +1588,6 @@ pub struct Anchors {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use obeya_core::asks::PressKind;
 
     /// A person is their key. The login they go by is told apart by nobody
     /// who keeps something under an owner.

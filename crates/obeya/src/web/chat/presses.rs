@@ -192,6 +192,9 @@ async fn press_sent(
     here: Option<&str>,
 ) -> Result<Done, Refusal> {
     let Some(press_kind) = act.kind else {
+        if act.gone {
+            return Err(refusal(StatusCode::CONFLICT, decide::presses::REFINE_GONE));
+        }
         return Err(refusal(StatusCode::BAD_REQUEST, NOT_A_PRESS));
     };
     // A reply carries the person's words, and only them, and the adapter
@@ -736,6 +739,10 @@ pub(in super::super) fn choosable(
         .choices
         .and_then(|c| c.items.into_iter().find(|i| i.id == choice))
         .ok_or_else(gone)?;
+    // Said before the choice is taken, so the line's others stay open.
+    if it.action.gone() {
+        return Err(error(StatusCode::CONFLICT, decide::presses::REFINE_GONE));
+    }
     if !it.enabled {
         let why = it.why.as_deref().unwrap_or("That choice is not open now.");
         return Err(error(StatusCode::CONFLICT, why));

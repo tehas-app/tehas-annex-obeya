@@ -547,10 +547,10 @@ async fn every_helper_is_given_the_decided_voice() {
 fn a_ticket_helper_says_what_a_press_does_and_that_it_carries_no_words() {
     let system = include_str!("../../src/system-ticket.md");
     for words in [
-        "\"Refine\" for refine",
+        "\"Ask for a blueprint\" for plan",
         "\"Lift the hold\" for release",
         "say first what pressing it does for the person",
-        "Then it waits for your go-ahead.",
+        "with none, the build starts without another go-ahead.",
         "A press carries no words from this chat, except a hold's reason.",
         "Never say that a press carries a rule",
         "write it as one plain sentence",
@@ -618,12 +618,12 @@ async fn a_move_the_helper_proposes_goes_to_the_end_of_the_release() {
 }
 
 #[test]
-fn a_ticket_helper_offers_to_add_a_point_a_refine_would_not_see() {
+fn a_ticket_helper_offers_to_add_a_point_a_blueprint_would_not_see() {
     let system = include_str!("../../src/system-ticket.md");
     for words in [
         "read only the ticket's title and text",
         "`propose_text` offers \"Add to the ticket\"",
-        "would change what a refine or a build does, and it is not in the ticket's text yet",
+        "would change what a blueprint or a build does, and it is not in the ticket's text yet",
         "never another person's words",
         "The person sees the point before pressing.",
         "Say in one plain sentence that adding it changes the ticket's text, which ends any earlier go-ahead.",

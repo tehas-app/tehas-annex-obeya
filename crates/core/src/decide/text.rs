@@ -7,7 +7,7 @@ use super::{presses, state};
 /// blueprint session is open, and what reaches the planner instead.
 pub fn session_text(n: u64) -> String {
     format!(
-        "#{n}'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. {} sends it your words instead.",
+        "#{n}'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later blueprint or build. {} sends it your words instead.",
         presses::REPLY
     )
 }

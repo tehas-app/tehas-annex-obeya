@@ -28,7 +28,7 @@ pub struct SentAsk {
 /// The sample's ticket on hold, and why.
 pub const HELD: (u64, &str) = (450, "Waits on the export format");
 
-/// Industry's refusal of a plan or a refine on a held ticket.
+/// Industry's refusal of a blueprint on a held ticket.
 pub const HELD_REFUSED: &str = "It is on hold. Lift the hold first.";
 
 /// Industry's refusal of a press on a ticket of a factory kept by labels

@@ -1878,7 +1878,11 @@ fn the_asks_words_are_decides() {
     assert_eq!(PressKind::ALL.map(PressKind::word), PressKind::WORDS);
     for w in PressKind::WORDS {
         assert_eq!(PressKind::of(w).map(PressKind::word), Some(w));
+        assert!(!PressKind::gone(w), "{w}");
     }
+    // A press that left is known by its word and is no press (D53).
+    assert!(PressKind::gone("refine") && PressKind::of("refine").is_none());
+    assert!(!PressKind::gone("nudge") && !PressKind::gone("close"));
     assert_eq!(CloseReason::ALL.map(CloseReason::word), CloseReason::WORDS);
     for w in CloseReason::WORDS {
         assert_eq!(CloseReason::of(w).map(CloseReason::word), Some(w));

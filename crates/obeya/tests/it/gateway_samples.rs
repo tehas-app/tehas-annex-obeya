@@ -15,13 +15,13 @@
 //! need answers in words of their own, so those are written by hand.
 //!
 //! The samples are the oracle the later steps are held to: v0.6.3's
-//! bytes with the one change to its tool set the `MANIFEST` names, the
-//! list_tickets tool's stage filter offering idea (the owner,
-//! 2026-11-22). So they are recorded on that commit only, never on a
+//! bytes with the two changes the `MANIFEST` names: the list_tickets
+//! tool's stage filter offering idea (the owner, 2026-11-22), and Refine
+//! gone from the tools and the prompt (D53). So they are recorded on that commit only, never on a
 //! branch that is being checked against them.
 //! `tests/gateway-samples/record.sh` does it: it unpacks the commit the
-//! `MANIFEST` names into a directory of its own, makes that one change
-//! to the commit's own tool set, puts this file in with the few changes
+//! `MANIFEST` names into a directory of its own, makes those two
+//! changes to the commit's own code, puts this file in with the few changes
 //! that commit needs (the chat's kind as a word, a tool set written as
 //! JSON in place of `sent`, the fake industry's start written out), runs
 //! the tests with `OBEYA_RECORD_GATEWAY_SAMPLES` set to that directory,

@@ -1272,7 +1272,7 @@ enters, and everyone after matches the type:
 | --- | --- |
 | the model's `kind` argument (`tools.rs` `propose_press`) | `args.text("kind").and_then(PressKind::of)`; any other word is refused as no press |
 | a ticket view's `actions` (`tools.rs` `propose_press`) | each action's `kind` by `PressKind::of`, then compared as a `PressKind` |
-| the page's `act` body and a stored offer (`web/requests.rs` `PressAsk`) | `PressAsk.kind` is `Option<PressKind>`; a word that names no press is none, which `web/chat/presses.rs` `press_sent` refuses as before ("That is not a press."), with its debug record kept |
+| the page's `act` body and a stored offer (`web/requests.rs` `PressAsk`) | `PressAsk.kind` is `Option<PressKind>`; a word that names no press is none, which `web/chat/presses.rs` `press_sent` refuses as before ("That is not a press."), with its debug record kept; one that names a press that left (`PressKind::gone`, D53) is refused by its name |
 | a press the person made, as stored (`web/chat/mod.rs` `newest_press`) | the newest press note's kind by `PressKind::of`; one that names no press is no press |
 | industry's pending press (`answers::View::waiting`) | its kind by `PressKind::of`; one that names no press is none, as a pending that does not read is |
 
@@ -2289,9 +2289,10 @@ First in v0.1.0. `POST <gateway_url>/<pool>/v1/chat/completions`, with
 
 The tools Obeya offers, their names, descriptions and parameters, are
 written by `tools.rs` and held byte for byte by the samples in
-`tests/gateway-samples/`, recorded on v0.6.3. One change to the tool set
+`tests/gateway-samples/`, recorded on v0.6.3. Two changes to the tool set
 since: the stage filter of `list_tickets` offers `idea` first, the Idea
-stage of D22 (the owner, 2026-11-22). The answers and the busy statuses
+stage of D22 (the owner, 2026-11-22), and `propose_press` offers no
+`refine` (D53). The answers and the busy statuses
 are held by industry's recordings in `tests/gateway-answers/`, read
 through `Gateway` by `tests/it/gateway_port.rs`.
 

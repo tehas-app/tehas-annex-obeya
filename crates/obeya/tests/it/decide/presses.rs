@@ -16,7 +16,7 @@ fn words() {
         "Hold, saying: Waiting for the vendor"
     );
     // The helper's buttons read as the ticket view's own presses.
-    assert_eq!(presses::press_label(PressKind::Refine, None), "Refine");
+    assert_eq!(presses::press_label(PressKind::Start, None), "Approve");
     assert_eq!(
         presses::press_label(PressKind::Release, None),
         "Lift the hold"
@@ -29,7 +29,7 @@ fn an_answer_speaks_of_a_press_only_by_a_button_or_a_named_press() {
     use obeya_core::decide::presses::speaks_of_press;
     for yes in [
         "Press \"Lift the hold\" to put #431 back in the line.",
-        "Press Refine to have #94 rewritten.",
+        "Press Approve to have #94 built.",
         "The buttons are underneath.",
         "You can click Approve when ready.",
         "Tap \u{201c}Try again\u{201d} below.",

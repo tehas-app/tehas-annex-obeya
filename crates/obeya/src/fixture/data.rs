@@ -329,7 +329,7 @@ pub(super) struct Item {
     pub(super) parent: Option<u64>,
 }
 
-/// Why industry's queue refuses a plan or a refine on a ticket in prototype
+/// Why industry's queue refuses a blueprint on a ticket in prototype
 /// state `now`, in its words.
 pub(super) fn refused_why(now: &str) -> &'static str {
     match now {

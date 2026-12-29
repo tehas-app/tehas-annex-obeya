@@ -1853,6 +1853,20 @@ found, the dialog says the ticket is not open here.
   does, this departs from the rule that the built room follows it.
   The button that opens the list of chats needs no decision: on a wide
   page the prototype hides it too.
+- D53. Refine leaves (the owner, 2026-12-26: the factory and the industry
+  remove refine in their 2.4, and the room stops offering it first, so no
+  press leads to a refusal). The room, the helper and the prototype offer
+  it no more, and an industry that still lists it is not drawn. Where a
+  text said "a refine or a build" it says "a blueprint or a build". The
+  helper says of Ask for a blueprint that the build starts without another
+  go-ahead when nothing in the blueprint is open, as the factory does. A
+  chat or a ticket's history from before reads as it did, in the words kept
+  with it. A kept line's Refine button is closed and says why, its other
+  choices stay open, and a press sent from a page opened before the change
+  is refused by its name: "Refine is no longer offered. Ask for a
+  blueprint, or change the ticket's text." This replaces Refine in "Add to
+  the ticket", in the order of the presses and in D16's sentence above; the
+  entries stay as they were written.
 
 ## Open, for the owner
 
@@ -1892,7 +1906,7 @@ recommendation for each.
 - **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:
-  yes, and the helper says it reaches the work only through Refine and a
-  new build); whether a kept request should go to the ticket as a comment
+  yes, and the helper says it reaches the work only through a new
+  blueprint or build); whether a kept request should go to the ticket as a comment
   (recommended: no, it stays in the person's own chat, as a comment would
   answer an open question of the millwright's).

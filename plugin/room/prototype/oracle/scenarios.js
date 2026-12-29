@@ -300,7 +300,7 @@ designed("the ticket view pins its progress and actions between its head and its
   check("a shipped ticket has only Prioritize, and no word that there is nothing to do (" + left.join("|") + ")", left.join("|") === "Prioritize" && !/Nothing to do/.test(p.d.getElementById("obeya-sheet").textContent));
 });
 
-// A refine reads only a ticket's title and text, so a point settled in the
+// A blueprint reads only a ticket's title and text, so a point settled in the
 // chat goes into the text only by the person's press, shown first.
 designed("a point agreed in the chat is added to the ticket's text by a press", "not built yet", async (p, check) => {
   await p.goto("/t/444");
@@ -308,7 +308,7 @@ designed("a point agreed in the chat is added to the ticket's text by a press", 
   const first = "An empty list should say what to do next";
   await p.say(first);
   const offer = await p.reply(first);
-  check("the helper says a refine would not see it, and that it ends a go-ahead", !!offer && /refine would not see it/.test(offer.textContent) && /ends any earlier go-ahead/.test(offer.textContent));
+  check("the helper says a blueprint would not see it, and that it ends a go-ahead", !!offer && /blueprint would not see it/.test(offer.textContent) && /ends any earlier go-ahead/.test(offer.textContent));
   const adds = await p.one(".obeya-adds");
   check("the words it adds show before the press", !!adds && adds.textContent.includes("Agreed in the chat") && adds.querySelector("blockquote")?.textContent === first + ".");
   check("nothing is written before the press", !p.byText(".obeya-note", "added a point"));
@@ -1161,6 +1161,15 @@ designed("a ticket in an epic ships with its epic", "not built yet", async (p, c
 /** The presses of a row as the person reads them, the release by its name, More actions left out. */
 const pressNames = (row) => [...row.children].filter((k) => !k.matches(".obeya-more"))
   .map((k) => (k.querySelector("select") ? "Release" : k.textContent.replace(/\s+/g, " ").trim()));
+
+// Refine left the room (D53): neither the row nor its menu offers it.
+scenario("no ticket offers Refine", async (p, check) => {
+  for (const n of [425, 431, 455]) {
+    await p.goto("/t/" + n);
+    const row = await p.until(() => { const r = p.d.getElementById("obeya-presses"); return r && !r.hidden && r.textContent.includes("Hold") ? r : null; });
+    check("#" + n + " has its presses, and Refine is not one", !!row && !/refine/i.test(row.textContent));
+  }
+});
 
 designed("the actions row: the safe and common presses first, the decisive ones last", "not built yet", async (p, check) => {
   const row = () => p.d.getElementById("obeya-presses");
@@ -2836,7 +2845,7 @@ designed("while the blueprint session is open, a point goes to the planner, not 
   const point = "A ticket the factory opened should show nothing";
   await p.say(point);
   const said = answerText(await p.reply(point));
-  check("it says a change to the text reaches only a later refine or build (" + said + ")", /reaches only a later refine or build/.test(said));
+  check("it says a change to the text reaches only a later blueprint or build (" + said + ")", /reaches only a later blueprint or build/.test(said));
   check("Add to the ticket is not offered", !p.all(".obeya-choice").some((b) => b.textContent.includes("Add to the ticket")));
   const offer = await p.until(() => p.all(".obeya-choice").find((b) => b.textContent === "Reply to the planner: " + point));
   check("Reply to the planner is offered with the person's own words", !!offer);

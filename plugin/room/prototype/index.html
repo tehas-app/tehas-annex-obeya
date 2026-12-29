@@ -1705,7 +1705,7 @@ const sentWhat = (p) => (p.kind === "answer" ? "the answer \u201c" + p.choice + 
 const pendingSaid = (p) => { const w = sentWhat(p); return w[0].toUpperCase() + w.slice(1) + " is sent. The factory acts on it at its next look."; };
 const staleSaid = (p) => "The factory has not acted on " + sentWhat(p) + " yet. It can be sent again.";
 const waits = (kind, choice) => !!BP && !!BP.pending && !BP.pending.stale && BP.pending.kind === kind && (kind !== "answer" || BP.pending.choice === choice);
-const sessionText = (n) => "#" + n + "'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. " + REPLY + " sends it your words instead.";
+const sessionText = (n) => "#" + n + "'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later blueprint or build. " + REPLY + " sends it your words instead.";
 // A press on #443's question, as industry makes it: refused while the same
 // press waits; an answer is sent by its word and replaces another that
 // waits (D26), a reply posts the words. The chat notes it, and says once,
@@ -3699,7 +3699,7 @@ const ABOUT = {
   425: ["<p>#425 removes an old version of the ticket wizard that is no longer used. It starts once approved.</p>",
         [["Approve", 425], ["Not now", null]]],
 };
-// A point settled in a ticket's chat that is not in its text: a refine reads
+// A point settled in a ticket's chat that is not in its text: a blueprint reads
 // only the title and the text, so the helper offers to add it there. The
 // press shows the words it adds before it is pressed, adds them under one
 // heading, one bullet a point, and changes nothing else. Nothing is written
@@ -3720,7 +3720,7 @@ function offerText(c, text) {
   const n = c.topic.n, point = pointOf(text);
   if (!point) return bot("<p>Looking into #" + n + ". The answer will follow here.</p>", c);
   if (groupMembers(n).some(isFrozen)) return bot("<p>" + textFrozen(n) + "</p>", c);
-  const said = bot("<p>That is not in #" + n + "'s text yet, so a refine would not see it. Press Add to the ticket to add it under " + AGREED + ". Adding it changes the ticket's text, which ends any earlier go-ahead.</p>", c);
+  const said = bot("<p>That is not in #" + n + "'s text yet, so a blueprint would not see it. Press Add to the ticket to add it under " + AGREED + ". Adding it changes the ticket's text, which ends any earlier go-ahead.</p>", c);
   const adds = el("div", "obeya-md obeya-adds"), m = said.querySelector(".obeya-msg");
   if (SHAPED) adds.append(el("p", "obeya-shaped", SHAPED));
   adds.append(el("p", null, "Adds to #" + n + "'s text, under \u201c" + AGREED + "\u201d:"), el("blockquote", null, point));

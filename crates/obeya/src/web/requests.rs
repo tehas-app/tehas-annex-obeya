@@ -194,6 +194,8 @@ impl CloseAsk {
 /// so the press is refused as no press, with its record kept.
 pub(super) struct PressAsk {
     pub(super) kind: Option<PressKind>,
+    /// Its kind names a press Obeya makes no more, which is refused by name.
+    pub(super) gone: bool,
     pub(super) choice: Option<String>,
     pub(super) text: Option<String>,
     pub(super) whole: AsCame,
@@ -224,6 +226,7 @@ impl<'de> Deserialize<'de> for PressAsk {
         let whole = Value::deserialize(d)?;
         let came = AsCame::of(whole.clone());
         let Kind { kind } = serde_json::from_value(whole.clone()).map_err(D::Error::custom)?;
+        let gone = PressKind::gone(&kind);
         let kind = PressKind::of(&kind);
         let (choice, text) = match kind {
             Some(PressKind::Answer) => {
@@ -238,6 +241,7 @@ impl<'de> Deserialize<'de> for PressAsk {
         };
         Ok(PressAsk {
             kind,
+            gone,
             choice,
             text,
             whole: came,
@@ -250,6 +254,7 @@ impl From<&Act> for PressAsk {
     fn from(act: &Act) -> PressAsk {
         PressAsk {
             kind: PressKind::of(&act.kind),
+            gone: act.gone(),
             choice: act.choice.clone(),
             text: act.text.clone(),
             whole: AsCame::of(serde_json::json!(act)),
