@@ -8,7 +8,7 @@
 // says so in place of its rows, never an empty list (hard rule 4).
 import type { Answer, ListRoute, Route, ViewCtx } from "./types.js";
 import { createRoot, createSignal, html, insert } from "./solid.js";
-import { baseOf, followRoute, routeFromLocation } from "./route.js";
+import { baseOf, chatAddress, followRoute, routeFromLocation } from "./route.js";
 import { DOWN, PLACES_UNREAD, ago } from "./text.js";
 import {
   STAGES, chatKind, chatState, chatTitle, go, here, listed, needReleases, needState, needTickets, onChatsAgain, relCell, releaseTitle,
@@ -240,7 +240,7 @@ function leftOutLine(d: Document): Element | null {
   const p = html`<p class="obeya-no-comments">${l.length + " ticket" + (l.length > 1 ? "s" : "") + " cannot be read now: "}</p>` as Element;
   l.forEach((x, i) => {
     if (i) p.append(", ");
-    const a = html`<a class="obeya-ref-chip obeya-ticket" href=${baseOf(d) + "/t/" + x.issue} title=${x.why}>#${x.issue}</a>` as Element;
+    const a = html`<a class="obeya-ref-chip obeya-ticket" href=${chatAddress(d, { n: x.issue })} title=${x.why}>#${x.issue}</a>` as Element;
     a.addEventListener("click", (e: Event) => {
       e.preventDefault();
       go(d, { chat: { n: x.issue } });

@@ -21,7 +21,7 @@
 import type { Route, ViewCtx } from "./types.js";
 import type { Accessor } from "./solid.js";
 import { createRoot, createSignal, html } from "./solid.js";
-import { baseOf, followRoute, hrefRoute, routeFromLocation, writeRoute } from "./route.js";
+import { baseOf, chatAddress, followRoute, routeFromLocation, writeRoute } from "./route.js";
 import { DOWN, PLACES_UNREAD, minor } from "./text.js";
 import { aimAt, clearDrop, endHold, holdToDrag, inPlace, settleDrag } from "./drag.js";
 import type { Aim, Mover, SpotUnit } from "./drag.js";
@@ -921,9 +921,7 @@ function leftOutLine(b: Board): HTMLElement | null {
   const p = html`<p class="obeya-no-comments">${l.length + " ticket" + (l.length > 1 ? "s" : "") + " cannot be read now: "}</p>` as HTMLElement;
   l.forEach((x, i) => {
     if (i) p.append(", ");
-    const r: Route = { chat: { n: x.issue }, view: null, plan: false, list: null, q: "", m: null };
-    const base = baseOf(b.d);
-    const a = html`<a class="obeya-ref-chip obeya-ticket" href=${base ? base + hrefRoute(r) : "#" + hrefRoute(r)}>${"#" + x.issue}</a>` as HTMLAnchorElement;
+    const a = html`<a class="obeya-ref-chip obeya-ticket" href=${chatAddress(b.d, { n: x.issue })}>${"#" + x.issue}</a>` as HTMLAnchorElement;
     if (x.why) a.title = x.why;
     a.addEventListener("click", (e) => {
       e.preventDefault();

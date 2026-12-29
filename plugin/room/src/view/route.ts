@@ -20,7 +20,7 @@
 // its page: a follower stops when it is stopped, and one whose window is
 // shut stops itself and is never called again.
 
-import type { Route } from "./types.js";
+import type { ChatRef, Route } from "./types.js";
 
 const VIEWS = ["ticket", "milestones", "commands"];
 const LIST_KINDS = ["chats", "recent", "needs", "tasks", "stage", "release", "search"];
@@ -145,6 +145,16 @@ export function baseOf(d: Document): string {
 }
 
 /**
+ * The address of a route on a page whose base is `base` ("" when it names
+ * none), as a link and the history take it: a page with no base keeps the
+ * route in its hash. @param {string} base @param {Route} r
+ */
+export const addressOf = (base: string, r: Route): string => (base || "#") + hrefRoute(r);
+
+/** The address of a chat with nothing over it, for a link in `d`. @param {Document} d @param {ChatRef} chat */
+export const chatAddress = (d: Document, chat: ChatRef): string => addressOf(baseOf(d), { chat, view: null, plan: false, list: null, q: "", m: null });
+
+/**
  * The location's route, read the way the page is opened: under the kit's
  * built driver and industry's shell alike the page sits at a path under
  * its base, route and query and hash and all, as the prototype's address
@@ -200,8 +210,7 @@ function shut(w: Window): boolean {
  * @param {"push" | "replace"} mode @param {string} [base]
  */
 export function writeRoute(history: History, location: Location, r: Route, mode: "push" | "replace", base = ""): void {
-  const text = hrefRoute(r);
-  const href = base ? base + text : "#" + text;
+  const href = addressOf(base, r);
   // Only the canonical address already on screen is no write at all. An
   // uncanonical one (an unknown query, a trailing slash, a legacy hash
   // under the base) is settled to the canonical form, so the driver's
