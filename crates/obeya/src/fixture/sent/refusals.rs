@@ -28,6 +28,8 @@ pub struct SentAsk {
 /// The sample's ticket on hold, and why.
 pub const HELD: (u64, &str) = (450, "Waits on the export format");
 
+/// Why industry takes no comment on a ticket the factory works on.
+pub const COMMENTS_WAIT: &str = "The factory is working on it. Comments wait until it stops.";
 /// Industry's refusal of a blueprint on a held ticket.
 pub const HELD_REFUSED: &str = "It is on hold. Lift the hold first.";
 

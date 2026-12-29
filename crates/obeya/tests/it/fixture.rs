@@ -700,6 +700,40 @@ async fn the_millwrights_ask_holds_a_logbook_entry_until_it_is_the_answer() {
     assert_eq!(status, 409);
 }
 
+/// The sample's ticket shows a comment the person wrote, once, also when its
+/// answer was lost and the press is sent again (D54); one the factory works
+/// on takes none.
+#[tokio::test]
+async fn a_comment_is_on_the_samples_ticket_once() {
+    let fx = Fx::new();
+    let ask = json!({"text": "It fails.", "answers_ask": false, "press": "0a1b"});
+    let post = async |n: u64| {
+        let path = format!("{F}/t/{n}/comment");
+        fx.call(Method::POST, &path, Some(ask.clone())).await
+    };
+    let shown = async || {
+        let (_, v) = fx.call(Method::GET, &format!("{F}/t/432/view"), None).await;
+        let log = v["logbook"].as_array().unwrap();
+        log.iter().filter(|e| e["text"] == "It fails.").count()
+    };
+    assert_eq!((post(432).await.0, shown().await), (200, 1));
+    assert_eq!((post(432).await.0, shown().await), (200, 1));
+    let (status, said) = post(427).await;
+    assert_eq!(status, 409);
+    assert_eq!(
+        said["error"],
+        "The factory is working on it. Comments wait until it stops."
+    );
+    fx.call(
+        Method::POST,
+        "/fixture/reset",
+        Some(json!({"comment": "lost"})),
+    )
+    .await;
+    assert_eq!((post(432).await.0, shown().await), (502, 0));
+    assert_eq!((post(432).await.0, shown().await), (200, 1));
+}
+
 #[tokio::test]
 async fn an_epic_never_goes_into_the_current_release() {
     let fx = Fx::new();

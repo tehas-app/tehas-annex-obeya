@@ -16,13 +16,14 @@ use super::data::{
 use super::model::seed;
 use super::releases::{MOVED_ON, RELEASES, ROLLED_AGO, gained_said};
 use super::sent::{
-    Act, ActBody, Acted, HELD_REFUSED, LABELS_ONLY, Plugins, REPORT_REPO, SentAccess, SentAdded,
-    SentApplied, SentAsk, SentChanged, SentEvent, SentFiled, SentIssue, SentLogin, SentMayReport,
-    SentNoRun, SentPlaced, SentPlan, SentPlanBoard, SentPlanned, SentRefusal, SentRefusedBoard,
-    SentRelease, SentReported, SentRun, SentSaid, SentSession, SentSignedOut, SentSkills,
-    SentStepped, SentUrl, SentView, SentWhat, SentWrote, industry_how, sample_skills, wire,
+    Act, ActBody, Acted, COMMENTS_WAIT, HELD_REFUSED, LABELS_ONLY, Plugins, REPORT_REPO,
+    SentAccess, SentAdded, SentApplied, SentAsk, SentChanged, SentEvent, SentFiled, SentIssue,
+    SentLogin, SentMayReport, SentNoRun, SentPlaced, SentPlan, SentPlanBoard, SentPlanned,
+    SentRefusal, SentRefusedBoard, SentRelease, SentReported, SentRun, SentSaid, SentSession,
+    SentSignedOut, SentSkills, SentStepped, SentUrl, SentView, SentWhat, SentWrote, industry_how,
+    sample_skills, wire,
 };
-use super::state::{Asked, Closed, State};
+use super::state::{Asked, Closed, Commented, State};
 use super::{CHOICE, FACTORY, FILING, LOGIN, MOVES_AFTER, NEXT, PLAN, PRESS};
 use crate::web::Fixture;
 use obeya_adapters::industry::read::{self, NO_RELEASES};
@@ -477,7 +478,9 @@ impl World {
 /// `"flap": true` one that opens and drops at once meanwhile; `{"board":
 /// "refused"}`, releases refused with the board beside the error (OB-107);
 /// `{"releases": "unread"}`, releases that cannot be read beside tickets
-/// that can (OB-57). A body that cannot be read is the plain sample.
+/// that can (OB-57); `{"comment": "lost"}`, a comment that is posted while
+/// its answer is lost, shown on the ticket only once its press is sent
+/// again (D54). A body that cannot be read is the plain sample.
 struct ResetAsk {
     sample: Sample,
     first: bool,
@@ -488,6 +491,7 @@ struct ResetAsk {
     lost: i64,
     flap: bool,
     releases_down: bool,
+    comment_lost: bool,
 }
 
 impl ResetAsk {
@@ -527,6 +531,7 @@ impl ResetAsk {
             lost: b["lost"].as_i64().unwrap_or(0),
             flap: b["flap"] == true,
             releases_down: b["releases"] == "unread",
+            comment_lost: b["comment"] == "lost",
         }
     }
 }
@@ -574,6 +579,7 @@ impl Fixture for World {
         self.set_board_refused(a.board_refused);
         self.lose_stream(a.lost, a.flap);
         self.set_releases_down(a.releases_down);
+        self.lock().comment_lost = a.comment_lost;
         a.first
     }
 
@@ -1256,13 +1262,23 @@ impl World {
         let url = SentUrl {
             url: format!("https://example.com/acme/acme-web/issues/{n}#new"),
         };
-        if n != ASKED {
+        let mut s = self.lock();
+        // A key that posted answers its first press's address and posts
+        // nothing more, before any other rule, as industry keeps it.
+        let known = |c: &&mut Commented| c.key.is_some() && c.key == ask.key;
+        if let Some(c) = s.comments.entry(n).or_default().iter_mut().find(known) {
+            c.shown = true;
+            drop(s);
+            self.tell(Hint::Ticket(n));
             return reply(200, &url);
+        }
+        let open = !s.closed.contains_key(&n);
+        if open && s.own(n).is_some_and(|i| busy(&i.state)) {
+            return conflict(COMMENTS_WAIT);
         }
         // A comment on a ticket with an open ask is its answer, so
         // industry wants that said (A15).
-        let mut s = self.lock();
-        if s.asking && !ask.answers_ask {
+        if n == ASKED && s.asking && !ask.answers_ask {
             let ask = SentAsk {
                 question: ASK_QUESTION,
                 options: ASK_OPTIONS,
@@ -1276,7 +1292,22 @@ impl World {
                 Some(ask),
             );
         }
-        s.asking = false;
+        if n == ASKED {
+            s.asking = false;
+        }
+        let lost = std::mem::take(&mut s.comment_lost);
+        let at = self.now() / 1000;
+        s.comments.entry(n).or_default().push(Commented {
+            text: ask.text.clone(),
+            at,
+            key: ask.key.clone(),
+            shown: !lost,
+        });
+        drop(s);
+        if lost {
+            return unavailable("The answer to the comment was lost.");
+        }
+        self.tell(Hint::Ticket(n));
         reply(200, &url)
     }
 

@@ -132,18 +132,25 @@ pub(super) async fn view(app: &Arc<App>, who: &Who, f: &str, n: u64) -> R {
     }
 }
 
-/// A comment on a ticket, its words read as sent, and whether it answers
-/// the millwright's ask.
+/// A comment on a ticket, its words read as sent, whether it answers the
+/// millwright's ask, and the name the page gives this press: sent again
+/// with the same name and words, it is posted once.
 #[derive(Deserialize)]
 struct CommentBody {
     #[serde(default)]
     text: Sent<String>,
     answers_ask: bool,
+    #[serde(default)]
+    press: Sent<String>,
 }
 
 pub(super) async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &Body) -> R {
     const SAY: &str = "A comment needs words, and not too many.";
-    let CommentBody { text, answers_ask } = match asked(body, NOT_READ) {
+    let CommentBody {
+        text,
+        answers_ask,
+        press,
+    } = match asked(body, NOT_READ) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -154,11 +161,20 @@ pub(super) async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &B
     if text.is_empty() || !decide::logbook::comment_fits(text) {
         return bad(SAY);
     }
+    // A press with no name presses every time, as before; one with a name
+    // that does not hold is refused, never sent as a press with none.
+    let key = match press {
+        Sent::Missing => None,
+        Sent::Is(name) => match decide::logbook::comment_key(&name, text) {
+            Some(key) => Some(key),
+            None => return bad(NOT_READ),
+        },
+        Sent::Other => return bad(NOT_READ),
+    };
     let ask = CommentAsk {
         text: text.to_owned(),
         answers_ask,
-        // A comment of its own presses every time: no key.
-        key: None,
+        key,
     };
     let on = On {
         session: &who.industry,
@@ -194,8 +210,7 @@ pub(super) async fn comment(app: &Arc<App>, who: &Who, f: &str, n: u64, body: &B
             });
             json_reply(StatusCode::CONFLICT, &said)
         }
-        // A comment with no key is never on its way, as industry says
-        // that only of a key; the arm keeps the match whole.
+        // The same press is on its way still: nothing more is posted.
         Ok(Comment::OnWay) => json_reply(
             StatusCode::CONFLICT,
             &super::super::Said::why("That comment is already on its way. Try again in a moment."),
@@ -447,12 +462,16 @@ mod tests {
 
     #[test]
     fn a_comment_keeps_its_words_as_sent_and_reads_its_answer() {
-        let CommentBody { text, answers_ask } =
-            read(r#"{"text":"Looks good","answers_ask":true}"#).expect("a comment");
+        let CommentBody {
+            text,
+            answers_ask,
+            press,
+        } = read(r#"{"text":"Looks good","answers_ask":true}"#).expect("a comment");
         assert_eq!(
             (text.given().as_deref(), answers_ask),
             (Some("Looks good"), true)
         );
+        assert!(matches!(press, Sent::Missing));
         let CommentBody { text, .. } =
             read(r#"{"text":5,"answers_ask":false}"#).expect("a comment");
         assert!(matches!(text, Sent::Other));

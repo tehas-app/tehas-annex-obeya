@@ -70,6 +70,13 @@ const FORMS = {
     then: ["#obeya-confirm button", "Close #443"],
     asks: [["POST", T443 + "act", { kind: "close", reason: "not_planned", of: null, note: "Not this year" }]],
   },
+  "a comment on the ticket": {
+    file: "comment.ts",
+    fill: async (r) => (await ticket(r), await r.press(".obeya-topic-open"), await r.press("form.obeya-comment-form textarea"), await r.type("Show the name")),
+    go: ["form.obeya-comment-form button", "Post the comment"],
+    // The name of the press is new each time.
+    asks: [["POST", T443 + "comment", { text: "Show the name", answers_ask: false, press: "named" }]],
+  },
   "a command": {
     file: "commands.ts",
     fill: async (r) => {
@@ -294,7 +301,8 @@ for (const [frame, { sandbox }] of Object.entries(FRAMES)) describe("in " + fram
         await sleep(150);
         await r.press(...form.then);
       }
-      assert.deepEqual(await r.asked(), form.asks);
+      const asked = (await r.asked()).map(([method, path, body]) => [method, path, /^[0-9a-f]{32}$/.test(body?.press) ? { ...body, press: "named" } : body]);
+      assert.deepEqual(asked, form.asks);
     });
     law(name + " is sent once by the mouse", () => once((r) => r.press(...form.go)));
     law(name + " is sent once by a double press", () => once((r) => r.press(form.go[0], form.go[1], 2)));

@@ -84,6 +84,22 @@ pub(super) struct State {
     /// act answers with the ticket after it, and its view shows that at
     /// once (tehas-industry #1799).
     pub(super) acted: BTreeMap<u64, String>,
+    /// The comments the person wrote, by ticket, oldest first.
+    pub(super) comments: BTreeMap<u64, Vec<Commented>>,
+    /// Whether the next comment's answer is lost (D54): it is posted, the
+    /// ticket does not show it, and the same press sent again finds it.
+    pub(super) comment_lost: bool,
+}
+
+/// A comment the person wrote on a ticket.
+pub(super) struct Commented {
+    pub(super) text: String,
+    /// When, in seconds.
+    pub(super) at: i64,
+    /// The key its press was made with, if any.
+    pub(super) key: Option<String>,
+    /// Whether the ticket shows it.
+    pub(super) shown: bool,
 }
 
 /// A ticket a person closed (D15): as what, the ticket a duplicate names,
@@ -165,6 +181,8 @@ impl State {
             changes_unread: false,
             closed: BTreeMap::new(),
             acted: BTreeMap::new(),
+            comments: BTreeMap::new(),
+            comment_lost: false,
         }
     }
 

@@ -126,6 +126,7 @@ export default {
           "stream-lost": { lost: REACH.out },
           "releases-unread": { releases: "unread" },
           "board-refused": { board: "refused" },
+          "comment-lost": { comment: "lost" },
         };
         const world = worlds[sample];
         return world === undefined ? undefined : JSON.stringify(world);

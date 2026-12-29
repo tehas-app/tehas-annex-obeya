@@ -236,7 +236,8 @@ pub struct CommentAsk {
     pub answers_ask: bool,
     /// Obeya's own id for a press that may be retried, industry's `key`:
     /// a repeat with the same key posts nothing more, while a comment
-    /// with no key presses every time. Only a chat's removal sends one.
+    /// with no key presses every time. A chat's removal sends one, and a
+    /// comment whose page names its press (`decide::logbook::comment_key`).
     pub key: Option<String>,
 }
 

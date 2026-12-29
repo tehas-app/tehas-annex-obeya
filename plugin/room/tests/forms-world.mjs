@@ -51,6 +51,7 @@ function answer(method, path, body, seq, { lines, busy, needs }) {
   if (p === "t/443") return ok({ chat: CHAT, lines, busy });
   if (p === "t/443/view") return ok(SEEN);
   if (p === "t/443/debug") return ok({ title: "", capped: false, report: { can: true, repo: "acme/reports", private: true }, text: "What happened.", flow: "What happened.", markdown: "What happened.", jsonl: "{}" });
+  if (p === "t/443/comment") return ok({ url: TICKET.url + "#new" });
   if (p === "t/443/act") return ok({ said: "Done.", view: SEEN });
   if (p === "t/443/report") return ok({ number: 7, url: "https://example.com/acme/reports/issues/7", repo: "acme/reports" });
   if (p === "commands") return ok({ command: { ...body, by: "alice", cid: null, builtin: false } });

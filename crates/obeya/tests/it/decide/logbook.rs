@@ -36,3 +36,20 @@ fn a_logbook_comment_always_fits_and_keeps_the_newest_lines() {
     assert!(text.ends_with("\u{2026}\n"));
     assert!(text.len() > 25_000);
 }
+
+/// The same press of the same words is one key, and neither another press,
+/// other words nor a removal shares it; what industry takes is 200 bytes.
+#[test]
+fn a_comments_key_is_its_press_and_its_words() {
+    let key = |name: &str, text: &str| logbook::comment_key(name, text);
+    let one = key("0a1b-2C", "It fails.").unwrap();
+    assert_eq!(key("0a1b-2C", "It fails."), Some(one.clone()));
+    assert_ne!(key("0a1b-2C", "It fails!"), Some(one.clone()));
+    assert_ne!(key("0a1b-2D", "It fails."), Some(one.clone()));
+    assert!(one.starts_with("comment 0a1b-2C ") && !one.contains("fails"));
+    let longest = "x".repeat(logbook::PRESS_NAME_MAX);
+    assert!(key(&longest, "It fails.").unwrap().len() <= 200);
+    for off in ["", "a b", "a\n", "ä", &format!("{longest}x")] {
+        assert_eq!(key(off, "It fails."), None, "{off:?}");
+    }
+}

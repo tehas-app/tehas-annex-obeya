@@ -18,6 +18,22 @@ pub fn comment_fits(text: &str) -> bool {
     json_bytes(text) <= COMMENT_BYTES
 }
 
+/// The longest name a page may give a comment's press.
+pub const PRESS_NAME_MAX: usize = 64;
+
+/// The key industry keeps a person's comment by, from the name the page
+/// gave its press and the words: the same press sent again is the same key,
+/// so industry posts it once. The words are part of it, so other words under
+/// one name are another comment and never go missing, and it begins as no
+/// other key of Obeya's does. None for a name that is not 1 to
+/// [`PRESS_NAME_MAX`] letters, digits and dashes.
+pub fn comment_key(name: &str, text: &str) -> Option<String> {
+    let plain = (1..=PRESS_NAME_MAX).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    let words = crate::digest::hex(&crate::digest::sha256(text.as_bytes()));
+    plain.then(|| format!("comment {name} {words}"))
+}
+
 /// A chat as one logbook comment, added by `login`: each `(name, text)` as
 /// a paragraph. A chat too long for one comment keeps its newest lines and
 /// says the earlier ones are left out, so posting it never fails on its

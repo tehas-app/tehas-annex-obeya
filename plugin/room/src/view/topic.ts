@@ -59,8 +59,17 @@ export interface LogEntry {
   who: string;
   kind: string;
   text: string;
+  /** How many characters of the text the annex left out, "…" in their place; 0 when it is whole. */
+  more: number;
   reason: string;
   of: number | null;
+}
+
+/** The millwright's open question on a ticket, and whether this person's comment is its answer. */
+export interface TicketAsk {
+  question: string;
+  options: string[];
+  answers: boolean;
 }
 
 /** The annex's view of a ticket (GET /t/<n>/view), the fields the room reads. */
@@ -78,6 +87,16 @@ export interface TicketView {
   tryIt: unknown;
   stage: string;
   frozen: boolean;
+  /** The person's login, as the tracker names them. */
+  you: string;
+  /** Why no comment is taken now, or "". */
+  lock: string;
+  ask: TicketAsk | null;
+  /** Whether the factory's question waits; `replyWhy` says why this person's words are no answer to it, or "". */
+  question: boolean;
+  replyWhy: string;
+  /** The words on the press that starts stopped work again, "" when it is not offered. */
+  retry: string;
 }
 
 /** A ticket's row, as GET /tickets last said it. */
@@ -161,6 +180,10 @@ export function readView(body: unknown): TicketView | null {
       }
     : null;
   const st = obj(v.state);
+  const ask = obj(obj(v.millwright)?.ask);
+  const press = (kind: string): Record<string, unknown> | null => (Array.isArray(v.actions) ? v.actions : []).map(obj).find((a) => a?.kind === kind) ?? null;
+  const reply = press("reply");
+  const retry = press("retry");
   return {
     issue: whole(v.issue) as number,
     title: str(v.title),
@@ -168,7 +191,7 @@ export function readView(body: unknown): TicketView | null {
     says: str(st?.says),
     stateKind: str(st?.kind),
     log: (Array.isArray(v.logbook) ? v.logbook : []).map((x) => obj(x)).filter((x): x is Record<string, unknown> => !!x)
-      .map((x) => ({ at: num(x.at) ?? 0, who: str(x.who), kind: str(x.kind), text: str(x.text), reason: str(x.reason), of: whole(x.of) })),
+      .map((x) => ({ at: num(x.at) ?? 0, who: str(x.who), kind: str(x.kind), text: str(x.text), more: whole(x.more) ?? 0, reason: str(x.reason), of: whole(x.of) })),
     stages: stages && stages.length ? stages : null,
     detail,
     text: str(v.text),
@@ -176,6 +199,12 @@ export function readView(body: unknown): TicketView | null {
     tryIt: v.tryIt ?? null,
     stage: str(v.stage),
     frozen: v.frozen === true,
+    you: str(v.you),
+    lock: str(v.lock),
+    ask: ask && str(ask.question) ? { question: str(ask.question), options: (Array.isArray(ask.options) ? ask.options : []).filter((o): o is string => typeof o === "string" && !!o), answers: ask.answers !== false } : null,
+    question: obj(v.question) !== null,
+    replyWhy: reply && reply.enabled === false ? str(reply.why) : "",
+    retry: retry && retry.enabled !== false ? str(retry.text) : "",
   };
 }
 

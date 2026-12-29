@@ -43,7 +43,9 @@
 //                       "releases-unread", of releases that cannot be read
 //                       beside tickets that can (OB-57); with
 //                       "board-refused", of releases refused with the
-//                       board beside the error (OB-107)
+//                       board beside the error (OB-107); with "comment-lost", of
+//                       a comment that is posted while its answer is lost,
+//                       and that the ticket shows only later (D54)
 //   p.reload()          reload the page at its address, once it is drawn
 //   p.back(), p.forward() the browser's buttons
 //
@@ -311,6 +313,75 @@ designed("the ticket view pins its progress and actions between its head and its
   const done = await p.until(() => p.d.querySelector("#obeya-sheet .obeya-sheet-pin .obeya-t-actions") && p.d.querySelector("#obeya-sheet .obeya-sheet-pin"));
   const left = done ? [...done.querySelector(".obeya-t-actions").children].filter((x) => !x.matches(".obeya-more")).map((x) => x.textContent.trim()) : [];
   check("a shipped ticket has only Prioritize, and no word that there is nothing to do (" + left.join("|") + ")", left.join("|") === "Prioritize" && !/Nothing to do/.test(p.d.getElementById("obeya-sheet").textContent));
+});
+
+// ---- A comment from the ticket view, with no chat (D54) ----
+
+/** Opens the ticket view of `n` at its own address and gives its place for a comment. */
+async function commentPlace(p, n, sample) {
+  await p.goto("/t/" + n + "?view=ticket", sample);
+  return p.one("#obeya-sheet .obeya-comment-form");
+}
+/** The words in the place for a comment, as typed. */
+function writeComment(p, words) {
+  const area = p.d.querySelector("#obeya-sheet .obeya-comment-words");
+  area.value = words;
+  area.dispatchEvent(new p.w.Event("input", { bubbles: true }));
+}
+const commentWords = (p) => p.d.querySelector("#obeya-sheet .obeya-comment-words")?.value;
+const commentsWith = (p, words) => p.all("#obeya-sheet .obeya-comment").filter((c) => c.querySelector(".obeya-comment-text")?.textContent.trim() === words);
+
+scenario("a person writes a comment on a ticket from its view, with no chat", async (p, check) => {
+  const form = await commentPlace(p, 432);
+  const area = form && form.querySelector("textarea");
+  check("the ticket view has a place to write a comment, with a label of its own", !!area && area.required && form.querySelector("label")?.htmlFor === area.id && form.querySelector("label").textContent === "Write a comment");
+  check("and says whose words they will be", /posted on the ticket as yours/.test(form.querySelector(".obeya-comment-lead").textContent));
+  writeComment(p, "   ");
+  await p.press("#obeya-sheet .obeya-comment-form .obeya-btn", "Post the comment");
+  check("with no words nothing is sent", !p.d.querySelector('#obeya-sheet .obeya-comment-form [aria-busy="true"]') && !p.d.querySelector("#obeya-sheet .obeya-comment"));
+  const words = "Search should also find closed tickets.";
+  writeComment(p, words);
+  await p.press("#obeya-sheet .obeya-comment-form .obeya-btn", "Post the comment");
+  const mine = await p.until(() => commentsWith(p, words)[0]);
+  check("posted, it is among the comments as the person's", !!mine && /alice/.test(mine.querySelector(".obeya-comment-head")?.textContent || ""));
+  check("the view stays open, with its box empty for the next", await p.until(() => p.d.getElementById("obeya-sheet").open && commentWords(p) === ""));
+  await commentPlace(p, 427);
+  const go = await p.until(() => p.byText("#obeya-sheet .obeya-comment-form .obeya-btn", "Post the comment"));
+  check("while the factory works on a ticket the press is off, and says why", go.disabled && /Comments wait until it stops/.test(p.d.querySelector("#obeya-sheet .obeya-comment-lead").textContent));
+});
+
+scenario("a comment is offered as the answer where a ticket waits for a person", async (p, check) => {
+  const lead = () => p.d.querySelector("#obeya-sheet .obeya-comment-lead").textContent;
+  const title = () => p.d.querySelector("#obeya-sheet .obeya-comment-form label").textContent;
+  await commentPlace(p, 431);
+  check("stopped: the place is the answer's", title() === "Answer on the ticket" && /stopped and waits for a person/.test(lead()));
+  check("and it does not say that a comment starts the work again", /does not start it again; Try again does/.test(lead()));
+  await commentPlace(p, 418);
+  check("a question of the factory's: the words are its answer", title() === "Answer the factory's question" && /reads them as the answer/.test(lead()));
+  await commentPlace(p, 435);
+  check("a question of the millwright's: it is shown over the words", title() === "Answer the millwright" && /Merge as it is, or wait for a fix/.test(p.d.querySelector("#obeya-sheet .obeya-comment-asks")?.textContent || ""));
+  await p.press("#obeya-sheet .obeya-comment-options .obeya-btn", "Wait for a fix");
+  check("a choice goes into the box, and is not sent by itself", commentWords(p) === "Wait for a fix" && !commentsWith(p, "Wait for a fix").length);
+  await p.press("#obeya-sheet .obeya-comment-foot .obeya-btn", "Post the answer");
+  check("pressed, it is on the ticket", !!await p.until(() => commentsWith(p, "Wait for a fix")[0]));
+  check("and the question is asked no more", await p.until(() => !p.d.querySelector("#obeya-sheet .obeya-comment-asks:not([hidden])") && title() === "Write a comment"));
+});
+
+scenario("a comment whose answer is lost is not posted twice", async (p, check) => {
+  await commentPlace(p, 432, "comment-lost");
+  const words = "Search should also find closed tickets.";
+  writeComment(p, words);
+  await p.press("#obeya-sheet .obeya-comment-form .obeya-btn", "Post the comment");
+  const said = await p.find("#obeya-sheet .obeya-comment-said", "It is not known yet whether the comment is posted");
+  check("a lost answer is said as not known, never as not posted", !!said && !/not posted\./.test(said.textContent));
+  check("the words stay", commentWords(p) === words && !commentsWith(p, words).length);
+  await p.press("#obeya-sheet .obeya-close");
+  await p.until(() => !p.d.getElementById("obeya-sheet").open);
+  await p.press(".obeya-topic-open");
+  check("also when the view is closed and opened again", await p.until(() => commentWords(p) === words && !!p.byText("#obeya-sheet .obeya-comment-form .obeya-btn", "Check and post")));
+  await p.press("#obeya-sheet .obeya-comment-form .obeya-btn", "Check and post");
+  check("pressed again, it is on the ticket once", !!await p.until(() => commentsWith(p, words)[0]) && commentsWith(p, words).length === 1);
+  check("and the box is empty", await p.until(() => commentWords(p) === ""));
 });
 
 // A blueprint reads only a ticket's title and text, so a point settled in the

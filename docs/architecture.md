@@ -2250,7 +2250,7 @@ one.
 | POST | `/annex/obeya/f/<f>/ticket/<n>/act` | a press `{kind, ...}`; a close `{kind: close, reason, of?, note?}` (v0.6.2); an answer `{issue, choice, by}`, in place of `{kind: answer, choice: <label>}`, industry 2.0's answer press (AP, D26, the owner's change) | v0.1.0 |
 | POST | `/annex/obeya/f/<f>/ticket/<n>/text` | `{append}` | v0.1.5 |
 | POST | `/annex/obeya/f/<f>/ticket/<n>/change` | `{title, body}` | v0.6.0 |
-| POST | `/annex/obeya/f/<f>/ticket/<n>/comment` | `{text, answers_ask}` | v0.1.0 |
+| POST | `/annex/obeya/f/<f>/ticket/<n>/comment` | `{text, answers_ask, key?}`; `key` from a chat's removal and from a comment whose page names its press (D54) | v0.1.0 |
 | POST | `/annex/obeya/f/<f>/file` | `{draft, kind, title, body, epic?, subs?}` | v0.1.0 |
 | GET, POST | `/annex/obeya/f/<f>/report` | POST `{title, expected, instead, body}` | v0.6.2 |
 | GET | `/annex/obeya/f/<f>/skills` | | v0.6.2 |

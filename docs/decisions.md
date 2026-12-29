@@ -1881,6 +1881,36 @@ found, the dialog says the ticket is not open here.
   blueprint, or change the ticket's text." This replaces Refine in "Add to
   the ticket", in the order of the presses and in D16's sentence above; the
   entries stay as they were written.
+- D54. A person writes a comment on a ticket from the ticket view, with no
+  chat (#688). The place stands under the comments and over the foot, and
+  the words are posted on the ticket as the person's. Where the ticket waits
+  for a person the same place is offered as the answer, and it says only
+  what a comment does there. The millwright takes it as the answer to its
+  question, which is shown with its choices; a choice fills the box and is
+  not sent by itself. The factory reads it as the answer to its question,
+  unless industry says the person's account is not one it takes answers
+  from, and then that is said. On a ticket that stopped, a comment in the
+  person's own words does not start the work again, so the place says so and
+  names the press that does. While the factory works on a ticket industry
+  takes no comment, and the place says so with the press off.
+
+  A comment whose answer is lost is not posted twice. The page names each
+  press, and the same press of the same words goes to industry under one key
+  (`key`, in industry's contract since 2.1). Industry answers a key that
+  posted with the first address, and posts nothing while a press of the key
+  has no end; since 2.3 it runs a comment to its end when the caller is
+  gone, and before that such a press is one with no end. When the
+  code host did not say whether it took the comment, the next press looks
+  for it on the ticket. A key with no end is held for half an hour. For the
+  time after that the room reads the ticket itself before it sends a press
+  again, and sends nothing when the comment is there or the ticket cannot be
+  read. An answer that did not come is said as not known, never as not
+  posted, and the words stay until they are posted, for as long as the page
+  is open. A page loaded again has neither the words nor the name: the
+  ticket shows whether the comment is there. Words that were changed are
+  another comment. The person's own chat about the ticket may note a comment
+  twice when the answer was lost between Obeya and the page; the ticket has
+  it once.
 
 ## Open, for the owner
 
