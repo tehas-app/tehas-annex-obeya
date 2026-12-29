@@ -70,6 +70,13 @@ const FORMS = {
     then: ["#obeya-confirm button", "Close #443"],
     asks: [["POST", T443 + "act", { kind: "close", reason: "not_planned", of: null, note: "Not this year" }]],
   },
+  "a comment on the ticket": {
+    file: "comment.ts",
+    fill: async (r) => (await ticket(r), await r.press(".obeya-topic-open"), await r.press("form.obeya-comment-form textarea"), await r.type("Show the name")),
+    go: ["form.obeya-comment-form button", "Post the comment"],
+    // The name of the press is new each time.
+    asks: [["POST", T443 + "comment", { text: "Show the name", answers_ask: false, press: "named" }]],
+  },
   "a command": {
     file: "commands.ts",
     fill: async (r) => {
@@ -158,9 +165,9 @@ const FIND = (sel, text) => {
   return null;
 };
 
-/** Opens the room in `frame`, runs `fn` on it, and holds that the page is where it was. `needs` is what needs the person. */
-async function inRoom(frame, size, fn, needs = []) {
-  const { url, asked, kept, quiet } = world.room(frame);
+/** Opens the room in `frame`, runs `fn` on it, and holds that the page is where it was. `needs` is what needs the person, `place` the fragment on the frame's address. */
+async function inRoom(frame, size, fn, needs = [], place = "") {
+  const { url, asked, kept, quiet } = world.room(frame, place);
   kept.needs = needs;
   const page = await browser.open(url, size);
   const until = async (what, f, ms = 15000) => {
@@ -258,6 +265,29 @@ for (const [frame, { sandbox }] of Object.entries(FRAMES)) describe("in " + fram
     assert.deepEqual([rooms, clip], [0, 0], "Rooms, and the button for files");
     await r.none();
   }));
+  // The fragment is the host's word for where the room opens (D52).
+  const shows = () => ({ hash: location.hash, sheet: document.getElementById("obeya-sheet").open, title: document.getElementById("obeya-sheet-title")?.textContent ?? "", hello: !!document.querySelector(".obeya-hello") });
+  for (const place of ["", "#/"]) {
+    law(`the room opens at its front, at "${place}"`, () => inRoom(frame, {}, async (r) => {
+      const got = await r.until("the front", () => r.run(shows).then((s) => s.hello && s));
+      assert.equal(got.sheet, false);
+      await r.none();
+    }, [], place));
+  }
+
+  law("the room opens at one ticket", () => inRoom(frame, {}, async (r) => {
+    const got = await r.until("the ticket", () => r.run(shows).then((s) => s.sheet && s.title && s));
+    assert.match(got.title, /#443.*Ticket page shows who asked/);
+    assert.equal(got.hash, "#/t/443?view=ticket", "the address names it, so a reload of the frame lands there");
+    await r.none();
+  }, [], "#/t/443?view=ticket"));
+
+  law("the room opens at the milestones", () => inRoom(frame, {}, async (r) => {
+    const got = await r.until("the milestones", () => r.run(shows).then((s) => s.sheet && s.title && s));
+    assert.equal(got.title, "Milestones");
+    assert.equal(got.hash, "#/?view=milestones");
+    await r.none();
+  }, [], "#/?view=milestones"));
 
   for (const [name, form] of Object.entries(FORMS)) {
     /** Fills the form, sends it by `how`, and holds what the annex was asked. */
@@ -271,7 +301,8 @@ for (const [frame, { sandbox }] of Object.entries(FRAMES)) describe("in " + fram
         await sleep(150);
         await r.press(...form.then);
       }
-      assert.deepEqual(await r.asked(), form.asks);
+      const asked = (await r.asked()).map(([method, path, body]) => [method, path, /^[0-9a-f]{32}$/.test(body?.press) ? { ...body, press: "named" } : body]);
+      assert.deepEqual(asked, form.asks);
     });
     law(name + " is sent once by the mouse", () => once((r) => r.press(...form.go)));
     law(name + " is sent once by a double press", () => once((r) => r.press(form.go[0], form.go[1], 2)));

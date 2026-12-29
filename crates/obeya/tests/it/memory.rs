@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use hyper::Method;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use obeya_adapters::memory::{LocalMemory, VipuneMemory};
 use obeya_core::outcomes::Down;
@@ -813,6 +813,57 @@ async fn a_logged_removal_retried_after_the_store_failed_posts_the_entry_once() 
     assert_eq!(key(0), Some(format!("chat-removal {cid}")));
     assert_eq!(key(0), key(1), "a retry sends the same key");
     assert_eq!(w.industry.comment_posts(431), 1, "one logbook entry");
+}
+
+/// A comment of the person's sent again with the same name and words after
+/// its answer was lost is the same press to industry: posted once. Other
+/// words under the name, and a comment with no name, are presses of their
+/// own, and a name that does not hold sends nothing.
+#[tokio::test]
+async fn a_comment_sent_again_after_a_lost_answer_is_posted_once() {
+    let w = World::new();
+    let alice = w.sign_in("alice").await;
+    w.industry
+        .set(Ask::Comment(431), json!({"url": "https://t/431#c"}));
+    let say = async |body: Value| {
+        let path = format!("{F}/t/431/comment");
+        w.call(Method::POST, &path, Some(body), Some(&alice)).await
+    };
+    let named =
+        |text: &str, press: &str| json!({"text": text, "answers_ask": false, "press": press});
+    let r = say(named("It fails.", "0a1b-2c")).await;
+    assert_eq!((r.status, &r.body["url"]), (200, &json!("https://t/431#c")));
+    w.industry.fail(Ask::Comment(431), Down::Unheard);
+    let r = say(named(" It fails. ", "0a1b-2c")).await;
+    assert_eq!((r.status, &r.body["url"]), (200, &json!("https://t/431#c")));
+    let keys: Vec<Option<String>> = w
+        .industry
+        .calls(&Ask::Comment(431))
+        .iter()
+        .map(|c| match &c.sent {
+            Sent::Comment(a) => a.key.clone(),
+            other => panic!("a comment, not {other:?}"),
+        })
+        .collect();
+    assert_eq!(keys.len(), 2);
+    assert!(keys[0].is_some() && keys[0] == keys[1], "{keys:?}");
+    assert_eq!(w.industry.comment_posts(431), 1);
+    // A press whose end industry does not know yet posts nothing, and says so.
+    w.industry.comment_on_way(431);
+    let r = say(named("Other words.", "0a1b-2c")).await;
+    assert_eq!(r.status, 409, "{}", r.body);
+    assert_eq!(w.industry.comment_posts(431), 1);
+    w.industry
+        .set(Ask::Comment(431), json!({"url": "https://t/431#d"}));
+    let r = say(named("Other words.", "0a1b-2c")).await;
+    assert_eq!((r.status, &r.body["url"]), (200, &json!("https://t/431#d")));
+    assert_eq!(w.industry.comment_posts(431), 2);
+    let before = w.industry.calls(&Ask::Comment(431)).len();
+    for press in [json!(""), json!("a b"), json!(7), json!("x".repeat(65))] {
+        let r = say(json!({"text": "It fails.", "answers_ask": false, "press": press})).await;
+        assert_eq!(r.status, 400, "{press}: {}", r.body);
+    }
+    assert_eq!(w.industry.calls(&Ask::Comment(431)).len(), before);
 }
 
 /// Ticket 431's chat, with one line of the person's in it.

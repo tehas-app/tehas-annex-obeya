@@ -9,6 +9,7 @@ import type { ViewCtx } from "./types.js";
 import { createRoot, html, insert } from "./solid.js";
 import { ago } from "./text.js";
 import { md } from "./md.js";
+import { chatAddress } from "./route.js";
 import type { LogEntry, TicketRow, TicketView, World } from "./topic.js";
 import { icon, initial, keep, kept, onPress, TRACKER_MARK, useWorld } from "./topic.js";
 import { closedOf, closeWordsOf, stageOf } from "./progress.js";
@@ -142,7 +143,7 @@ function timeline(world: World, m: LogModel): HTMLElement {
     else if (e.dup !== null) {
       const of = e.dup;
       const dup = html`<div class="obeya-log-ev-text obeya-log-dup">Duplicate of </div>` as HTMLElement;
-      const a = html`<a class="obeya-t-link" href="#">${"#" + of}</a>` as HTMLAnchorElement;
+      const a = html`<a class="obeya-t-link" href=${chatAddress(world.ctx.document, { n: of })}>${"#" + of}</a>` as HTMLAnchorElement;
       onPress(a, (x) => {
         x.preventDefault();
         world.go({ chat: { n: of }, view: null, plan: false, list: null, q: "", m: null }, "push");

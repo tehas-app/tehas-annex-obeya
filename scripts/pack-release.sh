@@ -32,7 +32,8 @@
 # with its sha256, one sha256sum line each, sorted by path as bytes. A
 # manifest that names a dist/ file not on the list stops the pack, and so
 # does a link anywhere under dist/ (dist/ itself among them) or anything
-# there but a regular file or a folder, a dot file or folder in what is
+# there but a regular file or a folder, a licence text that is not in
+# dist/licences/ (scripts/licences.py writes them), a dot file or folder in what is
 # packed, or a path the manifest gives (a view's entry, a skill, a
 # module's source) that is not under dist/. A tree without plugin/room
 # packs the program alone, and the x86_64 pack says the plugin was left
@@ -41,7 +42,7 @@
 # Exit: 0 packed, 64 a bad argument, 1 a failure.
 set -euo pipefail
 
-[ $# -eq 4 ] || { sed -n '2,41p' "$0" >&2; exit 64; }
+[ $# -eq 4 ] || { sed -n '2,42p' "$0" >&2; exit 64; }
 tag=$1 dist=$2 arch=$3 program=$4
 # shellcheck source=scripts/release-version.sh
 . "$(dirname "$(readlink -f "$0")")/release-version.sh"
@@ -139,6 +140,11 @@ for top, subs, names in os.walk(os.path.join(root, "dist")):
         if kept and name not in LEFT_OUT:
             (folders if stat.S_ISDIR(mode) else files).append(f"{rel}/{name}")
     subs.sort()
+# The licence texts of what the package holds (scripts/licences.py): a package
+# without one of them is not made.
+for name in ("CRATES.txt", "LIBC.txt", "OBEYA.txt", "RUST.html", "SOLID.txt"):
+    if f"dist/licences/{name}" not in files:
+        sys.exit(f"plugin/room/dist/licences/{name} is not there: run scripts/licences.py once the room is built.")
 def paths(manifest):
     """The values the plugin manifest schema gives as paths, wherever they point."""
     def items(value):

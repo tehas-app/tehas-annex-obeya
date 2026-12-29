@@ -534,6 +534,26 @@ dialog.obeya-sheet::backdrop { background: rgb(15 21 18 / 0.35); }
 .obeya-comment-head b { color: var(--text); font-weight: 600; }
 .obeya-comment-text { padding: 10px 14px 12px; font-size: 14px; line-height: 1.6; }
 .obeya-no-comments { font-size: 14px; color: var(--text-faint); }
+/* The place to write a comment (D54): under the comments, over the foot, so
+   it is there wherever the text is scrolled to. The field grows with its words. */
+.obeya-comment-form { flex: none; display: grid; gap: 8px; max-height: 50dvh; overflow: auto; padding: 14px 28px; border-top: var(--edge) solid var(--rule); }
+.obeya-comment-form label { font-size: 13px; font-weight: 600; color: var(--text); }
+.obeya-comment-lead, .obeya-comment-asks { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-quiet); }
+.obeya-comment-asks { padding-left: 12px; border-left: 3px solid var(--rule); color: var(--text); }
+.obeya-comment-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.obeya-comment-words { width: 100%; field-sizing: content; min-height: 60px; max-height: 30dvh; resize: vertical; font: inherit; font-size: 14px; padding: 8px 14px; border: var(--frame); border-radius: 12px; background: var(--field); color: var(--text); }
+.obeya-comment-words:focus-visible { outline: 3px solid var(--good); outline-offset: 1px; }
+.obeya-comment-foot { display: flex; align-items: center; gap: 12px; }
+.obeya-comment-foot .obeya-btn { flex: none; margin-left: auto; }
+.obeya-comment-said { margin: 0; font-size: 13px; line-height: 1.5; color: var(--stage-stop); }
+.obeya-comment-said:empty { display: none; }
+.obeya-comment-form[hidden], .obeya-comment-asks[hidden], .obeya-comment-options[hidden] { display: none; }
+@media (max-width: 700px) { .obeya-comment-form { padding-inline: 16px; } }
+/* In a low window the whole view scrolls, so the text is not squeezed out. */
+@media (max-height: 560px) {
+  .obeya-sheet:has(> .obeya-comment-form:not([hidden])) > .obeya-sheet-body { flex: none; overflow: visible; }
+  .obeya-comment-form { max-height: none; }
+}
 .obeya-parts-list { display: grid; gap: 2px; }
 .obeya-parts-list .obeya-row { cursor: default; }
 .obeya-parts-list .obeya-row:hover { background: none; box-shadow: none; }
@@ -1705,7 +1725,7 @@ const sentWhat = (p) => (p.kind === "answer" ? "the answer \u201c" + p.choice + 
 const pendingSaid = (p) => { const w = sentWhat(p); return w[0].toUpperCase() + w.slice(1) + " is sent. The factory acts on it at its next look."; };
 const staleSaid = (p) => "The factory has not acted on " + sentWhat(p) + " yet. It can be sent again.";
 const waits = (kind, choice) => !!BP && !!BP.pending && !BP.pending.stale && BP.pending.kind === kind && (kind !== "answer" || BP.pending.choice === choice);
-const sessionText = (n) => "#" + n + "'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later refine or build. " + REPLY + " sends it your words instead.";
+const sessionText = (n) => "#" + n + "'s blueprint session is open, and the planner does not read the ticket's text again until it ends, so a change to the text reaches only a later blueprint or build. " + REPLY + " sends it your words instead.";
 // A press on #443's question, as industry makes it: refused while the same
 // press waits; an answer is sent by its word and replaces another that
 // waits (D26), a reply posts the words. The chat notes it, and says once,
@@ -3513,6 +3533,88 @@ function drawLog() {
   }
 }
 
+// ---- A comment from the ticket view (D54) ----
+// A person writes on the ticket with no chat: the words are posted as
+// theirs. Where the work stopped and waits for a person the same place is
+// offered as the answer, and it says what a comment does there and what it
+// does not. The words, and the name their press goes by, are kept for each
+// ticket while the page is open, until they are posted.
+const COMMENT_LOST = new URLSearchParams(location.search).get("sample") === "comment-lost";
+// The millwright's open question on a ticket, as industry's view has it (A15).
+const MILLWRIGHT_ASKS = { 435: { question: "The review found the scroll place is lost on a slow phone. Merge as it is, or wait for a fix?", options: ["Merge as it is", "Wait for a fix"] } };
+const COMMENT_UNKNOWN = "It is not known yet whether the comment is posted, and the ticket does not show it. Your words stay here. Check and post looks for it first, so it is not posted twice.";
+const COMMENT_DONE = "The comment is on the ticket.";
+const commentDrafts = {};
+let commentLoses = COMMENT_LOST;
+// What the place says on ticket n: its title, what a comment does there, the
+// question it answers, and why none is taken now.
+function commentSpot(n) {
+  const st = (TICKETS[n] || [])[1], ask = MILLWRIGHT_ASKS[n], closed = CLOSED.has(+n);
+  if (st && isFrozen(n)) return { title: "Write a comment", lead: "", off: "The factory is working on it. Comments wait until it stops." };
+  if (ask && !closed) return { title: "Answer the millwright", lead: "Your words are posted on the ticket as yours, and the millwright takes them as the answer.", ask };
+  if (st === "ask" && !closed) return { title: "Answer the factory's question", lead: "Your words are posted on the ticket as yours, and the factory reads them as the answer to its question." };
+  if (st === "stop" && !closed) return { title: "Answer on the ticket", lead: "It stopped and waits for a person. Your words are posted on the ticket as yours. A comment in your own words does not start it again; Try again does." };
+  return { title: "Write a comment", lead: "Your words are posted on the ticket as yours." };
+}
+function commentPosted(n, words) {
+  if (BP && n === BP_N) BP.replies.push(words); else (COMMENTS[n] = COMMENTS[n] || []).push([LOGIN, "", 0, words]);
+  delete MILLWRIGHT_ASKS[n];
+}
+function commentForm(c, n) {
+  const spot = commentSpot(n), kept = commentDrafts[n] = commentDrafts[n] || { text: "", said: "", doubt: false };
+  const f = el("form", "obeya-comment-form");
+  const lab = el("label", null, spot.title); lab.htmlFor = "obeya-comment-words"; lab.id = "obeya-comment-title";
+  f.setAttribute("aria-labelledby", lab.id);
+  const lead = el("p", "obeya-comment-lead", spot.off || spot.lead); lead.id = "obeya-comment-lead";
+  const words = el("textarea", "obeya-comment-words");
+  Object.assign(words, { id: "obeya-comment-words", name: "comment", required: true, maxLength: 60000, rows: 2, value: kept.text });
+  words.setAttribute("aria-describedby", lead.id);
+  const said = el("p", "obeya-comment-said", kept.said); said.setAttribute("role", "alert");
+  const go = el("button", "obeya-btn obeya-primary"); go.type = "submit";
+  const label = () => { go.textContent = kept.doubt ? "Check and post" : spot.ask ? "Post the answer" : "Post the comment"; };
+  label();
+  go.disabled = !!spot.off;
+  words.addEventListener("input", () => {
+    // Other words are another comment, with nothing of the last one's to look for.
+    if (kept.doubt && words.value.trim() !== kept.text.trim()) { kept.doubt = false; kept.said = said.textContent = ""; label(); }
+    kept.text = words.value;
+  });
+  f.append(lab, lead);
+  if (spot.ask) {
+    const opts = el("div", "obeya-comment-options"); opts.setAttribute("role", "group"); opts.setAttribute("aria-label", "Its choices");
+    for (const o of spot.ask.options) {
+      const b = el("button", "obeya-btn", o); b.type = "button";
+      b.addEventListener("click", () => { words.value = o; words.dispatchEvent(new Event("input", { bubbles: true })); words.focus(); });
+      opts.append(b);
+    }
+    f.append(el("p", "obeya-comment-asks", spot.ask.question), opts);
+  }
+  const foot = el("div", "obeya-comment-foot"); foot.append(said, go);
+  f.append(words, foot);
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = words.value.trim();
+    if (!text) { words.value = ""; words.reportValidity(); return; }
+    if (go.disabled) return;
+    kept.text = text; said.textContent = kept.said = ""; words.readOnly = true;
+    busyThen(go, "Posting\u2026", LAG.mid, () => {
+      words.readOnly = false;
+      if (commentLoses) {
+        // The answer is lost on its way and the ticket does not show the
+        // comment yet: the words stay, and the next press finds it.
+        commentLoses = false; kept.doubt = true; kept.said = said.textContent = COMMENT_UNKNOWN; label();
+        return;
+      }
+      delete commentDrafts[n];
+      commentPosted(n, text);
+      toast(COMMENT_DONE);
+      if (sheet.open && sheetView === "ticket" && sheetFor === c) { renderTicket(c); $("obeya-comment-words")?.focus(); }
+      drawTopic();
+    });
+  });
+  return f;
+}
+
 function showTicket(c) {
   const t = ticketOf(c);
   sheet.classList.remove("obeya-wide");
@@ -3610,7 +3712,7 @@ function renderTicket(c) {
       foot.append(file);
     }
   }
-  sheet.append(...[head, pin, body, foot].filter(Boolean));
+  sheet.append(...[head, pin, body, t.filed ? commentForm(c, t.n) : null, foot].filter(Boolean));
   if (!sheet.open) sheet.showModal();
 }
 sheet.addEventListener("click", (e) => { if (e.target === sheet) closeSheet(); });
@@ -3699,7 +3801,7 @@ const ABOUT = {
   425: ["<p>#425 removes an old version of the ticket wizard that is no longer used. It starts once approved.</p>",
         [["Approve", 425], ["Not now", null]]],
 };
-// A point settled in a ticket's chat that is not in its text: a refine reads
+// A point settled in a ticket's chat that is not in its text: a blueprint reads
 // only the title and the text, so the helper offers to add it there. The
 // press shows the words it adds before it is pressed, adds them under one
 // heading, one bullet a point, and changes nothing else. Nothing is written
@@ -3720,7 +3822,7 @@ function offerText(c, text) {
   const n = c.topic.n, point = pointOf(text);
   if (!point) return bot("<p>Looking into #" + n + ". The answer will follow here.</p>", c);
   if (groupMembers(n).some(isFrozen)) return bot("<p>" + textFrozen(n) + "</p>", c);
-  const said = bot("<p>That is not in #" + n + "'s text yet, so a refine would not see it. Press Add to the ticket to add it under " + AGREED + ". Adding it changes the ticket's text, which ends any earlier go-ahead.</p>", c);
+  const said = bot("<p>That is not in #" + n + "'s text yet, so a blueprint would not see it. Press Add to the ticket to add it under " + AGREED + ". Adding it changes the ticket's text, which ends any earlier go-ahead.</p>", c);
   const adds = el("div", "obeya-md obeya-adds"), m = said.querySelector(".obeya-msg");
   if (SHAPED) adds.append(el("p", "obeya-shaped", SHAPED));
   adds.append(el("p", null, "Adds to #" + n + "'s text, under \u201c" + AGREED + "\u201d:"), el("blockquote", null, point));
@@ -6466,7 +6568,7 @@ const TOUR = [
   { key: "chats", name: "Chats", steps: [
     { at: [".obeya-chat"], title: "Your chat with the helper", text: "Each chat is between you and your helper, and no one else reads it. Ask how a ticket stands, describe an idea or a problem, or think a plan through. Work goes on while you are in another chat." },
     { at: ["#obeya-compose"], title: "Writing a message", text: "Type # to name a ticket or one of your chats, and / for a command. Images and files can go with a message. Nothing is filed or changed until you press for it." },
-    { at: [".obeya-acts-panel", "#obeya-compose"], title: "Here are the actions you can take", text: "In a chat about a ticket or an epic, its actions sit in one row under the box, the safe ones first: prioritize, hold, ask for a blueprint, move to the front, choose its release, open a preview, answer, approve or try again, and last, close it as done, not planned or a duplicate. Those that do not fit are under More actions. The chat's head opens the whole ticket, and the logbook beside it shows the issue's history." },
+    { at: [".obeya-acts-panel", "#obeya-compose"], title: "Here are the actions you can take", text: "In a chat about a ticket or an epic, its actions sit in one row under the box, the safe ones first: prioritize, hold, ask for a blueprint, move to the front, choose its release, open a preview, answer, approve or try again, and last, close it as done, not planned or a duplicate. Those that do not fit are under More actions. The chat's head opens the whole ticket, where you can also write a comment on it, and the logbook beside it shows the issue's history." },
   ] },
   { key: "side", name: "Your list", side: true, steps: [
     { at: ["#obeya-needs"], title: "What needs you", text: "Tickets waiting on your answer or your approval, and chats you left with a choice open." },

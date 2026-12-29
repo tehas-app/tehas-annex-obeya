@@ -4,7 +4,8 @@
 // title, the ticket's state and opener, then the pin with the compact
 // tracker, the details folded under it, the frozen band, what cannot be
 // read, and the presses' row; below them the text and the comments
-// scroll, and the foot has the way to the issue. The sheet is shared with
+// scroll, then the place to write a comment (comment.ts, D54), and the foot
+// has the way to the issue. The sheet is shared with
 // the board and the Commands view: this part draws and closes it only for
 // view=ticket, and clears only what it drew.
 import type { ViewCtx } from "./types.js";
@@ -13,6 +14,7 @@ import { ago } from "./text.js";
 import { md } from "./md.js";
 import type { World } from "./topic.js";
 import { icon, initial, numOf, onPress, useWorld } from "./topic.js";
+import { commentPlace } from "./comment.js";
 import { closedOf, frozenBand, frozenOf, pendingLine, progressNode, PULLS_UNREAD, stageOf, stagesOf } from "./progress.js";
 
 const GH = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -92,6 +94,8 @@ function mdNode(cls: string, text: string): HTMLElement {
 /** A drawing of the ticket view: its nodes, its pin (drawn or still to come), and what stops it. */
 interface Drawn {
   nodes: Node[];
+  /** The view's foot, which the place for a comment stands over; null while the ticket is not read. */
+  foot: HTMLElement | null;
   pin: HTMLElement | null;
   stop: () => void;
 }
@@ -112,7 +116,7 @@ function drawSheet(world: World, n: number, close: () => void): Drawn {
     const body = html`<div class="obeya-sheet-body"></div>` as HTMLElement;
     if (s.viewDown) body.append(html`<p class="obeya-no-comments">${s.viewWhy}</p>` as HTMLElement);
     else body.append(html`<div class="obeya-skel-wrap"><div class="obeya-skel"></div><div class="obeya-skel"></div><div class="obeya-skel"></div></div>` as HTMLElement);
-    return { nodes: [head, body], pin: null, stop: () => undefined };
+    return { nodes: [head, body], foot: null, pin: null, stop: () => undefined };
   }
   const nowMs = Date.now();
   const stage = stageOf(v, row);
@@ -172,7 +176,7 @@ function drawSheet(world: World, n: number, close: () => void): Drawn {
     foot.append(a);
   }
   foot.append(onPress(html`<button class="obeya-btn" type="button">Close</button>` as HTMLButtonElement, close));
-  return { nodes: [head, ...(pin.children.length ? [pin] : []), body, foot], pin, stop };
+  return { nodes: [head, ...(pin.children.length ? [pin] : []), body, foot], foot, pin, stop };
 }
 
 /** The ticket view in the shared sheet, while the address says view=ticket. */
@@ -186,6 +190,10 @@ export function mountTicket(ctx: ViewCtx): void {
   let mine = false;
   let drawnN: number | null = null;
   let letGo = (): void => undefined;
+  // The place for a comment is one element for as long as the view shows its
+  // ticket: a drawing again goes round it, so words being typed, the keyboard
+  // and a composition under way are left alone.
+  const place = commentPlace(world);
   const clear = (): void => {
     for (const x of drawn) if (x.parentNode === sheet) sheet.removeChild(x);
     drawn = [];
@@ -198,6 +206,7 @@ export function mountTicket(ctx: ViewCtx): void {
     if (!mine) return;
     mine = false;
     clear();
+    place.leave();
     if (sheet.open) sheet.close();
     const r = world.now.route;
     if (r.view === "ticket") world.go({ ...r, view: null }, "replace");
@@ -215,6 +224,7 @@ export function mountTicket(ctx: ViewCtx): void {
       if (!mine) return;
       mine = false;
       clear();
+      place.leave();
       // Another view of the sheet draws in it now; only an address with no view closes it.
       if (!s.route.view && sheet.open) sheet.close();
       return;
@@ -227,7 +237,10 @@ export function mountTicket(ctx: ViewCtx): void {
       const next = drawSheet(world, n, close);
       clear();
       sheet.classList.remove("obeya-wide");
-      sheet.append(...next.nodes);
+      place.show(n, s.view);
+      const at = place.node.parentNode === sheet ? place.node : null;
+      for (const x of next.nodes) sheet.insertBefore(x, x === next.foot ? null : at);
+      if (next.foot && !at) sheet.insertBefore(place.node, next.foot);
       drawn = next.pin ? [...next.nodes, next.pin] : next.nodes;
       drawnN = n;
       letGo = () => {

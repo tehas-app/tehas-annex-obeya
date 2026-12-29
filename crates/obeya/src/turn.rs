@@ -69,7 +69,7 @@ pub const CATCH_UP_ASK: &str = "(Obeya, not the person: the work is done, so the
 /// What the helper is told while a blueprint session is open (D16): its
 /// first sentence, which survives any cut of the brief, and the rest.
 pub(crate) const SESSION_IS_OPEN: &str = "A blueprint session is open.";
-const SESSION_OPEN: &str = "The planner read the ticket's text when it began and does not read it again until it ends, so a point or a change for the text reaches only a later refine or build. The person's words reach the planner only by Reply to the planner.";
+const SESSION_OPEN: &str = "The planner read the ticket's text when it began and does not read it again until it ends, so a point or a change for the text reaches only a later blueprint or build. The person's words reach the planner only by Reply to the planner.";
 const BUSY: &str = "The helper is busy just now. Try again in a moment.";
 pub const FAILED: &str = "The helper could not answer just now. Try again soon.";
 const TRY_AGAIN: &str = "Try again";
@@ -333,7 +333,10 @@ fn message_of(line: &Line) -> Option<Message> {
         Speaker::Helper => {
             let mut text = line.text.clone();
             if let Some(c) = &data.choices {
-                let labels: Vec<&str> = c.items.iter().map(|i| i.label.as_str()).collect();
+                // A press that is no more is not read back to the helper,
+                // which would offer it again by its name.
+                let open = c.items.iter().filter(|i| !i.action.gone());
+                let labels: Vec<&str> = open.map(|i| i.label.as_str()).collect();
                 text.push_str(&format!("\n(Choices offered: {})", labels.join(" / ")));
             }
             if let Some(d) = &data.draft {

@@ -3,8 +3,10 @@
 // the same view. The room is the page inside the shell's frame (decision
 // D46): the kit's built driver and industry's shell open and read pages
 // at a path under the page's base, /t/431?view=ticket#m-3 under /app, and
-// a page that names no base (the prototype's own address) keeps the
-// frame's own hash, #/c/<cid>?..., as the route. writeRoute writes the
+// a page that names no base (the prototype's own address, and the room in
+// the shell's frame) keeps the frame's own hash, #/c/<cid>?..., as the
+// route: the shell opens the room at a ticket by the hash it puts on the
+// frame's address (decision D52). writeRoute writes the
 // form the page's own base calls for, and routeFromLocation reads both
 // back, so a goto and a write and a read agree on either target.
 // parseRoute and hrefRoute are pure and read and write that route,
@@ -18,7 +20,7 @@
 // its page: a follower stops when it is stopped, and one whose window is
 // shut stops itself and is never called again.
 
-import type { Route } from "./types.js";
+import type { ChatRef, Route } from "./types.js";
 
 const VIEWS = ["ticket", "milestones", "commands"];
 const LIST_KINDS = ["chats", "recent", "needs", "tasks", "stage", "release", "search"];
@@ -143,15 +145,28 @@ export function baseOf(d: Document): string {
 }
 
 /**
+ * The address of a route on a page whose base is `base` ("" when it names
+ * none), as a link and the history take it: a page with no base keeps the
+ * route in its hash. @param {string} base @param {Route} r
+ */
+export const addressOf = (base: string, r: Route): string => (base || "#") + hrefRoute(r);
+
+/** The address of a chat, or of the room's front for null, with nothing over it, for a link in `d`. @param {Document} d @param {ChatRef | null} chat */
+export const chatAddress = (d: Document, chat: ChatRef | null): string => addressOf(baseOf(d), { chat, view: null, plan: false, list: null, q: "", m: null });
+
+/**
  * The location's route, read the way the page is opened: under the kit's
  * built driver and industry's shell alike the page sits at a path under
  * its base, route and query and hash and all, as the prototype's address
  * is its hash. Once the page has written a hash route, that is the route.
+ * With no base the path names the page's file and never a route, so with
+ * no hash route either the room opens at its front.
  * @param {Location} location @param {string} [base]
  */
 export function routeFromLocation(location: Location, base = ""): Route {
   if (location.hash.startsWith("#/")) return parseRoute(location.hash.slice(1));
-  const under = base && (location.pathname === base || location.pathname.startsWith(base + "/"));
+  if (!base) return parseRoute("/");
+  const under = (location.pathname === base || location.pathname.startsWith(base + "/"));
   const path = under ? location.pathname.slice(base.length) : location.pathname;
   return parseRoute((path || "/") + location.search + location.hash);
 }
@@ -195,8 +210,7 @@ function shut(w: Window): boolean {
  * @param {"push" | "replace"} mode @param {string} [base]
  */
 export function writeRoute(history: History, location: Location, r: Route, mode: "push" | "replace", base = ""): void {
-  const text = hrefRoute(r);
-  const href = base ? base + text : "#" + text;
+  const href = addressOf(base, r);
   // Only the canonical address already on screen is no write at all. An
   // uncanonical one (an unknown query, a trailing slash, a legacy hash
   // under the base) is settled to the canonical form, so the driver's

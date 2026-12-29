@@ -29,7 +29,7 @@ through industry.
 
 The prototype (`plugin/room/prototype/index.html`) is the reference for how Obeya
 behaves and looks, and `plugin/room/prototype/oracle/scenarios.js` holds that behaviour as
-named scenarios with checks. The std4 oracle kit runs them, on the
+named scenarios with checks. The std5 oracle kit runs them, on the
 prototype and, as `npm run test:both` in that folder, on the built room
 view under its fake host (the oracle's `built/page.mjs`, fake F2
 FakeRelayHost): the same scenarios on both, so a difference on either
@@ -719,6 +719,7 @@ move, the frozen list, is written out under "Contract" below.
 | The memory store: the FTS5 index; vipune's command line and environment | vipune | `crates/adapters/src/memory.rs`, behind the port in `crates/port/src/memory.rs`; since OB-15 the FTS5 expression is the store's (`fts_of`, `crates/store/src/index.rs` since OB-16b), built from the port's `Find`, words alone | the index is created in obeya-store (`crates/store/src/lib.rs`) and its rows removed twice: `Memory::remove` and `clear`, then `SqliteStore`'s `Store::remove_chat` and `clear` (memory first since OB-69); the program name is the adapter's since OB-7G (`VipuneMemory::PROGRAM`, read by main.rs to name the binary and by `root` to name each person's folder) | `store-sql` | done (O7.5, O7.6, O7.7: port, store and adapter in their crates) |
 | The host bridge: `GET /bridge/<f>.json`, the fragment's fields, the note sentences | industry's workshop | `crates/core/src/bridge.rs` (fields), `src/web.rs` (the route: the `bridge` arm of `App::handle`; the key: `App::bridge`) | the note sentences written once since O6.3, in `decide::state::Wait::text` (`crates/core/src/decide/state.rs`), at the fork again at `src/decide.rs:715-716`; `rfc3339` lives in bridge.rs and is used by debug.rs and the fixture (`src/fixture/state/`, `src/fixture/world.rs`) | `bridge-fragment` | O6 |
 | The page API's routes, and what its statuses mean | Obeya's pages | `route` in `src/web/api.rs`, and the arms under a factory in its `factory`; on the page none since the 2.0 alpha page rip-out, which took with the pages the client in `assets/obeya-routes.js` (since O8.3), the statuses read in `MEANS` and `meaning` in `assets/obeya-answers.js`, and `assets/test/routes.test.mjs`, which held the asks equal to the router | none since the page rip-out took the callers; before it none since O8.5b, when every caller asked by name, the client was private to obeya-routes.js and no raw status was compared outside the data and routes modules | `page-api-routes`, `page-statuses`, `page-requests` | none |
+| The places the shell opens the room at: `#/`, `#/t/<n>?view=ticket`, `#/?view=milestones` (D52) | the room plugin | `parseRoute` and `routeFromLocation` in `plugin/room/src/view/route.ts`; the shell's list of them is tehas-interface's, `crates/program/src/view_page.rs` | none in this repository | none | held by `plugin/room/tests/route.test.mjs` and `forms.test.mjs` |
 | The page's addresses `/f/<f>/`, `/c/<cid>`, `/t/<n>` | Obeya's pages | none in `App::handle` (`src/web.rs`) since the 2.0 alpha page rip-out: an address under `/f/` is Not found, as the Contract table's page addresses row says; until then the `/f` arms there, and on the page `assets/obeya-route.js` since O8.10: `baseOf` the `/f/<f>` base, `chatAt` a chat's or a ticket's own address under it, and the routes after it; in Rust the factory base `/f/<f>/` is built by `decide::refs::page_base` since OB-7G and was read at the bridge's menu (`crates/core/src/bridge.rs`) until 2.0.0-rc.2, since when no code of Obeya's own reads it: it is kept for the menu item that returns when industry's shell frames Obeya's embedded UI plugin (tehas-app/tehas-annex-obeya#592); and until the page rip-out it was read at the `/f/<f>` redirect and the fixture's served line (`src/web.rs`, `src/main.rs`) | `/f/{f}/` written three times before OB-7G: the bridge's menu, the redirect and the fixture's line; none since, the base is `page_base` alone. In JS none since O8.10. At the fork 4: obeya-markdown.js 2, obeya-log.model.js 1, and obeya-page.js 1, which built the `/f/` base | `page-addresses` | done on the page (O8.10) and in Rust (OB-7G) |
 | The live stream `/api/f/<f>/live`, server-sent events since O8.8 (named by kind, the data the same JSON with `kind`, D29), its event kinds (`reach`, whether industry's stream can be reached, since OB-68) | Obeya's pages | `src/live.rs` on the server since O8.7: `News`, one variant a kind, written kind first with today's bytes (a test pins each), `News::name`, and `News::frame`, the event as the stream writes it; on the page `assets/obeya-events.js` (`LIVE`) since O8.6, today's words keyed by `News`'s variants; these are Obeya's own kinds and keep its words (D30); the factory's events go under the kit's names, `answers::FACTORY_EVENTS`, which `tests/it/industry_samples.rs` holds equal to the kit's `names` in `kit/events.js` (api/events.txt), the same at tehas 422328ba (O8.15) and at its signed v2.0.0-alpha.1 (OB-22) | at the fork 24 writes: web/api.rs 10 (one a search hit of the same form), web/chat.rs 8, web.rs 6; since O8.7 none outside live.rs; the 2 the check counted after it, neither a live event, are named by their owners since DRY-R6: the search hits are `Hit` in web/api.rs, and the fixture's closed ticket state is built by `state_of` as every other, so the check counts 0; read by kind in `assets/obeya-page.js` 7 and `obeya-page.state.js` 5 (O8.1), through `LIVE` since O8.6, which the check counts 0; `refill` had no reader and is not sent since O8.7 (D27) | `live-event-kinds`, `live-kinds-pages` | O8 (O8.6 to O8.9) |
 | The shell's `data-obeya-*` attributes | Obeya's pages | none since the 2.0 alpha page rip-out, which took the shell and its attributes with the pages; until then `src/assets.rs`, `assets/obeya.html`, and on the page `shell(d)` in `assets/obeya-routes.js` since O8.12, read once for each document, which the routes' paths, obeya-page.js and, through `use(d, css)`, obeya-kit.js's stylesheet links read | none since the page rip-out; until then `FALLBACK_SHELL` (`src/assets.rs`), and at the fork the factory read twice (`obeya-routes.js`, `at`, and `obeya-page.js:45`) and the CSS map parsed in obeya-kit.js; on the page none since O8.12 | `pages-json-parse` (the CSS map) | O8; done on the page (O8.12); ended with the 2.0 alpha page rip-out |
@@ -1272,7 +1273,7 @@ enters, and everyone after matches the type:
 | --- | --- |
 | the model's `kind` argument (`tools.rs` `propose_press`) | `args.text("kind").and_then(PressKind::of)`; any other word is refused as no press |
 | a ticket view's `actions` (`tools.rs` `propose_press`) | each action's `kind` by `PressKind::of`, then compared as a `PressKind` |
-| the page's `act` body and a stored offer (`web/requests.rs` `PressAsk`) | `PressAsk.kind` is `Option<PressKind>`; a word that names no press is none, which `web/chat/presses.rs` `press_sent` refuses as before ("That is not a press."), with its debug record kept |
+| the page's `act` body and a stored offer (`web/requests.rs` `PressAsk`) | `PressAsk.kind` is `Option<PressKind>`; a word that names no press is none, which `web/chat/presses.rs` `press_sent` refuses as before ("That is not a press."), with its debug record kept; one that names a press that left (`PressKind::gone`, D53) is refused by its name |
 | a press the person made, as stored (`web/chat/mod.rs` `newest_press`) | the newest press note's kind by `PressKind::of`; one that names no press is no press |
 | industry's pending press (`answers::View::waiting`) | its kind by `PressKind::of`; one that names no press is none, as a pending that does not read is |
 
@@ -2071,8 +2072,8 @@ second.
 
 #### Departures (std4: what it adds that the tree does not meet yet)
 
-The repository follows std4 since the sync to the standard's stamp
-2026-12-06.2. std4 is v3 with stronger proof (its coding standard §8,
+The repository followed std4 from the sync to the standard's stamp
+2026-12-06.2 until 2.2.0, and these rows stand under std5 too. std4 is v3 with stronger proof (its coding standard §8,
 repository conventions §5 and §7). The architecture test holds every
 check under std4 as it did under v3, with no count moved; what std4
 adds beyond the checks, the tree does not meet yet. Each row is a
@@ -2085,6 +2086,23 @@ End column names.
 | The feature record (contracts C11 item 1; repository §2): `.tehas/features.toml`, one `[features.<name>]` table for each feature with its `state`, `default`, `added` and `description` | No record: Obeya turns `attachments` and `experimental` on and off from `config.json` (`src/config.rs`). C11 items 2 and 3, the registry and the `tehas-flags` library, are SHOULD until `tehas-flags` publishes its packages; item 1 is not | v3 asked for it too, and the sync to std4 wrote rows only for what std4 adds over v3, so it had no row | Obeya 2.1 (#558) |
 | Decision records (repository §2): `docs/adr/`, one record for each decision, `NNNN-<slug>.md`, in the MADR 4.0 template | No `docs/adr/`: the decisions are in `docs/decisions.md` and in this document's rows | v3 asked for it too, and the sync to std4 wrote rows only for what std4 adds over v3, so it had no row | Obeya 2.1 (#558) |
 | The architecture description in arc42's sections and order (repository §2.1): sections 1, 3, 5, 8, 9 and 10 required | This document keeps its own order (the oracle, the rules, the pieces, the order of work, the crates, the knowledge map with the departures in it, the contract, the fork values, the grades), and has no section 9 listing decision records | v3 asked for it too, and the sync to std4 wrote rows only for what std4 adds over v3, so it had no row | Obeya 2.1 (#558) |
+
+#### Departures (std5: what it adds that the tree does not meet yet)
+
+The repository follows std5 since 2.2.0. Since then the checks of R11, R12 and
+R13 read the room (`plugin/room`), where they read the stubs of the old pages
+before (tehas-app/tehas-annex-obeya#683). Each count is today's and may only
+fall.
+
+| What std5 asks | Where it stands | Cause | End |
+| --- | --- | --- | --- |
+| A page draws in its render files alone (R11, `kit-dom-outside-render`), and Solid is imported there alone (`kit-solid-import`) | 446 places in the room's modules draw by hand, and 25 modules import Solid, on 26 lines; the room has no render files | the room was built from the prototype before the rule | open (tehas-app/tehas-annex-obeya#696): a module's drawing moves into a file `*.render.ts` when the module is next reworked |
+| No raw HTML in a page (R11, `kit-raw-html`) | 14 places: constant drawings, a button's own content put back, and Markdown by `md()`, which escapes each character first | as above | open (tehas-app/tehas-annex-obeya#696), with the row above |
+| Every model is a module of its own (R13) | two modules are pure and held as such, `text.ts` and `md.ts`, each with its property tests; pure functions in the other modules have example tests | as above | open (tehas-app/tehas-annex-obeya#696): a module that becomes pure joins the three checks |
+| Property tests run with a larger number in the release's gate (R13; repository §7) | they run from a fixed seed, with the same number everywhere: 3000 texts for `md()`, 100 cases for the others | they are new with this move, and the gate runs the pull request's checks | open (tehas-app/tehas-annex-obeya#696) |
+| An OpenAPI document of the routes and an AsyncAPI one of the events, `api/openapi.yaml` and `api/asyncapi.yaml` (contracts, C2) | neither: the routes stand in this document and in the spec | the room reads them, and it is in the same package; industry's workshop reads one, `GET /bridge/<f>.json`, whose form this document holds | open (tehas-app/tehas-annex-obeya#696) |
+| A refusal is `application/problem+json` (contracts, C7) | `{"error": ...}`, at times with `notice` or `ask` beside it, as `application/json` | the form is older than the rule, and the room reads it | open (tehas-app/tehas-annex-obeya#696) |
+| The package's form (the plugin standard, 11a): files named for the repository, one top folder with `VERSION`, `COMMIT` and `LICENSE`, the program in `bin/` | the older form, named for the program and flat, with the licence texts in the room's `dist/licences/` | industry reads the new form from v2.3.0 on; an earlier one looks for the files by the program's name, finds no declaration and cannot say in plain words why it refuses | the first release that needs industry 2.3 for a reason of its own (tehas-app/tehas-annex-obeya#696) |
 
 ### Found on the way
 
@@ -2249,7 +2267,7 @@ one.
 | POST | `/annex/obeya/f/<f>/ticket/<n>/act` | a press `{kind, ...}`; a close `{kind: close, reason, of?, note?}` (v0.6.2); an answer `{issue, choice, by}`, in place of `{kind: answer, choice: <label>}`, industry 2.0's answer press (AP, D26, the owner's change) | v0.1.0 |
 | POST | `/annex/obeya/f/<f>/ticket/<n>/text` | `{append}` | v0.1.5 |
 | POST | `/annex/obeya/f/<f>/ticket/<n>/change` | `{title, body}` | v0.6.0 |
-| POST | `/annex/obeya/f/<f>/ticket/<n>/comment` | `{text, answers_ask}` | v0.1.0 |
+| POST | `/annex/obeya/f/<f>/ticket/<n>/comment` | `{text, answers_ask, key?}`; `key` from a chat's removal and from a comment whose page names its press (D54) | v0.1.0 |
 | POST | `/annex/obeya/f/<f>/file` | `{draft, kind, title, body, epic?, subs?}` | v0.1.0 |
 | GET, POST | `/annex/obeya/f/<f>/report` | POST `{title, expected, instead, body}` | v0.6.2 |
 | GET | `/annex/obeya/f/<f>/skills` | | v0.6.2 |
@@ -2289,9 +2307,10 @@ First in v0.1.0. `POST <gateway_url>/<pool>/v1/chat/completions`, with
 
 The tools Obeya offers, their names, descriptions and parameters, are
 written by `tools.rs` and held byte for byte by the samples in
-`tests/gateway-samples/`, recorded on v0.6.3. One change to the tool set
+`tests/gateway-samples/`, recorded on v0.6.3. Two changes to the tool set
 since: the stage filter of `list_tickets` offers `idea` first, the Idea
-stage of D22 (the owner, 2026-11-22). The answers and the busy statuses
+stage of D22 (the owner, 2026-11-22), and `propose_press` offers no
+`refine` (D53). The answers and the busy statuses
 are held by industry's recordings in `tests/gateway-answers/`, read
 through `Gateway` by `tests/it/gateway_port.rs`.
 

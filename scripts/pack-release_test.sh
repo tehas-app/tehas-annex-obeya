@@ -199,10 +199,12 @@ export OBEYA_REPO_ID=R_kgDOtest OBEYA_COMMIT=0123456789abcdef0123456789abcdef012
 room_manifest='{"plugin":2,"spec":"2.0.0-r8","name":"room","label":"Obeya","asks":["view:room"],"views":[{"id":"room","entry":"dist/view/index.html","open":"page"}]}'
 fake_plugin() {
   local room=$1/plugin/room
-  mkdir -p "$1/scripts" "$room/dist/view" "$room/src/view" "$room/prototype" "$room/node_modules/x" "$room/tests"
+  mkdir -p "$1/scripts" "$room/dist/view" "$room/dist/licences" "$room/src/view" "$room/prototype" "$room/node_modules/x" "$room/tests"
   cp "$root/scripts/pack-release.sh" "$root/scripts/release-version.sh" "$1/scripts/"
   printf '%s\n' "${2:-$room_manifest}" >"$room/tehas-plugin.json"
   echo '<!doctype html><title>room</title>' >"$room/dist/view/index.html"
+  local t
+  for t in CRATES.txt LIBC.txt OBEYA.txt RUST.html SOLID.txt; do echo "the words of $t" >"$room/dist/licences/$t"; done
   echo 'export {};' >"$room/src/view/view.ts"
   echo '<!doctype html>' >"$room/prototype/index.html"
   echo 'module.exports = 1;' >"$room/node_modules/x/index.js"
@@ -294,7 +296,7 @@ left=$(cd "$tmp/tree-arm" && printf '%s ' *)
 # Each tarball holds the program and the built plugin alone, owned by
 # root: the manifest, the index and dist/, which the host reads; no
 # source, prototype, node_modules or test, even one left inside dist/.
-want="plugin/ plugin/room/ plugin/room/dist/ plugin/room/dist/view/ plugin/room/dist/view/index.html plugin/room/tehas-package.sha256 plugin/room/tehas-plugin.json tehas-obeya "
+want="plugin/ plugin/room/ plugin/room/dist/ plugin/room/dist/licences/ plugin/room/dist/licences/CRATES.txt plugin/room/dist/licences/LIBC.txt plugin/room/dist/licences/OBEYA.txt plugin/room/dist/licences/RUST.html plugin/room/dist/licences/SOLID.txt plugin/room/dist/view/ plugin/room/dist/view/index.html plugin/room/tehas-package.sha256 plugin/room/tehas-plugin.json tehas-obeya "
 for pack_dir in tree-dist tree-arm; do
   tarball=$(ls "$tmp/$pack_dir"/*.tar.gz)
   (cd "$tmp/$pack_dir" && sha256sum -c "$(basename "$tarball").sha256" >/dev/null) || fail "with a plugin, $(basename "$tarball").sha256 does not hold"
@@ -346,6 +348,12 @@ fake_plugin "$tmp/dropped" "${room_manifest/dist\/view\/index.html/dist/view/tes
 mkdir -p "$tmp/dropped/plugin/room/dist/view/tests"
 echo '<!doctype html>' >"$tmp/dropped/plugin/room/dist/view/tests/index.html"
 refused dropped dist/view/tests/index.html
+# A package without one of the licence texts is not made.
+for text in CRATES.txt LIBC.txt OBEYA.txt RUST.html SOLID.txt; do
+  fake_plugin "$tmp/no-$text"
+  rm "$tmp/no-$text/plugin/room/dist/licences/$text"
+  refused "no-$text" "dist/licences/$text"
+done
 # A link anywhere under dist/, or dist/ itself a link, is refused, and so
 # is anything not a regular file or a folder: the package holds those alone.
 fake_plugin "$tmp/linkfile"
@@ -522,4 +530,5 @@ if command -v minisign >/dev/null; then
 else
   echo "pack-release: packs hold; minisign is not on PATH, so signing was not tried"
 fi
+python3 -I "$root/scripts/licences_test.py" 2>&1 || fail "scripts/licences_test.py"
 "$root/scripts/release-jobs_test.sh"

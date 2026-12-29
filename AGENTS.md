@@ -1,8 +1,8 @@
 # AGENTS.md
 
-This repository follows tehas-standard std4 (`.tehas/tehas.toml`):
-https://github.com/tehas-app/tehas-standard/tree/std4/std4
-It follows the std4 line: each run of the architecture test resolves the
+This repository follows tehas-standard std5 (`.tehas/tehas.toml`):
+https://github.com/tehas-app/tehas-standard/tree/std5/std5
+It follows the std5 line: each run of the architecture test resolves the
 line's latest stamp. Following it is not conformance, which the standard's
 references grant in a clean round.
 
@@ -121,10 +121,12 @@ standard this repository follows. It said `v1` until the refactoring on
 architecture method (tehas-docs, `wiki/decisions/architecture-method.md`).
 It said `v3`, which keeps R1 to R10 and adds R11 to R16 for the pages
 (the kit, typed sources, pure models): their checks are the v3 section of
-`.tehas/architecture.toml`. It says `std4` now, which adds property tests
-to R13, the Rust proofs before a release candidate, and decisions with
-weight made in proved Rust; what the tree does not meet yet is a
-departure in `docs/architecture.md`. The standard is about where knowledge lives,
+`.tehas/architecture.toml`. It said `std4`, which adds property tests to
+R13, the Rust proofs before a release candidate, and decisions with weight
+made in proved Rust. It says `std5` now, which has a page draw in its render
+files alone, holds a pure module through its imports, and has a fix name its
+cause and its module; what the tree does not meet yet is a departure in
+`docs/architecture.md`. The standard is about where knowledge lives,
 not the code style, which stays as "Style" says. The rules in short:
 
 - R1 one owner for each piece of knowledge: industry's routes, headers,

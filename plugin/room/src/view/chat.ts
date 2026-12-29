@@ -27,7 +27,7 @@ import { createEffect, createRoot, html, insert } from "./solid.js";
 import { pageStore } from "./state.js";
 import { hour, minor, DOWN, NOTHING_NEEDS, NOT_HERE } from "./text.js";
 import { md } from "./md.js";
-import { baseOf, followRoute, hrefRoute, routeFromLocation, settleRoute, writeRoute } from "./route.js";
+import { baseOf, chatAddress, followRoute, routeFromLocation, settleRoute, writeRoute } from "./route.js";
 
 // ---- The shapes the annex answers (types.ts lists only the first view's) ----
 
@@ -910,12 +910,10 @@ export function linePart(field: string, draw: LineDraw): void {
 
 /** The link of a view's address: a plain click opens it here. */
 function refLink(d: Document, cls: string, text: string, chat: ChatRef): HTMLAnchorElement {
-  const base = baseOf(d);
-  const r: Route = { chat, view: null, plan: false, list: null, q: "", m: null };
   const a = d.createElement("a");
   a.className = cls;
   a.textContent = text;
-  a.href = (base ? base : "#") + hrefRoute(r);
+  a.href = chatAddress(d, chat);
   a.addEventListener("click", (e) => {
     if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
@@ -1200,7 +1198,7 @@ function notHere(d: Document): Node {
   const n = html`<div class="obeya-note">${NOT_HERE + " "}</div>` as HTMLElement;
   const a = d.createElement("a");
   a.textContent = "Start a new chat";
-  a.href = baseOf(d) ? baseOf(d) + "/" : "#/";
+  a.href = chatAddress(d, null);
   a.addEventListener("click", (e) => {
     e.preventDefault();
     go(null, "push", null);

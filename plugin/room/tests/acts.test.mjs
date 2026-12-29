@@ -156,6 +156,15 @@ test("industry's presses keep the row's order by kind", (t) => {
   assert.deepEqual(rest(xs).map((a) => a.kind), ["release", "retry", "weird", "close"], "words of one's own are another dialog's");
 });
 
+test("a Refine an industry still lists is not drawn", (t) => {
+  if (!JSDOM) return t.skip("the oracle's jsdom is not installed here (npm ci in the oracle folder)");
+  const w = world(455);
+  const refine = { kind: "refine", text: "Refine", enabled: true };
+  const view = { ...w.view, actions: [refine, ...w.view.actions] };
+  assert.deepEqual(pressesOf({ ...w, view }, false), pressesOf(w, false));
+  assert.deepEqual(pressesOf({ ...w, view }, true), pressesOf(w, true));
+});
+
 // ---- In a window ----
 
 /** A page with the chat's landmarks, under its base, and a fake annex. */

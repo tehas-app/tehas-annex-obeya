@@ -56,7 +56,7 @@ const ANSWERS = {
   "/tickets": { tickets: [{ n: 427, title: "Wizard keeps answers across a reload", stage: "build", release: "next", labels: ["enhancement"], author: "alice", says: "Being worked on" }] },
 };
 
-async function openRoom() {
+async function openRoom(answers = ANSWERS) {
   const dom = new JSDOM(PAGE, { url: "http://127.0.0.1:9/app/t/427", pretendToBeVisual: true });
   const w = dom.window;
   for (const k of ["window", "document", "Node", "Element", "HTMLElement", "DocumentFragment", "Text", "Comment", "SVGElement", "MutationObserver", "Event", "MouseEvent"]) {
@@ -69,7 +69,7 @@ async function openRoom() {
   const asked = [];
   const answer = (path) => {
     asked.push(path);
-    const body = ANSWERS[path];
+    const body = answers[path];
     return Promise.resolve(body ? { ok: true, status: 200, body } : { ok: false, status: 404, body: null });
   };
   const source = { get: answer, request: (_m, path) => answer(path) };
@@ -148,4 +148,13 @@ test("the title opens the ticket view, the seam fills its pin's row, and close t
   assert.equal(sheet.open, false);
   assert.equal(route(), "/t/427");
   assert.equal(sheet.children.length, 0, "it clears what it drew");
+});
+
+test("the logbook's link to the ticket a duplicate names has that ticket's address", async (t) => {
+  if (!windowOr(t)) return;
+  const view = ANSWERS["/t/427/view"];
+  const closed = { at: 1796758400, who: "alice", kind: "closed", reason: "duplicate", of: 432 };
+  const { d, until } = await openRoom({ ...ANSWERS, "/t/427/view": { ...view, logbook: [...view.logbook, closed] } });
+  const a = await until(() => d.querySelector("#obeya-log .obeya-log-dup a"));
+  assert.deepEqual([a?.getAttribute("href"), a?.textContent], ["/app/t/432", "#432"]);
 });

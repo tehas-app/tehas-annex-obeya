@@ -1853,6 +1853,73 @@ found, the dialog says the ticket is not open here.
   does, this departs from the rule that the built room follows it.
   The button that opens the list of chats needs no decision: on a wide
   page the prototype hides it too.
+- D52. A link opens the room at one ticket, or at the milestones
+  (tehas-app/tehas-annex-obeya#687). The shell names the place in the
+  fragment of the address it frames, in the form the room's own address has:
+  `#/t/<n>?view=ticket`, `#/?view=milestones`, and `#/` for the front. These
+  three stay as they are through 2.x. The shell takes the place from a list
+  of its own and never passes on what a link says, so what is not on the
+  list opens the front. The room reads the fragment by its own fixed forms.
+  A fragment never reaches a server, and it names a place alone: the factory
+  is still the context's to name, as the plugin standard has it (a view never
+  takes its scope from its own address), and a ticket opens only when
+  industry lets the person read it. A field in the context was not taken:
+  the standard lets a host add none. The room in a frame has no `<base>`, so
+  its path is a file's and no place; before this it was read as an unknown
+  chat, and the room opened with "This chat is not here."
+- D53. Refine leaves (the owner, 2026-12-26: the factory and the industry
+  remove refine in their 2.4, and the room stops offering it first, so no
+  press leads to a refusal). The room, the helper and the prototype offer
+  it no more, and an industry that still lists it is not drawn. Where a
+  text said "a refine or a build" it says "a blueprint or a build". The
+  helper says of Ask for a blueprint that the build starts without another
+  go-ahead when nothing in the blueprint is open, as the factory does. A
+  chat or a ticket's history from before reads as it did, in the words kept
+  with it. A kept line's Refine button is closed and says why, its other
+  choices stay open, and a press sent from a page opened before the change
+  is refused by its name: "Refine is no longer offered. Ask for a
+  blueprint, or change the ticket's text." This replaces Refine in "Add to
+  the ticket", in the order of the presses and in D16's sentence above; the
+  entries stay as they were written.
+- D54. A person writes a comment on a ticket from the ticket view, with no
+  chat (#688). The place stands under the comments and over the foot, and
+  the words are posted on the ticket as the person's. Where the ticket waits
+  for a person the same place is offered as the answer, and it says only
+  what a comment does there. The millwright takes it as the answer to its
+  question, which is shown with its choices; a choice fills the box and is
+  not sent by itself. The factory reads it as the answer to its question,
+  unless industry says the person's account is not one it takes answers
+  from, and then that is said. On a ticket that stopped, a comment in the
+  person's own words does not start the work again, so the place says so and
+  names the press that does. While the factory works on a ticket industry
+  takes no comment, and the place says so with the press off.
+
+  A comment whose answer is lost is not posted twice. The page names each
+  press, and the same press of the same words goes to industry under one key
+  (`key`, in industry's contract since 2.1). Industry answers a key that
+  posted with the first address, and posts nothing while a press of the key
+  has no end; since 2.3 it runs a comment to its end when the caller is
+  gone, and before that such a press is one with no end. When the
+  code host did not say whether it took the comment, the next press looks
+  for it on the ticket. A key with no end is held for half an hour. For the
+  time after that the room reads the ticket itself before it sends a press
+  again, and sends nothing when the comment is there or the ticket cannot be
+  read. An answer that did not come is said as not known, never as not
+  posted, and the words stay until they are posted, for as long as the page
+  is open. They leave the box on one of two proofs: the press that carried
+  them was answered, or those very words stand on the ticket, whole. industry
+  gives the first 2000 characters of a comment, so a longer one that begins
+  alike proves nothing: the room says that one is there, sends nothing, and
+  the person looks. Words that were changed are another comment, and the
+  press of the first is kept beside it while its end is not known. When the
+  ticket shows it, the room names it and lets it go: the same words written
+  after that are a comment of their own, such as "Yes" to another question.
+
+  This holds while the page is open. A page loaded again has neither the
+  words nor the name, so the same words typed again are posted again: look at
+  the ticket first. The person's own chat about the ticket may note a comment
+  twice when the answer was lost between Obeya and the page; the ticket has
+  it once.
 
 ## Open, for the owner
 
@@ -1892,7 +1959,7 @@ recommendation for each.
 - **For the owner, D6.** Whether very long estimates say days past 48
   hours (recommended: hours always, for now); whether a change may be
   offered on a ticket already in review (industry allows it; recommended:
-  yes, and the helper says it reaches the work only through Refine and a
-  new build); whether a kept request should go to the ticket as a comment
+  yes, and the helper says it reaches the work only through a new
+  blueprint or build); whether a kept request should go to the ticket as a comment
   (recommended: no, it stays in the person's own chat, as a comment would
   answer an open question of the millwright's).

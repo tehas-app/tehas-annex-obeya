@@ -38,7 +38,7 @@ function source(world = {}) {
   const asked = [];
   const answer = (path) => {
     if (path === "/state") return { ok: true, status: 200, body: { login: "ana", readable: true, chats: [{ cid: "dk4", title: "Dark mode for the dashboard", kind: "epic", ticket: 421, pinned: true, at: Date.now() }], pins: ["dk4"], anchors: { tasks: false, milestones: false }, recent: [] } };
-    if (path === "/tickets") return { ok: true, status: 200, body: { tickets: TICKETS, left_out: [], places_unread: !!world.releasesUnread } };
+    if (path === "/tickets") return { ok: true, status: 200, body: { tickets: TICKETS, left_out: world.leftOut ?? [], places_unread: !!world.releasesUnread } };
     if (path === "/releases") return world.releasesUnread ? { ok: false, status: 502, body: { error: "Obeya cannot reach the factory's records just now." } } : { ok: true, status: 200, body: { slots: [{ slot: "current", title: "0.8 Hiljainen Hirvi", units: [] }, { slot: "next", title: "0.9 Ripeä Ilves", units: [] }] } };
     if (path.startsWith("/search")) {
       if (world.searchUnread) return { ok: false, status: 503, body: { error: "Search cannot be read just now." } };
@@ -49,9 +49,9 @@ function source(world = {}) {
   return { asked, get: async (path) => (asked.push(path), answer(path)), request: async (_m, path) => (asked.push(path), answer(path)) };
 }
 
-/** Opens the page at `at` under its base, with the world forgotten. */
-async function openRoom(at, world) {
-  const dom = new JSDOM(PAGE, { url: "http://127.0.0.1:9/app" + at, pretendToBeVisual: true });
+/** Opens the page at `at` under its base, or in the hash of a page with none, with the world forgotten. */
+async function openRoom(at, world, page = PAGE) {
+  const dom = new JSDOM(page, { url: "http://127.0.0.1:9/app" + (page === PAGE ? "" : "/#") + at, pretendToBeVisual: true });
   const w = dom.window;
   for (const k of ["window", "document", "Node", "Element", "HTMLElement", "DocumentFragment", "Text", "Comment", "SVGElement", "MutationObserver", "Event", "MouseEvent"]) {
     globalThis[k] = w[k] ?? w;
@@ -172,4 +172,15 @@ test("the menu region has one host: a button opens its menu, again closes it, an
   assert.equal(box.hidden, true);
   assert.equal(d.getElementById("obeya-scrim").hidden, true);
   assert.equal(d.getElementById("obeya-milestones").getAttribute("aria-expanded"), "false");
+});
+
+test("the link of a ticket that cannot be read opens it, under a base and without one", async (t) => {
+  if (!JSDOM) return t.skip("the oracle's jsdom is not installed here (npm ci in the oracle folder)");
+  const { mountList } = await import(new URL("../dist/view/list.js", import.meta.url).href);
+  for (const [page, href] of [[PAGE, "/app/t/433"], [PAGE.replace(/<base [^>]*>/, ""), "#/t/433"]]) {
+    const { d, ctx } = await openRoom("/?list=tasks", { leftOut: [{ issue: 433, why: "No answer." }] }, page);
+    mountList(ctx);
+    const a = await until(() => d.querySelector("#obeya-list-body a.obeya-ticket"));
+    assert.deepEqual([a?.getAttribute("href"), a?.textContent], [href, "#433"]);
+  }
 });

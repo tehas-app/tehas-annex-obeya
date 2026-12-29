@@ -11,7 +11,7 @@ use obeya_port::store::{Fail as StoreFail, Ledger, Line, LineData, Lines, Speake
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use crate::common::{Ask, KEY, Sent, StorePlay, World, calls, own, results};
+use crate::common::{Ask, KEY, NOW, Sent, StorePlay, World, calls, own, results};
 
 const F: &str = "/api/f/acme";
 
@@ -759,6 +759,109 @@ async fn a_ticket_chat_is_made_on_first_open_and_presses_go_to_industry() {
         .await;
     assert_eq!(view.body["stage"], "stop");
     assert_eq!(view.body["frozen"], false);
+}
+
+/// D53: a line kept from before Refine left still opens and reads. Its
+/// button is closed and says why, a press on it from an older page is
+/// refused by its name on every way in, nothing goes to industry, and the
+/// line's other choice stays open.
+#[tokio::test]
+async fn a_kept_offer_of_refine_reads_and_is_refused_by_its_name() {
+    const GONE: &str =
+        "Refine is no longer offered. Ask for a blueprint, or change the ticket's text.";
+    let (w, c) = signed_in().await;
+    let r = w
+        .call(Method::GET, &format!("{F}/t/431"), None, Some(&c))
+        .await;
+    let cid = r.body["chat"]["cid"].as_str().unwrap().to_owned();
+    w.app.settled().await;
+    let kept = json!({
+        "choices": {"offer": true, "chosen": null, "items": [
+            {"id": "c1", "label": "Refine", "enabled": true, "why": null,
+             "action": {"kind": "press", "n": 431, "act": {"kind": "refine"}}},
+            {"id": "c2", "label": "Not now", "enabled": true, "why": null,
+             "action": {"kind": "reply"}},
+        ]},
+        "press": {"action": {"kind": "refine"}, "label": "Refine", "n": 431},
+    })
+    .to_string();
+    let words = "Press Refine to have #431 rewritten.";
+    let (line, _) = w
+        .app
+        .stores
+        .append(
+            &own("alice"),
+            &cid,
+            NOW,
+            Speaker::Helper,
+            words,
+            LineData::of(Some(&kept)),
+        )
+        .unwrap();
+    let past = LineData::of(Some(
+        r#"{"pressed":{"n":431,"kind":"refine","choice":null,"at":1}}"#,
+    ));
+    let note = "@alice pressed refine on #431";
+    w.app
+        .stores
+        .append(&own("alice"), &cid, NOW, Speaker::Note, note, past)
+        .unwrap();
+
+    let got = chat(&w, &c, &cid).await;
+    let lines = got["lines"].as_array().unwrap();
+    let shown = lines.iter().find(|l| l["seq"] == line.seq).unwrap();
+    assert_eq!(shown["text"], words);
+    assert_eq!(shown["choices"]["items"][0]["label"], "Refine");
+    assert_eq!(shown["choices"]["items"][0]["enabled"], false);
+    assert_eq!(shown["choices"]["items"][0]["why"], GONE);
+    assert_eq!(shown["choices"]["items"][1]["enabled"], true);
+    assert!(shown.get("press").is_none(), "{shown}");
+    assert_eq!(lines.last().unwrap()["text"], note);
+
+    // As a page opened before the change still sends them.
+    let v = version(&got);
+    for (path, body) in [
+        (
+            format!("{F}/chats/{cid}/choose"),
+            json!({"seq": line.seq, "choice": "c1", "version": v}),
+        ),
+        (
+            format!("{F}/chats/{cid}/press"),
+            json!({"seq": line.seq, "version": v}),
+        ),
+        (format!("{F}/t/431/act"), json!({"kind": "refine"})),
+    ] {
+        let r = w.call(Method::POST, &path, Some(body), Some(&c)).await;
+        assert_eq!(
+            (r.status, r.body["error"].as_str()),
+            (409, Some(GONE)),
+            "{path}"
+        );
+    }
+    assert!(w.industry.calls(&Ask::Press(431)).is_empty());
+    // Kept as it was stored, and no choice taken.
+    let stored = w.app.stores.line(&own("alice"), &cid, line.seq).unwrap();
+    assert_eq!(stored.unwrap().data, line.data);
+
+    // The helper is told the line's words and its open choice, and not the
+    // press that left, which it would offer again.
+    w.model.says("It waits.");
+    let v = version(&chat(&w, &c, &cid).await);
+    let say = json!({"text": "What now?", "files": [], "version": v});
+    let r = w
+        .call(
+            Method::POST,
+            &format!("{F}/chats/{cid}/say"),
+            Some(say),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    w.app.settled().await;
+    let asked = w.model.asked.lock().unwrap().clone();
+    let told: Vec<_> = asked.last().unwrap().iter().map(|m| m.text()).collect();
+    let told = told.iter().find(|t| t.starts_with(words)).unwrap();
+    assert!(told.ends_with("(Choices offered: Not now)"), "{told}");
 }
 
 #[tokio::test]

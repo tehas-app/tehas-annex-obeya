@@ -225,7 +225,7 @@ fn spec(tool: Tool) -> ToolSpec {
             &["number", "to"],
         ),
         Tool::ProposeText => (
-            "Offer the person a button that adds one point agreed in this chat to the ticket's text, as a bullet under \"Agreed in the chat\", so a later refine or build sees it. The point is shown to the person before they press. Nothing is written unless they press it.",
+            "Offer the person a button that adds one point agreed in this chat to the ticket's text, as a bullet under \"Agreed in the chat\", so a later blueprint or build sees it. The point is shown to the person before they press. Nothing is written unless they press it.",
             vec![
                 ("number", Param::Number),
                 (

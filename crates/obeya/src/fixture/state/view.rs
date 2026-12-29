@@ -8,10 +8,10 @@ use super::super::data::{
     state_of,
 };
 use super::super::sent::{
-    Plugins, SentAct, SentAction, SentAnswered, SentAsk, SentAssistant, SentCell, SentChoice,
-    SentClosing, SentDetail, SentEntry, SentEvent, SentFlow, SentMillwright, SentPending,
-    SentPlanLine, SentPlugin, SentPreview, SentProgress, SentQuestion, SentTicks, SentView,
-    SentWalk, SentWhat, entry, industry_how, rule, stages,
+    COMMENTS_WAIT, Plugins, SentAct, SentAction, SentAnswered, SentAsk, SentAssistant, SentCell,
+    SentChoice, SentClosing, SentDetail, SentEntry, SentEvent, SentFlow, SentMillwright,
+    SentPending, SentPlanLine, SentPlugin, SentPreview, SentProgress, SentQuestion, SentTicks,
+    SentView, SentWalk, SentWhat, entry, industry_how, rule, stages,
 };
 use super::super::{FACTORY, LOGIN};
 use super::State;
@@ -386,6 +386,19 @@ impl State {
                 )
             });
         }
+        // What the person wrote on it, each once (D54).
+        for (k, c) in self.comments.get(&n).into_iter().flatten().enumerate() {
+            if c.shown {
+                logbook.push(entry(
+                    format!("p{k}"),
+                    c.at,
+                    LOGIN,
+                    "",
+                    c.text.clone(),
+                    format!("{issue}#new"),
+                ));
+            }
+        }
         // The closing (D15): the one comment industry posts as the person,
         // "Duplicate of #m." first for a duplicate, then the note, then who
         // closed it and how; then the closing itself, as industry is asked
@@ -429,8 +442,7 @@ impl State {
             you: LOGIN,
             managed: !self.labels_only,
             state: state_of(if closed.is_some() { &Kind::Done } else { &kind }),
-            lock: (frozen && closed.is_none())
-                .then_some("The factory is working on it. Comments wait until it stops."),
+            lock: (frozen && closed.is_none()).then_some(COMMENTS_WAIT),
             waits: (),
             question,
             stop: (),

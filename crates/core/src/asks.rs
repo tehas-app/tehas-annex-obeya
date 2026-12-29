@@ -56,20 +56,18 @@ pub enum PressKind {
     Top,
     Retry,
     Plan,
-    Refine,
     Answer,
     Reply,
 }
 
 impl PressKind {
-    pub const ALL: [PressKind; 9] = [
+    pub const ALL: [PressKind; 8] = [
         PressKind::Start,
         PressKind::Hold,
         PressKind::Release,
         PressKind::Top,
         PressKind::Retry,
         PressKind::Plan,
-        PressKind::Refine,
         PressKind::Answer,
         PressKind::Reply,
     ];
@@ -77,9 +75,19 @@ impl PressKind {
     /// The presses' words, in [`PressKind::ALL`]'s order: what the helper
     /// offers. Closing is not among them: the helper never offers it, and
     /// only the page's own dialog sends it, after asking first.
-    pub const WORDS: [&'static str; 9] = [
-        "start", "hold", "release", "top", "retry", "plan", "refine", "answer", "reply",
+    pub const WORDS: [&'static str; 8] = [
+        "start", "hold", "release", "top", "retry", "plan", "answer", "reply",
     ];
+
+    /// The words of presses Obeya made once and makes no more (D53). A line
+    /// kept from before may still offer one, and an open page may send one:
+    /// it is refused by its name, never as a word nobody knows.
+    const GONE: [&'static str; 1] = ["refine"];
+
+    /// Whether `word` names a press Obeya makes no more.
+    pub fn gone(word: &str) -> bool {
+        PressKind::GONE.contains(&word)
+    }
 
     pub fn word(self) -> &'static str {
         PressKind::WORDS[self as usize]
@@ -228,7 +236,8 @@ pub struct CommentAsk {
     pub answers_ask: bool,
     /// Obeya's own id for a press that may be retried, industry's `key`:
     /// a repeat with the same key posts nothing more, while a comment
-    /// with no key presses every time. Only a chat's removal sends one.
+    /// with no key presses every time. A chat's removal sends one, and a
+    /// comment whose page names its press (`decide::logbook::comment_key`).
     pub key: Option<String>,
 }
 

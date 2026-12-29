@@ -65,6 +65,15 @@ plugin release package holds at its root, and nothing else:
   (GitHub's node id, `R_kgDOVzcirw`), and `commit`, the tag's commit in 40
   hex. The source manifest names none of the three: a host refuses them in
   a manifest outside an annex package.
+- `dist/licences/`, the licence texts of what the package holds
+  (tehas-app/tehas-annex-obeya#677): `OBEYA.txt`, this repository's `LICENSE` and
+  `NOTICE`; `CRATES.txt`, each crate from outside that the program is built
+  from; `LIBC.txt`, the texts of musl and of zig's compiler-rt, taken from the
+  zig that links them in; `RUST.html`, the toolchain's words of Rust's library;
+  `SOLID.txt`, of the Solid that the view loads.
+  `scripts/licences.py` makes them from the locked sources once the room is
+  built, and none is kept by hand. A crate with no licence file stops the
+  release by name, and the pack refuses a tree without one of the five.
 - `dist/`, the built plugin, less any `node_modules`, `prototype` or
   `tests` in it. The prototype and its oracle stay in the repository.
 - `tehas-package.sha256`, the index: every other file of the folder, the

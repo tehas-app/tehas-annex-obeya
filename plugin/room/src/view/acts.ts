@@ -96,11 +96,13 @@ export type Press =
 // ---- The order (pure) ----
 
 /** The order presses take, by industry's kind: the safe and common first. */
-export const FIRST = ["hold", "plan", "refine", "top"];
+export const FIRST = ["hold", "plan", "top"];
 const LAST = ["release", "start", "retry"];
 const END = ["close"];
 /** Kinds that ask for words of their own in a dialog another part draws (U7b). */
 const ELSEWHERE = ["reply", "answer"];
+/** Kinds an industry may still list and the room draws no more (D53). */
+const GONE = ["refine"];
 /** Industry's presses of `kinds`, in that order. */
 export const ofKinds = <T extends { kind: string }>(xs: T[], kinds: string[]): T[] => kinds.flatMap((k) => xs.filter((a) => a.kind === k));
 /** Industry's presses not among the first, the decisive ones last, and Close last of all (D15). */
@@ -219,7 +221,7 @@ export function pressesOf(w: ActWorld, inSheet: boolean): Press[] {
   // A stage neither the view nor the tickets give is not known: nothing
   // that hangs on it is offered.
   const stage = v.stage || row?.stage || null;
-  const acts = (Array.isArray(v.actions) ? v.actions : []).filter((a) => a && typeof a.kind === "string");
+  const acts = (Array.isArray(v.actions) ? v.actions : []).filter((a) => a && typeof a.kind === "string" && !GONE.includes(a.kind));
   const out: Press[] = [];
   const open = stage !== null && !shipped(stage);
   if (row && row.release && open) out.push({ t: "prio", n: w.n, epic: false });

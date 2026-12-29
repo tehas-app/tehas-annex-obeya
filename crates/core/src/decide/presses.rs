@@ -5,7 +5,7 @@ use crate::asks::PressKind;
 
 /// Whether an answer speaks of a button for the person to press: the word
 /// "button", or "press", "tap" or "click" before a capitalised name or a
-/// quoted one, as in `Press "Lift the hold"` or `press Refine`. An answer
+/// quoted one, as in `Press "Lift the hold"` or `press Approve`. An answer
 /// that does so must come with the button, or the person looks for one that
 /// is not there.
 pub fn speaks_of_press(text: &str) -> bool {
@@ -32,7 +32,6 @@ pub fn press_words(kind: PressKind) -> &'static str {
         PressKind::Hold => "hold",
         PressKind::Release => "release",
         PressKind::Plan => "ask for a blueprint",
-        PressKind::Refine => "refine",
         PressKind::Answer => "answer",
         PressKind::Reply => "reply to the planner",
     }
@@ -54,7 +53,6 @@ pub fn press_label(kind: PressKind, said: Option<&str>) -> String {
         (PressKind::Hold, _) => "Hold".to_owned(),
         (PressKind::Release, _) => "Lift the hold".to_owned(),
         (PressKind::Plan, _) => "Ask for a blueprint".to_owned(),
-        (PressKind::Refine, _) => "Refine".to_owned(),
         (PressKind::Answer, None) => "Answer".to_owned(),
     }
 }
@@ -62,6 +60,11 @@ pub fn press_label(kind: PressKind, said: Option<&str>) -> String {
 /// The press that sends the person's own words to the planner while its
 /// question waits.
 pub const REPLY: &str = "Reply to the planner";
+
+/// What a press on Refine is refused with, from a line kept or a page opened
+/// before it left (D53).
+pub const REFINE_GONE: &str =
+    "Refine is no longer offered. Ask for a blueprint, or change the ticket's text.";
 
 /// Industry's refusal of the same press again while it waits.
 pub const SENT_ALREADY: &str = "That is sent already. The factory acts on it at its next look.";
