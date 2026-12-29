@@ -1,7 +1,5 @@
-// The account menu under the account button: what it offers, the purge
-// it asks for first and makes through the factory's own route, and a
-// sign out that is the host's in the embedded view, so it asks the annex
-// nothing. The page is the oracle's jsdom (u8-page.mjs).
+// The account menu under the account button: what it offers, and the purge
+// it asks for first and makes through the factory's own route. The page is the oracle's jsdom (u8-page.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openPage, part, windowOr } from "./u8-page.mjs";
@@ -25,7 +23,7 @@ test("the account button opens the menu with its items and the person's counts",
   assert.equal(pop.hidden, false, "a press opens it");
   assert.equal(btn.getAttribute("aria-expanded"), "true");
   const items = p.$$(".obeya-up-item").map((b) => b.textContent);
-  assert.deepEqual(items, ["Commands…", "Take the tour", "Clear my history…", "Sign out"]);
+  assert.deepEqual(items, ["Commands…", "Take the tour", "Clear my history…"]);
   assert.ok(p.$$(".obeya-up-item").every((b) => b.getAttribute("role") === "menuitem" && b.type === "button"));
   assert.equal(p.$(".obeya-up-head b").textContent, "@ana");
   assert.equal(p.$(".obeya-up-note").textContent, "3 chats and 2 recently opened tickets");
@@ -74,19 +72,6 @@ test("kept history asks nothing of the annex, and a clearing out of reach says s
   p.byText(".obeya-up-item", "Clear my history").click();
   await p.settled(60);
   assert.deepEqual(p.toasts, ["Cannot read the factory now."]);
-});
-
-test("Sign out is the host's: it closes the menu and asks the annex nothing", async (t) => {
-  if (!windowOr(t)) return;
-  const p = await mounted();
-  p.$("#obeya-user").click();
-  await p.settled();
-  const before = p.asks.length;
-  p.byText(".obeya-up-item", "Sign out").click();
-  await p.settled();
-  assert.ok(p.$("#obeya-user-pop").hidden);
-  assert.equal(p.asks.length, before);
-  assert.equal(p.route(), "/");
 });
 
 test("Commands opens the Commands view by its address", async (t) => {

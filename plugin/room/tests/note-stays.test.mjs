@@ -413,13 +413,13 @@ test("the reminder's bell has a bell's size, and a note that stays stands higher
   assert.ok(bottom() > passing + 100, bottom() + " over " + passing);
 });
 
-test("the button for files and the page's own foot are shown to nobody", async (t) => {
+test("the button for files, the one for rooms and the page's own foot are shown to nobody", async (t) => {
   if (!windowOr(t)) return;
   const { readFile } = await import("node:fs/promises");
   const read = (name) => readFile(new URL("../src/view/" + name, import.meta.url), "utf8");
   const { d, w } = await page();
   const entry = new w.DOMParser().parseFromString(await read("index.html"), "text/html");
-  d.body.append(entry.querySelector(".obeya-box"), entry.querySelector("body > .foot"));
+  d.body.append(entry.querySelector(".obeya-box"), entry.querySelector("#obeya-rooms"), entry.querySelector("body > .foot"));
   for (const name of ["view.css", "chat.css"]) {
     const style = d.createElement("style");
     style.textContent = await read(name);
@@ -427,6 +427,7 @@ test("the button for files and the page's own foot are shown to nobody", async (
   }
   const shown = (of) => w.getComputedStyle(d.querySelector(of)).display;
   assert.equal(shown("#obeya-clip"), "none");
+  assert.equal(shown("#obeya-rooms"), "none");
   assert.equal(shown("body > .foot"), "none");
   assert.notEqual(shown("#obeya-box"), "none");
 });
