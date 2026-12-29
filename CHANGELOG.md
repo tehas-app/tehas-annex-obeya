@@ -2,6 +2,37 @@
 
 Obeya's changes, one section per release, newest first. Obeya kept no changelog before 2.0.0; the notes of its earlier releases are on the repository's [releases page](https://github.com/tehas-app/tehas-annex-obeya/releases).
 
+## v2.2.0
+
+You can write a comment on a ticket without opening a chat, and the room opens at its beginning. Refine is gone, as it leaves the factory and industry in their 2.4. It runs beside the same industry as v2.1.0.
+
+### For whoever runs Obeya
+
+- **From v2.1.0 or v2.1.1** the update changes no file on the machine. You can go back by setting the tag you had and taking the same steps.
+- **From v2.0.0** this is the update to v2.1.0 as well: the first start changes `obeya.db` and keeps a safety copy for 30 days, older chats open by the rules of v2.1.0, and going back takes more than setting the tag. Read [For whoever runs Obeya](https://github.com/tehas-app/tehas-annex-obeya/releases/tag/v2.1.0) of v2.1.0 before you begin. Where it or a page that it names says `v2.1.0` for the tag to set, write `v2.2.0`.
+- Each package holds the licence texts of what is in it, under `plugin/room/dist/licences/`.
+
+### Changes
+
+- **Write a comment on a ticket from its view.** It is posted on the ticket as yours, with no chat. Where the ticket waits for a person, the same place is offered as the answer, and it says what a comment does there and what it does not. While the factory works on a ticket no comment is taken, and the place says so.
+- **A comment whose answer is lost is not posted twice** while the page is open: the room looks at the ticket before it sends again, and your words stay until they are posted. After a reload it no longer knows of the comment, so look at the ticket before you write it again.
+- **The room opens at its beginning,** and no longer with "This chat is not here." in its middle. An industry whose page names a place can open it at one ticket or at the milestones.
+- **Refine is no longer offered,** by the room or by the helper. Ask for a blueprint, or change the ticket's text. A chat from before still opens; its Refine button is closed and says why. This is so beside an earlier industry too, which still has the press.
+- Over a list, the link of a ticket that cannot be read leads to that ticket when you copy it. Inside industry's page it led to the front of the site.
+
+### Known issues
+
+- Those of v2.1.0 stand, but for the two buttons that v2.1.1 took out and the page at which the room opens.
+- When you load the whole page again, the room is back at the place where it opened, and not where you were.
+- Of a comment over 2000 characters the room can read only the beginning. If its answer is lost and one that begins alike is on the ticket, it asks you to look yourself.
+- If you send the same comment from a second tab or on GitHub while the room still shows an older view of the ticket, the room can say that yours is posted when it wasn't sent. Look at the ticket.
+
+### Adopter action
+
+- From v2.0.0, first do what v2.1.0 asks before its update.
+- Set `[annex.obeya.release] tag = "v2.2.0"` in industry's settings repository and merge it. Have the host fetch it now with `sudo systemctl start industry-pull.service`, as it does so every five minutes only. Then run `sudo industry annex apply obeya`. It must say `Obeya v2.2.0 fits this industry`: if it names another version, the new tag has not arrived, so fetch it and run the command again.
+- Reload the room in the browser and open a ticket. It worked when a place to write stands under its comments: "Write a comment", or "Answer …" where the ticket waits for a person.
+
 ## v2.1.1 (2026-12-29)
 
 A page of the room no longer hangs on a text with an empty heading, and two buttons that did nothing are gone. It runs beside the same industry as v2.1.0.
