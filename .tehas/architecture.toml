@@ -882,12 +882,10 @@ why = "Added by O6.14b (branch obeya-v2-o6-14b) at 0. Before it the pattern coun
 
 # R5: reported for review, not checked.
 
-# R11 to R13 (from v3, kept in std4): the checks tehas-standard std4 requires where they apply.
-# The pages the built Obeya served were ripped out for the 2.0 alpha line:
-# the shell that shows the work is industry's. The checks of this section
-# stay, held to 0, and crates/obeya/assets keeps commented stubs for them
-# to read; issue 476 retires the stream, the last of that side, and
-# takes the stubs with it. The kit files stay under vendor/tehas, held to
+# R11 to R13: the checks tehas-standard std5 requires where they apply.
+# They read the room, plugin/room (tehas-app/tehas-annex-obeya#683). Each is
+# held to the count it had at the move to std5, which may only fall; what a
+# count above 0 leaves open is a departure in docs/architecture.md. The kit files stay under vendor/tehas, held to
 # their MANIFEST by scripts/tehas.py until the owner says what becomes of
 # them. plugin/room/prototype/ is the design
 # oracle, never served or shipped, so R11 to R13 do not read it.
@@ -897,65 +895,70 @@ id = "kit-solid-import"
 rule = "R11"
 what = "v3 R11: Solid is imported only by the render files, the one drawing file of each island; any other served page module is counted"
 pattern = '''(from|import)\s*\(?\s*["'](solid-js|@solidjs/web|[^"']*/solid[^/"']*\.js)["']'''
-files = ["crates/obeya/assets/*.js", "crates/obeya/assets/*.html"]
-allowed = ["crates/obeya/assets/*.render.js"]
+files = ["plugin/room/src/view/*.ts", "plugin/room/src/view/index.html"]
+allowed = ["plugin/room/src/view/*.render.ts"]
 comment = "//"
-max = 0
+max = 26
+why = "26, at the move to std5 (tehas-app/tehas-annex-obeya#683), measured: the check read the stubs of the old pages in crates/obeya/assets and reads the room now. The room has no render files: 25 of its modules draw by themselves with Solid, on 26 lines. It lowers as a module's drawing moves into a file *.render.ts"
 
 [[check]]
 id = "kit-copy"
 rule = "R11"
 what = "v3 R11: no copy of Solid or the kit: the served pages load the kit's files and Solid only from ./kit/, the link to the vendored kit"
 pattern = '''(from|import)\s*\(?\s*["'](?!\./kit/)[^"']*/(solid[^/"']*\.js|(island|feed|stream|press|state|parts|events|request)\.js|kit\.css)["']|@import\s+(url\()?["']?(?!\./kit/)[^"')]*kit\.css'''
-files = ["crates/obeya/assets/*.js", "crates/obeya/assets/*.css", "crates/obeya/assets/*.html"]
+files = ["plugin/room/src/view/*.ts", "plugin/room/src/view/*.css", "plugin/room/src/view/index.html"]
 comment = "//"
-max = 0
+max = 29
+why = "29, at the move to std5 (tehas-app/tehas-annex-obeya#683), measured: the check read the stubs of the old pages and reads the room now. Each place is the room's import of ./solid.js or ./state.js, the vendored files that scripts/build.mjs copies beside the view, as a plugin's package has to hold what it loads; tests/vendor.test.mjs holds their bytes. None is a second copy"
 
 [[check]]
 id = "kit-own-fetch"
 rule = "R11"
 what = "v3 R11: no fetch in the served page modules, islands and render files among them; data comes through the kit's feed, stream and press"
 pattern = '\bfetch\s*\('
-files = ["crates/obeya/assets/*.js"]
+files = ["plugin/room/src/view/*.ts"]
 comment = "//"
 max = 0
+why = "0, at the move to std5 (tehas-app/tehas-annex-obeya#683), measured: the check read the stubs of the old pages and reads the room now, whose every ask goes through the host's port"
 
 [[check]]
 id = "kit-raw-html"
 rule = "R11"
 what = "v3 R11: no innerHTML, outerHTML, insertAdjacentHTML or document.write in the served pages"
 pattern = '\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b'
-files = ["crates/obeya/assets/*.js", "crates/obeya/assets/*.html"]
+files = ["plugin/room/src/view/*.ts", "plugin/room/src/view/index.html"]
 comment = "//"
-max = 0
-why = "3 at the move to v3, a ratchet. obeya-parts.render.js:111 (icon) sets trusted SVG constants written in the same file; obeya-parts.render.js:132 (md) and obeya-acts.render.js:427 (release notes) set the HTML of obeya-markdown.js, the one renderer, which escapes the source text. None takes text from a person or the tracker raw. It lowers when the icons become a sprite referenced with <use> (as the helper's face is) and the markdown renderer returns nodes or a Solid template instead of a string. The 2.0 alpha page rip-out took the served pages, the three places and their files with it: 3 to 0. The folder keeps two commented stubs for the checks of this section to read while the stream waits its own retirement (issue 476)."
+max = 14
+why = "14, at the move to std5 (tehas-app/tehas-annex-obeya#683), measured: the check read the stubs of the old pages and reads the room now. Seven are the room's own drawings, constants in the code, and two keep a button's own content and put it back; five draw Markdown by md(), which escapes each character first, held for made up texts by tests/pure.test.mjs. It lowers as they move to the html template"
 
 [[check]]
 id = "vendor-unlisted"
 rule = "R11"
 what = "v3 R11: the served pages import nothing from a vendor folder except the kit's Solid, which the kit's MANIFEST names with its sha256; scripts/tehas.py check (the gate's release job) holds every file under vendor/tehas to vendor/tehas/MANIFEST and the kit's MANIFEST, nothing missing, changed or extra"
 pattern = '''(from|import)\s*\(?\s*["'](?!\./kit/vendor/solid\.js["'])[^"']*/?vendor/'''
-files = ["crates/obeya/assets/*.js", "crates/obeya/assets/*.html"]
+files = ["plugin/room/src/view/*.ts", "plugin/room/src/view/index.html"]
 comment = "//"
 max = 0
+why = "0, at the move to std5 (tehas-app/tehas-annex-obeya#683), measured: the check read the stubs of the old pages and reads the room now"
 
 [[check]]
 id = "ts-strict"
 rule = "R12"
-what = "v3 R12: TypeScript strict is never switched off for the pages: test/tsc.mjs runs tsc 7 with --strict --checkJs over every served module, and the pages job fails on any error, so the strict error count is 0"
+what = "v3 R12: TypeScript strict is never switched off for the room: scripts/build.mjs runs the pinned tsc by plugin/room/tsconfig.json, which says strict, and any error stops the build"
 pattern = '''["']?(strict|noImplicitAny|strictNullChecks|checkJs)["']?\s*:\s*false|["']--(strict|checkJs|noImplicitAny|strictNullChecks)["']\s*,\s*["']false["']|["']--no-?(strict|check-?js)'''
-files = ["crates/obeya/assets/test/tsc.mjs", "crates/obeya/assets/*.js"]
+files = ["plugin/room/tsconfig.json", "plugin/room/scripts/*.mjs"]
 max = 0
+why = "0, at the move to std5 (tehas-app/tehas-annex-obeya#683), measured: the check read the script and the stubs of the old pages and reads the settings and scripts that build the room now"
 
 [[check]]
 id = "ts-escape"
 rule = "R12"
 what = "v3 R12: no TypeScript escape hatch (@ts-ignore, @ts-nocheck, @ts-expect-error, any, {*}) in the pages, their types or their tests"
 pattern = '@ts-(ignore|nocheck|expect-error)|\{\s*\*\s*\}|[{:<|,(]\s*any\b(?=\s*(\[|[;,)>|}=]|$))'
-files = ["crates/obeya/assets/**/*.js", "crates/obeya/assets/**/*.mjs", "crates/obeya/assets/obeya-types.d.ts"]
+files = ["plugin/room/src/view/*.ts", "plugin/room/tests/*.mjs"]
 comment = "//"
-max = 0
-why = "80 at the move to v3, a ratchet, every one in the pages' tests (crates/obeya/assets/test/*.mjs): acts 22, models 18, routes 14, data 6, answers 6, news 5, events 3, bodies 3, text 1, parts 1, words 1. The served modules and obeya-types.d.ts have none (pages-untyped holds them at 0). The tests stand fakes in for the document, fetch and the page context P, and cast them with @type {any}; tsc does not check the tests today (test/tsc.mjs reads the served modules only). It lowers as the fakes take the types in obeya-types.d.ts (P, the island events, the feeds' data), and reaches 0 when tsc checks test/ too. The 2.0 alpha page rip-out took the pages, their tests and all 80 with it: 80 to 0. The folder keeps commented stubs for the checks of this section to read while the stream waits its own retirement (issue 476)."
+max = 10
+why = "10, at the move to std5 (tehas-app/tehas-annex-obeya#683), measured: the check read the stubs of the old pages and reads the room and its tests now. Six are in solid.d.ts, the types of the vendored Solid, whose own signatures say any; four are in comments that name the type of a helper of the tests, one in blueprint.test.mjs and three in shut.test.mjs. It lowers as those helpers name what they take"
 
 [[check]]
 id = "rs-escape"
@@ -987,11 +990,12 @@ max = 0
 [[check]]
 id = "model-pure"
 rule = "R13"
-what = "v3 R13: the islands' models read no DOM, network, clock or storage and import no Solid or tehas call; page-models-pure (R3) holds the same files and the pure helpers to a wider list"
-pattern = '''\b(document|window|localStorage)\b|\bfetch\s*\(|Date\.now|new Date\(\)|from\s*["'][^"']*(solid|@solidjs)[^"']*["']|\btehas\.'''
-files = ["crates/obeya/assets/*.model.js"]
+what = "std5 R13: the room's pure modules read no DOM, network, clock, storage or randomness and import no Solid or tehas call"
+pattern = '''\b(document|window|globalThis|self|navigator|localStorage|sessionStorage|indexedDB|crypto|XMLHttpRequest|WebSocket)\b|\bfetch\s*\(|Date\.now|performance\.now|Math\.random|new Date\(\)|from\s*["'][^"']*(solid|@solidjs)[^"']*["']|\btehas\.'''
+files = ["plugin/room/src/view/text.ts", "plugin/room/src/view/md.ts"]
 comment = "//"
 max = 0
+why = "0, at the move to std5 (tehas-app/tehas-annex-obeya#683), measured: the check read a stub of the old pages and reads the room's two pure modules now, text.ts and md.ts. A module that becomes pure joins the list here and in model-imports and model-property-test"
 
 [[report]]
 id = "public-items"
@@ -1025,3 +1029,32 @@ files = [
 ]
 top = 30
 why = "Added by O6.2: the core alone, so the surface of each module decide splits into is read in review as O6 moves it (docs/plans/2026-11-22-o6-o8.md). The shared architecture.py tightening (PM work-a8's ruling, 2026-11-24) names the standard rust-public-item, which counts pub use too; the core has none, so it lists the same 195. O7.4 (branch obeya-v2-o7-4) moved the core and the answer types into obeya-core by git mv, so the paths that named them now name crates/core/src: the same files, the same count."
+
+[[check]]
+id = "kit-dom-outside-render"
+rule = "R11"
+what = "std5 R11: the room draws only in its render files and the kit: no createElement, appendChild, insertBefore, replaceChildren, .append(, .prepend(, .style. or setAttribute( elsewhere"
+pattern = '''\b(createElement|createElementNS|appendChild|insertBefore|replaceChildren|setAttribute)\s*\(|\.(append|prepend)\s*\(|\.style\.'''
+files = ["plugin/room/src/view/*.ts", "plugin/room/src/view/index.html"]
+allowed = ["plugin/room/src/view/*.render.ts"]
+comment = "//"
+max = 446
+why = "446, at the move to std5 (tehas-app/tehas-annex-obeya#683), measured: the room draws by hand in 26 of its modules, as it was built before the rule, and has no render files. A departure in docs/architecture.md; it lowers as a module's drawing moves into a file *.render.ts"
+
+[[check]]
+id = "model-imports"
+rule = "R13"
+what = "std5 R13: a pure module of the room imports only pure modules and types, so it is pure through every import"
+standard = "js-inward"
+files = ["plugin/room/src/view/text.ts", "plugin/room/src/view/md.ts"]
+only = ["plugin/room/src/view/text.ts", "plugin/room/src/view/md.ts", "plugin/room/src/view/types.js"]
+max = 0
+
+[[check]]
+id = "model-property-test"
+rule = "R13"
+what = "std5 R13: every pure module of the room has a property test (fast-check)"
+standard = "js-property-test"
+files = ["plugin/room/src/view/text.ts", "plugin/room/src/view/md.ts"]
+only = ["plugin/room/tests/*.test.mjs"]
+max = 0

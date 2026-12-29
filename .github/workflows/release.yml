@@ -74,7 +74,7 @@ jobs:
 
   proofs:
     # Every Kani proof of the cfg(kani) modules, at the pinned Kani, on the
-    # tag's commit, started only once the gate has passed (std4, repository
+    # tag's commit, started only once the gate has passed (std5, repository
     # conventions section 7). Skipped for an alpha or a beta; pull requests
     # never run it. Each crate's harnesses are dealt over SHARDS jobs,
     # shard N on the forge runner labelled kani-shard-N: sorted, every

@@ -29,7 +29,7 @@ through industry.
 
 The prototype (`plugin/room/prototype/index.html`) is the reference for how Obeya
 behaves and looks, and `plugin/room/prototype/oracle/scenarios.js` holds that behaviour as
-named scenarios with checks. The std4 oracle kit runs them, on the
+named scenarios with checks. The std5 oracle kit runs them, on the
 prototype and, as `npm run test:both` in that folder, on the built room
 view under its fake host (the oracle's `built/page.mjs`, fake F2
 FakeRelayHost): the same scenarios on both, so a difference on either
@@ -2072,8 +2072,8 @@ second.
 
 #### Departures (std4: what it adds that the tree does not meet yet)
 
-The repository follows std4 since the sync to the standard's stamp
-2026-12-06.2. std4 is v3 with stronger proof (its coding standard §8,
+The repository followed std4 from the sync to the standard's stamp
+2026-12-06.2 until 2.2.0, and these rows stand under std5 too. std4 is v3 with stronger proof (its coding standard §8,
 repository conventions §5 and §7). The architecture test holds every
 check under std4 as it did under v3, with no count moved; what std4
 adds beyond the checks, the tree does not meet yet. Each row is a
@@ -2086,6 +2086,23 @@ End column names.
 | The feature record (contracts C11 item 1; repository §2): `.tehas/features.toml`, one `[features.<name>]` table for each feature with its `state`, `default`, `added` and `description` | No record: Obeya turns `attachments` and `experimental` on and off from `config.json` (`src/config.rs`). C11 items 2 and 3, the registry and the `tehas-flags` library, are SHOULD until `tehas-flags` publishes its packages; item 1 is not | v3 asked for it too, and the sync to std4 wrote rows only for what std4 adds over v3, so it had no row | Obeya 2.1 (#558) |
 | Decision records (repository §2): `docs/adr/`, one record for each decision, `NNNN-<slug>.md`, in the MADR 4.0 template | No `docs/adr/`: the decisions are in `docs/decisions.md` and in this document's rows | v3 asked for it too, and the sync to std4 wrote rows only for what std4 adds over v3, so it had no row | Obeya 2.1 (#558) |
 | The architecture description in arc42's sections and order (repository §2.1): sections 1, 3, 5, 8, 9 and 10 required | This document keeps its own order (the oracle, the rules, the pieces, the order of work, the crates, the knowledge map with the departures in it, the contract, the fork values, the grades), and has no section 9 listing decision records | v3 asked for it too, and the sync to std4 wrote rows only for what std4 adds over v3, so it had no row | Obeya 2.1 (#558) |
+
+#### Departures (std5: what it adds that the tree does not meet yet)
+
+The repository follows std5 since 2.2.0. Since then the checks of R11, R12 and
+R13 read the room (`plugin/room`), where they read the stubs of the old pages
+before (tehas-app/tehas-annex-obeya#683). Each count is today's and may only
+fall.
+
+| What std5 asks | Where it stands | Cause | End |
+| --- | --- | --- | --- |
+| A page draws in its render files alone (R11, `kit-dom-outside-render`), and Solid is imported there alone (`kit-solid-import`) | 446 places in the room's modules draw by hand, and 25 modules import Solid, on 26 lines; the room has no render files | the room was built from the prototype before the rule | open (tehas-app/tehas-annex-obeya#696): a module's drawing moves into a file `*.render.ts` when the module is next reworked |
+| No raw HTML in a page (R11, `kit-raw-html`) | 14 places: constant drawings, a button's own content put back, and Markdown by `md()`, which escapes each character first | as above | open (tehas-app/tehas-annex-obeya#696), with the row above |
+| Every model is a module of its own (R13) | two modules are pure and held as such, `text.ts` and `md.ts`, each with its property tests; pure functions in the other modules have example tests | as above | open (tehas-app/tehas-annex-obeya#696): a module that becomes pure joins the three checks |
+| Property tests run with a larger number in the release's gate (R13; repository §7) | they run from a fixed seed, with the same number everywhere: 3000 texts for `md()`, 100 cases for the others | they are new with this move, and the gate runs the pull request's checks | open (tehas-app/tehas-annex-obeya#696) |
+| An OpenAPI document of the routes and an AsyncAPI one of the events, `api/openapi.yaml` and `api/asyncapi.yaml` (contracts, C2) | neither: the routes stand in this document and in the spec | the room reads them, and it is in the same package; industry's workshop reads one, `GET /bridge/<f>.json`, whose form this document holds | open (tehas-app/tehas-annex-obeya#696) |
+| A refusal is `application/problem+json` (contracts, C7) | `{"error": ...}`, at times with `notice` or `ask` beside it, as `application/json` | the form is older than the rule, and the room reads it | open (tehas-app/tehas-annex-obeya#696) |
+| The package's form (the plugin standard, 11a): files named for the repository, one top folder with `VERSION`, `COMMIT` and `LICENSE`, the program in `bin/` | the older form, named for the program and flat | industry reads the new form from v2.3.0 on; an earlier one looks for the files by the program's name, finds no declaration and cannot say in plain words why it refuses | the first release that needs industry 2.3 for a reason of its own (tehas-app/tehas-annex-obeya#696) |
 
 ### Found on the way
 
