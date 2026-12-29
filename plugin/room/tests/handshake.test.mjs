@@ -43,15 +43,15 @@ function fakeWindow() {
   };
 }
 
-// The next message on a port, or none when none comes within a tick's
-// patience: the skeleton sends ready and nothing else, so a test may ask
-// whether a port fell silent. A Node MessagePort hands its listener the
-// message itself, not an event around it.
-async function nextMessage(port, ms = 50) {
-  return Promise.race([
-    once(port, "message").then(([message]) => message),
-    new Promise((resolve) => setTimeout(() => resolve(undefined), ms)),
-  ]);
+// The next message on a port: one that has to come is waited for, however
+// busy the machine is, and `within` says how long none is waited for.
+// A Node MessagePort hands its listener the message itself, not an event
+// around it.
+async function nextMessage(port, within = 10_000) {
+  let timer;
+  const none = new Promise((resolve) => (timer = setTimeout(() => resolve(undefined), within)));
+  const next = once(port, "message").then(([message]) => message);
+  return Promise.race([next, none]).finally(() => clearTimeout(timer));
 }
 
 test("the skeleton answers the port with ready and nothing else", async () => {
@@ -59,7 +59,7 @@ test("the skeleton answers the port with ready and nothing else", async () => {
   view.answer(port1);
   assert.deepEqual(await nextMessage(port2), { type: "ready", v: 1 });
   assert.equal(validateReady({ type: "ready", v: 1 }), true, ajv.errorsText(validateReady.errors));
-  assert.equal(await nextMessage(port2), undefined, "the skeleton sends nothing after ready");
+  assert.equal(await nextMessage(port2, 50), undefined, "the skeleton sends nothing after ready");
   port1.close();
   port2.close();
 });
@@ -83,7 +83,7 @@ test("the view takes the port from its parent window only", async () => {
   view.listen(window);
   const { port1, port2 } = new MessageChannel();
   window.send({ type: "port", v: 1 }, [port1], { name: "a stranger's window" });
-  assert.equal(await nextMessage(port2), undefined, "a port from another window is refused");
+  assert.equal(await nextMessage(port2, 50), undefined, "a port from another window is refused");
   window.send({ type: "port", v: 1 }, [port1]);
   assert.deepEqual(await nextMessage(port2), { type: "ready", v: 1 }, "the host's own port is taken");
   port1.close();
@@ -100,7 +100,7 @@ test("the view takes one port per load: a second port message is refused", async
   assert.deepEqual(await nextMessage(port2), { type: "ready", v: 1 });
   const { port1: second1, port2: second2 } = new MessageChannel();
   window.send({ type: "port", v: 1 }, [second1]);
-  assert.equal(await nextMessage(second2), undefined, "the second port falls on deaf ears");
+  assert.equal(await nextMessage(second2, 50), undefined, "the second port falls on deaf ears");
   port1.close();
   port2.close();
   second1.close();
@@ -122,7 +122,7 @@ test("the view lets any other message pass without a word", async () => {
     window.send(data, data?.type === "port" && data.v === 1 ? [] : [port1]);
   }
   for (const [port1, port2] of pairs) {
-    assert.equal(await nextMessage(port2), undefined);
+    assert.equal(await nextMessage(port2, 50), undefined);
     // A MessagePort is on the event loop until it is closed: the run
     // would wait on every port left open.
     port1.close();
