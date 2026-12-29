@@ -3,8 +3,10 @@
 // the same view. The room is the page inside the shell's frame (decision
 // D46): the kit's built driver and industry's shell open and read pages
 // at a path under the page's base, /t/431?view=ticket#m-3 under /app, and
-// a page that names no base (the prototype's own address) keeps the
-// frame's own hash, #/c/<cid>?..., as the route. writeRoute writes the
+// a page that names no base (the prototype's own address, and the room in
+// the shell's frame) keeps the frame's own hash, #/c/<cid>?..., as the
+// route: the shell opens the room at a ticket by the hash it puts on the
+// frame's address (decision D52). writeRoute writes the
 // form the page's own base calls for, and routeFromLocation reads both
 // back, so a goto and a write and a read agree on either target.
 // parseRoute and hrefRoute are pure and read and write that route,
@@ -147,11 +149,14 @@ export function baseOf(d: Document): string {
  * built driver and industry's shell alike the page sits at a path under
  * its base, route and query and hash and all, as the prototype's address
  * is its hash. Once the page has written a hash route, that is the route.
+ * With no base the path names the page's file and never a route, so with
+ * no hash route either the room opens at its front.
  * @param {Location} location @param {string} [base]
  */
 export function routeFromLocation(location: Location, base = ""): Route {
   if (location.hash.startsWith("#/")) return parseRoute(location.hash.slice(1));
-  const under = base && (location.pathname === base || location.pathname.startsWith(base + "/"));
+  if (!base) return parseRoute("/");
+  const under = (location.pathname === base || location.pathname.startsWith(base + "/"));
   const path = under ? location.pathname.slice(base.length) : location.pathname;
   return parseRoute((path || "/") + location.search + location.hash);
 }

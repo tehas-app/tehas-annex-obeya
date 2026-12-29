@@ -275,6 +275,19 @@ designed("a ticket's chat, its view and a press", "not built yet", async (p, che
   check("frozen while built", !!await p.one("#obeya-progress .obeya-frozen"));
 });
 
+// The two places a link from outside names (D52), and the front.
+scenario("a link opens the room at one ticket, at the milestones, or at its front", async (p, check) => {
+  const sheet = () => p.d.getElementById("obeya-sheet"), title = () => p.d.getElementById("obeya-sheet-title")?.textContent || "";
+  await p.goto("/t/431?view=ticket");
+  check("the ticket is open", await p.until(() => sheet().open && /#431/.test(title())));
+  check("and the address names it", p.route() === "/t/431?view=ticket");
+  await p.goto("/?view=milestones");
+  check("the milestones are open", await p.until(() => sheet().open && /Milestones/.test(title())));
+  check("and the address names them", p.route() === "/?view=milestones");
+  await p.goto("/");
+  check("with neither named, the room is at its front", !!await p.one(".obeya-hello") && !sheet().open);
+});
+
 designed("the ticket view pins its progress and actions between its head and its text", "not built yet", async (p, check) => {
   await p.goto("/t/431?view=ticket");
   const pin = await p.until(() => p.d.querySelector("#obeya-sheet .obeya-sheet-pin") && p.byText("#obeya-sheet .obeya-sheet-pin .obeya-btn", "Try again") && p.d.querySelector("#obeya-sheet .obeya-sheet-pin"));

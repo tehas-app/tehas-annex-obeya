@@ -1853,6 +1853,20 @@ found, the dialog says the ticket is not open here.
   does, this departs from the rule that the built room follows it.
   The button that opens the list of chats needs no decision: on a wide
   page the prototype hides it too.
+- D52. A link opens the room at one ticket, or at the milestones
+  (tehas-app/tehas-annex-obeya#687). The shell names the place in the
+  fragment of the address it frames, in the form the room's own address has:
+  `#/t/<n>?view=ticket`, `#/?view=milestones`, and `#/` for the front. These
+  three stay as they are through 2.x. The shell takes the place from a list
+  of its own and never passes on what a link says, so what is not on the
+  list opens the front. The room reads the fragment by its own fixed forms.
+  A fragment never reaches a server, and it names a place alone: the factory
+  is still the context's to name, as the plugin standard has it (a view never
+  takes its scope from its own address), and a ticket opens only when
+  industry lets the person read it. A field in the context was not taken:
+  the standard lets a host add none. The room in a frame has no `<base>`, so
+  its path is a file's and no place; before this it was read as an unknown
+  chat, and the room opened with "This chat is not here."
 - D53. Refine leaves (the owner, 2026-12-26: the factory and the industry
   remove refine in their 2.4, and the room stops offering it first, so no
   press leads to a refusal). The room, the helper and the prototype offer

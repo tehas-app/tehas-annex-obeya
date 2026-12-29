@@ -118,7 +118,7 @@ export async function serveWorld(given) {
   const page = await listen((req, res) => {
     const { pathname, search } = new URL(req.url, "http://x");
     const id = search.slice(1);
-    if (pathname === "/host") return send(res, 200, "text/html", HOST(rooms[id].frame, given ?? `${own}/${id}/index.html`));
+    if (pathname === "/host") return send(res, 200, "text/html", HOST(rooms[id].frame, (given ?? `${own}/${id}/index.html`) + rooms[id].place));
     if (pathname === "/host.css") return send(res, 200, "text/css", "html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;display:block;width:100%;height:100%}");
     if (pathname === "/plugin-view.js") return send(res, 200, "text/javascript", readFileSync(join(ROOM, "vendor/tehas/host/fun/kit/plugin-view.js")));
     if (pathname === "/bare") return send(res, 200, "text/html", BARE);
@@ -139,10 +139,10 @@ export async function serveWorld(given) {
   host = "http://127.0.0.1:" + page.address().port;
   return {
     host,
-    /** A room in the frame `name`: the address of the page around it, and what it has asked. @param {keyof typeof FRAMES} name */
-    room(name) {
+    /** A room in the frame `name`: the address of the page around it, and what it has asked. `place` is the fragment the host puts on the frame's address, none for the room's front. @param {keyof typeof FRAMES} name @param {string} [place] */
+    room(name, place = "") {
       const asked = [];
-      const room = { frame: FRAMES[name], asked, lines: [], busy: false, needs: [], reads: 0, at: Date.now() };
+      const room = { frame: FRAMES[name], place, asked, lines: [], busy: false, needs: [], reads: 0, at: Date.now() };
       const id = rooms.push(room) - 1;
       return { url: `${host}/host?${id}`, asked, /** The room as the annex has it: its lines, whether its helper works, and what needs the person. */ kept: room, /** How long the room has asked nothing (ms). */ quiet: () => Date.now() - room.at };
     },
